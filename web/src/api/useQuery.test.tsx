@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { act, cleanup, render } from '@testing-library/react'
-import { CACHE_MAX, invalidate, onGone, onUnauthorized, onUpdate, refreshReports, reportsBehind, useQuery, type QueryOpts, type QueryResult } from './useQuery'
+import { CACHE_MAX, invalidate, onGone, onUnauthorized, onUpdate, refreshReports, reportsAsOf, reportsBehind, retryDelay, useQuery, type QueryOpts, type QueryResult } from './useQuery'
 import { navigate } from '../state/useUrlState'
 import { Gone, HttpError, Unauthorized } from './client'
 
@@ -358,17 +358,77 @@ describe('useQuery', () => {
     )
     await flush()
     gone.mockClear()
-    act(() => refreshReports())
-    await flush()
+    // Another day: no report can wait for that.
+    const turn = async () => {
+      await act(() => new Promise((r) => setTimeout(r, 2)))
+      await act(() => refreshReports({ turned: true }))
+    }
+    await turn()
     expect(out.r!.data).toBe(2)
     expect(seen).toHaveBeenCalledWith('panel', 1, 2)
     expect(other).toHaveBeenCalledTimes(1)
     expect(gone).not.toHaveBeenCalled()
     expect(reportsBehind()).toBe(false)
-    act(() => refreshReports())
-    await flush()
+    expect(reportsAsOf()).toBeNull()
+    await turn()
     expect(out.r!.data).toBe(2)
     expect(reportsBehind()).toBe(true)
     off()
+  })
+
+  it('a report that is behind the totals says from when it is until its turn comes, and one on hold keeps its rows', async () => {
+    vi.useFakeTimers()
+    setHidden(false)
+    const list = vi.fn(async () => 'rows')
+    const long = vi.fn(async () => 'many rows')
+    const view = render(<Probe k="age" fn={list} out={{}} opts={{ report: true }} />)
+    await tick(0)
+    const at = Date.now()
+    await tick(60_000)
+    await act(() => refreshReports({}))
+    expect(reportsAsOf()).toBeNull() // nothing happened since, so the report is not old
+    await act(() => refreshReports({ moved: true }))
+    expect(list).toHaveBeenCalledTimes(1)
+    expect(reportsAsOf()).toBe(at)
+    await tick(240_000)
+    await act(() => refreshReports({})) // no news now, but it still owes the last ones
+    expect(list).toHaveBeenCalledTimes(2)
+    expect(reportsAsOf()).toBeNull()
+
+    view.rerender(<Probe k="age-long" fn={long} out={{}} opts={{ report: 'hold' }} />)
+    await tick(0)
+    const got = Date.now()
+    await tick(3_600_000)
+    await act(() => refreshReports({ moved: true, back: true }))
+    expect(long).toHaveBeenCalledTimes(1)
+    expect(reportsAsOf()).toBe(got)
+  })
+
+  it('a refresh that fails does not send the next ones to the same server', async () => {
+    vi.useFakeTimers()
+    setHidden(false)
+    let down = false
+    const fn = vi.fn(async () => {
+      if (down) throw new HttpError(503, 'busy')
+      return 1
+    })
+    render(
+      <>
+        {['f1', 'f2', 'f3'].map((k) => (
+          <Probe key={k} k={k} fn={fn} out={{}} opts={{ report: true }} />
+        ))}
+      </>,
+    )
+    await tick(600_000)
+    fn.mockClear()
+    down = true
+    await act(() => refreshReports({ moved: true }))
+    expect(fn).toHaveBeenCalledTimes(1)
+  })
+
+  it('a request that failed after a long time is tried again later than one that failed at once', () => {
+    expect([1, 2, 3, 4, 5, 9].map((n) => retryDelay(n, 20))).toEqual([5_000, 10_000, 20_000, 40_000, 60_000, 60_000])
+    expect(retryDelay(1, 30_000)).toBe(300_000)
+    expect(retryDelay(1, 3_600_000)).toBe(300_000)
   })
 })

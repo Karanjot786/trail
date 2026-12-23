@@ -262,27 +262,100 @@ describe('Overview', () => {
 })
 
 describe('the reports follow the totals', () => {
-  // Looking at the page again asks for the totals at once, as the minute poll does.
+  const REPORTS = ['breakdown', 'series', 'sessions', 'changes']
+  const count = (name: string) => vi.mocked(api[name] as ReturnType<typeof vi.fn>).mock.calls.length
+  const reports = () => REPORTS.map(count)
+  const sum = (n: number[]) => n.reduce((a, b) => a + b, 0)
+  const pass = (ms: number) => act(async () => void (await vi.advanceTimersByTimeAsync(ms)))
   const look = () => act(async () => void document.dispatchEvent(new Event('visibilitychange')))
-  const calls = (name: string) => vi.mocked(api[name] as ReturnType<typeof vi.fn>).mock.calls.length
-
-  it('fetches the panels, chart, journeys and What changed again when the totals moved, and only then (#170)', async () => {
-    const r = render(<OverviewScreen />)
-    await r.findByRole('tab', { name: /^Visitors 525/ })
-    await r.findByText('/p0')
-    await waitFor(() => expect(calls('series')).toBeGreaterThan(0))
-    const names = ['breakdown', 'series', 'sessions', 'changes']
-    const before = names.map(calls)
-    await look()
-    await waitFor(() => expect(calls('stats')).toBe(2))
-    expect(names.map(calls)).toEqual(before)
-
-    m.stats = { ...m.stats, visitors: 526, pageviews: 1451 }
-    m.breakdownRows = 13
-    await look()
-    await r.findByRole('tab', { name: /^Visitors 526/ })
-    await waitFor(() => expect(names.map(calls)).toEqual(before.map((n) => n * 2)))
+  const visit = () => (m.stats = { ...m.stats, visitors: m.stats.visitors + 1, pageviews: m.stats.pageviews + 1 })
+  /** Every report takes `ms` on the server; the time it is busy with them adds up in `busy`. */
+  function slow(ms: number) {
+    const t = { busy: 0, now: 0, most: 0 }
+    for (const n of REPORTS) {
+      const f = api[n] as (...a: unknown[]) => Promise<unknown>
+      api[n] = vi.fn(async (...a: unknown[]) => {
+        t.most = Math.max(t.most, ++t.now)
+        await new Promise((r) => setTimeout(r, ms))
+        t.now--
+        t.busy += ms
+        return f(...a)
+      })
+    }
+    return t
+  }
+  beforeEach(() => void vi.useFakeTimers())
+  afterEach(() => {
+    cleanup()
+    vi.useRealTimers()
     m.breakdownRows = 12
+  })
+
+  it('an idle site costs one request a minute (#170)', async () => {
+    render(<OverviewScreen />)
+    await pass(1_000)
+    const [r, s] = [reports(), count('stats')]
+    await pass(30 * 60_000)
+    expect(reports()).toEqual(r)
+    expect(count('stats') - s).toBe(30)
+  })
+
+  it('a busy site refreshes every report, at most every 5 minutes (#170)', async () => {
+    const r = render(<OverviewScreen />)
+    await pass(1_000)
+    const first = reports()
+    expect(sum(first)).toBeGreaterThan(10)
+    m.breakdownRows = 13
+    for (let i = 0; i < 60; i++) {
+      visit()
+      await pass(60_000)
+    }
+    const more = reports().map((n, i) => (n - first[i]) / first[i])
+    expect(Math.min(...more)).toBeGreaterThanOrEqual(9)
+    expect(Math.max(...more)).toBeLessThanOrEqual(12)
+    expect(r.container.textContent).toContain('Show all 13')
+  })
+
+  it('slow reports are refreshed less often and one at a time, so an open tab takes a few percent of the server', async () => {
+    const t = slow(2_000)
+    render(<OverviewScreen />)
+    await pass(60_000)
+    const n = sum(reports())
+    t.busy = t.most = 0
+    for (let i = 0; i < 180; i++) {
+      visit()
+      await pass(60_000)
+    }
+    expect(sum(reports())).toBeGreaterThanOrEqual(n * 2)
+    expect(t.busy / (180 * 60_000)).toBeLessThan(0.05)
+    expect(t.most).toBe(1)
+  })
+
+  it('coming back to the tab refreshes at once, but not again on each look', async () => {
+    render(<OverviewScreen />)
+    await pass(1_000)
+    const first = reports()
+    visit()
+    await pass(65_000)
+    expect(reports()).toEqual(first)
+    await look()
+    await pass(1_000)
+    expect(reports()).toEqual(first.map((n) => n * 2))
+    for (let i = 0; i < 5; i++) {
+      visit()
+      await look()
+      await pass(1_000)
+    }
+    expect(reports()).toEqual(first.map((n) => n * 2))
+  })
+
+  it('a new hour or day refreshes at once: the lists of yesterday do not stay under the totals of today', async () => {
+    render(<OverviewScreen />)
+    await pass(1_000)
+    const first = reports()
+    m.stats = { ...m.stats, window: { ...win, from: win.from + DAY } }
+    await pass(61_000)
+    expect(reports()).toEqual(first.map((n) => n * 2))
   })
 })
 

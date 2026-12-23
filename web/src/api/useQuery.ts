@@ -15,8 +15,9 @@ export interface QueryOpts {
   keepPrevious?: boolean
   /** Also keep the previous key's data (same site only) when the new key fails; for views whose subject is unchanged and only the window moves. */
   keepOnError?: boolean
-  /** A report over the selected range: refreshReports() fetches it again, so it stays in step with the totals. */
-  report?: boolean
+  /** A report over the selected range: refreshReports() fetches it again, so it stays in step with the totals.
+   * 'hold' is a report too big for that: it keeps its rows, and the freshness line says how old they are. */
+  report?: boolean | 'hold'
 }
 export interface QueryResult<T> {
   data: T | undefined
@@ -35,6 +36,8 @@ interface Entry {
   /** When the last request for this key was sent, and how many failed in a row since the last good one. */
   asked: number
   fails: number
+  /** How long that request took to fail. */
+  took?: number
 }
 const cache = new Map<string, Entry>()
 /** The cache holds at most this many keys; the least recently set go first. */
@@ -76,16 +79,82 @@ export function invalidate(prefix = '', keep: (key: string) => boolean = () => f
 const mounted = new Set<(prefix: string) => void>()
 
 const updates = new Set<(key: string, prev: unknown, next: unknown) => void>()
+/** The data of a key, if it is still in the cache. */
+export const peek = <T>(key: string): T | undefined => cache.get(key)?.data as T | undefined
+
 /** Calls `f` each time a key that already had data receives new data. */
 export function onUpdate(f: (key: string, prev: unknown, next: unknown) => void): () => void {
   updates.add(f)
   return () => void updates.delete(f)
 }
 
-const reports = new Set<{ key: string; run: () => void }>()
-/** Fetches every report on screen again (opts.report). A report already loading is left alone. */
-export function refreshReports(): void {
-  for (const r of [...reports]) r.run()
+// The reports on screen (opts.report) follow the totals, and an open tab must not keep a small server busy.
+// So they are refreshed only when the totals moved, one after the other, and as often as their cost allows:
+// the time the last requests kept the server busy may be 3% of the time. Somebody who comes back to the tab
+// is looking at it, so then it may be 20%.
+const EVERY = { share: 0.03, min: 5 * 60_000 }
+const ON_RETURN = { share: 0.2, min: 60_000 }
+const EVERY_MAX = 60 * 60_000
+interface Report {
+  key: string
+  hold: boolean
+  run: () => Promise<void>
+}
+const reports = new Set<Report>()
+// When the totals last moved, and when the range last moved on to a new hour or day.
+let movedAt = 0
+let turnedAt = 0
+let refreshing = false
+
+/** The report was asked for before the totals moved, so it describes an older moment than they do. */
+function behind(r: Report): boolean {
+  const e = cache.get(r.key)
+  return e?.data !== undefined && e.asked < Math.max(movedAt, turnedAt)
+}
+/** The time in which at least one of the last requests behind the reports on screen was running. */
+function busyMs(): number {
+  let ms = 0
+  let end = 0
+  const runs = [...new Set([...reports].filter((r) => !r.hold).map((r) => r.key))].flatMap((k) => cache.get(k) ?? [])
+  for (const e of runs.sort((a, b) => a.asked - b.asked)) {
+    ms += Math.max(0, e.at - Math.max(e.asked, end))
+    end = Math.max(end, e.at)
+  }
+  return ms
+}
+/** New totals came in. `moved`: they differ from the last ones. `turned`: the range is on a new hour or day, so
+ * the reports are of another window and cannot wait. `back`: somebody just came back to the tab. */
+export async function refreshReports({ moved = false, turned = false, back = false }): Promise<void> {
+  const now = Date.now()
+  if (moved) movedAt = now
+  if (turned) turnedAt = now
+  if (refreshing) return
+  const { share, min } = back ? ON_RETURN : EVERY
+  // The totals come once a minute, so a report that is nearly due goes now, with the others.
+  const wait = 0.9 * Math.min(EVERY_MAX, Math.max(min, busyMs() / share))
+  const due = (r: Report) => {
+    const e = cache.get(r.key)
+    return !r.hold && behind(r) && !e!.error && !inflight.has(r.key) && (e!.asked < turnedAt || now - e!.at >= wait)
+  }
+  refreshing = true
+  const done = new Set<string>()
+  try {
+    for (;;) {
+      const next = [...reports].find((r) => !done.has(r.key) && due(r))
+      if (!next || document.hidden || !online()) return
+      done.add(next.key)
+      await next.run()
+      // It is tried again by itself; the others wait for the next totals, not pile onto a server in trouble.
+      if (cache.get(next.key)?.error) return
+    }
+  } finally {
+    refreshing = false
+  }
+}
+/** When the oldest report on screen arrived, if the totals have moved since; else null. */
+export function reportsAsOf(): number | null {
+  const at = [...reports].filter(behind).map((r) => cache.get(r.key)!.at)
+  return at.length ? Math.min(...at) : null
 }
 /** True while a report on screen shows older numbers because its refresh failed. */
 export function reportsBehind(): boolean {
@@ -99,8 +168,9 @@ export function reportsBehind(): boolean {
 export function worthRetrying(e: Error): boolean {
   return !(e instanceof Unauthorized || e instanceof Gone || (e instanceof HttpError && (e.status === 403 || e.status === 404)))
 }
-/** 5 s, 10 s, 20 s, 40 s, then every minute. */
-export const retryDelay = (fails: number) => Math.min(60_000, 5_000 * 2 ** Math.max(0, fails - 1))
+/** 5 s, 10 s, 20 s, 40 s, then every minute. A request that ran long before it failed may have kept the server
+ * busy all that time, so it waits ten times as long, up to 5 minutes. */
+export const retryDelay = (fails: number, took = 0) => Math.max(Math.min(60_000, 5_000 * 2 ** Math.max(0, fails - 1)), Math.min(5 * 60_000, took * 10))
 
 const online = () => (typeof navigator === 'undefined' ? true : navigator.onLine !== false)
 
@@ -118,7 +188,8 @@ export function useQuery<T>(key: string, fn: (signal: AbortSignal) => Promise<T>
   // Previous data is only ever shown within the same site (and share link).
   const scope = `${prefix}|${site}`
 
-  const run = useCallback(() => {
+  // The promise settles when this hook is done with the request, whatever came of it.
+  const ask = useCallback((): Promise<void> => {
     ctl.current?.abort()
     const mine = new AbortController()
     ctl.current = mine
@@ -141,7 +212,7 @@ export function useQuery<T>(key: string, fn: (signal: AbortSignal) => Promise<T>
           if (c.signal.aborted) return
           const err = e instanceof Error ? e : new Error(String(e))
           const prev = cache.get(key)
-          setCache(key, { data: prev?.data, at: prev?.at ?? 0, error: err, asked, fails: (prev?.fails ?? 0) + 1 })
+          setCache(key, { data: prev?.data, at: prev?.at ?? 0, error: err, asked, fails: (prev?.fails ?? 0) + 1, took: Date.now() - asked })
           reportError(err)
         },
       ).finally(() => {
@@ -163,17 +234,22 @@ export function useQuery<T>(key: string, fn: (signal: AbortSignal) => Promise<T>
     })
     loading.current = true
     rerender()
-    r.p.then(
-      () => undefined,
-      () => undefined,
-    ).then(() => {
-      if (mine.signal.aborted || done) return
-      done = true
-      r.users--
-      loading.current = false
-      rerender()
+    return new Promise((left) => {
+      mine.signal.addEventListener('abort', () => left())
+      r.p.then(
+        () => undefined,
+        () => undefined,
+      ).then(() => {
+        left()
+        if (mine.signal.aborted || done) return
+        done = true
+        r.users--
+        loading.current = false
+        rerender()
+      })
     })
   }, [key])
+  const run = useCallback(() => void ask(), [ask])
 
   useEffect(() => {
     if (!enabled) {
@@ -206,10 +282,10 @@ export function useQuery<T>(key: string, fn: (signal: AbortSignal) => Promise<T>
 
   useEffect(() => {
     if (!enabled || !report) return
-    const r = { key, run: () => !loading.current && run() }
+    const r: Report = { key, hold: report === 'hold', run: ask }
     reports.add(r)
     return () => void reports.delete(r)
-  }, [key, enabled, report, run])
+  }, [key, enabled, report, ask])
 
   useEffect(() => {
     if (!enabled) return
@@ -260,13 +336,13 @@ export function useQuery<T>(key: string, fn: (signal: AbortSignal) => Promise<T>
 
   const entry = cache.get(key)
   const failed = entry?.error && worthRetrying(entry.error) ? entry.error : null
-  const fails = entry?.fails ?? 0
+  const pause = retryDelay(entry?.fails ?? 0, entry?.took)
   useEffect(() => {
     if (!enabled || !failed) return
     const again = () => {
       if (!document.hidden && online() && !loading.current) run()
     }
-    const id = window.setTimeout(again, retryDelay(fails))
+    const id = window.setTimeout(again, pause)
     // Hidden or offline at the time: the next look at the page asks at once.
     document.addEventListener('visibilitychange', again)
     window.addEventListener('online', again)
@@ -275,7 +351,7 @@ export function useQuery<T>(key: string, fn: (signal: AbortSignal) => Promise<T>
       document.removeEventListener('visibilitychange', again)
       window.removeEventListener('online', again)
     }
-  }, [enabled, failed, fails, run])
+  }, [enabled, failed, entry?.fails, pause, run])
 
   if (entry && entry.data !== undefined) shown.current = { data: entry.data, at: entry.at, scope }
   const prevOk = keepPrevious && shown.current.scope === scope && (keepOnError || !entry?.error)

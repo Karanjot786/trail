@@ -1,7 +1,7 @@
 // The shell's stats read: the freshness line, live counts, the range and comparison labels.
-// It is the one poll on a report screen. When it brings new totals, the reports on screen are fetched again,
-// so the lists and the chart never describe an older moment than the totals above them. A site where nothing
-// happened costs one request a minute.
+// It is the one poll on a report screen. When it brings new totals, the reports on screen are fetched again as
+// soon as their cost allows (api/useQuery refreshReports); until then the freshness line gives their age. A site
+// where nothing happened costs one request a minute.
 import { api } from '../api/client'
 import type { Stats } from '../api/types'
 import { onUpdate, refreshReports, useQuery } from '../api/useQuery'
@@ -12,12 +12,20 @@ import { useUrlState } from '../state/useUrlState'
 let polled = ''
 const TOTALS = ['visitors', 'pageviews', 'sessions', 'durationMs', 'bounce', 'conversions', 'convVisitors', 'baseVisitors', 'revenueMinor', 'purchases', 'eventPeople'] as const
 
-/** True when the totals changed, or the range moved on to a new hour or day. */
-export function moved(a: Stats, b: Stats): boolean {
-  return TOTALS.some((k) => a[k] !== b[k]) || a.window?.from !== b.window?.from || a.window?.lastBucket !== b.window?.lastBucket
-}
+// Set when somebody comes back to the tab, until the totals that this asks for are in.
+let back = false
+document.addEventListener('visibilitychange', () => {
+  if (!document.hidden) back = true
+})
 onUpdate((key, prev, next) => {
-  if (key === polled && moved(prev as Stats, next as Stats)) refreshReports()
+  if (key !== polled) return
+  const [a, b] = [prev as Stats, next as Stats]
+  void refreshReports({
+    moved: TOTALS.some((k) => a[k] !== b[k]),
+    turned: a.window?.from !== b.window?.from || a.window?.lastBucket !== b.window?.lastBucket,
+    back,
+  })
+  back = false
 })
 
 export function useStats(enabled = true) {
