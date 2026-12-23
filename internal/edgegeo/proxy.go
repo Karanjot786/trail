@@ -150,10 +150,14 @@ func VerifyProxy(r *http.Request, site string, body []byte, keys Keys, now time.
 		})
 	}
 	verified := signed(geo)
-	if !verified && !utf8.ValidString(geo) {
-		// trail-analytics up to 0.3.0 signed the UTF-8 location but sent it as Latin-1 bytes.
-		geo = fromLatin1(geo)
-		verified = signed(geo)
+	if latin1 := fromLatin1(geo); !verified && latin1 != geo && signed(latin1) {
+		// trail-analytics up to 0.3.0 sent the location it signed as Latin-1
+		// bytes. On Netlify that text was itself misread UTF-8, so there the
+		// bytes already are the right name.
+		verified = true
+		if !utf8.ValidString(geo) {
+			geo = latin1
+		}
 	}
 	if !verified {
 		return Result{}, false

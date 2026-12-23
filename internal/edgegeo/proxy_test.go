@@ -255,6 +255,21 @@ func TestProxyAcceptsLatin1GeoFromOldPackage(t *testing.T) {
 	assertRejected(t, f, h)
 }
 
+// On Netlify the same packages read each UTF-8 byte of the city as a character
+// and signed that text, "ZÃ¼rich". Sent as Latin-1, the bytes are "Zürich".
+func TestProxyAcceptsNetlifyGeoFromOldPackage(t *testing.T) {
+	f := good()
+	f.geo, f.src = "CH|ZH|Z\u00c3\u00bcrich", "netlify"
+	h := f.header()
+	f.geo = "CH|ZH|Zürich"
+	got, ok := verify(t, f, h)
+	if !ok || got.City != "Zürich" || got.Country != "CH" {
+		t.Fatalf("got %+v %v", got, ok)
+	}
+	f.geo = "CH|ZH|Zörich"
+	assertRejected(t, f, h)
+}
+
 func TestProxyOversizedHeadersRejected(t *testing.T) {
 	f := good()
 	f.geo = "IN|MH|" + strings.Repeat("x", 2000) // over the 1 KiB cap
