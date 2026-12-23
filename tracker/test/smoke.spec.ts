@@ -1140,3 +1140,21 @@ test.describe('leaving before the answer (#122)', () => {
     expect(await page.evaluate(() => localStorage.getItem('_t_q'))).toBeNull();
   });
 });
+
+test.describe('a refused leave batch (#130)', () => {
+  for (const status of [503, 429])
+    test(`a leave batch answered ${status} is sent again (#130)`, async ({ page }) => {
+      await page.clock.install();
+      const c = await capture(page, [204, status]);
+      await page.goto('/full.html');
+      await expect.poll(() => c.reqs.length).toBe(1);
+      await trail(page, 'track', 'Purchase', { amount: 5 });
+      await cycle(page); // the visitor switches tabs and comes back
+      await expect.poll(() => c.reqs.length).toBe(2);
+      await page.clock.runFor(2500);
+      await expect.poll(() => c.reqs.length).toBe(3);
+      const again = c.reqs[2].find((e) => e.n === 'Purchase');
+      expect(again).toMatchObject({ t: 'event', rc: 1, d: { amount: 5 } });
+      expect(c.of('event')).toHaveLength(2); // the refused one and the resend
+    });
+});

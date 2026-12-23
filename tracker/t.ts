@@ -121,22 +121,26 @@ declare const MODE: string;
   };
   // c is the event's creation time in memory and in _t_q; on the wire it is the age in ms.
   // Not a JSON.stringify replacer: that would also rewrite a user prop named c inside d.
-  const J = (e: any[]) => JSON.stringify(e.map((v: any) => ({ ...v, c: Date.now() - v.c })));
   // a string body is sent as text/plain, so no preflight
   // off: after consent(false) nothing goes out, not even a retry armed before it
-  const post = (evs: any[]) =>
+  // gone: while the page is going away a batch leaves by sendBeacon. Otherwise by fetch, also
+  // when the tab is only hidden: a 503 or 429 answer is then seen and the batch is sent again.
+  const post = (evs: any[], b = JSON.stringify(evs.map((v: any) => ({ ...v, c: Date.now() - v.c })))) =>
     off() ||
-    fetch(api, { method: 'POST', keepalive: true, body: J(evs) })
-      .then((r) => {
-        if (/^5|408|429/.test(r.status as any)) throw 0;
-        K = r.headers.get('x-trail-k') || K;
-        save(); // keeps _t_q in step with F (full mode)
-      })
-      // A failure landing after a denial is dropped. So is one landing after pagehide: it comes
-      // from the unload itself, the keepalive request still arrives, and a resend would count twice.
-      .catch(() => off() || gone || fail(evs));
+    (gone
+      ? n.sendBeacon(api, b) || fail(evs)
+      : fetch(api, { method: 'POST', keepalive: true, body: b })
+          .then((r) => {
+            if (/^5|408|429/.test(r.status as any)) throw 0;
+            K = r.headers.get('x-trail-k') || K;
+            save(); // keeps _t_q in step with F (full mode)
+          })
+          // A failure landing after a denial is dropped. So is one landing after pagehide: it
+          // comes from the unload itself, the keepalive request still arrives, and a resend
+          // would count twice.
+          .catch(() => off() || gone || fail(evs)));
   const flush = () => {
-    off() || (q[0] && (n.sendBeacon(api, J(q)) || fail(q)));
+    q[0] && post(q);
     q = [];
   };
   const send = (t: string, x?: any) => {

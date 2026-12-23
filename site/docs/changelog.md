@@ -20,6 +20,7 @@ The tracker changes below reach browsers within an hour of the server upgrade, w
 - **Time on a page that stays open for more than 30 minutes is kept.** It was reported as about 10 seconds, or as 0 and a bounce in the default mode, and the late report showed up as a visit of its own in journeys. Time on page now always goes to the session of its pageview, also after midnight.
 - In the default and private modes, a pageview from a new `utm_source` or a new outside site starts a new session, as it always did in full mode. A second campaign click within 30 minutes used to stay in the first session, so that campaign showed no visit.
 - In Chrome, a pageview is no longer stored twice when the visitor leaves before the server has answered it (a reload, a redirect by script, a popup).
+- A batch of events refused with `503` or `429` is sent again when it was sent because the tab was hidden. A batch sent while the visitor leaves the page still cannot be sent again.
 
 ## v0.2.0: bug-fix pass {#v0-2-0}
 
