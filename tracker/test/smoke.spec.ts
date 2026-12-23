@@ -1125,6 +1125,33 @@ test.describe('consent upgrade (#35, #123)', () => {
   });
 });
 
+// The server puts a token on the answer to a pageview only (internal/ingest), and the page keeps it:
+// a tab switch after a long read must not make it forget the visit it belongs to.
+test('default: consent after a long read with a tab switch still names the landing visit (#35, #355)', async ({ page }) => {
+  await page.clock.install();
+  const seen: Ev[] = [];
+  await page.route('**/_t/e', async (route) => {
+    const batch: Ev[] = [].concat(JSON.parse(route.request().postData() ?? 'null'));
+    seen.push(...batch);
+    const pv = batch.some((e) => e.t === 'pageview');
+    await route.fulfill({ status: 204, headers: { 'access-control-expose-headers': 'x-trail-k', ...(pv ? { 'x-trail-k': 'K' + new URL(batch[0].u).pathname } : {}) } });
+  });
+  const of = (t: string) => seen.filter((e) => e.t === t);
+  await page.goto('/default.html?utm_source=newsletter');
+  await expect.poll(() => of('pageview').length).toBe(1);
+  await page.clock.fastForward('45:00');
+  await cycle(page);
+  await expect.poll(() => of('engage').length).toBe(1);
+  await page.clock.fastForward('05:00');
+  await cycle(page);
+  await expect.poll(() => of('engage').length).toBe(2);
+  await trail(page, 'consent', true);
+  await page.evaluate(() => history.pushState({}, '', '/signup'));
+  await expect.poll(() => of('pageview').length).toBe(2);
+  expect(of('engage').map((e) => e.k)).toEqual(['K/default.html', 'K/default.html']);
+  expect(of('pageview')[1]).toMatchObject({ m: 'f', k: 'K/default.html' });
+});
+
 test.describe('leaving before the answer (#122)', () => {
   test('Chromium: leaving before the pageview is answered does not store it for a second send (#122)', async ({ page }) => {
     const seen: Ev[] = [];

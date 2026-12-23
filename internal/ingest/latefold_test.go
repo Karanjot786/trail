@@ -115,3 +115,99 @@ func TestEngageFoldsByItsOwnTokenNotTheNewestSession(t *testing.T) {
 		t.Errorf("engaged_ms by pageview = %v, want [540000 0]", got)
 	}
 }
+
+// tab sends events the way t.js does: every event carries the last visit token
+// an answer brought, and every answer is read.
+type tab struct {
+	h http.Handler
+	k string
+}
+
+func (b *tab) post(t *testing.T, body string) {
+	t.Helper()
+	w := post(b.h, `{"s":"s1","k":"`+b.k+`",`+body+`}`)
+	if w.Code != http.StatusNoContent {
+		t.Fatalf("status %d for %s", w.Code, body)
+	}
+	if k := w.Header().Get("X-Trail-K"); k != "" {
+		b.k = k
+	}
+}
+
+const (
+	tabPV     = `"t":"pageview","m":"p","u":"https://example.com/a"`
+	tabEngage = `"t":"engage","m":"p","u":"https://example.com/a","e":`
+)
+
+func pageEngaged(t *testing.T, st *store.Store, where string) int {
+	t.Helper()
+	var ms int
+	if err := st.DB().QueryRow(`SELECT engaged_ms FROM events WHERE type='pageview' AND ` + where).Scan(&ms); err != nil {
+		t.Fatal(err)
+	}
+	return ms
+}
+
+// A visitor who switches tabs sends several engages for one page. The answer to
+// a late one must not hand the page the token of another session, or the next
+// one is stored there, with no pageview to fold into.
+func TestEveryLateEngageOfAPageFolds(t *testing.T) {
+	for name, start := range map[string][2]int{"after 30 minutes": {9, 0}, "after midnight": {23, 20}} {
+		t.Run(name, func(t *testing.T) {
+			c, st, h := lateHandler(t, start[0], start[1])
+			b := &tab{h: h}
+			b.post(t, tabPV)
+			c.add(45 * time.Minute)
+			b.post(t, tabEngage+`540000`)
+			c.add(5 * time.Minute)
+			b.post(t, tabEngage+`840000`)
+			c.add(50 * time.Minute)
+			b.post(t, tabEngage+`900000`)
+			if v, s, n := visits(t, st); v != 1 || s != 1 || n != 1 {
+				t.Errorf("visitors=%d sessions=%d rows=%d, want every engage folded into the one pageview", v, s, n)
+			}
+			if ms := pageEngaged(t, st, `1`); ms != 900000 {
+				t.Errorf("engaged_ms=%d, want the 900000 of the last engage", ms)
+			}
+		})
+	}
+}
+
+// Two tabs opened from two campaigns are two sessions of one visitor: each tab's
+// time stays with its own page, without any 30-minute wait.
+func TestTwoTabsFromTwoSourcesKeepTheirTime(t *testing.T) {
+	c, st, h := lateHandler(t, 9, 0)
+	one, two := &tab{h: h}, &tab{h: h}
+	one.post(t, `"t":"pageview","m":"p","u":"https://example.com/a?utm_source=google"`)
+	c.add(time.Minute)
+	two.post(t, `"t":"pageview","m":"p","u":"https://example.com/a?utm_source=facebook"`)
+	for _, ms := range []string{"60000", "90000"} {
+		c.add(time.Minute)
+		one.post(t, tabEngage+ms)
+	}
+	two.post(t, tabEngage+`5000`)
+	if v, s, n := visits(t, st); v != 1 || s != 2 || n != 2 {
+		t.Errorf("visitors=%d sessions=%d rows=%d, want 1, 2, 2", v, s, n)
+	}
+	if g, f := pageEngaged(t, st, `utm_source='google'`), pageEngaged(t, st, `utm_source='facebook'`); g != 90000 || f != 5000 {
+		t.Errorf("engaged_ms google=%d facebook=%d, want 90000 and 5000", g, f)
+	}
+}
+
+// Failed events are sent again in one batch, which can hold several pageviews.
+// The browser is on the last one, so that is the one its token must name.
+func TestBatchAnswersWithTheLastPageviewsToken(t *testing.T) {
+	c, st, h := lateHandler(t, 9, 0)
+	k := post(h, `[{"s":"s1",`+tabPV+`},{"s":"s1","t":"pageview","m":"p","u":"https://example.com/b?utm_source=google"},`+
+		`{"s":"s1",`+tabEngage+`1000}]`).Header().Get("X-Trail-K")
+	if err := st.Flush(); err != nil {
+		t.Fatal(err)
+	}
+	var want string
+	if err := st.DB().QueryRow(`SELECT session_id FROM events WHERE path='/b'`).Scan(&want); err != nil {
+		t.Fatal(err)
+	}
+	if v, ok := openVisit(st.EngageKey(), "s1", k, c.now()); !ok || v.Session != want {
+		t.Errorf("token names session %q, want %q of the last pageview", v.Session, want)
+	}
+}

@@ -193,3 +193,22 @@ func TestRefusedJoinIsDoneOnTheRetry(t *testing.T) {
 		t.Errorf("landing pageview is under %s after the retry, want anon-new", anon)
 	}
 }
+
+// Consent, or identify(), after a long read with a tab switch in between: the
+// late engage in the middle must not make the page forget its landing visit.
+func TestConsentAfterALongReadJoinsTheLandingVisit(t *testing.T) {
+	c, st, h := lateHandler(t, 9, 0)
+	b := &tab{h: h}
+	b.post(t, `"t":"pageview","m":"p","u":"https://example.com/?utm_source=newsletter"`)
+	c.add(45 * time.Minute)
+	b.post(t, `"t":"engage","m":"p","u":"https://example.com/","e":2700000`)
+	c.add(time.Minute)
+	b.post(t, `"m":"f","a":"anon-new","ss":"sess-new","t":"pageview","u":"https://example.com/signup"`)
+	b.post(t, `"m":"f","a":"anon-new","ss":"sess-new","t":"event","n":"Signup","u":"https://example.com/signup"`)
+	if v, s, n := visits(t, st); v != 1 || s != 1 || n != 3 {
+		t.Errorf("visitors=%d sessions=%d rows=%d, want 1, 1, 3", v, s, n)
+	}
+	if ms := pageEngaged(t, st, `anon_id='anon-new' AND utm_source='newsletter'`); ms != 2700000 {
+		t.Errorf("landing engaged_ms=%d, want 2700000", ms)
+	}
+}

@@ -73,6 +73,10 @@ func privEngage(k string) string {
 	return `{"s":"s1","t":"engage","m":"p","e":4000,"u":"https://example.com/a","k":"` + k + `"}`
 }
 
+func privNext(k string) string {
+	return `{"s":"s1","t":"pageview","m":"p","u":"https://example.com/b","k":"` + k + `"}`
+}
+
 func hdrIP(ip string) map[string]string {
 	return map[string]string{"Origin": "https://example.com", "X-Forwarded-For": ip}
 }
@@ -139,16 +143,16 @@ func TestBadTokenNotRejected(t *testing.T) {
 	}
 }
 
-// A token resealed on every request must not carry one private id across the
+// A token resealed on every pageview must not carry one private id across the
 // daily salt rotation.
 func TestTokenFromBeforeRotationIsNotResumed(t *testing.T) {
 	c := newClock(time.UTC, 23, 50)
 	st, h := newHandler(t, map[string]string{"s1": "example.com"}, WithPrivate(NewPrivate(time.UTC, c.now)))
 	k1 := postFrom(h, privPV, hdrIP("203.0.113.1")).Header().Get("X-Trail-K")
 	c.add(5 * time.Minute) // still the same day: resealed, same anon
-	k2 := postFrom(h, privEngage(k1), hdrIP("198.51.100.9")).Header().Get("X-Trail-K")
+	k2 := postFrom(h, privNext(k1), hdrIP("198.51.100.9")).Header().Get("X-Trail-K")
 	c.add(10 * time.Minute) // past midnight
-	k3 := postFrom(h, privEngage(k2), hdrIP("198.51.100.9")).Header().Get("X-Trail-K")
+	k3 := postFrom(h, privNext(k2), hdrIP("198.51.100.9")).Header().Get("X-Trail-K")
 	key := st.EngageKey()
 	v1, ok1 := openVisit(key, "s1", k1, c.now())
 	v2, ok2 := openVisit(key, "s1", k2, c.now())

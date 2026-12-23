@@ -366,10 +366,12 @@ func (h *handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		} else {
 			a, ss = h.priv.IdentifyFrom(ps[i].S, res.IP, r.UserAgent(), src)
 		}
-		if tok == "" {
+		if ps[i].T == "pageview" {
+			// Only a pageview hands out a token (the last one of a batch: the page the browser is
+			// on). The answer to anything else would name the session that is live now, which after
+			// a long read or with two tabs open is not the one this page belongs to.
 			tok, _ = sealVisit(h.key, site.ID, visit{Anon: a, Session: ss, Issued: h.priv.now()})
-		}
-		if hasVisit && ps[i].T == "engage" {
+		} else if hasVisit && ps[i].T == "engage" {
 			// Time on page belongs to the pageview that handed out this token, however late
 			// it arrives: after 30 idle minutes, or after midnight. Stored anywhere else it
 			// cannot fold into that pageview and shows up as a visit of its own.
