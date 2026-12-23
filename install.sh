@@ -148,12 +148,13 @@ install_binary() {
 		root=as_root
 		as_root mkdir -p "$dir"
 	fi
-	[ ! -d "$BIN" ] || die "$BIN is a directory; choose another TRAIL_INSTALL_DIR"
+	! $root test -d "$BIN" || die "$BIN is a directory; choose another TRAIL_INSTALL_DIR"
 	# Try it next to the old one, which stays until the new one is known to run.
-	# Not in $tmp: /tmp can be mounted noexec.
+	# Not in $tmp: /tmp can be mounted noexec. With $root, because the calling user
+	# may not be allowed to enter $dir.
 	new="$dir/.trail.new"
 	$root install -m 0755 "$tmp/trail" "$new"
-	if ! ver=$("$new" version); then
+	if ! ver=$($root "$new" version); then
 		$root rm -f "$new"
 		die "the downloaded trail does not run on this machine; $BIN was not changed"
 	fi
@@ -252,7 +253,9 @@ wait_running() {
 		[ $deaths -lt 3 ] || return 1
 		if [ $steady -ge 3 ]; then
 			addr=$(service_addr "$pid")
-			if TRAIL_ADDR=$addr "$BIN" health >/dev/null 2>&1; then
+			# As root, which can enter the directory of $BIN when the caller cannot. Not
+			# with env, which takes a path with "=" in it for a variable.
+			if as_root sh -c 'TRAIL_ADDR=$1 exec "$2" health' sh "$addr" "$BIN" >/dev/null 2>&1; then
 				return 0
 			fi
 			if [ "${cmd%% *}" != "$BIN" ] && [ $steady -ge $SCRIPT_WAIT ]; then

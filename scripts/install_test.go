@@ -83,6 +83,23 @@ show)
 esac
 `
 
+// fakeSudo stands in for root: only a command that runs through it can enter
+// $ROOT/opt/trail. The service's user may enter too, so after a restart the
+// directory stays open until the service has started.
+const fakeSudo = `#!/bin/sh
+starts() { cat "$ROOT/started" 2>/dev/null | wc -l; }
+n=$(starts)
+chmod 0755 "$ROOT/opt/trail"
+"$@"
+code=$?
+case "$1 $2" in "systemctl restart")
+	i=0
+	while [ "$(starts)" -eq "$n" ] && [ $i -lt 40 ]; do sleep 0.05; i=$((i + 1)); done ;;
+esac
+chmod 0 "$ROOT/opt/trail"
+exit $code
+`
+
 // installHost is a scratch machine: install.sh runs unchanged except that its
 // system paths point into root, and systemctl and friends are stand-ins.
 type installHost struct {
@@ -478,5 +495,47 @@ func TestInstallMakesTheDirectoryAbsolute(t *testing.T) {
 	unit := h.read(unitFile)
 	if !strings.Contains(unit, "ExecStart="+h.root+"/bin2/trail serve\n") && !strings.Contains(unit, "ExecStart="+root+"/bin2/trail serve\n") {
 		t.Errorf("last start %q, unit:\n%s", h.lastStart(), unit)
+	}
+}
+
+// The usual hardened setup: only root and the trail group may enter the binary's
+// directory, and a sudo user runs the script.
+func TestInstallIntoADirectoryTheUserCannotEnter(t *testing.T) {
+	needInstallTools(t)
+	if os.Getuid() == 0 {
+		t.Skip("root can enter every directory")
+	}
+	t.Parallel() // the script mostly sleeps
+	h := newInstallHost(t)
+	dir := h.root + "/opt/trail"
+	h.release("1.0")
+	h.mustInstall("TRAIL_INSTALL_DIR=" + dir)
+	h.write("bin/sudo", fakeSudo, 0o755)
+	h.write("bin/id", "#!/bin/sh\ncase $1 in -u) echo 1000 ;; *) exit 0 ;; esac\n", 0o755)
+	if err := os.Chmod(dir, 0); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.Chmod(dir, 0o755) }) // or the scratch folder cannot be removed
+
+	h.release("1.1")
+	h.mustInstall()
+	if !h.running("/opt/trail/trail 1.1") {
+		t.Errorf("after the update %q runs", h.lastStart())
+	}
+
+	// The new place is open to the user but not to the service: the way back leads
+	// to the closed directory.
+	h.release("1.2")
+	out, err := h.install("TRAIL_INSTALL_DIR=" + h.root + "/opt/hidden")
+	if err == nil || !strings.Contains(out, "runs "+dir+"/trail again") || !h.running("/opt/trail/trail 1.1") {
+		t.Errorf("err=%v, last start %q\n%s", err, h.lastStart(), out)
+	}
+
+	// A folder with the binary's name is seen there too.
+	if _, err := h.sh(`sudo sh -c 'rm "$ROOT/opt/trail/trail" && mkdir "$ROOT/opt/trail/trail"'`); err != nil {
+		t.Fatal(err)
+	}
+	if out, err := h.install(); err == nil || !strings.Contains(out, "is a directory; choose another") {
+		t.Errorf("err=%v\n%s", err, out)
 	}
 }

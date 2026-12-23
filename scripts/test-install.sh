@@ -65,6 +65,18 @@ release 0.0.3
 install
 runs /opt/trail/trail 0.0.3
 
+echo "== only root and the service may enter the directory of the binary"
+sudo chgrp trail /opt/trail
+sudo chmod 0750 /opt/trail
+if ls /opt/trail >/dev/null 2>&1; then die "this user can still enter /opt/trail"; fi
+release 0.0.4
+install
+sudo chmod 0755 /opt/trail
+runs /opt/trail/trail 0.0.4
+release 0.0.3
+install
+runs /opt/trail/trail 0.0.3
+
 echo "== places the service cannot run from: it stays where it is"
 sudo cp /etc/systemd/system/trail.service "$tmp/unit"
 if install TRAIL_INSTALL_DIR="$HOME/.local/bin"; then die "moved the service into a home directory"; fi
