@@ -177,6 +177,10 @@ func TestRemoteImportCountsOnce(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			h, st := testRoutesWith(t, nil, nil)
 			tok := newToken(t, owner(t, h), "edge", "crawl", "s")
+			shipGiveUp = 30 * time.Second // on a slow machine one post takes longer than fastRetries allows for all
+			if c.failPosts > 100 {
+				shipGiveUp = 200 * time.Millisecond
+			}
 			posts, failed := 0, 0
 			failing := true
 			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
