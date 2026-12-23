@@ -39,11 +39,16 @@ export const handle: Handle = async ({ event, resolve }) => {
   if (event.url.pathname.startsWith('/_t/')) {
     const headers = new Headers(event.request.headers);
     headers.set('x-forwarded-for', event.getClientAddress());
-    return fetch(TRAIL + event.url.pathname, {
+    const res = await fetch(TRAIL + event.url.pathname, {
       method: event.request.method,
       headers,
       body: event.request.method === 'POST' ? await event.request.text() : undefined,
     });
+    // fetch has already unpacked the body: these two headers describe the packed one
+    const out = new Headers(res.headers);
+    out.delete('content-encoding');
+    out.delete('content-length');
+    return new Response(res.body, { status: res.status, headers: out });
   }
   return resolve(event);
 };

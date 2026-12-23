@@ -1372,3 +1372,46 @@ test('data-mode=private: a refusal queued in window.trailq keeps the page silent
   expect(await writes(page)).toEqual([]);
   expect(await reads(page)).toEqual([]);
 });
+
+// site/docs/add/sveltekit.md: the hook runs here as written, against a server that answers like
+// Trail does (gzip), and its answer is read as the Node adapter hands it to the browser.
+test('docs: the SvelteKit server hook hands the tracker on unbroken (#323)', async () => {
+  const md = readFileSync(new URL('../../site/docs/add/sveltekit.md', import.meta.url), 'utf8');
+  const code = md.match(/```ts \[src\/hooks\.server\.ts\]\n([\s\S]*?)```/)?.[1];
+  expect(code, 'hooks.server.ts block in sveltekit.md').toBeTruthy();
+  const js = '/* tracker */ console.log("t.js");';
+  const posted: string[] = [];
+  const srv = http.createServer((req, res) => {
+    if (req.method === 'POST') {
+      let b = '';
+      req.on('data', (d) => (b += d));
+      req.on('end', () => (posted.push(b), res.writeHead(204, { 'X-Trail-Accepted': '1' }).end()));
+      return;
+    }
+    res.writeHead(200, { 'Content-Type': 'application/javascript; charset=utf-8', 'Content-Encoding': 'gzip' }).end(gzipSync(js));
+  });
+  await new Promise<void>((r) => srv.listen(0, '127.0.0.1', r));
+  try {
+    const { transform } = await import('esbuild');
+    const out = await transform(code!.replace("'https://stats.example.com'", `'http://127.0.0.1:${(srv.address() as any).port}'`), { loader: 'ts', format: 'esm' });
+    const { handle } = await import('data:text/javascript,' + encodeURIComponent(out.code));
+    const call = (request: Request) => handle({ event: { url: new URL(request.url), request, getClientAddress: () => '203.0.113.9' }, resolve: () => new Response('the app') });
+
+    const res: Response = await call(new Request('http://site.test/_t/t.js', { headers: { 'accept-encoding': 'gzip, br' } }));
+    const bytes = Buffer.from(await res.arrayBuffer());
+    // a browser decodes the bytes it receives by the Content-Encoding header it receives
+    const text = res.headers.get('content-encoding') ? gunzipSync(bytes).toString() : bytes.toString();
+    expect(text).toBe(js);
+    const len = res.headers.get('content-length');
+    if (len != null) expect(Number(len)).toBe(bytes.length);
+    expect(res.headers.get('content-type')).toContain('javascript');
+
+    const sent = await call(new Request('http://site.test/_t/e', { method: 'POST', body: '[{"t":"pageview"}]' }));
+    expect(sent.status).toBe(204);
+    expect(sent.headers.get('x-trail-accepted')).toBe('1');
+    expect(posted).toEqual(['[{"t":"pageview"}]']);
+    expect(await (await call(new Request('http://site.test/pricing'))).text()).toBe('the app');
+  } finally {
+    srv.close();
+  }
+});

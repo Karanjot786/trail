@@ -29,6 +29,7 @@ The tracker changes below reach browsers within an hour of the server upgrade, w
 - For visitors with Do Not Track or Global Privacy Control, and on `localhost` without `data-dev`, `window.trail` exists and does nothing, so `trail.track(...)` or `trail.consent(...)` in your own handlers no longer throws for them.
 - A named click on a `<label>` that holds a checkbox or radio button counts once, not twice.
 - **Referrers and outbound link URLs are stored without their query string and `#fragment`.** They could hold reset tokens, OAuth codes and email addresses: the address of the previous page arrived whole on every single-page navigation, and outbound links such as payment or unsubscribe URLs were readable through share links. `utm_` tags are read from the page's own address and work as before. Rows stored earlier are not changed.
+- The SvelteKit server hook in the docs served a broken `t.js`, so sites that used it recorded nothing. Copy the [new hook](/add/sveltekit).
 
 ## v0.2.0: bug-fix pass {#v0-2-0}
 
