@@ -293,6 +293,12 @@ func TestInstallKeepsTheServiceWhenTheBinaryIsBroken(t *testing.T) {
 	if err == nil || h.lastStart() != "/usr/local/bin/trail 1.0" {
 		t.Errorf("err=%v, last start %q\n%s", err, h.lastStart(), out)
 	}
+	if b := h.read("usr/local/bin/trail"); !strings.Contains(b, "trail 1.0") {
+		t.Error("the working binary was replaced; the next start would fail")
+	}
+	if files, _ := os.ReadDir(h.root + "/usr/local/bin"); len(files) != 1 {
+		t.Errorf("left files behind: %v", files)
+	}
 }
 
 // The unit decides which binary runs, so an update goes there, and a new

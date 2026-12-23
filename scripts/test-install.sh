@@ -17,12 +17,18 @@ die() {
 	exit 1
 }
 
-# release VERSION makes that version the one install.sh downloads.
-release() {
+# pack makes $tmp/trail the binary that install.sh downloads.
+pack() {
 	mkdir -p "$tmp/release"
-	CGO_ENABLED=0 go build -ldflags="-X main.version=$1" -o "$tmp/trail" ./cmd/trail
 	tar -C "$tmp" -czf "$tmp/release/trail_linux_$(go env GOARCH).tar.gz" trail
 	(cd "$tmp/release" && sha256sum trail_*.tar.gz >checksums.txt)
+}
+
+# release VERSION packs a build of that version.
+release() {
+	rm -f "$tmp/trail"
+	CGO_ENABLED=0 go build -ldflags="-X main.version=$1" -o "$tmp/trail" ./cmd/trail
+	pack
 }
 
 install() { env TRAIL_DOWNLOAD_URL="file://$tmp/release" "$@" sh install.sh 2>&1 | tee "$tmp/out"; }
@@ -70,6 +76,13 @@ if install TRAIL_INSTALL_DIR=/opt/closed; then die "reported a service that cann
 grep -q 'runs /opt/trail/trail again' "$tmp/out" || die "did not go back"
 runs /opt/trail/trail 0.0.3
 sudo cmp /etc/systemd/system/trail.service "$tmp/unit" || die "the unit was changed"
+
+echo "== a binary that does not run: the old one stays"
+printf '#!/bin/sh\nexit 1\n' >"$tmp/trail"
+pack
+if install; then die "installed a broken binary"; fi
+runs /opt/trail/trail 0.0.3
+release 0.0.3
 
 echo "== a taken port, where another program answers the health check"
 mkdir "$tmp/www" && echo ok >"$tmp/www/healthz"

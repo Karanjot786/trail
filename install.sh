@@ -142,13 +142,21 @@ install_binary() {
 
 	tar -xzf "$tmp/$name" -C "$tmp" trail
 	mkdir -p "$dir" 2>/dev/null || true
-	if [ -d "$dir" ] && [ -w "$dir" ]; then
-		install -m 0755 "$tmp/trail" "$dir/trail"
-	else
+	root=
+	if ! { [ -d "$dir" ] && [ -w "$dir" ]; }; then
+		root=as_root
 		as_root mkdir -p "$dir"
-		as_root install -m 0755 "$tmp/trail" "$dir/trail"
 	fi
-	ver=$("$BIN" version) || die "$BIN does not run on this machine"
+	[ ! -d "$BIN" ] || die "$BIN is a directory; choose another TRAIL_INSTALL_DIR"
+	# Try it next to the old one, which stays until the new one is known to run.
+	# Not in $tmp: /tmp can be mounted noexec.
+	new="$dir/.trail.new"
+	$root install -m 0755 "$tmp/trail" "$new"
+	if ! ver=$("$new" version); then
+		$root rm -f "$new"
+		die "the downloaded trail does not run on this machine; $BIN was not changed"
+	fi
+	$root mv -f "$new" "$BIN"
 	say "Installed $ver to $BIN"
 }
 
