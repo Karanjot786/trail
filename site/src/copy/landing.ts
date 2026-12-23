@@ -282,7 +282,7 @@ export const cta = {
   h2: 'Walk one real journey in the demo.',
   p: 'Read-only, with generated data. No sign-up.',
   button: 'Try the live demo', // href is DEMO_URL
-  term: 'docker run -d -p 8080:8080 -v trail-data:/data trail',
+  term: 'docker run -d -p 8080:8080 -v trail-data:/data ghcr.io/karanjot786/trail',
 }
 
 // Literal URLs: these equal GITHUB_URL / NPM_URL in src/config.ts, which can't be imported here (it reads process.env).
