@@ -61,6 +61,11 @@ describe('astro integration', () => {
     expect(c.warn.join()).toContain('allowedDomains');
   });
 
+  it('hash puts data-hash on the injected script, for hash routers (#342)', () => {
+    expect(setup('server', { site: 'demo', hash: true }).scripts[0][1]).toContain("s.dataset.hash=''");
+    expect(setup('server', { site: 'demo' }).scripts[0][1]).not.toContain('dataset.hash');
+  });
+
   it('reads the site from TRAIL_SITE when not given', () => {
     vi.stubEnv('TRAIL_SITE', 'envsite');
     expect(setup('server').scripts[0][1]).toContain('"envsite"');

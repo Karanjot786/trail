@@ -17,6 +17,7 @@ Subscribe with the [RSS feed](/changelog.xml).
 - Public site: the landing page said the MCP endpoint has 7 tools. It has 25; the seven named are a selection.
 - Docs: the tokens page now says that token management, share links and the raw export are dashboard only. A `write` token gets `403` there.
 - Docs and README: hand-typed tracker sizes were out of date. The cost page now shows only the sizes measured at build time, and a test keeps the README's table equal to the built files.
+- `trail-analytics` (next release): a `hash` option for `inject`, the React and Next.js components and the Astro integration, so apps with a hash router count every route.
 
 ## v0.2.0: bug-fix pass {#v0-2-0}
 
