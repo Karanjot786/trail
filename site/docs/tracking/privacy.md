@@ -45,7 +45,7 @@ Trail never stores an IP address, in any mode. The client IP is used in memory f
 - the private-mode visitor key above;
 - recognising AI agents: checking the IP against the operators' published lists, and the relay below.
 
-When your [server hook](/add/ai-crawlers) sees a verified signed page request from an AI agent, Trail remembers `SHA-256(site | IP | user agent)` and the agent's id, in memory only, for 30 minutes, so the beacons that follow from the same browser are marked as that agent. It holds at most 1,000 entries per site and 10,000 in all, drops the oldest first, and starts empty after a restart. The IP itself is not kept. A page request signed with a key Trail does not know yet waits up to 2 minutes for the operator's new keys, in the same way: the hash, the signature headers and the page's path, no IP.
+When your [server hook](/add/ai-crawlers) sees a verified signed page request from an AI agent, Trail remembers `SHA-256(site | IP | user agent)` and the agent's id, in memory only, for 30 minutes, so the beacons that follow from the same browser are marked as that agent. It holds at most 10,000 entries. When it is full, the site with the most entries gives up its oldest. It starts empty after a restart. The IP itself is not kept. A page request signed with a key Trail does not know yet waits up to 2 minutes for the operator's new keys, in the same way: the hash, the signature headers and the page's path, no IP.
 
 ## Consent
 

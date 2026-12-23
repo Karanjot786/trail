@@ -200,6 +200,29 @@ func TestRelayIsFairBetweenSites(t *testing.T) {
 	}
 }
 
+// One site may use the whole cache while nobody else needs it, and gives entries back when others do.
+func TestRelayOneSiteMayFillTheCache(t *testing.T) {
+	now := testNow
+	d := classifyDir(t, &now)
+	put := func(site string, i int) {
+		d.relay.put(site, relayKey(site, fmt.Sprint(i), chromeUA), "chatgpt-agent")
+	}
+	has := func(site string, i int) bool {
+		_, ok := d.relay.get(site, relayKey(site, fmt.Sprint(i), chromeUA))
+		return ok
+	}
+	for i := range relayMax {
+		put("only", i)
+	}
+	if !has("only", 0) || d.relay.len() != relayMax {
+		t.Fatalf("the first of %d agents is forgotten, %d entries", relayMax, d.relay.len())
+	}
+	put("other", 0)
+	if !has("other", 0) || has("only", 0) || !has("only", 1) || d.relay.len() != relayMax {
+		t.Errorf("the oldest entry of the largest site did not make room; %d entries", d.relay.len())
+	}
+}
+
 // A captured signature is of little use to anyone else: it works for the first site and address that used it, and
 // for an hour, whatever expiry the signer gave it.
 func TestSignatureReuse(t *testing.T) {

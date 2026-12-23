@@ -10,16 +10,15 @@ import (
 )
 
 const (
-	relayTTL     = 30 * time.Minute
-	relayMax     = 10_000
-	relaySiteMax = 1000 // entries of one site
+	relayTTL = 30 * time.Minute
+	relayMax = 10_000
 )
 
 // relayCache remembers, for 30 minutes, that a verified signed request for
 // site+IP+UA came through the server hook. It keeps only sha256(site|ip|ua)
-// and the agent id, never the IP. A site's own oldest entry makes room for its
-// newest, and when the whole cache is full the site with the most entries
-// gives one up, so no site can push out another's.
+// and the agent id, never the IP. When the cache is full, the site with the
+// most entries gives up its oldest, so no site can push out those of one that
+// has fewer.
 type relayCache struct {
 	now   func() time.Time
 	max   int
@@ -53,8 +52,6 @@ func (c *relayCache) put(site string, k [32]byte, id string) {
 	if s := c.sites[site]; s != nil {
 		if el, ok := s.items[k]; ok {
 			c.remove(site, el)
-		} else if s.order.Len() >= relaySiteMax {
-			c.remove(site, s.order.Front())
 		}
 	}
 	for c.n >= c.max {
