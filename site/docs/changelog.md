@@ -18,6 +18,8 @@ Subscribe with the [RSS feed](/changelog.xml).
 - **A restart no longer loses events that Trail had accepted.** After a write outage, a clean stop stored only 10,000 of the waiting events and dropped the rest without a word. And one slow connection could hold up the stop for 10 seconds, long enough for Fly.io or Docker to kill Trail before it wrote the last second of events. Trail now keeps writing while it stops, gives open requests 3 seconds instead of 10, and logs how many events are lost if the database cannot be written. On Fly.io, add `kill_timeout = 30` to your `fly.toml`.
 - The health check now sees a full disk. `/healthz` and `trail health` answer `503` when no event could be written for a minute or more, and the log repeats the problem every 5 minutes. A short lock does not turn them red. See [Health check](/operations/configuration#health).
 - **The install script checks that Trail really runs.** It used to say "Trail is running" after a port conflict or a mistyped time zone, and "Restarted" after an update that did not start. It now waits for the service, and otherwise shows the log and ends with an error. Running it again also updates a binary that you put in another directory with `TRAIL_INSTALL_DIR`; before, the old version kept running.
+- The upgrade steps for a source build now install the new binary; before, they restarted the old one. The version pins in the guides name releases that exist.
+- The Docker image builds all three tracker files from source. It took `t.p.js` and `t.x.js` from the repository.
 
 ## v0.2.0: bug-fix pass {#v0-2-0}
 

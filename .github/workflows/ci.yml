@@ -54,6 +54,18 @@ jobs:
       # No -race: it measures time. No -run filter: every test left out of the -race build runs here.
       - run: go test ./internal/query -count=1 -v
 
+  install:
+    # The first things a new user runs: install.sh (on this runner's own systemd), Compose, the Fly.io example.
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v6
+        with: { go-version-file: go.mod }
+      - run: shellcheck install.sh scripts/*.sh
+      - run: DOMAIN=stats.example.com docker compose -f deploy/compose.yaml config --quiet
+      - run: python3 -c 'import tomllib; tomllib.load(open("fly.toml.example", "rb"))'
+      - run: scripts/test-install.sh
+
   tracker:
     runs-on: ubuntu-latest
     defaults: { run: { working-directory: tracker } }
@@ -63,6 +75,7 @@ jobs:
         with: { node-version: 22, cache: npm, cache-dependency-path: tracker/package-lock.json }
       - run: npm ci
       - run: npm run size # builds; fails if any tracker file > 2048 bytes gzipped
+      - run: git diff --exit-code -- ../internal/ingest # the committed files, which go into the Go binary, match the source
       - run: npx playwright install --with-deps chromium
       - run: npx playwright test
 

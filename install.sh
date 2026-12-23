@@ -220,6 +220,7 @@ start_service() {
 	since=$(date '+%Y-%m-%d %H:%M:%S')
 	as_root systemctl daemon-reload
 	as_root systemctl enable trail
+	as_root systemctl reset-failed trail 2>/dev/null || true # or a crash loop just before blocks this start
 	up=0
 	if as_root systemctl restart trail; then
 		wait_running || up=$?

@@ -59,7 +59,7 @@ start() {
 	echo $! >"$ROOT/super"
 }
 case $1 in
-daemon-reload) ;;
+daemon-reload | reset-failed) ;;
 enable) : >"$ROOT/enabled"; case " $* " in *" --now "*) start ;; esac ;;
 restart) stop; start ;;
 stop) stop ;;
@@ -142,7 +142,7 @@ func (h *installHost) install(env ...string) (string, error) {
 	for _, p := range []string{"/etc/systemd", "/etc/trail.env", "/var/lib/trail", "/run/systemd", "/usr/local/bin"} {
 		src = strings.ReplaceAll(src, p, h.root+p)
 	}
-	src = strings.Replace(src, "START_WAIT=120", "START_WAIT=6", 1)
+	src = strings.Replace(src, "START_WAIT=120", "START_WAIT=10", 1)
 	h.write("install.sh", src, 0o755)
 	return h.sh(h.root+"/install.sh", append([]string{"TRAIL_DOWNLOAD_URL=file://" + h.root + "/release"}, env...)...)
 }
