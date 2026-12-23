@@ -252,11 +252,14 @@ WHERE k!=''` + search + order
 	return rows, nil
 }
 
-// exitRows lists the last pageview paths of sessions with exits, views and exit rate.
+// exitRows lists the last pageview paths of sessions with exits, views and exit rate. It reads
+// sev, whole sessions, as the entry pages and the Sessions list do: under a page filter ev holds
+// only the filtered page's rows, so every session that viewed the page would end on it. The rows
+// are then the pages where those sessions left, each with its views in those sessions.
 func exitRows(db DB, cte string, args []any, search string, tail []any) ([]Row, error) {
 	sqlText := cte + `SELECT k, v.visitors, v.views, x.exits FROM
-  (SELECT exitp AS k, count(*) AS exits FROM (SELECT session_id, max(ts), path AS exitp FROM ev WHERE type='pageview' GROUP BY session_id) GROUP BY exitp) x
-  JOIN (SELECT path, count(DISTINCT person) AS visitors, count(*) AS views FROM ev WHERE type='pageview' GROUP BY path) v ON v.path=x.k
+  (SELECT exitp AS k, count(*) AS exits FROM (SELECT session_id, max(ts), path AS exitp FROM sev WHERE type='pageview' GROUP BY session_id) GROUP BY exitp) x
+  JOIN (SELECT path, count(DISTINCT person) AS visitors, count(*) AS views FROM sev WHERE type='pageview' GROUP BY path) v ON v.path=x.k
 WHERE k!=''` + search + ` ORDER BY 4 DESC, 2 DESC, 1 LIMIT ?`
 	rows := []Row{}
 	err := forRows(db, sqlText, append(args, tail...), func(r *sql.Rows) error {
