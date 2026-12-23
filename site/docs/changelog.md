@@ -9,6 +9,8 @@ Subscribe with the [RSS feed](/changelog.xml).
 
 ## Unreleased {#unreleased}
 
+- The funnel drop-off list shows the right visit for a person with two visits open at once, such as a signed-in user on a laptop and a phone. It took a page from the middle of the older visit for the start of a new one, so the row showed a wrong last visit time and "Direct" in place of the source the visit came from. The row now describes the visit the person was last active in, as the Sessions list shows it.
+
 - On a site that sends its own event named `Outbound link`, that event and the built-in row for outbound clicks no longer show each other's properties in the Events list. The name is still the built-in row's: opening or filtering by either row shows the outbound clicks, so pick another name for your own event.
 
 - An event sent without a name (`trail.track('')`, `trail.track(undefined)` or an empty `data-trail` attribute) no longer adds a row with no name to the Events list. The row could not be opened or filtered and was missing from the Overview's Events panel, so the two disagreed. Such an event is not an event on any screen now, and "people who sent an event" no longer counts someone who only sent nameless ones. The rows stay in the database and in the raw export.

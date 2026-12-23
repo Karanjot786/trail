@@ -154,6 +154,7 @@ func FunnelReport(db DB, p Params, id int64) (FunnelReportResult, error) {
 
 // FunnelDropoff lists the people who reached step (1-based) and never the next one, newest last
 // visit first, paged by p.Limit and p.Offset, with the total count. A step outside 1…len wraps ErrBadRequest.
+// LastVisit, Source and ExitPage are those of the visit the person was last active in.
 func FunnelDropoff(db DB, p Params, id int64, step int) ([]DropoffPerson, int, error) {
 	out := []DropoffPerson{}
 	if err := needSite(p); err != nil {
@@ -187,9 +188,18 @@ func FunnelDropoff(db DB, p Params, id int64, step int) ([]DropoffPerson, int, e
 	if err != nil {
 		return out, 0, err
 	}
+	// A person's row describes one visit: the one they were last active in. Its start and source
+	// come from that session's own first pageview in the range and its exit from its last one. Two
+	// visits can be open at once (a laptop and a phone), so the rows of one person do not come
+	// session by session: each session is kept apart, and the last row decides which one it is.
+	type visit struct {
+		start        int64
+		source, exit string
+	}
 	type last struct {
 		DropoffPerson
-		session string
+		visits map[string]*visit
+		active *visit // the session of the newest pageview so far
 	}
 	byPerson := map[string]*last{}
 	err = forRows(db, cte+`SELECT person, ident, session_id, ts, type, path, `+sourceNameExpr+` FROM ev
@@ -203,13 +213,15 @@ WHERE person IN (SELECT value FROM json_each(?)) AND type='pageview' ORDER BY pe
 			}
 			l := byPerson[person]
 			if l == nil {
-				l = &last{DropoffPerson: DropoffPerson{Person: person, Label: personLabel(person, ident)}}
+				l = &last{DropoffPerson: DropoffPerson{Person: person, Label: personLabel(person, ident)}, visits: map[string]*visit{}}
 				byPerson[person] = l
 			}
-			if l.session != sid { // a newer visit starts
-				l.session, l.LastVisit, l.Source = sid, ts, src
+			v := l.visits[sid]
+			if v == nil { // the session's first pageview: when the visit began and where it came from
+				v = &visit{start: ts, source: src}
+				l.visits[sid] = v
 			}
-			l.ExitPage = path
+			v.exit, l.active = path, v
 			return nil
 		})
 	if err != nil {
@@ -217,6 +229,7 @@ WHERE person IN (SELECT value FROM json_each(?)) AND type='pageview' ORDER BY pe
 	}
 	for _, person := range persons {
 		if l := byPerson[person]; l != nil {
+			l.LastVisit, l.Source, l.ExitPage = l.active.start, l.active.source, l.active.exit
 			out = append(out, l.DropoffPerson)
 		} else { // reached the step only through events; no pageview to show
 			out = append(out, DropoffPerson{Person: person, Label: personLabel(person, false)})

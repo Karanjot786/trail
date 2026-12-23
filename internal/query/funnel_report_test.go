@@ -162,3 +162,58 @@ func TestFunnelEmpty(t *testing.T) {
 		t.Fatalf("got %+v %v", r, err)
 	}
 }
+
+// The drop-off row of a person with two visits open at once describes one of them, the one they
+// were last active in (#466). The list took every change of session between two pageviews for a
+// newer visit, so ann, who opened the laptop from Google at 10:00, looked at the phone at 10:05
+// and went on reading on the laptop at 10:10, was shown with a visit that began at 10:10 and came
+// directly: a page from the middle of the laptop visit.
+func TestDropoffPersonWithTwoVisitsAtOnce(t *testing.T) {
+	db := fixture(t,
+		landing("laptop", "L", "/pricing", "www.google.com", t0), identify("laptop", "L", "ann", t0+1),
+		pv("phone", "P", "/pricing", t0+5*minute), identify("phone", "P", "ann", t0+5*minute+1),
+		pv("laptop", "L", "/docs", t0+10*minute),
+		landing("bob", "B", "/pricing", "x.com", t0+20*minute), // one visit: unchanged
+	)
+	f, err := CreateFunnel(db, "s", Funnel{Name: "Buy", WindowMs: day, Steps: []FunnelStep{{Kind: "page", Match: "/pricing"}, {Kind: "event", Match: "Signup"}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	p := b3Win(t0-hour, t0+hour, 0, 0)
+	rows, total, err := FunnelDropoff(db, p, f.ID, 1)
+	if err != nil || total != 2 {
+		t.Fatalf("%+v %d %v", rows, total, err)
+	}
+	// The Sessions list is the reference: ann's visit with the latest activity.
+	ss, _, err := Sessions(db, p, "ann")
+	if err != nil || len(ss) != 2 {
+		t.Fatalf("sessions %+v %v", ss, err)
+	}
+	var lastActive SessionRow
+	for _, s := range ss {
+		if s.Start+s.DurationMs >= lastActive.Start+lastActive.DurationMs {
+			lastActive = s
+		}
+	}
+	var ann, bob DropoffPerson
+	for _, r := range rows {
+		if r.Person == "ann" {
+			ann = r
+		} else {
+			bob = r
+		}
+	}
+	if lastActive.SessionID != "L" || ann.LastVisit != lastActive.Start || ann.Source != lastActive.Source || ann.ExitPage != lastActive.Exit {
+		t.Errorf("ann: visit at %d from %q, left from %q; the Sessions list says %d from %q, left from %q",
+			ann.LastVisit-t0, ann.Source, ann.ExitPage, lastActive.Start-t0, lastActive.Source, lastActive.Exit)
+	}
+	if ann.Source != "Google" || ann.ExitPage != "/docs" || ann.LastVisit != t0 || ann.Label != "ann" {
+		t.Errorf("ann %+v, want the laptop visit: 10:00, Google, left from /docs", ann)
+	}
+	if bob.LastVisit != t0+20*minute || bob.Source != "X" || bob.ExitPage != "/pricing" {
+		t.Errorf("bob %+v", bob)
+	}
+	if rows[0].Person != "bob" { // newest visit first
+		t.Errorf("order %+v", rows)
+	}
+}
