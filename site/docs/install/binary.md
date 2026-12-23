@@ -97,7 +97,7 @@ sudo systemctl enable --now trail
 journalctl -u trail -f
 ```
 
-Trail stops cleanly on `SIGTERM`: it finishes in-flight requests and flushes queued events before closing the database.
+Trail stops cleanly on `SIGTERM`: it gives open requests 3 seconds to finish and writes every event it accepted before it closes the database.
 
 ## Caddy
 

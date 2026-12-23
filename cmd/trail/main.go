@@ -237,6 +237,10 @@ func seedDB(path string, o seedOpts, now time.Time) error {
 	return errors.Join(err, st.Close())
 }
 
+// shutdownWait is how long open requests get to finish after a stop signal. The
+// last events are written after it, and the shortest common kill timeout is 5 s (Fly.io).
+const shutdownWait = 3 * time.Second
+
 func runServe() error {
 	envSites, err := parseSites(os.Getenv("TRAIL_SITES"))
 	if err != nil {
@@ -297,7 +301,9 @@ func runServe() error {
 
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
-	st.Start(ctx)
+	// Not on ctx: the writer runs until st.Close, so events are still stored every
+	// second while the server shuts down, whenever the process gets killed.
+	st.Start(context.Background())
 	// AI agent lists and key directories: fetched in the background and
 	// refreshed daily; ingest never waits on them.
 	dir := agents.NewDirectory(agents.DirOptions{Disabled: listsOff})
@@ -335,16 +341,24 @@ func runServe() error {
 		WriteTimeout:      30 * time.Second,
 		IdleTimeout:       60 * time.Second,
 	}
+	ln, err := net.Listen("tcp", srv.Addr)
+	if err != nil {
+		return errors.Join(err, st.Close())
+	}
 	errc := make(chan error, 1)
-	go func() { errc <- srv.ListenAndServe() }()
+	go func() { errc <- srv.Serve(ln) }()
 	log.Printf("trail listening on %s (sites: %d, api tokens: %d)", srv.Addr, len(reg.List()), len(tokens))
 
 	select {
 	case err = <-errc:
 	case <-ctx.Done():
-		shutCtx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+		shutCtx, cancel := context.WithTimeout(context.Background(), shutdownWait)
 		defer cancel()
 		err = srv.Shutdown(shutCtx)
+		if errors.Is(err, context.DeadlineExceeded) {
+			log.Printf("shutdown: closing connections that are still open after %s", shutdownWait)
+			err = srv.Close()
+		}
 	}
 	if errors.Is(err, http.ErrServerClosed) {
 		err = nil
