@@ -58,6 +58,38 @@ func TestCrawlsEndpointLimits(t *testing.T) {
 	}
 }
 
+// A batch with an id counts once per site; newest tells an importer where to go on.
+func TestPostCrawlsBatchAndNewest(t *testing.T) {
+	h := setup(t)
+	post := func(site, id, query, body string) *httptest.ResponseRecorder {
+		r := httptest.NewRequest(http.MethodPost, "/api/crawls?site="+site+query, strings.NewReader(body))
+		r.Header.Set("Content-Type", "application/x-ndjson")
+		if id != "" {
+			r.Header.Set("X-Trail-Batch", id)
+		}
+		w := httptest.NewRecorder()
+		h.ServeHTTP(w, r)
+		return w
+	}
+	const id, line = "0123456789abcdef", `{"ts":1700000300000,"ua":"GPTBot/1.2","path":"/a","status":200}`
+	for i, c := range []struct{ site, id, query, body, want string }{
+		{"s", "", "&newest=1", "", `{"accepted":0,"kept":0,"newest":0}`},
+		{"s", id, "", line, `{"accepted":1,"kept":1}`},
+		{"s", id, "", line, `{"accepted":1,"kept":0,"repeat":true}`},
+		{"b", id, "", line, `{"accepted":1,"kept":1}`},
+		{"s", "f" + id, "", line, `{"accepted":1,"kept":1}`},
+		{"s", "", "", line, `{"accepted":1,"kept":1}`},
+		{"s", "", "&newest=1", "", `{"accepted":0,"kept":0,"newest":1700000300000}`},
+	} {
+		if w := post(c.site, c.id, c.query, c.body); w.Code != http.StatusAccepted || strings.TrimSpace(w.Body.String()) != c.want {
+			t.Errorf("%d: %d %s, want %s", i, w.Code, w.Body, c.want)
+		}
+	}
+	if w := post("s", "short", "", line); w.Code != http.StatusBadRequest {
+		t.Errorf("bad id: %d", w.Code)
+	}
+}
+
 // relayRecorder records RelaySigned calls and verifies GPTBot from 192.0.2.1.
 type relayRecorder struct {
 	relays []string

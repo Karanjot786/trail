@@ -10,6 +10,7 @@ import (
 	"mime"
 	"net"
 	"net/http"
+	"regexp"
 
 	"trail/internal/agents"
 	"trail/internal/auth"
@@ -32,6 +33,10 @@ const (
 // hook: it goes to the agent relay (never to crawl_hits). Crawler IPs are
 // checked against the operators' published lists. The owner (cookie) or an
 // all-sites write token names the site with ?site=.
+//
+// A sender that may have to repeat a request names it with an X-Trail-Batch header: a batch the site has sent
+// before is answered {…, repeat: true} and not stored again. With ?newest=1 the answer carries newest, the time of
+// the newest stored crawler request (0 = none), so an importer can go on from there.
 func (s *server) postCrawls(w http.ResponseWriter, r *http.Request) {
 	site := r.URL.Query().Get("site")
 	if t, ok := auth.TokenFrom(r.Context()); ok && t.Site != "" {
@@ -73,6 +78,11 @@ func (s *server) postCrawls(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, err.Error(), status)
 		return
 	}
+	batch := r.Header.Get("X-Trail-Batch")
+	if batch != "" && !reBatch.MatchString(batch) {
+		http.Error(w, "X-Trail-Batch must be 16 to 64 letters or digits", http.StatusBadRequest)
+		return
+	}
 	hostOK := func(h string) bool { return s.sites.Allowed(site, hostOnly(h)) }
 	crawls := recs[:0:0]
 	relays := 0
@@ -88,17 +98,27 @@ func (s *server) postCrawls(w http.ResponseWriter, r *http.Request) {
 		}
 		crawls = append(crawls, rec)
 	}
-	kept, err := crawlers.Ingest(s.db, site, crawls, s.agents.VerifyCrawler)
-	if err != nil {
+	res := struct {
+		Accepted int    `json:"accepted"`
+		Kept     int    `json:"kept"`
+		Repeat   bool   `json:"repeat,omitempty"`
+		Newest   *int64 `json:"newest,omitempty"`
+	}{Accepted: len(recs)}
+	if res.Kept, res.Repeat, err = crawlers.IngestBatch(s.db, site, batch, crawls, s.agents.VerifyCrawler); err != nil {
 		s.fail(w, r, err)
 		return
 	}
+	if r.URL.Query().Get("newest") == "1" {
+		ts, err := crawlers.LastTS(s.db, site)
+		if err != nil {
+			s.fail(w, r, err)
+			return
+		}
+		res.Newest = &ts
+	}
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(http.StatusAccepted)
-	writeJSON(w, struct {
-		Accepted int `json:"accepted"`
-		Kept     int `json:"kept"`
-	}{len(recs), kept})
+	writeJSON(w, res)
 }
 
 // hostOnly drops a port from host ("example.com:443" → "example.com").
@@ -108,6 +128,8 @@ func hostOnly(h string) string {
 	}
 	return h
 }
+
+var reBatch = regexp.MustCompile(`^[A-Za-z0-9]{16,64}$`)
 
 var errTooManyLines = fmt.Errorf("at most %d lines per request", maxCrawlLines)
 

@@ -3,6 +3,8 @@ package main
 import (
 	"bytes"
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"flag"
@@ -27,6 +29,12 @@ const (
 	remoteBatchLines = 5000
 )
 
+// A failed post is tried again after shipRetryWait, then twice that and so on, for shipGiveUp. Tests shorten both.
+var (
+	shipRetryWait = time.Second
+	shipGiveUp    = 5 * time.Minute
+)
+
 // crawlFlushEvery is how long a crawler line from a pipe may wait before it is stored or shipped. Tests shorten it.
 var crawlFlushEvery = 5 * time.Second
 
@@ -40,7 +48,7 @@ func runCrawlers(args []string, stdin io.Reader, out io.Writer) error {
 	fs := flag.NewFlagSet("crawlers import", flag.ContinueOnError)
 	site := fs.String("site", "", "site id")
 	format := fs.String("format", "combined", "log format: combined (nginx/Apache) or caddy (JSON)")
-	sinceFlag := fs.String("since", "auto", "skip records at or before this time: auto (newest stored record) or RFC 3339")
+	sinceFlag := fs.String("since", "auto", "skip records at or before this time: auto (the newest stored record, here or on --url) or RFC 3339")
 	remote := fs.String("url", "", "base URL of a remote Trail (ships over HTTPS instead of writing TRAIL_DB)")
 	token := fs.String("token", "", "crawl-scoped API token for --url (or TRAIL_TOKEN)")
 	if err := fs.Parse(args[1:]); err != nil {
@@ -76,11 +84,9 @@ func runCrawlers(args []string, stdin io.Reader, out io.Writer) error {
 	context.AfterFunc(ctx, stop)
 
 	batch := 1000
+	var sh *shipper
 	var emit func([]crawlers.Record) error
 	if *remote != "" {
-		if *sinceFlag == "auto" {
-			return errors.New("--since auto reads the local database; with --url pass --since RFC3339")
-		}
 		tok := *token
 		if tok == "" {
 			tok = os.Getenv("TRAIL_TOKEN")
@@ -88,11 +94,21 @@ func runCrawlers(args []string, stdin io.Reader, out io.Writer) error {
 		if tok == "" {
 			return errors.New("--url needs --token (or TRAIL_TOKEN)")
 		}
-		sh, err := newShipper(*remote, *site, tok, out)
-		if err != nil {
+		var err error
+		if sh, err = newShipper(*remote, *site, tok, out); err != nil {
 			return err
 		}
-		emit, batch = sh.ship, remoteBatchLines
+		if *sinceFlag == "auto" {
+			ts, err := sh.newest(ctx)
+			if err != nil {
+				return err
+			}
+			if ts == nil {
+				return errors.New("the remote Trail is older and cannot say what it has stored: upgrade it, or pass --since RFC3339")
+			}
+			since = *ts
+		}
+		emit, batch = func(recs []crawlers.Record) error { return sh.ship(ctx, recs) }, remoteBatchLines
 	} else {
 		st, err := store.Open(env("TRAIL_DB", "trail.db"))
 		if err != nil {
@@ -122,6 +138,9 @@ func runCrawlers(args []string, stdin io.Reader, out io.Writer) error {
 		return err
 	}
 	fmt.Fprintf(out, "read %d lines, kept %d AI crawler requests for %s\n", st.Lines, st.Kept, *site)
+	if sh != nil && sh.repeats > 0 {
+		fmt.Fprintf(out, "%d of them were already stored and are not counted again\n", sh.repeats)
+	}
 	switch st.Bad {
 	case 0:
 	case 1:
@@ -141,6 +160,9 @@ type shipper struct {
 	client          *http.Client
 	out             io.Writer
 	noIP            bool
+	dedupes         bool  // the remote is known to spot a batch it has stored before
+	last            int64 // the newest record the remote has confirmed, unix ms
+	repeats         int   // records in batches the remote had already stored
 }
 
 // oldRemote is the 400 body an older Trail sends for an unknown field.
@@ -161,9 +183,13 @@ func newShipper(base, site, token string, out io.Writer) (*shipper, error) {
 }
 
 // ship posts recs, split so that no request is over remoteBatchBytes.
-func (s *shipper) ship(recs []crawlers.Record) error {
+func (s *shipper) ship(ctx context.Context, recs []crawlers.Record) error {
 	for len(recs) > 0 {
-		n, err := s.shipSome(recs)
+		body, n, err := s.encode(recs)
+		if err != nil {
+			return err
+		}
+		repeat, err := s.postAgain(ctx, body)
 		if errors.Is(err, errOldRemote) && !s.noIP {
 			s.noIP = true
 			fmt.Fprintln(s.out, "trail: the remote Trail is older and ignores crawler IPs; upgrade it to verify crawlers")
@@ -172,55 +198,127 @@ func (s *shipper) ship(recs []crawlers.Record) error {
 		if err != nil {
 			return err
 		}
+		for _, r := range recs[:n] {
+			s.last = max(s.last, r.TS)
+		}
+		if repeat {
+			s.repeats += n
+		}
 		recs = recs[n:]
 	}
 	return nil
 }
 
-// shipSome posts as many of recs as fit in one request and returns how many.
-func (s *shipper) shipSome(recs []crawlers.Record) (int, error) {
-	var buf bytes.Buffer
-	n := 0
+// encode writes as many of recs as fit in one request, and says how many.
+func (s *shipper) encode(recs []crawlers.Record) (body []byte, n int, err error) {
 	for _, r := range recs {
 		if s.noIP {
 			r.IP = ""
 		}
 		b, err := json.Marshal(r)
 		if err != nil {
-			return 0, err
+			return nil, 0, err
 		}
-		if n > 0 && buf.Len()+len(b)+1 > remoteBatchBytes {
+		if n > 0 && len(body)+len(b)+1 > remoteBatchBytes {
 			break
 		}
-		buf.Write(b)
-		buf.WriteByte('\n')
+		body = append(append(body, b...), '\n')
 		n++
 	}
-	return n, s.post(buf.Bytes())
+	return body, n, nil
+}
+
+// postAgain posts body, again and again while the remote is down or busy. After a failure that may have come once
+// the batch was stored, it first makes sure that the remote spots repeats.
+func (s *shipper) postAgain(ctx context.Context, body []byte) (repeat bool, err error) {
+	giveUp := time.Now().Add(shipGiveUp)
+	unsure := false
+	for wait := shipRetryWait; ; wait = min(2*wait, 30*time.Second) {
+		var ans crawlAnswer
+		var err error
+		if unsure && !s.dedupes {
+			var newest *int64
+			newest, err = s.newest(ctx)
+			if err == nil && newest == nil {
+				upTo := "nothing is stored for sure"
+				if s.last > 0 {
+					upTo = "stored for sure up to " + time.UnixMilli(s.last).UTC().Format(time.RFC3339) + ", go on from there with --since"
+				}
+				return false, fmt.Errorf("ship crawls: a request failed, and the remote Trail is too old to say whether it was stored: %s", upTo)
+			}
+		}
+		if err == nil {
+			ans, err = s.post(ctx, s.endpoint, body)
+		}
+		var tmp temporaryError
+		if err == nil || !errors.As(err, &tmp) {
+			return ans.Repeat, err
+		}
+		unsure = unsure || tmp.unsure
+		if ctx.Err() != nil || time.Now().Add(wait).After(giveUp) {
+			return false, fmt.Errorf("%w; run the same command again to go on, what is stored is not counted twice", err)
+		}
+		fmt.Fprintf(s.out, "trail: %v; trying again in %v\n", err, wait)
+		select {
+		case <-time.After(wait):
+		case <-ctx.Done(): // one last try
+		}
+	}
+}
+
+// newest asks the remote for the time of its newest crawler request (0 = none). It is nil when the remote is too
+// old to say; a remote that answers also spots repeated batches.
+func (s *shipper) newest(ctx context.Context) (*int64, error) {
+	ans, err := s.post(ctx, s.endpoint+"&newest=1", nil)
+	s.dedupes = ans.Newest != nil
+	return ans.Newest, err
 }
 
 var errOldRemote = errors.New("remote rejects crawler IPs")
 
-func (s *shipper) post(body []byte) error {
-	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+// temporaryError is a failed post worth trying again. unsure: the remote may have stored the batch all the same.
+type temporaryError struct {
+	msg    string
+	unsure bool
+}
+
+func (e temporaryError) Error() string { return "ship crawls: " + e.msg }
+
+// crawlAnswer is what the shipper reads of the endpoint's 202; an older remote sends neither field.
+type crawlAnswer struct {
+	Repeat bool   `json:"repeat"`
+	Newest *int64 `json:"newest"`
+}
+
+// post sends one batch and returns the answer. It also runs after ctx has ended, to store what was read.
+func (s *shipper) post(ctx context.Context, endpoint string, body []byte) (ans crawlAnswer, err error) {
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 30*time.Second)
 	defer cancel()
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, s.endpoint, bytes.NewReader(body))
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, endpoint, bytes.NewReader(body))
 	if err != nil {
-		return err
+		return ans, err
 	}
 	req.Header.Set("Content-Type", "application/x-ndjson")
 	req.Header.Set("Authorization", "Bearer "+s.token)
+	if len(body) > 0 {
+		sum := sha256.Sum256(body)
+		req.Header.Set("X-Trail-Batch", hex.EncodeToString(sum[:16]))
+	}
 	resp, err := s.client.Do(req)
 	if err != nil {
-		return fmt.Errorf("ship crawls: %w", err)
+		return ans, temporaryError{msg: err.Error(), unsure: true}
 	}
 	defer resp.Body.Close()
-	msg, _ := io.ReadAll(io.LimitReader(resp.Body, 512))
-	if resp.StatusCode == http.StatusBadRequest && strings.Contains(string(msg), oldRemote) {
-		return fmt.Errorf("ship crawls: %w: %s", errOldRemote, strings.TrimSpace(string(msg)))
+	b, _ := io.ReadAll(io.LimitReader(resp.Body, 512))
+	msg := strings.TrimSpace(string(b))
+	switch code := resp.StatusCode; {
+	case code == http.StatusAccepted:
+		_ = json.Unmarshal(b, &ans)
+		return ans, nil
+	case code == http.StatusBadRequest && strings.Contains(msg, oldRemote):
+		return ans, fmt.Errorf("ship crawls: %w: %s", errOldRemote, msg)
+	case code == http.StatusTooManyRequests || code >= 500:
+		return ans, temporaryError{msg: resp.Status + ": " + msg, unsure: code != http.StatusTooManyRequests && code != http.StatusServiceUnavailable}
 	}
-	if resp.StatusCode != http.StatusAccepted {
-		return fmt.Errorf("ship crawls: %s: %s", resp.Status, strings.TrimSpace(string(msg)))
-	}
-	return nil
+	return ans, fmt.Errorf("ship crawls: %s: %s", resp.Status, msg)
 }

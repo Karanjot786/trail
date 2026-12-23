@@ -232,6 +232,7 @@ func TestPurgeCascades(t *testing.T) {
 			`INSERT INTO api_tokens(id,name,prefix,hash,scope,site_id,created) VALUES(?||'-t',?||'-t','p',randomblob(32),'read',?,1)`,
 			`INSERT INTO views(name,site_id,state,created) VALUES('v',?,'',1)`,
 			`INSERT INTO crawl_hits(site_id,hour,bot,path,status,n,last_ts) VALUES(?,1,'GPTBot','/',2,1,1)`,
+			`INSERT INTO crawl_batches(site_id,id,ts) VALUES(?,'0123456789abcdef',1)`,
 		} {
 			args := []any{id}
 			for range strings.Count(q, "?") - 1 {

@@ -32,6 +32,16 @@ var ingestMu sync.Mutex
 // verify leaves every record unverified. The path loses its query and
 // fragment and is capped at 512 bytes. It returns how many records were kept.
 func Ingest(db *sql.DB, site string, recs []Record, verify func(bot, ip string) bool) (int, error) {
+	kept, _, err := IngestBatch(db, site, "", recs, verify)
+	return kept, err
+}
+
+// batchDays is how long a batch id is remembered: long enough to run a failed import again.
+const batchDays = 7
+
+// IngestBatch is Ingest for a batch with an id ("" = none). A batch whose id the site has already sent stores
+// nothing and reports repeat, so a sender that did not hear the answer can send it again.
+func IngestBatch(db *sql.DB, site, id string, recs []Record, verify func(bot, ip string) bool) (n int, repeat bool, err error) {
 	agg := map[hitKey]*hit{}
 	kept := 0
 	for _, r := range recs {
@@ -52,30 +62,43 @@ func Ingest(db *sql.DB, site string, recs []Record, verify func(bot, ip string) 
 		kept++
 	}
 	if len(agg) == 0 {
-		return 0, nil
+		return 0, false, nil
 	}
 	ingestMu.Lock()
 	defer ingestMu.Unlock()
 	tx, err := db.Begin()
 	if err != nil {
-		return 0, fmt.Errorf("ingest crawls: %w", err)
+		return 0, false, fmt.Errorf("ingest crawls: %w", err)
 	}
 	defer func() { _ = tx.Rollback() }()
+	if id != "" {
+		now := time.Now()
+		if _, err := tx.Exec(`DELETE FROM crawl_batches WHERE ts<?`, now.AddDate(0, 0, -batchDays).UnixMilli()); err != nil {
+			return 0, false, fmt.Errorf("ingest crawls: %w", err)
+		}
+		res, err := tx.Exec(`INSERT OR IGNORE INTO crawl_batches(site_id, id, ts) VALUES(?,?,?)`, site, id, now.UnixMilli())
+		if err != nil {
+			return 0, false, fmt.Errorf("ingest crawls: %w", err)
+		}
+		if n, err := res.RowsAffected(); err != nil || n == 0 {
+			return 0, err == nil, err
+		}
+	}
 	stmt, err := tx.Prepare(`INSERT INTO crawl_hits(site_id, hour, bot, path, status, verified, n, last_ts) VALUES(?,?,?,?,?,?,?,?)
 		ON CONFLICT(site_id, hour, bot, path, status, verified) DO UPDATE SET n=n+excluded.n, last_ts=max(last_ts, excluded.last_ts)`)
 	if err != nil {
-		return 0, fmt.Errorf("ingest crawls: %w", err)
+		return 0, false, fmt.Errorf("ingest crawls: %w", err)
 	}
 	defer stmt.Close()
 	for k, h := range agg {
 		if _, err := stmt.Exec(site, k.hour, k.bot, k.path, k.status, k.verified, h.n, h.last); err != nil {
-			return 0, fmt.Errorf("ingest crawls: %w", err)
+			return 0, false, fmt.Errorf("ingest crawls: %w", err)
 		}
 	}
 	if err := tx.Commit(); err != nil {
-		return 0, fmt.Errorf("ingest crawls: %w", err)
+		return 0, false, fmt.Errorf("ingest crawls: %w", err)
 	}
-	return kept, nil
+	return kept, false, nil
 }
 
 // LastTS is the newest stored crawl request for site (unix ms), 0 when none.

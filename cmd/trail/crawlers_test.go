@@ -10,6 +10,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -74,8 +75,184 @@ func TestCrawlersImportRemote(t *testing.T) {
 	if err := runCrawlers(args, strings.NewReader(accessLog), &out); err == nil || strings.Contains(err.Error(), tok.Token) {
 		t.Fatalf("bad token: %v", err)
 	}
-	if err := runCrawlers([]string{"import", "--site", "s", "--url", srv.URL, "--token", "x", "-"}, strings.NewReader(""), &out); err == nil {
-		t.Error("remote with --since auto accepted")
+	// --since auto, the default, asks the remote what it has.
+	for i, want := range []string{"kept 0", "kept 1"} {
+		out.Reset()
+		log := accessLog
+		if i == 1 {
+			log += `1.1.1.1 - - [20/Nov/2026:04:03:00 +0000] "GET /new HTTP/1.1" 200 1 "-" "GPTBot/1.2"` + "\n"
+		}
+		if err := runCrawlers([]string{"import", "--site", "s", "--url", srv.URL, "--token", tok.Token, "-"}, strings.NewReader(log), &out); err != nil {
+			t.Fatal(err)
+		}
+		if !strings.Contains(out.String(), want) {
+			t.Errorf("auto import %d: %s", i+1, out.String())
+		}
+	}
+}
+
+// The commands the dashboard and the docs give people run as they are written.
+func TestDocumentedImportCommandsWork(t *testing.T) {
+	h, st := testRoutesWith(t, nil, nil)
+	tok := newToken(t, owner(t, h), "edge", "crawl", "s")
+	srv := httptest.NewServer(h)
+	defer srv.Close()
+	dir := t.TempDir()
+	n := 0
+	for _, src := range []string{"../../web/src/screens/crawlers/Setup.tsx", "../../site/docs/add/ai-crawlers.md"} {
+		b, err := os.ReadFile(src)
+		if err != nil {
+			t.Fatal(err)
+		}
+		cmds := regexp.MustCompile(`trail crawlers import (--site [^`+"`"+`\n]+)`).FindAllStringSubmatch(string(b), -1)
+		if len(cmds) < 2 {
+			t.Fatalf("%s: %d import commands", src, len(cmds))
+		}
+		for _, c := range cmds {
+			if !strings.Contains(c[1], "--url") || strings.Contains(c[1], "...") {
+				continue
+			}
+			n++
+			ts := time.Now().Add(time.Duration(n-100) * time.Second)
+			log := fmt.Sprintf(`1.1.1.1 - - [%s] "GET /c%d HTTP/1.1" 200 1 "-" "GPTBot"`+"\n", ts.Format("02/Jan/2006:15:04:05 -0700"), n)
+			if strings.Contains(c[1], "caddy") {
+				log = fmt.Sprintf(`{"ts":%d,"request":{"method":"GET","uri":"/c%d","headers":{"User-Agent":["GPTBot"]}},"status":200}`+"\n", ts.Unix(), n)
+			}
+			file := filepath.Join(dir, "access.log")
+			if err := os.WriteFile(file, []byte(log), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			cmd := strings.NewReplacer("${site}", "s", "mysite", "s", "${origin}", srv.URL, "https://trail.example.com", srv.URL,
+				"TOKEN", tok.Token, "<token>", tok.Token, "access.log", file).Replace(c[1])
+			if err := runCrawlers(append([]string{"import"}, strings.Fields(cmd)...), strings.NewReader(log), io.Discard); err != nil {
+				t.Errorf("%s: %q: %v", src, c[1], err)
+			}
+			if got := storedCrawls(t, st); got != n {
+				t.Errorf("%s: %q: %d requests stored, want %d", src, c[1], got, n)
+			}
+		}
+	}
+	if n < 3 {
+		t.Errorf("%d remote commands found, want the dashboard's two and the docs' one", n)
+	}
+}
+
+// bigLog has n GPTBot lines, one a second.
+func bigLog(n int) string {
+	var b strings.Builder
+	start := time.Date(2026, 11, 20, 4, 0, 0, 0, time.UTC)
+	for i := range n {
+		fmt.Fprintf(&b, `1.1.1.1 - - [%s] "GET /p%d HTTP/1.1" 200 1 "-" "GPTBot"`+"\n", start.Add(time.Duration(i)*time.Second).Format("02/Jan/2006:15:04:05 -0700"), i%10)
+	}
+	return b.String()
+}
+
+func fastRetries(t *testing.T) {
+	w, g := shipRetryWait, shipGiveUp
+	shipRetryWait, shipGiveUp = time.Millisecond, 200*time.Millisecond
+	t.Cleanup(func() { shipRetryWait, shipGiveUp = w, g })
+}
+
+// A remote import that is interrupted counts every request once, whether Trail answers again a moment later or the
+// same command is run again. It counts none twice when the batch was stored and only the answer was lost.
+func TestRemoteImportCountsOnce(t *testing.T) {
+	fastRetries(t)
+	const total = 12_000 // three batches
+	log := bigLog(total)
+	for name, c := range map[string]struct {
+		since     []string
+		storeIt   bool // the failing batch is stored before the error
+		failPosts int  // how many posts fail, from the second batch on
+		reruns    int
+	}{
+		"a short failure":                 {[]string{"--since", "2026-11-01T00:00:00Z"}, false, 2, 0},
+		"an answer lost":                  {[]string{"--since", "2026-11-01T00:00:00Z"}, true, 1, 0},
+		"run again, --since given":        {[]string{"--since", "2026-11-01T00:00:00Z"}, false, 1 << 30, 1},
+		"run again, answer lost":          {[]string{"--since", "2026-11-01T00:00:00Z"}, true, 1 << 30, 1},
+		"run again, --since auto":         {nil, false, 1 << 30, 1},
+		"run again after it had finished": {[]string{"--since", "2026-11-01T00:00:00Z"}, false, 0, 1},
+	} {
+		t.Run(name, func(t *testing.T) {
+			h, st := testRoutesWith(t, nil, nil)
+			tok := newToken(t, owner(t, h), "edge", "crawl", "s")
+			posts, failed := 0, 0
+			failing := true
+			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				if r.ContentLength > 0 {
+					posts++
+					if failing && posts > 1 && failed < c.failPosts {
+						failed++
+						if c.storeIt {
+							h.ServeHTTP(httptest.NewRecorder(), r)
+						}
+						http.Error(w, "bad gateway", http.StatusBadGateway)
+						return
+					}
+				}
+				h.ServeHTTP(w, r)
+			}))
+			defer srv.Close()
+			args := append(append([]string{"import", "--site", "s", "--url", srv.URL, "--token", tok.Token}, c.since...), "-")
+			var out bytes.Buffer
+			err := runCrawlers(args, strings.NewReader(log), &out)
+			if gaveUp := c.failPosts > 100; (err != nil) != gaveUp {
+				t.Fatalf("first run: %v; %s", err, out.String())
+			}
+			if err != nil && !strings.Contains(err.Error(), "run the same command again") {
+				t.Errorf("the error does not say how to go on: %v", err)
+			}
+			failing = false
+			for range c.reruns {
+				if err := runCrawlers(args, strings.NewReader(log), &out); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if n := storedCrawls(t, st); n != total {
+				t.Errorf("%d requests stored, want %d; %s", n, total, out.String())
+			}
+			if name == "run again after it had finished" && !strings.Contains(out.String(), "12000 of them were already stored") {
+				t.Errorf("out %s", out.String())
+			}
+		})
+	}
+}
+
+// Trail 0.2.0 cannot say what it has stored, nor spot a batch it was sent twice.
+func TestRemoteImportToAnOlderTrail(t *testing.T) {
+	fastRetries(t)
+	posts := 0
+	answer := func(int) int { return http.StatusAccepted }
+	old := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if b, _ := io.ReadAll(r.Body); len(b) > 0 {
+			posts++
+			w.WriteHeader(answer(posts))
+			return
+		}
+		w.WriteHeader(http.StatusAccepted)
+		_, _ = io.WriteString(w, `{"accepted":0,"kept":0}`)
+	}))
+	defer old.Close()
+	run := func(args ...string) error {
+		posts = 0
+		return runCrawlers(append(append([]string{"import", "--site", "s", "--url", old.URL, "--token", "t"}, args...), "-"), strings.NewReader(accessLog), io.Discard)
+	}
+	if err := run(); err == nil || !strings.Contains(err.Error(), "--since") || posts != 0 {
+		t.Errorf("--since auto: %v after %d posts", err, posts)
+	}
+	day := []string{"--since", "2026-11-01T00:00:00Z"}
+	if err := run(day...); err != nil || posts != 1 {
+		t.Errorf("plain: %v, %d posts", err, posts)
+	}
+	// A 429 was not stored, so it is sent again. After a 502 nobody knows.
+	answer = func(n int) int {
+		return map[bool]int{true: http.StatusTooManyRequests, false: http.StatusAccepted}[n < 3]
+	}
+	if err := run(day...); err != nil || posts != 3 {
+		t.Errorf("429: %v, %d posts", err, posts)
+	}
+	answer = func(int) int { return http.StatusBadGateway }
+	if err := run(day...); err == nil || posts != 1 {
+		t.Errorf("502: %v, %d posts", err, posts)
 	}
 }
 
