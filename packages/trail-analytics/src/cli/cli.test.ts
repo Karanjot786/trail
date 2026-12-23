@@ -159,6 +159,67 @@ describe('init', () => {
     expect(cfg.after).toContain('integrations: [trail({ site: "shop" }), mdx()],');
   });
 
+  describe('astro.config shapes', () => {
+    const HEAD = "import { defineConfig } from 'astro/config';\n";
+    const withConfig = async (config: string, name = 'astro-static') => {
+      const d = fixture(name);
+      writeFileSync(join(d, 'astro.config.mjs'), config);
+      const r = await run(d, ['--yes', '--no-install']);
+      return { ...r, d, after: read(d, 'astro.config.mjs') };
+    };
+
+    it.each([
+      ['a commented-out list above the real one', "defineConfig({\n  // integrations: [mdx()],\n  integrations: [mdx()],\n});\n", "defineConfig({\n  // integrations: [mdx()],\n  integrations: [trail({ site: \"shop\" }), mdx()],\n});\n"],
+      ['only a commented-out list', "defineConfig({\n  // integrations: [mdx()],\n});\n", "defineConfig({\n  integrations: [trail({ site: \"shop\" })],\n  // integrations: [mdx()],\n});\n"],
+      ['a nested integrations key', "defineConfig({\n  vite: { foo: { integrations: [] } },\n});\n", "defineConfig({\n  integrations: [trail({ site: \"shop\" })],\n  vite: { foo: { integrations: [] } },\n});\n"],
+      ['a list that holds only a comment', "defineConfig({ integrations: [/* none yet */] });\n", "defineConfig({ integrations: [trail({ site: \"shop\" }), /* none yet */] });\n"],
+    ])('adds the integration with %s', async (_n, body, want) => {
+      const r = await withConfig(`${HEAD}export default ${body}`);
+      expect(r.code).toBe(0);
+      expect(r.after).toBe(`${HEAD}import trail from 'trail-analytics/astro';\nexport default ${want}`);
+    });
+
+    it('finds the object behind a const and a type annotation', async () => {
+      const r = await withConfig(`${HEAD}const config = { integrations: [] };\nexport default defineConfig(config);\n`);
+      expect(r.after).toContain('const config = { integrations: [trail({ site: "shop" })] };');
+    });
+
+    it.each([
+      ['a variable', 'const list = [];\nexport default defineConfig({ integrations: list });\n'],
+      ['shorthand', '// integrations: []\nconst integrations = [];\nexport default defineConfig({ integrations });\n'],
+      ['a spread', 'const base = {};\nexport default defineConfig({ ...base });\n'],
+      ['no object', 'export default makeConfig();\n'],
+    ])('leaves the file alone and exits 2 with integrations from %s', async (_n, body) => {
+      const r = await withConfig(HEAD + body);
+      expect(r.code).toBe(2);
+      expect(r.after).toBe(HEAD + body);
+      expect(r.text()).toContain('Init could not edit astro.config.mjs safely');
+      expect(r.text()).not.toContain('updated astro.config.mjs');
+    });
+
+    it('a comment that names the package does not count as installed', async () => {
+      const r = await withConfig(`${HEAD}// TODO: 'trail-analytics/astro'\nexport default defineConfig({ integrations: [] });\n`);
+      expect(r.after).toContain('integrations: [trail({ site: "shop" })]');
+    });
+
+    it('does not redeclare a name the config already uses, and updates its own site id', async () => {
+      const r = await withConfig(`${HEAD}const trail = 1;\nexport default defineConfig({ integrations: [] });\n`);
+      expect(r.after).toContain("import trailAnalytics from 'trail-analytics/astro';");
+      expect(r.after).toContain('integrations: [trailAnalytics({ site: "shop" })]');
+      const other = await withConfig(`${HEAD}import t from 'trail-analytics/astro';\nexport default defineConfig({ integrations: [t({ site: 'old' })] });\n`);
+      expect(other.after).toContain('integrations: [t({ site: "shop" })]');
+    });
+
+    it('says what static output with an adapter captures', async () => {
+      const cfg = (extra: string) => `${HEAD}import node from '@astrojs/node';\nexport default defineConfig({ site: 'https://a.example',${extra} integrations: [] });\n`;
+      const mixed = await withConfig(cfg(" adapter: node({ mode: 'standalone' }),"));
+      expect(mixed.text()).toContain('captured only on pages with `prerender = false`');
+      expect(mixed.text()).not.toContain('never run middleware');
+      const commented = await withConfig(cfg(" /* output: 'server', */"));
+      expect(commented.text()).toContain('Static Astro sites never run middleware at request time');
+    });
+  });
+
   it('TestInitUnknownExits2', async () => {
     const d = fixture('plain-vite');
     const r = await run(d, ['--yes']);

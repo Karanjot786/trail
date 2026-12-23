@@ -59,10 +59,6 @@ export function importEdit(src: string, ast: Ast, line: string): Edit {
   return { start: last.end, end: last.end, text: eol + line + semi };
 }
 
-export function insertImport(src: string, ast: Ast, line: string): string {
-  return applyEdits(src, [importEdit(src, ast, line)]);
-}
-
 /** Applies non-overlapping edits expressed in offsets of the original text. */
 export function applyEdits(src: string, edits: Edit[]): string {
   let out = src;

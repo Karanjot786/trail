@@ -3,7 +3,7 @@ import { readdirSync, readFileSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 import type { Project } from './detect';
 import type { Change } from './diff';
-import { insertImport, parse } from './ast';
+import { editAstroConfig, readAstroConfig } from './astroconfig';
 import { wrapHook } from './hook';
 import { editLayout, findRootLayouts, handScriptLines } from './layout';
 import { readNextConfig } from './nextconfig';
@@ -115,7 +115,7 @@ function planNext(fs: PlanFs, p: Project, o: PlanOptions, out: Plan) {
 }
 
 function planAstro(fs: PlanFs, p: Project, o: PlanOptions, out: Plan) {
-  if (p.astroOutput === 'static') out.warnings.push(T.STATIC_WARNING);
+  if (p.astroOutput === 'static') out.warnings.push(p.astroAdapter ? T.MIXED_WARNING : T.STATIC_WARNING);
   for (const d of ['src/pages/t']) if (fs.isDir(d)) out.warnings.push(`${d} exists: requests to /t/t.js and /t/e are served by Trail; other /t/... paths still reach your pages.`);
   const file = firstExisting(fs, ['astro.config.mjs', 'astro.config.ts', 'astro.config.js', 'astro.config.mts']);
   const before = file ? fs.read(file)! : null;
@@ -123,34 +123,11 @@ function planAstro(fs: PlanFs, p: Project, o: PlanOptions, out: Plan) {
     out.manual.push(T.astroSnippet(o.site));
     return;
   }
+  const cfg = readAstroConfig(before, file);
   if (p.astroOutput === 'server' && /@astrojs\/node/.test(before) && !/\bsite\s*:/.test(before) && !/allowedDomains/.test(before)) out.warnings.push(T.ORIGIN_WARNING);
-  if (/['"]trail-analytics\/astro['"]/.test(before)) return;
-  const eol = eolOf(before);
-  const call = `trail({ site: ${JSON.stringify(o.site)} })`;
-  let after: string;
-  const integ = /integrations\s*:\s*\[/.exec(before);
-  const def = /defineConfig\(\s*\{/.exec(before);
-  if (integ) {
-    const at = integ.index + integ[0].length;
-    const empty = /^\s*\]/.test(before.slice(at));
-    after = before.slice(0, at) + call + (empty ? '' : ', ') + before.slice(at).replace(empty ? /^\s*/ : /^/, '');
-  } else if (def) {
-    const at = def.index + def[0].length;
-    const rest = before.slice(at);
-    after = /^\s*\}/.test(rest)
-      ? before.slice(0, at) + ` integrations: [${call}] ` + rest.replace(/^\s*/, '')
-      : before.slice(0, at) + `${eol}  integrations: [${call}],` + rest;
-  } else {
-    out.manual.push(T.astroSnippet(o.site));
-    return;
-  }
-  const ast = parse(before, file);
-  if (!ast) {
-    out.manual.push(T.astroSnippet(o.site));
-    return;
-  }
-  after = insertImport(after, ast, "import trail from 'trail-analytics/astro'");
-  out.changes.push({ path: file, before, after });
+  const after = cfg ? editAstroConfig(before, cfg, o.site) : 'manual';
+  if (after === 'manual') out.manual.push(`Init could not edit ${file} safely, so it left the file alone. ${T.astroSnippet(o.site)}`);
+  else if (after !== null) out.changes.push({ path: file, before, after });
 }
 
 /** Lines of a .gitignore that would ignore `name` (simple glob, no negation). */

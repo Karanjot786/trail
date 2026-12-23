@@ -1,5 +1,7 @@
 import { existsSync, readFileSync, statSync } from 'node:fs';
 import { join } from 'node:path';
+import { stringValue, unwrapTs } from './ast';
+import { configProp, hasSpread, readAstroConfig } from './astroconfig';
 import { dirsToRoot, findWorkspace, type PM, type Workspace } from './workspace';
 
 export interface Project {
@@ -10,6 +12,8 @@ export interface Project {
   srcDir: boolean;
   ext: 'ts' | 'js';
   astroOutput?: 'static' | 'server';
+  /** astro.config names an adapter: pages with `prerender = false` run on request even with static output. */
+  astroAdapter?: boolean;
   pm: PM;
   ws: Workspace;
   /** An existing proxy/middleware file (relative path). */
@@ -89,9 +93,13 @@ export function detect(cwd: string): Project {
   if (deps.astro) {
     const cfg = ['astro.config.mjs', 'astro.config.ts', 'astro.config.js', 'astro.config.mts'].find((f) => existsSync(join(cwd, f)));
     const text = cfg ? readFileSync(join(cwd, cfg), 'utf8') : '';
-    // hybrid (Astro 4) runs middleware for on-demand routes, like the integration's isStatic check.
-    const astroOutput = /output\s*:\s*['"`](?:server|hybrid)['"`]/.test(text) ? 'server' : 'static';
-    return { ...base, framework: 'astro', srcDir: true, astroOutput };
+    const obj = cfg ? readAstroConfig(text, cfg)?.obj : undefined;
+    const output = configProp(obj, 'output');
+    const literal = stringValue(unwrapTs(output?.value));
+    const known = literal !== undefined || (obj && !output && !hasSpread(obj));
+    // hybrid (Astro 4) runs middleware for on-demand routes. An output init cannot read keeps the plain text match.
+    const server = known ? literal === 'server' || literal === 'hybrid' : /output\s*:\s*['"`](?:server|hybrid)['"`]/.test(text);
+    return { ...base, framework: 'astro', srcDir: true, astroOutput: server ? 'server' : 'static', astroAdapter: Boolean(configProp(obj, 'adapter')) };
   }
   return { ...base, framework: 'unknown', srcDir: false };
 }

@@ -52,7 +52,7 @@ export const layoutSnippet = (site: string, file: string, src?: string, api?: st
   // just before </body>:
   ${analyticsTag(site, src, api)}`;
 
-export const astroSnippet = (site: string) => `Add the integration to your Astro config:
+export const astroSnippet = (site: string) => `Add the integration to the integrations list of your Astro config:
 
   import trail from 'trail-analytics/astro';
   export default defineConfig({ integrations: [trail({ site: "${site}" })] });`;
@@ -62,6 +62,9 @@ export const ORIGIN_WARNING =
 
 export const STATIC_WARNING =
   "Static Astro sites never run middleware at request time: AI crawlers are not captured. Use server output or Trail's log import.";
+
+export const MIXED_WARNING =
+  "Static output with an adapter: AI crawlers are captured only on pages with `prerender = false`, and the script loads straight from your Trail server. For the first-party /t/* path, set output: 'server' and `prerender = true` on the pages you build ahead of time.";
 
 export const genericSnippet = (url: string, site: string) => `This framework is not supported by init yet. Load the script straight from your Trail server (works on any host, including static ones):
 
