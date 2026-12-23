@@ -11,6 +11,7 @@ import (
 	"strings"
 	"sync"
 	"sync/atomic"
+	"syscall"
 	"testing"
 	"time"
 
@@ -159,4 +160,83 @@ func storedCrawls(t *testing.T, st *store.Store) int {
 		t.Fatal(err)
 	}
 	return n
+}
+
+// eventually waits up to 5 s for cond.
+func eventually(t *testing.T, what string, cond func() bool) {
+	t.Helper()
+	for end := time.Now().Add(5 * time.Second); !cond(); time.Sleep(5 * time.Millisecond) {
+		if time.Now().After(end) {
+			t.Fatal("never happened: " + what)
+		}
+	}
+}
+
+// importLive runs `trail crawlers import ... -` on a pipe that stays open, as `tail -F log | trail` does, flushing
+// after every.
+func importLive(t *testing.T, every time.Duration, args ...string) (logw *io.PipeWriter, done chan error, out *bytes.Buffer) {
+	t.Helper()
+	old := crawlFlushEvery
+	crawlFlushEvery = every
+	t.Cleanup(func() { crawlFlushEvery = old })
+	r, w := io.Pipe()
+	done, out = make(chan error, 1), &bytes.Buffer{}
+	go func() { done <- runCrawlers(append(append([]string{"import", "--site", "s"}, args...), "-"), r, out) }()
+	t.Cleanup(func() { _ = w.Close() })
+	return w, done, out
+}
+
+func waitImport(t *testing.T, done chan error) {
+	t.Helper()
+	select {
+	case err := <-done:
+		if err != nil {
+			t.Fatal(err)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("the import did not stop")
+	}
+}
+
+// Lines from a live log are stored within seconds, also while no further line comes, and a stop signal keeps what was
+// read. Locally and to a remote Trail.
+func TestCrawlersImportLiveLog(t *testing.T) {
+	setup := func(t *testing.T, remote bool) (*store.Store, []string) {
+		db := filepath.Join(t.TempDir(), "live.db")
+		h, st := testRoutesAt(t, db)
+		args := []string{"--since", "2026-11-01T00:00:00Z"}
+		if !remote {
+			t.Setenv("TRAIL_DB", db)
+			return st, args
+		}
+		srv := httptest.NewServer(h)
+		t.Cleanup(srv.Close)
+		return st, append(args, "--url", srv.URL, "--token", newToken(t, owner(t, h), "edge", "crawl", "s").Token)
+	}
+	for _, remote := range []bool{false, true} {
+		t.Run(fmt.Sprintf("quiet log, remote=%v", remote), func(t *testing.T) {
+			st, args := setup(t, remote)
+			w, done, out := importLive(t, 20*time.Millisecond, args...)
+			_, _ = io.WriteString(w, accessLog)
+			eventually(t, "the lines are stored while the pipe is open", func() bool { return storedCrawls(t, st) == 2 })
+			_ = w.Close()
+			waitImport(t, done)
+			if !strings.Contains(out.String(), "read 3 lines, kept 2") {
+				t.Errorf("out %q", out)
+			}
+		})
+		t.Run(fmt.Sprintf("stop signal, remote=%v", remote), func(t *testing.T) {
+			st, args := setup(t, remote)
+			w, done, out := importLive(t, time.Hour, args...)
+			_, _ = io.WriteString(w, accessLog)
+			time.Sleep(50 * time.Millisecond)
+			if err := syscall.Kill(os.Getpid(), syscall.SIGTERM); err != nil {
+				t.Fatal(err)
+			}
+			waitImport(t, done)
+			if n := storedCrawls(t, st); n != 2 || !strings.Contains(out.String(), "kept 2") {
+				t.Errorf("%d requests stored after SIGTERM, want 2; out %q", n, out)
+			}
+		})
+	}
 }

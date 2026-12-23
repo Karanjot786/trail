@@ -1,6 +1,7 @@
 package crawlers
 
 import (
+	"context"
 	"database/sql"
 	"path/filepath"
 	"strings"
@@ -145,6 +146,11 @@ func TestIngestAggregatesPerHour(t *testing.T) {
 	}
 }
 
+// scan runs Scan over a whole log.
+func scan(log, format string, since int64, batch int, emit func([]Record) error) (ScanStats, error) {
+	return Scan(context.Background(), strings.NewReader(log), ScanOptions{Format: format, Since: since, Batch: batch}, emit)
+}
+
 func TestImportSinceAutoNoDoubleCount(t *testing.T) {
 	db := openDB(t)
 	log := strings.Join([]string{
@@ -158,14 +164,14 @@ func TestImportSinceAutoNoDoubleCount(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		lines, kept, err := Scan(strings.NewReader(log), "combined", since, 1, func(r []Record) error {
+		st, err := scan(log, "combined", since, 1, func(r []Record) error {
 			_, err := Ingest(db, "s", r, nil)
 			return err
 		})
 		if err != nil {
 			t.Fatal(err)
 		}
-		return lines, kept
+		return st.Lines, st.Kept
 	}
 	if lines, kept := run(); lines != 4 || kept != 2 {
 		t.Fatalf("first import: %d lines %d kept", lines, kept)
@@ -178,7 +184,7 @@ func TestImportSinceAutoNoDoubleCount(t *testing.T) {
 	if total != 2 {
 		t.Fatalf("total %d after re-import", total)
 	}
-	if _, _, err := Scan(strings.NewReader(""), "apache2", 0, 1, nil); err == nil {
+	if _, err := scan("", "apache2", 0, 1, nil); err == nil {
 		t.Error("bad format accepted")
 	}
 }
@@ -297,16 +303,16 @@ func TestScanSkipsOverlongLine(t *testing.T) {
 	ok2 := `1.1.1.1 - - [20/Nov/2026:05:00:00 +0000] "GET /b HTTP/1.1" 200 1 "-" "GPTBot"`
 	log := ok1 + "\n" + strings.Repeat("x", 70000) + "\n" + ok2 // no trailing newline
 	var got []Record
-	lines, kept, err := Scan(strings.NewReader(log), "combined", 0, 10, func(r []Record) error {
+	st, err := scan(log, "combined", 0, 10, func(r []Record) error {
 		got = append(got, r...)
 		return nil
 	})
-	if err != nil || lines != 3 || kept != 2 || len(got) != 2 {
-		t.Fatalf("lines=%d kept=%d err=%v got=%d", lines, kept, err, len(got))
+	if err != nil || st != (ScanStats{Lines: 3, Kept: 2}) || len(got) != 2 {
+		t.Fatalf("%+v err=%v got=%d", st, err, len(got))
 	}
 	// An over-long last line without a newline is skipped too.
-	lines, kept, err = Scan(strings.NewReader(ok1+"\n"+strings.Repeat("x", 70000)), "combined", 0, 10, func([]Record) error { return nil })
-	if err != nil || lines != 2 || kept != 1 {
-		t.Fatalf("tail: lines=%d kept=%d err=%v", lines, kept, err)
+	st, err = scan(ok1+"\n"+strings.Repeat("x", 70000), "combined", 0, 10, func([]Record) error { return nil })
+	if err != nil || st != (ScanStats{Lines: 2, Kept: 1}) {
+		t.Fatalf("tail: %+v err=%v", st, err)
 	}
 }

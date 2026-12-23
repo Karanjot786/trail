@@ -2,6 +2,7 @@ package crawlers
 
 import (
 	"bufio"
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -10,6 +11,7 @@ import (
 	"net/netip"
 	"strconv"
 	"strings"
+	"sync/atomic"
 	"time"
 )
 
@@ -176,65 +178,127 @@ func ParseCaddyJSON(line []byte) (Record, bool) {
 // maxLine caps one log line; longer lines are skipped.
 const maxLine = 64 << 10
 
-// Scan reads an access log in format ("combined" or "caddy") and calls emit
-// with batches of at most batch records that match the catalogue and are newer
-// than since (unix ms). It returns the lines read and the records kept.
-func Scan(r io.Reader, format string, since int64, batch int, emit func([]Record) error) (lines, kept int, err error) {
+// ScanOptions says how Scan reads an access log.
+type ScanOptions struct {
+	Format string        // "combined" (or "") or "caddy"
+	Since  int64         // unix ms: records at or before it are skipped
+	Batch  int           // most records per emit
+	Every  time.Duration // for a live log: emit what has arrived this often; 0 = only full batches
+}
+
+// ScanStats counts lines read and records emitted.
+type ScanStats struct{ Lines, Kept int }
+
+// Scan reads an access log and calls emit with batches of records that match the catalogue and are newer than
+// o.Since. When ctx ends, it emits what it has and returns without an error.
+func Scan(ctx context.Context, r io.Reader, o ScanOptions, emit func([]Record) error) (ScanStats, error) {
 	var parse func(string) (Record, bool)
-	switch format {
+	switch o.Format {
 	case "", "combined":
 		parse = ParseCombined
 	case "caddy":
 		parse = func(s string) (Record, bool) { return ParseCaddyJSON([]byte(s)) }
 	default:
-		return 0, 0, fmt.Errorf("unknown format %q: want combined or caddy", format)
+		return ScanStats{}, fmt.Errorf("unknown format %q: want combined or caddy", o.Format)
 	}
-	br := bufio.NewReaderSize(r, maxLine)
-	buf := make([]Record, 0, batch)
-	for {
-		chunk, rerr := br.ReadSlice('\n')
-		tooLong := false
-		for errors.Is(rerr, bufio.ErrBufferFull) {
-			tooLong = true
-			_, rerr = br.ReadSlice('\n') // discard the rest of the line
-		}
-		if rerr != nil && rerr != io.EOF {
-			return lines, kept, fmt.Errorf("read log: %w", rerr)
-		}
-		if len(chunk) == 0 && !tooLong && rerr == io.EOF {
-			break
-		}
-		lines++
-		if tooLong {
-			if rerr == io.EOF {
-				break
+	// The read of a live log blocks while the log is quiet, so it has its own goroutine.
+	recs := make(chan Record, 64)
+	done := make(chan struct{})
+	defer close(done)
+	var lines atomic.Int64
+	var readErr error // set before recs is closed
+	go func() {
+		defer close(recs)
+		readErr = readLines(r, func(line string, tooLong bool) bool {
+			lines.Add(1)
+			if tooLong {
+				return true
 			}
-			continue
-		}
-		rec, ok := parse(strings.TrimRight(string(chunk), "\r\n"))
-		if !ok || rec.TS <= since {
-			continue
-		}
-		if _, _, _, known := Lookup(rec.UA); !known {
-			continue
-		}
-		buf = append(buf, rec)
-		if len(buf) == batch {
-			if err := emit(buf); err != nil {
-				return lines, kept, err
+			rec, ok := parse(line)
+			if !ok || rec.TS <= o.Since {
+				return true
 			}
-			kept += len(buf)
-			buf = buf[:0]
-		}
-		if rerr == io.EOF {
-			break
-		}
+			if _, _, _, known := Lookup(rec.UA); !known {
+				return true
+			}
+			select {
+			case recs <- rec:
+				return true
+			case <-done:
+				return false
+			}
+		})
+	}()
+	var tick <-chan time.Time
+	if o.Every > 0 {
+		t := time.NewTicker(o.Every)
+		defer t.Stop()
+		tick = t.C
 	}
-	if len(buf) > 0 {
+	var st ScanStats
+	buf := make([]Record, 0, o.Batch)
+	flush := func() error {
+		st.Lines = int(lines.Load())
+		if len(buf) == 0 {
+			return nil
+		}
 		if err := emit(buf); err != nil {
-			return lines, kept, err
+			return err
 		}
-		kept += len(buf)
+		st.Kept += len(buf)
+		buf = buf[:0]
+		return nil
 	}
-	return lines, kept, nil
+	for {
+		select {
+		case rec, ok := <-recs:
+			if !ok {
+				err := flush()
+				if err == nil {
+					err = readErr
+				}
+				return st, err
+			}
+			if buf = append(buf, rec); len(buf) < o.Batch {
+				continue
+			}
+		case <-tick:
+		case <-ctx.Done():
+			for len(recs) > 0 {
+				if rec, ok := <-recs; ok {
+					buf = append(buf, rec)
+				}
+			}
+			return st, flush()
+		}
+		if err := flush(); err != nil {
+			return st, err
+		}
+	}
+}
+
+// readLines calls line for each line of r until it returns false. Lines over maxLine come as "" and tooLong.
+func readLines(r io.Reader, line func(s string, tooLong bool) bool) error {
+	br := bufio.NewReaderSize(r, maxLine)
+	for {
+		chunk, err := br.ReadSlice('\n')
+		tooLong := false
+		text := ""
+		if !errors.Is(err, bufio.ErrBufferFull) {
+			text = strings.TrimRight(string(chunk), "\r\n")
+		}
+		for errors.Is(err, bufio.ErrBufferFull) {
+			tooLong = true
+			_, err = br.ReadSlice('\n') // discard the rest of the line
+		}
+		if err != nil && err != io.EOF {
+			return fmt.Errorf("read log: %w", err)
+		}
+		if len(chunk) == 0 && !tooLong && err == io.EOF {
+			return nil
+		}
+		if !line(text, tooLong) || err == io.EOF {
+			return nil
+		}
+	}
 }

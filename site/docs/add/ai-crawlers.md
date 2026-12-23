@@ -174,6 +174,8 @@ trail crawlers import --site mysite --format caddy --url https://trail.example.c
 
 The first form writes to `TRAIL_DB` on the Trail server. The second ships the crawler requests to a remote Trail over HTTPS (the token can also come from `TRAIL_TOKEN`). `--since auto` (the default) skips records already stored.
 
+To follow a live log, pipe it in: `tail -F access.log | trail crawlers import --site mysite -`. New lines are stored within about 5 seconds. Ctrl-C or a service stop stores what was read, then ends.
+
 ## Check it works
 
 Deploy, then open **AI visibility**. The card's status turns to **Receiving** when the first crawler request arrives, which can take hours. To test sooner:

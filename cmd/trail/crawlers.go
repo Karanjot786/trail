@@ -11,7 +11,9 @@ import (
 	"net/http"
 	"net/url"
 	"os"
+	"os/signal"
 	"strings"
+	"syscall"
 	"time"
 
 	"trail/internal/crawlers"
@@ -24,6 +26,9 @@ const (
 	remoteBatchBytes = 900 << 10
 	remoteBatchLines = 5000
 )
+
+// crawlFlushEvery is how long a crawler line from a pipe may wait before it is stored or shipped. Tests shorten it.
+var crawlFlushEvery = 5 * time.Second
 
 // runCrawlers runs `trail crawlers import`: it reads an access log, keeps the
 // AI crawler requests and stores them in TRAIL_DB, or ships them to a remote
@@ -45,7 +50,9 @@ func runCrawlers(args []string, stdin io.Reader, out io.Writer) error {
 		return errors.New("crawlers import: need --site and one FILE (or - for stdin)")
 	}
 	in := stdin
+	every := crawlFlushEvery
 	if name := fs.Arg(0); name != "-" {
+		every = 0
 		f, err := os.Open(name)
 		if err != nil {
 			return fmt.Errorf("crawlers import: %w", err)
@@ -63,8 +70,13 @@ func runCrawlers(args []string, stdin io.Reader, out io.Writer) error {
 		since = t.UnixMilli()
 	}
 
+	// Ctrl-C and a service stop end the import after what was read is stored. A second signal ends it at once.
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+	context.AfterFunc(ctx, stop)
+
+	batch := 1000
 	var emit func([]crawlers.Record) error
-	var finish func() error
 	if *remote != "" {
 		if *sinceFlag == "auto" {
 			return errors.New("--since auto reads the local database; with --url pass --since RFC3339")
@@ -80,7 +92,7 @@ func runCrawlers(args []string, stdin io.Reader, out io.Writer) error {
 		if err != nil {
 			return err
 		}
-		emit, finish = sh.add, sh.flush
+		emit, batch = sh.ship, remoteBatchLines
 	} else {
 		st, err := store.Open(env("TRAIL_DB", "trail.db"))
 		if err != nil {
@@ -103,16 +115,12 @@ func runCrawlers(args []string, stdin io.Reader, out io.Writer) error {
 			_, err := crawlers.Ingest(st.DB(), *site, recs, nil) // local import: no list fetch, unverified
 			return err
 		}
-		finish = func() error { return nil }
 	}
-	lines, kept, err := crawlers.Scan(in, *format, since, 1000, emit)
-	if err == nil {
-		err = finish()
-	}
+	st, err := crawlers.Scan(ctx, in, crawlers.ScanOptions{Format: *format, Since: since, Batch: batch, Every: every}, emit)
 	if err != nil {
 		return err
 	}
-	fmt.Fprintf(out, "read %d lines, kept %d AI crawler requests for %s\n", lines, kept, *site)
+	fmt.Fprintf(out, "read %d lines, kept %d AI crawler requests for %s\n", st.Lines, st.Kept, *site)
 	return nil
 }
 
@@ -124,9 +132,6 @@ type shipper struct {
 	endpoint, token string
 	client          *http.Client
 	out             io.Writer
-	buf             bytes.Buffer
-	lines           int
-	batch           []crawlers.Record
 	noIP            bool
 }
 
@@ -147,66 +152,51 @@ func newShipper(base, site, token string, out io.Writer) (*shipper, error) {
 	}, nil
 }
 
-func (s *shipper) add(recs []crawlers.Record) error {
-	for _, r := range recs {
-		b, err := s.line(r)
+// ship posts recs, split so that no request is over remoteBatchBytes.
+func (s *shipper) ship(recs []crawlers.Record) error {
+	for len(recs) > 0 {
+		n, err := s.shipSome(recs)
+		if errors.Is(err, errOldRemote) && !s.noIP {
+			s.noIP = true
+			fmt.Fprintln(s.out, "trail: the remote Trail is older and ignores crawler IPs; upgrade it to verify crawlers")
+			continue
+		}
 		if err != nil {
 			return err
 		}
-		if s.buf.Len()+len(b)+1 > remoteBatchBytes || s.lines == remoteBatchLines {
-			if err := s.flush(); err != nil {
-				return err
-			}
-		}
-		s.buf.Write(b)
-		s.buf.WriteByte('\n')
-		s.lines++
-		s.batch = append(s.batch, r)
+		recs = recs[n:]
 	}
 	return nil
 }
 
-func (s *shipper) line(r crawlers.Record) ([]byte, error) {
-	if s.noIP {
-		r.IP = ""
-	}
-	return json.Marshal(r)
-}
-
-func (s *shipper) flush() error {
-	if s.lines == 0 {
-		return nil
-	}
-	err := s.post()
-	if errors.Is(err, errOldRemote) && !s.noIP {
-		s.noIP = true
-		fmt.Fprintln(s.out, "trail: the remote Trail is older and ignores crawler IPs; upgrade it to verify crawlers")
-		s.buf.Reset()
-		for _, r := range s.batch {
-			b, err := s.line(r)
-			if err != nil {
-				return err
-			}
-			s.buf.Write(b)
-			s.buf.WriteByte('\n')
+// shipSome posts as many of recs as fit in one request and returns how many.
+func (s *shipper) shipSome(recs []crawlers.Record) (int, error) {
+	var buf bytes.Buffer
+	n := 0
+	for _, r := range recs {
+		if s.noIP {
+			r.IP = ""
 		}
-		err = s.post()
+		b, err := json.Marshal(r)
+		if err != nil {
+			return 0, err
+		}
+		if n > 0 && buf.Len()+len(b)+1 > remoteBatchBytes {
+			break
+		}
+		buf.Write(b)
+		buf.WriteByte('\n')
+		n++
 	}
-	if err != nil {
-		return err
-	}
-	s.buf.Reset()
-	s.lines = 0
-	s.batch = s.batch[:0]
-	return nil
+	return n, s.post(buf.Bytes())
 }
 
 var errOldRemote = errors.New("remote rejects crawler IPs")
 
-func (s *shipper) post() error {
+func (s *shipper) post(body []byte) error {
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, s.endpoint, bytes.NewReader(s.buf.Bytes()))
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, s.endpoint, bytes.NewReader(body))
 	if err != nil {
 		return err
 	}
