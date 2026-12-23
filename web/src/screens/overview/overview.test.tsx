@@ -36,6 +36,7 @@ import OverviewScreen from './index'
 import { RowReportSheet } from '../../sheets/RowReportSheet'
 import { FullReportSheet } from '../../sheets/FullReportSheet'
 import { invalidate } from '../../api/useQuery'
+import { navigate } from '../../state/useUrlState'
 import { describeItem } from './WhatChanged'
 import { kpiName } from './KpiStrip'
 import { metricDefs } from './metrics'
@@ -356,6 +357,24 @@ describe('the reports follow the totals', () => {
     m.stats = { ...m.stats, window: { ...win, from: win.from + DAY } }
     await pass(61_000)
     expect(reports()).toEqual(first.map((n) => n * 2))
+  })
+})
+
+describe('a report that cannot be drawn', () => {
+  it('is drawn again as soon as the range or a filter changes', async () => {
+    const quiet = vi.spyOn(console, 'error').mockImplementation(() => {})
+    const heat = m.heatmap
+    const broken = (q: URLSearchParams) => q.get('range') === '30d'
+    const row = { visitors: 5, pageviews: 5, total: 5 }
+    api.heatmap = vi.fn(async (q: URLSearchParams) => (broken(q) ? { status: 'ok' } : heat))
+    api.breakdown = vi.fn(async (q: URLSearchParams) => ({ rows: broken(q) ? {} : [{ key: 'fine', ...row }], total: 1 }))
+    history.replaceState(null, '', '/?site=demo&range=30d')
+    const r = render(<OverviewScreen />)
+    await waitFor(() => expect(r.getAllByText('Something went wrong here.')).toHaveLength(7))
+    act(() => navigate({ range: '7d' }))
+    await waitFor(() => expect(r.queryAllByText('Something went wrong here.')).toHaveLength(0))
+    expect(await r.findAllByText('fine')).not.toHaveLength(0)
+    quiet.mockRestore()
   })
 })
 

@@ -67,19 +67,19 @@ export function GeoSourceChip() {
   )
 }
 
-export function OverviewPanels({ ctx }: { ctx: ColumnCtx }) {
+export function OverviewPanels({ ctx, resetKey }: { ctx: ColumnCtx; resetKey?: string }) {
   return (
     <div className="grid2">
       {PANEL_PAIRS.flat().map((id) =>
         id === 'location' ? (
           <div key={id} className="flex min-w-0 flex-col gap-2 [&>section]:flex-1">
-            <Boundary frame={inPanel}>
+            <Boundary frame={inPanel} resetKey={resetKey}>
               <Panel id={id} title={PANEL_TITLES[id]} tabs={locationTabs(panelTabs(id, ctx))} />
             </Boundary>
             <GeoSourceChip />
           </div>
         ) : (
-          <Boundary key={id} frame={inPanel}>
+          <Boundary key={id} frame={inPanel} resetKey={resetKey}>
             <Panel id={id} title={PANEL_TITLES[id]} tabs={panelTabs(id, ctx)} />
           </Boundary>
         ),

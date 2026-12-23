@@ -45,10 +45,12 @@ export default function OverviewScreen() {
   const currency = site?.features.currency || 'USD'
   const compareOn = !st.window.basis.none
   const empty = st.visitors === 0 && st.pageviews === 0
+  // A report that could not be drawn gets another chance with every range or filter.
+  const here = location.pathname + location.search
   return (
     <div className="ov">
       <h2 className="sr-only">Key numbers, {st.window.label}</h2>
-      <Boundary frame={inPanel}>
+      <Boundary frame={inPanel} resetKey={here}>
         <WhatChanged goalName={st.conv?.name} window={st.window} />
       </Boundary>
       <KpiStrip stats={st} metrics={metrics} active={metric} currency={currency} compareOn={compareOn} />
@@ -71,15 +73,15 @@ export default function OverviewScreen() {
       ) : (
         <>
           <div className="ov-top">
-            <Boundary frame={inPanel}>
+            <Boundary frame={inPanel} resetKey={here}>
               <MainChart stats={st} metric={metric} metrics={metrics} currency={currency} />
             </Boundary>
-            <Boundary frame={inPanel}>
+            <Boundary frame={inPanel} resetKey={here}>
               <RecentJourneys totalVisitors={st.visitors} />
             </Boundary>
           </div>
-          <OverviewPanels ctx={{ goalName: st.conv?.name ?? null, currency }} />
-          <Boundary frame={inPanel}>
+          <OverviewPanels ctx={{ goalName: st.conv?.name ?? null, currency }} resetKey={here} />
+          <Boundary frame={inPanel} resetKey={here}>
             <Heatmap />
           </Boundary>
         </>
