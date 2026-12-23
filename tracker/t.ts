@@ -156,7 +156,7 @@ declare const MODE: string;
   };
 
   // per-page state
-  let pu = d.referrer, last = l.pathname + l.search;
+  let pu = d.referrer, lp = l.pathname, lq = l.search;
   let acc = 0, t0 = 0, fl = 0, sc = 0, lt: any;
   const cur = () => acc + (t0 ? Date.now() - t0 : 0);
   const scroll = () => (sc = Math.max(sc, ~~(((w.scrollY + w.innerHeight) / d.documentElement.scrollHeight) * 100 + 0.5))); // ~~: rounds, and NaN is 0. The server caps it at 100
@@ -184,9 +184,13 @@ declare const MODE: string;
     send('pageview', { r: pu });
     pu = l.href;
   };
-  const nav = () => {
-    const k = l.pathname + l.search;
-    if (k != last) (last = k), page();
+  // p: pushState or Back/Forward. A replaceState that changes only the query string is a filter
+  // or a search box, not a new page (data-query, in t.x.js, counts it as before).
+  const nav = (p?: any) => {
+    const a = lp, b = lq;
+    lp = l.pathname;
+    lq = l.search;
+    (lp != a || (p && lq != b)) && page();
   };
 
   // leaving (pagehide and/or hidden, in any order) sends one engage until visible again
@@ -241,7 +245,7 @@ declare const MODE: string;
     const o = h[k];
     h[k] = function () {
       o.apply(this, arguments as any);
-      nav();
+      nav(k < 'q');
     };
   });
 
@@ -265,9 +269,11 @@ declare const MODE: string;
   // t0 = 0: no time counts before the pageview (visibilitychange can come first)
   (d as any).prerendering ? ((d as any).onprerenderingchange = () => page((t0 = 0))) : page(); // arrow: page(event) would store the Event as route
   // Opt-in extras live in t.x.js, next to this file; it reads its data- attributes off this tag.
+  // The pattern is the first letters of data-vitals, -rage, -forms, -errors, -hash and -query, to
+  // save bytes: another attribute that starts like one of them only costs a request for t.x.js.
   // Last: a site that enforces Trusted Types refuses the src and this throws, and by now the
   // pageview is out and every listener is in place.
-  if (/ data-(vitals|rage|forms|errors|hash)/.test(s.outerHTML)) {
+  if (/ data-(vi|ra|fo|er|ha|q)/.test(s.outerHTML)) {
     const x = d.createElement('script');
     x.src = s.src.replace(/[^/]*$/, 't.x.js');
     d.head.append(x);

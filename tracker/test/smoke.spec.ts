@@ -1303,3 +1303,52 @@ test.describe('named click on a label (#145)', () => {
     expect(await page.evaluate(() => (document.getElementById('box') as HTMLInputElement).checked)).toBe(true);
   });
 });
+
+test.describe('query string changes (#354)', () => {
+  test('typing in a search box that rewrites ?q= with replaceState is not a pageview per key (#354)', async ({ page }) => {
+    const c = await capture(page);
+    await page.goto('/full.html');
+    await expect.poll(() => c.of('pageview').length).toBe(1);
+    await page.evaluate(() => {
+      for (const q of ['d', 'da', 'dat', 'data', 'data a']) history.replaceState(null, '', location.pathname + '?q=' + encodeURIComponent(q));
+    });
+    await page.waitForTimeout(200);
+    expect(c.of('pageview')).toHaveLength(1);
+    // real navigation still counts: a new path by replaceState, a query-only pushState, and Back
+    await page.evaluate(() => history.pushState(null, '', location.pathname + '?page=2'));
+    await expect.poll(() => c.of('pageview').length).toBe(2);
+    await page.evaluate(() => history.replaceState(null, '', '/other?page=2'));
+    await expect.poll(() => c.of('pageview').length).toBe(3);
+    await page.evaluate(() => history.back());
+    await expect.poll(() => c.of('pageview').length).toBe(4);
+    expect(c.of('pageview')[3].u).toMatch(/full\.html\?q=data%20a$/);
+  });
+
+  test('stripping utm tags from the landing URL with replaceState is not a second pageview (#354)', async ({ page }) => {
+    const c = await capture(page);
+    await page.goto('/full.html?utm_source=chatgpt.com');
+    await expect.poll(() => c.of('pageview').length).toBe(1);
+    await page.evaluate(() => history.replaceState(null, '', location.pathname));
+    await page.evaluate(() => history.pushState(null, '', '/next'));
+    await expect.poll(() => c.of('pageview').length).toBe(2);
+    await page.waitForTimeout(200);
+    expect(c.of('pageview')).toHaveLength(2);
+    expect(c.of('pageview')[1].ss).toBe(c.of('pageview')[0].ss);
+  });
+
+  test('data-query: a replaceState that changes only the query string counts, as before (#354)', async ({ page }) => {
+    const c = await capture(page);
+    await page.goto('/query.html');
+    await expect.poll(() => c.of('pageview').length).toBe(1);
+    await page.waitForFunction(() => performance.getEntriesByType('resource').some((r) => r.name.endsWith('t.x.js')));
+    await page.waitForTimeout(100);
+    await page.evaluate(() => history.replaceState(null, '', location.pathname + '?tab=billing'));
+    await expect.poll(() => c.of('pageview').length).toBe(2);
+    expect(c.of('pageview')[1].u).toMatch(/\?tab=billing$/);
+    await page.evaluate(() => history.replaceState({ x: 1 }, '', location.pathname + '?tab=billing')); // same URL
+    await page.evaluate(() => history.replaceState(null, '', '/elsewhere')); // a new path: the core counts it, once
+    await expect.poll(() => c.of('pageview').length).toBe(3);
+    await page.waitForTimeout(200);
+    expect(c.of('pageview')).toHaveLength(3);
+  });
+});

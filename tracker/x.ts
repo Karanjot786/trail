@@ -1,4 +1,4 @@
-// Trail opt-in extras, loaded by t.js / t.p.js only when data-vitals, -rage, -forms, -errors or -hash is set.
+// Trail opt-in extras, loaded by t.js / t.p.js only when data-vitals, -rage, -forms, -errors, -hash or -query is set.
 // Reports through the core's window.__trail(type, extra); does nothing without it.
 ((w: any, d: Document) => {
   const D = (d.querySelector('script[data-site]') as HTMLScriptElement).dataset; // the core's tag
@@ -47,6 +47,16 @@
         c();
       };
     }
+  }
+  if (D.query != null) {
+    // The core does not count a replaceState that changes only the query string (a search box or a
+    // filter writes one per keystroke). data-query counts them again, as every version up to 0.2.0 did.
+    const o = history.replaceState;
+    history.replaceState = function () {
+      const p = location.pathname, q = location.search;
+      o.apply(this, arguments as any);
+      location.pathname == p && location.search != q && w.trail.pageview();
+    };
   }
   if (D.forms != null)
     d.addEventListener('submit', (e: any) => send('form', { n: e.target.getAttribute('id') || e.target.getAttribute('name') }), true); // never field values; getAttribute because <input name="id"> shadows form.id

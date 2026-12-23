@@ -181,13 +181,14 @@ Script attributes:
 | `data-forms` | Opt in to form-submit events; records the form id or name, never field values. Loaded via `t.x.js` |
 | `data-errors` | Opt in to JS error events, at most 5 per page. Loaded via `t.x.js` |
 | `data-hash` | Count hash-router navigation (`#/x`, `#!/x`) as pageviews. Loaded via `t.x.js` |
+| `data-query` | Count a `history.replaceState` that changes only the query string as a pageview (off by default: search boxes and filters do this per keystroke). Loaded via `t.x.js` |
 | `data-cfasync` | Set to `false` on Cloudflare so Rocket Loader leaves the tag alone (it can delay or interfere with the tracker) |
 
 Any element with `data-trail="Name"` records a named click event (full mode). `/_t/t.p.js` is a smaller private-only build.
 
 ## What is tracked
 
-- **Pageviews**, with referrer, UTM and country/device/browser/OS derived server-side from the request
+- **Pageviews**, with referrer, UTM and country/device/browser/OS derived server-side from the request. A `history.pushState` that changes the path or the query string, a `history.replaceState` that changes the path, back and forward navigation and a page restored from the back/forward cache count; a `replaceState` that changes only the query string does not, unless the tag has `data-query`
 - **Engagement**: visible time on page and scroll depth
 - **Events**: custom events, named clicks, identify, outbound link clicks; form submits and JS errors (max 5 per page) when opted in
 - Bots are stored with a flag and excluded from every dashboard number.

@@ -74,7 +74,7 @@ To skip consent, pass `mode: 'full'` (a site that needs no banner) or `mode: 'pr
 
 ## Avoid double pageviews with the package
 
-The tracker records a pageview on load and on every history change, so single-page apps need nothing extra. Call `pageview()` only for a view that does not change the URL.
+The tracker records a pageview on load and when the router changes the path or pushes a new query string, so single-page apps need nothing extra. A `history.replaceState` that changes only the query string, as a search box or a filter does, is not a pageview; see [What counts as a pageview](/add/script-tag#avoid-double-pageviews-with-the-script-tag). Call `pageview()` only for a view that does not change the URL.
 
 ## Verify the npm install
 

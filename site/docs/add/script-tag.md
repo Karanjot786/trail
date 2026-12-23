@@ -29,11 +29,12 @@ This works on any site, with or without a framework. Set up the [`/_t/*` rewrite
 | `data-forms` | off | Report form submits: the form's `id` or `name`, never field values |
 | `data-errors` | off | Report JavaScript errors, at most 5 distinct ones per page load |
 | `data-hash` | off | Count hash-router navigation (`#/about`, `#!/about`) as pageviews. Loads `t.x.js` |
+| `data-query` | off | Count a `history.replaceState` that changes only the query string as a pageview. See [What counts as a pageview](#avoid-double-pageviews-with-the-script-tag). Loads `t.x.js` |
 | `data-cfasync` | | Set it to `false` on Cloudflare. See [Cloudflare Rocket Loader](#cloudflare-rocket-loader) |
 
 On/off attributes are on when present, whatever their value: `data-dev` and `data-dev="1"` mean the same.
 
-`data-vitals`, `data-rage`, `data-forms`, `data-errors` and `data-hash` load a small second file, `t.x.js`, only when one of them is set. See [Extras](/tracking/extras).
+`data-vitals`, `data-rage`, `data-forms`, `data-errors`, `data-hash` and `data-query` load a small second file, `t.x.js`, only when one of them is set. See [Extras](/tracking/extras).
 
 To name clicks on buttons and links without code, add `data-trail="Name"` to the element itself, not to the script tag. See [Named clicks](/tracking/named-clicks).
 
@@ -88,7 +89,16 @@ The stub printed here up to v0.2.0 pushed `arguments` instead of an array. A tra
 
 ## Avoid double pageviews with the script tag
 
-The tracker records a pageview on load, on every `history.pushState`, on back and forward navigation, and when the browser brings a page back from its back/forward cache instead of loading it again. Do not also call `trail.pageview()` on route changes, or each navigation counts twice. Call it yourself only when the URL does not change but you want a new view, such as a modal that acts as a page.
+The tracker records a pageview:
+
+- on load, and when the browser brings a page back from its back/forward cache instead of loading it again;
+- on every `history.pushState` that changes the path or the query string;
+- on a `history.replaceState` that changes the path;
+- on back and forward navigation inside a single-page app.
+
+A change of the `#fragment` alone is not a pageview (see [Hash routers](#hash-routers)). Neither is a `history.replaceState` that changes only the query string: that is how search boxes, filters and tabs keep their state in the URL, often once per keystroke, and how many sites strip `utm_` tags after landing. If your site uses `replaceState` with a new query string to show a new page, add `data-query` to the tag and those count again, as they did up to v0.2.0.
+
+Do not also call `trail.pageview()` on route changes, or each navigation counts twice. Call it yourself only when the URL does not change but you want a new view, such as a modal that acts as a page.
 
 ## Check the tag
 
