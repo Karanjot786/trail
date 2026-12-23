@@ -68,6 +68,7 @@ function planLayout(fs: PlanFs, p: Project, o: PlanOptions, out: Plan, tp: TagPa
     out.manual.push(T.pagesSnippet(o.site, at, tp.src, tp.api));
     return;
   }
+  planMixedPages(fs, at, o, out, tp);
   const appDir = `${at}app`;
   const files = findRootLayouts(fs, appDir);
   if (!files.length) {
@@ -225,6 +226,29 @@ function planInstall(fs: PlanFs, p: Project, out: Plan) {
   if (raw !== null && after !== null) out.changes.push({ path: 'package.json', before: raw, after });
   if (p.ws.lockfile) out.install = { cmd: p.ws.pm, args: ['install'], cwd: p.ws.root };
   else out.warnings.push('No lockfile found, so init did not install (that would create one). Run your usual install.');
+}
+
+const PAGE = /\.(?:tsx|ts|jsx|js|mdx|md)$/;
+
+/** The first real page under pages/: not the API routes, nor the special files that are no page of their own. */
+function firstPage(fs: PlanFs, dir: string, top = true): string | undefined {
+  for (const n of fs.list(dir).sort()) {
+    const rel = `${dir}/${n}`;
+    if (fs.isDir(rel)) {
+      const f = top && n === 'api' ? undefined : firstPage(fs, rel, false);
+      if (f) return f;
+    } else if (PAGE.test(n) && !/\.d\.ts$/.test(n) && !(top && /^(?:_app|_document|_error|404|500)\./.test(n))) return rel;
+  }
+  return undefined;
+}
+
+/** app/ and pages/ side by side: the root layout does not cover pages/, so its own _app needs the tag. */
+function planMixedPages(fs: PlanFs, at: string, o: PlanOptions, out: Plan, tp: TagPaths) {
+  const page = firstPage(fs, `${at}pages`);
+  if (!page) return;
+  const app = firstExisting(fs, ['tsx', 'jsx', 'ts', 'js'].map((e) => `${at}pages/_app.${e}`));
+  if (app && (/['"]trail-analytics(?:\/(?:react|next))?['"]/.test(fs.read(app)!) || handScriptLines(fs.read(app)!, app).length)) return;
+  out.manual.push(`This project also has Pages Router pages (${page}), which the root layout does not cover: without the script in _app, their visits are not recorded.\n\n${T.pagesSnippet(o.site, at, tp.src, tp.api)}`);
 }
 
 /** Everything init would do, without touching the disk. */

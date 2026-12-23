@@ -1,7 +1,7 @@
 // @vitest-environment node
-import { cpSync, existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join, resolve } from 'node:path';
+import { dirname, join, resolve } from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { detect } from './detect';
 import { renderDiff } from './diff';
@@ -121,6 +121,27 @@ describe('init', () => {
     expect(read(d, 'middleware.ts')).toBe(hook('middleware', true));
     expect(r.text()).toContain('pages/_app');
     expect(r.text()).toContain('<Analytics site="shop" src="/t/t.js" api="/t/e" />');
+  });
+
+  it('names the Pages Router pages of a mixed project as a manual step', async () => {
+    const put = (d: string, f: string, body: string) => {
+      mkdirSync(dirname(join(d, f)), { recursive: true });
+      writeFileSync(join(d, f), body);
+    };
+    const PAGE = 'export default function P() { return null; }\n';
+    const d = fixture('next16-app');
+    put(d, 'pages/_app.tsx', 'export default function App({ Component, pageProps }) { return <Component {...pageProps} />; }\n');
+    put(d, 'pages/api/hello.ts', PAGE);
+    put(d, 'pages/404.tsx', PAGE);
+    expect((await run(d, ['--dry-run'])).code).toBe(0); // no page of its own
+    put(d, 'pages/shop/old.tsx', PAGE);
+    const r = await run(d, ['--yes', '--no-install']);
+    expect(r.code).toBe(2);
+    expect(r.text()).toContain('also has Pages Router pages (pages/shop/old.tsx)');
+    expect(r.text()).toContain("import { Analytics } from 'trail-analytics/react';");
+    expect(read(d, 'app/layout.tsx')).toContain('<Analytics site="shop"');
+    put(d, 'pages/_app.tsx', "import { Analytics } from 'trail-analytics/react';\nexport default function App({ Component, pageProps }) { return <><Component {...pageProps} /><Analytics site=\"shop\" /></>; }\n");
+    expect((await run(d, ['--yes', '--no-install'])).code).toBe(0);
   });
 
   it('TestInitAstroSSR', async () => {
