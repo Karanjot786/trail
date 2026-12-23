@@ -347,6 +347,28 @@ func TestInstallFollowsTheUnit(t *testing.T) {
 	}
 }
 
+// A start script that sets the address and stays the main process hides that
+// address from install.sh. The service runs, so the update is not an error.
+func TestInstallAcceptsAStartScriptItCannotCheck(t *testing.T) {
+	needInstallTools(t)
+	t.Parallel() // the script mostly sleeps
+	h := newInstallHost(t)
+	h.release("1.0")
+	h.mustInstall()
+	h.write("opt-run-trail", "#!/bin/sh\nTRAIL_ADDR=:9 "+h.root+"/usr/local/bin/trail serve &\ntrap \"kill $!\" TERM\nwait\n", 0o755)
+	h.write(unitFile, "[Service]\nExecStart="+h.root+"/opt-run-trail\n", 0o644)
+	h.release("1.1")
+	out := h.mustInstall()
+	if !h.running("/usr/local/bin/trail 1.1") || !strings.Contains(out, "could not check") {
+		t.Errorf("last start %q\n%s", h.lastStart(), out)
+	}
+	// One that keeps dying is still an error.
+	h.write("opt-run-trail", "#!/bin/sh\nexit 1\n", 0o755)
+	if out, err := h.install(); err == nil {
+		t.Errorf("a dead start script passed:\n%s", out)
+	}
+}
+
 // The first run stopped after it wrote the unit: the next run finishes it.
 func TestInstallFinishesAnInterruptedInstall(t *testing.T) {
 	needInstallTools(t)

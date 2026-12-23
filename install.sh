@@ -23,6 +23,7 @@ set -eu
 REPO=karanjot786/trail
 UNIT=/etc/systemd/system/trail.service
 START_WAIT=120 # seconds to wait for the service to answer
+SCRIPT_WAIT=15 # seconds a start script has to run when its address is unknown
 
 say() { printf '%s\n' "$*"; }
 die() { printf 'install.sh: %s\n' "$*" >&2; exit 1; }
@@ -228,8 +229,11 @@ service_addr() {
 # wait_running returns 0 once the service has been one process for 3 seconds and
 # answers its health check. Both count: systemctl calls a service started before
 # it has opened its port, and on a taken port another program answers the check.
+# A start script can set an address that is not visible here, so for a command that
+# is not $BIN itself it is enough to stay up.
 # It returns 1 when the service keeps dying and 2 when it never answers.
 wait_running() {
+	cmd=$(unit_cmd)
 	steady=0
 	deaths=0
 	last=
@@ -249,6 +253,10 @@ wait_running() {
 		if [ $steady -ge 3 ]; then
 			addr=$(service_addr "$pid")
 			if TRAIL_ADDR=$addr "$BIN" health >/dev/null 2>&1; then
+				return 0
+			fi
+			if [ "${cmd%% *}" != "$BIN" ] && [ $steady -ge $SCRIPT_WAIT ]; then
+				say "Note: trail.service has been running for $steady seconds, but this script could not check that Trail answers. '$cmd' may use an address that is not known here."
 				return 0
 			fi
 		fi
