@@ -160,7 +160,9 @@ test('replaceState: new path -> one pageview, same path -> none', async ({ page 
   expect(c.of('pageview')).toHaveLength(2);
 });
 
-test('engage at 10s of visible time is queued, then sent with the leave batch', async ({ page }) => {
+// Up to v0.2.0 a timer queued an engage at 10 s. It never left before the leave batch, so the
+// server saw nothing earlier; the timer is gone and the same two facts hold.
+test('time on page waits for the leave batch: nothing is sent at 10 s', async ({ page }) => {
   await page.clock.install();
   const c = await capture(page);
   await page.goto('/index.html');

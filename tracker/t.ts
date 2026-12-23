@@ -4,7 +4,7 @@
 //   t.js modes: no data-mode = private until consent(true)/identify(); data-mode="full"
 //   stores from the start; data-mode="private" never upgrades.
 // Private mode never touches storage: a and ss go out empty and the server derives them.
-// Vitals and rage clicks are in x.ts (t.x.js), loaded only when asked for.
+// Vitals, rage clicks and the other opt-in extras are in x.ts (t.x.js), loaded only when asked for.
 declare const MODE: string;
 
 ((w: any, d: Document, l: Location, h: History, n: any) => {
@@ -75,14 +75,14 @@ declare const MODE: string;
     return S.id;
   };
 
-  // delivery: pageview posts at once; everything else waits in q for the leave beacon.
+  // delivery: pageview posts at once; everything else waits in q for the leave batch.
   // Failed events (F, rc counts resends) retry with backoff; in full mode they are also
   // mirrored in localStorage._t_q and resent on the next page load.
   let route: string | undefined;
   let q: any[] = [], F: any[] = [], tries = 0, rtm: any, K: any;
-  const save = () => MODE == 'full' && full && ls('_t_q', F.length ? JSON.stringify(F.slice(-50)) : '');
+  const save = () => MODE == 'full' && full && ls('_t_q', F[0] ? JSON.stringify(F.slice(-50)) : '');
   const fail = (evs: any[]) => {
-    for (const e of evs) e.rc = -~e.rc;
+    evs.map((e) => (e.rc = -~e.rc));
     F.push(...evs);
     save();
     if (tries < 5 && !rtm) rtm = setTimeout(() => ((rtm = 0), post(F.splice(0, 50)), tries++), 2 ** tries * 1e3); // 1, 2, 4, 8, 16 s
@@ -102,29 +102,24 @@ declare const MODE: string;
       })
       .catch(() => stop || fail(evs)); // a failure landing after a denial is dropped
   const flush = () => {
-    if (q.length && !n.sendBeacon(api, J(q))) fail(q);
+    q[0] && (n.sendBeacon(api, J(q)) || fail(q));
     q = [];
   };
-  const send = (t: string, x: any = {}, src = '') => {
+  const send = (t: string, x?: any, src = '') => {
     if (stop) return;
-    const ev = { c: Date.now(), s: site, t, a, ss: sess(src), uid: U, u: l.href, rt: route, env: D.env, w: +!!n.webdriver, m: full ? 'f' : 'p', k: K, ...x };
+    const ev = { c: Date.now(), s: site, t, a, ss: sess(src), uid: U, u: l.href, rt: route, env: D.env, w: +n.webdriver, m: full ? 'f' : 'p', k: K, ...x };
     if (t == 'pageview') post([ev]);
-    else if (q.push(ev) > 49) post(q), (q = []);
+    else if (q.push(ev) > 49) flush();
   };
 
   // per-page state
   let started = 0, pu = l.href, last = l.pathname + l.search;
-  let acc = 0, t0 = 0, tm: any, ten = 0, fl = 0, sc = 0;
-  const vis = () => d.visibilityState == 'visible';
+  let acc = 0, t0 = 0, fl = 0, sc = 0;
   const cur = () => acc + (t0 ? Date.now() - t0 : 0);
-  const scroll = () => (sc = Math.max(sc, Math.min(100, Math.round(((w.scrollY + w.innerHeight) / d.documentElement.scrollHeight) * 100) || 0)));
+  const scroll = () => (sc = Math.max(sc, ~~(((w.scrollY + w.innerHeight) / d.documentElement.scrollHeight) * 100 + 0.5))); // ~~: rounds, and NaN is 0. The server caps it at 100
   const eng = () => {
-    scroll();
     const e = cur();
-    if (e > 0 && e != fl) send('engage', { e: (fl = e), sc, u: pu });
-  };
-  const arm = () => {
-    if (!ten) tm = setTimeout(() => ((ten = 1), eng()), 1e4 - acc);
+    e > fl && send('engage', { e: (fl = e), sc: scroll(), u: pu });
   };
 
   const page = (rt?: string) => {
@@ -137,10 +132,8 @@ declare const MODE: string;
     } catch {}
     started = 1;
     route = rt || D.route;
-    acc = ten = fl = sc = 0;
-    t0 = vis() ? Date.now() : 0;
-    clearTimeout(tm);
-    t0 && arm();
+    acc = fl = sc = 0;
+    t0 = d.visibilityState == 'visible' ? Date.now() : 0;
     pu = l.href;
     send('pageview', { r: ref }, src);
   };
@@ -150,12 +143,13 @@ declare const MODE: string;
   };
 
   // leaving (pagehide and/or hidden, in any order) sends one engage until visible again
-  let left = 0;
   const leave = () => {
-    if (!left) (left = 1), (acc = cur()), (t0 = 0), clearTimeout(tm), eng();
+    acc = cur();
+    t0 = 0;
+    eng();
     flush();
   };
-  const hide = () => (vis() ? ((left = 0), (t0 = Date.now()), arm()) : leave());
+  const hide = () => (d.visibilityState == 'visible' ? (t0 = Date.now()) : leave());
 
   const rot = MODE == 'full' ? () => (setA(uuid()), (S = {}), (U = undefined), ls('_t_u', '')) : (0 as any);
   // upgrade to full mode: t.js default mode only, never over a denial
@@ -163,7 +157,7 @@ declare const MODE: string;
   // t.p.js: identify/reset do nothing, consent(false) stops this page only (it stores nothing)
   const api_: any = {
     track: (name: string, p?: any) => send('event', { n: name, d: p }),
-    pageview: (o?: { route?: string }) => page(o && o.route),
+    pageview: (o?: { route?: string }) => page(o?.route),
     identify: (id: string) => {
       grant();
       if (MODE != 'full' || !full) return; // private mode: the server takes no identify
@@ -203,19 +197,19 @@ declare const MODE: string;
   addEventListener('pagehide', leave);
   addEventListener('scroll', scroll); // scroll events can't be cancelled, so no passive flag needed
   addEventListener('popstate', nav);
-  for (const k of ['pushState', 'replaceState'] as const) {
+  (['pushState', 'replaceState'] as const).map((k) => {
     const o = h[k];
     h[k] = function () {
       o.apply(this, arguments as any);
       nav();
     };
-  }
+  });
 
   d.addEventListener(
     'click',
     (e) => {
       const el = (e.target as Element).closest?.('a') as HTMLAnchorElement | null;
-      if (el && /^https?:$/.test(el.protocol) && el.host != l.host) send('outbound', { d: { url: el.href } });
+      if (el && /^http/.test(el.protocol) && el.host != l.host) send('outbound', { d: { url: el.href } });
       // named clicks: <button data-trail="Signup"> (full mode only)
       if (MODE == 'full' && full) {
         const t = (e.target as Element).closest?.('[data-trail]') as HTMLElement | null;
