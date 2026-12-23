@@ -15,7 +15,7 @@
     "budget": "node scripts/js-budget.mjs",
     "lh": "node scripts/lighthouse.mjs",
     "art": "node scripts/art/build.mjs",
-    "test:unit": "node --test \"src/lib/*.test.mjs\" \"scripts/art/*.test.mjs\""
+    "test:unit": "node --test \"src/lib/*.test.mjs\" \"scripts/art/*.test.mjs\" \"scripts/*.test.mjs\""
   },
   "dependencies": {
     "@astrojs/rss": "4.0.19",
