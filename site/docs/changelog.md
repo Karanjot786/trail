@@ -37,6 +37,7 @@ Subscribe with the [RSS feed](/changelog.xml).
 - Live on a phone shows who and when on one line and what they did below; the columns had fallen apart and long paths covered names.
 - In an event's sheet a long property value no longer pushes out the visitor's name and the time.
 - Funnel names in the switcher are whole on phones; the row scrolls.
+- The dashboard has its environment picker back: in the line under the header, **Production** opens Preview, Development and All environments. The docs described it, but only `?env=all` in the address worked, so visits from `localhost` could not be found.
 
 ## v0.2.0: bug-fix pass {#v0-2-0}
 

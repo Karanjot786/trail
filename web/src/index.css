@@ -334,6 +334,11 @@ b, strong { font-weight: 600; }
 .fresh { display: flex; align-items: center; flex-wrap: wrap; gap: 4px 8px; margin: 0 0 10px; color: var(--muted); font-size: 12px; font-variant-numeric: tabular-nums; }
 .fresh .sdot { width: 6px; height: 6px; }
 .fresh .sep { color: var(--subtle); }
+.fresh .env-btn { position: relative; display: inline-flex; align-items: center; gap: 3px; border-radius: var(--radius-tag); color: inherit; text-decoration: underline dotted; text-underline-offset: 3px; }
+.fresh .env-btn[data-on] { color: var(--fg); font-weight: 500; }
+.fresh .env-btn::after { content: ''; position: absolute; inset: -8px -6px; }
+@media (pointer: coarse) { .fresh .env-btn::after { inset: -13px -6px; } }
+@media (hover: hover) and (pointer: fine) { .fresh .env-btn:hover { color: var(--fg); } }
 .fresh a { display: inline-flex; align-items: center; gap: 4px; }
 .fresh .basis { color: var(--subtle); }
 .site-mi .mark-s { width: 28px; height: 28px; border-radius: 7px; display: grid; place-items: center; background: var(--hover); color: var(--muted); flex: none; }

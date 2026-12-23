@@ -42,7 +42,7 @@ On a real site you proxy `/_t/*` through your own domain, and the tag shrinks to
 
 ### Open the dashboard
 
-Go to `http://localhost:8080`, sign in with `TRAIL_PASSWORD`, and open your page in another tab. The header shows **1 online** within a few seconds.
+Go to `http://localhost:8080`, sign in with `TRAIL_PASSWORD`, and open your page in another tab. In the line under the header, change **Production** to **All environments**: visits from `localhost` are not production traffic. The header shows **1 online** within a few seconds.
 
 If the server has no sites yet, or your site has not received an event, the dashboard walks you through setup: add your website, install the script, and watch for the first visit. See [First run in the dashboard](/dashboard/first-run).
 
@@ -51,7 +51,7 @@ To track another site, open the site switcher and choose **Add a website**. You 
 </div>
 
 ::: tip
-Events from `localhost` are tagged with the `development` environment. The dashboard shows `production` by default, so pick **All Environments** in the header to see test pageviews in the charts. The online count covers every environment.
+Events from `localhost` are tagged with the `development` environment. The dashboard shows `production` by default, in the charts and in the online count. Pick **All environments** or **Development** in the line under the header to see test visits. See [Environments](/operations/configuration#environments).
 :::
 
 ::: info

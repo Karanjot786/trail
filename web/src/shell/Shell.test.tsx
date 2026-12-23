@@ -150,6 +150,21 @@ describe('Shell', () => {
     expect(f.textContent).toContain('Changes are vs Sep 22 – Oct 21')
   })
 
+  it('the freshness line names the environment and changes it for every report (#325)', async () => {
+    visit('/?site=demo&f=country:IN')
+    render(<App />)
+    await flush()
+    const button = within(await screen.findByTestId('freshness')).getByRole('button', { name: /^Production\b.*environment/ })
+    fireEvent.keyDown(button, { key: 'Enter' })
+    const items = await screen.findAllByRole('menuitemradio')
+    expect(items.map((i) => i.textContent)).toEqual(['Productionyour own domain', 'Previewother hosts', 'Developmentlocalhost', 'All environments'])
+    fireEvent.click(items[3])
+    await flush()
+    expect(location.search).toBe('?site=demo&env=all&f=country%3AIN')
+    expect(vi.mocked(api.stats).mock.calls.at(-1)![0].get('env')).toBe('all')
+    expect(within(screen.getByTestId('freshness')).getByRole('button', { name: /^All environments\b.*environment$/ })).toBeTruthy()
+  })
+
   it('formats the freshness zone from the server, not the browser, and sends no tz', async () => {
     visit('/?site=demo')
     render(<App />)

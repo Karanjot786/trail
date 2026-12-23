@@ -1,10 +1,11 @@
-// The freshness line (plan F1-5): "Updated 4s ago · Kolkata time · Every visit counted · 8,006 bot requests
+// The freshness line (plan F1-5): "Updated 4s ago · Kolkata time · Production · Every visit counted · 8,006 bot requests
 // left out → · Changes are vs …". Offline: "As of 10:05 · not updating". Fixtures: "Sample data as of …".
 import { useEffect, useState } from 'react'
 import { ArrowRight } from 'lucide-react'
 import { fmtInt } from '../lib/format'
 import { useUrlState } from '../state/useUrlState'
 import { StatusDot } from '../ui/small'
+import { EnvMenu } from './EnvMenu'
 import { RouteLink } from './RouteLink'
 import { tzCity } from './labels'
 import { useReportTz } from './useReportTz'
@@ -73,6 +74,12 @@ export function Freshness() {
       )}
       {sep}
       <span>{tzCity(tz)} time</span>
+      {mode !== 'fixtures' && (
+        <>
+          {sep}
+          <EnvMenu />
+        </>
+      )}
       {sep}
       <span>Every visit counted</span>
       {bots != null && (

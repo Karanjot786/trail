@@ -50,7 +50,7 @@ Pick how your site is built. Your server address and site ID are already in the 
 - **Next.js / Astro**: click **Create token and fill it in**. You get one `npx trail-analytics init` command with a crawl token in it. Run it in your project folder: it adds the script to your root layout and also counts AI crawlers. See [AI crawlers](/add/ai-crawlers).
 - **Other / npm**: `npm i trail-analytics`, then call `inject()` once when your app starts. React, Vue, SvelteKit, WordPress and Hugo snippets are in **Settings → Install**.
 
-Testing on `localhost`? Add `data-dev` to the tag. Those visits are tagged `development`, so pick **All environments** in the header to see them in charts.
+Testing on `localhost`? Add `data-dev` to the tag. Those visits are tagged `development`, so pick **All environments** in the line under the header to see them.
 
 ## 3. Check that it works
 
