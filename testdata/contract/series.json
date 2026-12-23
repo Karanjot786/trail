@@ -5,7 +5,7 @@
     "from": 1792607400000,
     "to": 1795149300000,
     "prevFrom": 1790015400000,
-    "prevTo": 1792607399999,
+    "prevTo": 1792557300000,
     "bucket": "day",
     "tz": "Asia/Kolkata",
     "elapsed": true,
@@ -13,7 +13,7 @@
     "clamped": false,
     "invalid": "",
     "basis": {
-      "text": "vs Sep 22 – Oct 21 (the previous 30 days)",
+      "text": "vs Sep 22 – Oct 21 up to 10:05 (the previous 30 days)",
       "short": "prev. 30 days",
       "why": "the previous 30 days",
       "dates": "Sep 22 – Oct 21",
@@ -264,7 +264,7 @@
     },
     {
       "t": 1792521000000,
-      "v": 10
+      "v": 4
     }
   ],
   "extras": [

@@ -35,7 +35,7 @@ A bad parameter returns `400` with a plain-text reason. A report that takes long
 | Route | Extra parameters | Returns |
 |---|---|---|
 | `GET /api/v1/sites` | none | `[{id, domain, origins, created, lastEventAt, events24h}]` |
-| `GET /api/v1/stats` | | `{visitors, pageviews, bounce, prev:{...}, online}`. `bounce` is 0 to 1; `prev` is the previous range of the same length |
+| `GET /api/v1/stats` | | `{visitors, pageviews, bounce, prev:{...}, online}`. `bounce` is 0 to 1; `prev` is the previous range of the same length. With `range` (as the dashboard and MCP send it) a range that ends today is compared up to the same time of day, see [Compare](/dashboard/navigating#compare) |
 | `GET /api/v1/series` | `metric` = `visitors`, `pageviews` or `bounce` | `{bucket, points:[{t, v}]}`, hourly or daily |
 | `GET /api/v1/breakdown` | `dim`, optional `q` (substring) and `limit` (default 100, max 1000) | `[{key, visitors, pageviews, total}]`. `total` is filled for `dim=event` |
 | `GET /api/v1/visitors` | optional `q` and `limit` | `[{person, identified, firstSeen, lastSeen, visits, country, device, source}]` |

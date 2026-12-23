@@ -37,17 +37,30 @@ func TestResolveWindow(t *testing.T) {
 		{"d:2026-11-12", "prev", at(2026, 11, 12, 0, 0), endOf(2026, 11, 12), at(2026, 11, 11, 0, 0), endOf(2026, 11, 11), "hour",
 			"vs Wed, Nov 11 (the day before)", false, false},
 		{"wtd", "prev", at(2026, 11, 16, 0, 0), nowMs, at(2026, 11, 9, 0, 0), at(2026, 11, 13, 10, 5), "day",
-			"vs Nov 9 – Nov 13 (same days last week)", true, false},
+			"vs Nov 9 – Nov 13 up to 10:05 (same days last week)", true, false},
 		{"mtd", "prev", at(2026, 11, 1, 0, 0), nowMs, at(2026, 10, 1, 0, 0), at(2026, 10, 20, 10, 5), "day",
-			"vs Oct 1 – Oct 20 (same days last month)", true, false},
+			"vs Oct 1 – Oct 20 up to 10:05 (same days last month)", true, false},
 		{"lastmonth", "prev", at(2026, 10, 1, 0, 0), endOf(2026, 10, 31), at(2026, 9, 1, 0, 0), endOf(2026, 9, 30), "day",
 			"vs Sep 1 – Sep 30 (the month before)", false, false},
-		{"30d", "prev", at(2026, 10, 22, 0, 0), nowMs, at(2026, 9, 22, 0, 0), endOf(2026, 10, 21), "day",
-			"vs Sep 22 – Oct 21 (the previous 30 days)", true, false},
-		{"7d", "", at(2026, 11, 14, 0, 0), nowMs, at(2026, 11, 7, 0, 0), endOf(2026, 11, 13), "day",
-			"vs Nov 7 – Nov 13 (the previous 7 days)", true, false},
-		{"30d", "c:2026-07-01", at(2026, 10, 22, 0, 0), nowMs, at(2026, 7, 1, 0, 0), endOf(2026, 7, 30), "day",
-			"vs Jul 1 – Jul 30 (the period you chose)", true, false},
+		// A running window is compared up to the same time of day (#22): these three used to end
+		// with the whole last day (endOf Oct 21, Nov 13, Jul 30) against a window that ends at 10:05.
+		{"30d", "prev", at(2026, 10, 22, 0, 0), nowMs, at(2026, 9, 22, 0, 0), at(2026, 10, 21, 10, 5), "day",
+			"vs Sep 22 – Oct 21 up to 10:05 (the previous 30 days)", true, false},
+		{"7d", "", at(2026, 11, 14, 0, 0), nowMs, at(2026, 11, 7, 0, 0), at(2026, 11, 13, 10, 5), "day",
+			"vs Nov 7 – Nov 13 up to 10:05 (the previous 7 days)", true, false},
+		{"30d", "c:2026-07-01", at(2026, 10, 22, 0, 0), nowMs, at(2026, 7, 1, 0, 0), at(2026, 7, 30, 10, 5), "day",
+			"vs Jul 1 – Jul 30 up to 10:05 (the period you chose)", true, false},
+		{"90d", "prev", at(2026, 8, 23, 0, 0), nowMs, at(2026, 5, 25, 0, 0), at(2026, 8, 22, 10, 5), "day",
+			"vs May 25 – Aug 22 up to 10:05 (the previous 90 days)", true, false},
+		{"12mo", "prev", at(2025, 11, 21, 0, 0), nowMs, at(2024, 11, 21, 0, 0), at(2025, 11, 20, 10, 5), "day",
+			"vs Nov 21 – Nov 20 up to 10:05 (the previous 365 days)", true, false},
+		{"c:2026-11-10~2026-11-20", "prev", at(2026, 11, 10, 0, 0), nowMs, at(2026, 10, 30, 0, 0), at(2026, 11, 9, 10, 5), "day",
+			"vs Oct 30 – Nov 9 up to 10:05 (the previous 11 days)", true, false},
+		{"today", "c:2026-11-12", at(2026, 11, 20, 0, 0), nowMs, at(2026, 11, 12, 0, 0), at(2026, 11, 12, 10, 5), "hour",
+			"vs Thu, Nov 12 up to 10:05 (the period you chose)", true, false},
+		// A window that has ended is compared with whole days, as before.
+		{"c:2026-11-02~2026-11-08", "c:2026-10-01", at(2026, 11, 2, 0, 0), endOf(2026, 11, 8), at(2026, 10, 1, 0, 0), endOf(2026, 10, 7), "day",
+			"vs Oct 1 – Oct 7 (the period you chose)", false, false},
 		{"30d", "none", at(2026, 10, 22, 0, 0), nowMs, 0, 0, "day", "no comparison", true, true},
 		{"c:2026-11-02~2026-11-08", "prev", at(2026, 11, 2, 0, 0), endOf(2026, 11, 8), at(2026, 10, 26, 0, 0), endOf(2026, 11, 1), "day",
 			"vs Oct 26 – Nov 1 (the previous 7 days)", false, false},
@@ -100,10 +113,11 @@ func TestWindowClamped(t *testing.T) {
 
 func TestWindowCustomCmpClamped(t *testing.T) {
 	w := mustWin(t, "7d", "c:2020-01-01", at(2026, 9, 3, 12, 0))
-	if !w.Basis.Custom || w.PrevFrom == nil || *w.PrevFrom != at(2026, 9, 3, 0, 0) || *w.PrevTo != endOf(2026, 9, 9) {
+	// The 7 days are running, so the chosen period ends at the same time of day (#22), not with Sep 9.
+	if !w.Basis.Custom || w.PrevFrom == nil || *w.PrevFrom != at(2026, 9, 3, 0, 0) || *w.PrevTo != at(2026, 9, 9, 10, 5) {
 		t.Fatalf("custom cmp: %+v", w)
 	}
-	if w.Basis.Text != "vs Sep 3 – Sep 9 (the period you chose)" {
+	if w.Basis.Text != "vs Sep 3 – Sep 9 up to 10:05 (the period you chose)" {
 		t.Fatalf("text %q", w.Basis.Text)
 	}
 }

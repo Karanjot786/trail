@@ -10,7 +10,7 @@
     "prev": {
       "conversions": 49,
       "visitors": 49,
-      "rate": 0.23444976076555024
+      "rate": 0.23113207547169812
     }
   },
   {
@@ -22,9 +22,9 @@
     "visitors": 45,
     "rate": 0.1965065502183406,
     "prev": {
-      "conversions": 36,
-      "visitors": 30,
-      "rate": 0.14354066985645933
+      "conversions": 35,
+      "visitors": 29,
+      "rate": 0.13679245283018868
     }
   }
 ]

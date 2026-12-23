@@ -13,7 +13,11 @@ The **Compare** menu in the header offers three choices:
 - **Custom period**: pick the start date; the comparison covers the same number of days.
 - **No comparison**.
 
-One day is always compared with the day before. Today is compared with the same hours of yesterday. The button shows what it compares with, and hovering it shows the dates.
+One day is always compared with the day before. The button shows what it compares with, and hovering it shows the dates.
+
+A range that includes today is still running, so its last day is only part of a day. Trail compares it with the same part of the comparison period: every range that ends today is compared up to the same time of day. At 10:05, **Last 7 days** is the last six days plus today until 10:05, and it is compared with the seven days before, the last of them until 10:05. This holds for today, this week, this month, the last 7, 30 and 90 days, 12 months, a custom range that ends today and a custom comparison period. The comparison text says so: "vs Nov 7 – Nov 13 up to 10:05". A range that has ended is compared with whole days.
+
+Up to v0.2.0 the last 7, 30 and 90 days and 12 months were compared with whole days. Flat traffic then showed a fall every morning that shrank during the day: as much as 14% on 7 days and 3% on 30 days.
 
 ## Filter
 

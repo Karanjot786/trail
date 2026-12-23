@@ -133,9 +133,11 @@ func parseDay(s string, loc *time.Location) (time.Time, bool) {
 func endMs(d time.Time) int64 { return dayAt(d, 1).UnixMilli() - 1 }
 
 // ResolveWindow turns a range key and a comparison key into a Window in loc (plan §0.3).
-// Single days compare with the day before (the same hours of it while the day is running);
-// calendar presets compare one calendar step back; rolling windows compare with the
-// window of the same length just before; cmp=c:YYYY-MM-DD picks the comparison start.
+// Single days compare with the day before; calendar presets compare one calendar step back;
+// rolling windows compare with the same number of days just before; cmp=c:YYYY-MM-DD picks the
+// comparison start. A window that is still running (it ends today, so at now) is compared up to
+// the same time of day: its last day is a part of a day, and so is the last day of the comparison.
+// Whole days against a running one would show a fall every morning that shrinks until midnight.
 // dataStart (unix ms, 0 = unknown) is the site's first event: windows are clamped to it.
 func ResolveWindow(rangeKey, cmp string, now time.Time, loc *time.Location, dataStart int64) (Window, error) {
 	if loc == nil {
@@ -147,7 +149,7 @@ func ResolveWindow(rangeKey, cmp string, now time.Time, loc *time.Location, data
 
 	var from, to time.Time // local midnights of the first and last day
 	var pf, pt time.Time   // comparison days, when a calendar rule sets them
-	why, clip := "", false // clip: the comparison ends at now's wall clock (running calendar windows)
+	why, clip := "", false // clip: the comparison ends at now's wall clock (set below for every running window)
 	switch {
 	case rangeKey == "today":
 		from, to = today, today
@@ -155,11 +157,11 @@ func ResolveWindow(rangeKey, cmp string, now time.Time, loc *time.Location, data
 		from, to = dayAt(today, -1), dayAt(today, -1)
 	case rangeKey == "wtd":
 		from, to = dayAt(today, -((int(today.Weekday())+6)%7)), today
-		pf, pt, why, clip = dayAt(from, -7), dayAt(to, -7), "same days last week", true
+		pf, pt, why = dayAt(from, -7), dayAt(to, -7), "same days last week"
 	case rangeKey == "mtd":
 		from, to = monthStart(today, 0), today
 		pf = monthStart(today, -1)
-		pt, why, clip = dayAt(pf, min(today.Day(), monthLen(pf))-1), "same days last month", true
+		pt, why = dayAt(pf, min(today.Day(), monthLen(pf))-1), "same days last month"
 	case rangeKey == "lastmonth":
 		from, to = monthStart(today, -1), dayAt(monthStart(today, 0), -1)
 		pf, pt, why = monthStart(today, -2), dayAt(from, -1), "the month before"
@@ -217,6 +219,7 @@ func ResolveWindow(rangeKey, cmp string, now time.Time, loc *time.Location, data
 		w.Bucket = "hour"
 	}
 	w.Elapsed = running // the window is still running: its last bucket ends at now
+	clip = running      // so its comparison ends at the same time of day, whatever rule picks the days
 	sameHours := single && running
 	w.From = from.UnixMilli()
 	w.To = endMs(to)
@@ -228,7 +231,7 @@ func ResolveWindow(rangeKey, cmp string, now time.Time, loc *time.Location, data
 		pf, pt = dayAt(from, -n), dayAt(from, -1)
 		switch {
 		case sameHours:
-			why, clip = "same hours yesterday", true
+			why = "same hours yesterday"
 		case single:
 			why = "the day before"
 		default:
@@ -248,7 +251,7 @@ func ResolveWindow(rangeKey, cmp string, now time.Time, loc *time.Location, data
 				}
 			}
 			if !sameDay(d, pf) {
-				custom, pf, pt, why, clip = true, d, dayAt(d, n-1), "the period you chose", false
+				custom, pf, pt, why = true, d, dayAt(d, n-1), "the period you chose"
 			}
 		}
 	}
@@ -273,13 +276,12 @@ func ResolveWindow(rangeKey, cmp string, now time.Time, loc *time.Location, data
 	w.PrevFrom, w.PrevTo = &pfMs, &prevTo
 	w.Basis.Dates = RangeLabel(pf, pt)
 	w.Basis.Why = why
+	w.Basis.Text = "vs " + w.Basis.Dates
 	if single {
 		w.Basis.Text = "vs " + weekdayLabel(pf)
-		if clip {
-			w.Basis.Text += " up to " + now.Format("15:04")
-		}
-	} else {
-		w.Basis.Text = "vs " + w.Basis.Dates
+	}
+	if clip {
+		w.Basis.Text += " up to " + now.Format("15:04")
 	}
 	w.Basis.Text += " (" + why + ")"
 	switch {

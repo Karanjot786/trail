@@ -6,7 +6,7 @@
     "from": 1792607400000,
     "to": 1795149300000,
     "prevFrom": 1790015400000,
-    "prevTo": 1792607399999,
+    "prevTo": 1792557300000,
     "bucket": "day",
     "tz": "Asia/Kolkata",
     "elapsed": true,
@@ -14,7 +14,7 @@
     "clamped": false,
     "invalid": "",
     "basis": {
-      "text": "vs Sep 22 – Oct 21 (the previous 30 days)",
+      "text": "vs Sep 22 – Oct 21 up to 10:05 (the previous 30 days)",
       "short": "prev. 30 days",
       "why": "the previous 30 days",
       "dates": "Sep 22 – Oct 21",
@@ -23,7 +23,7 @@
     }
   },
   "total": 6662,
-  "prevTotal": 6938,
+  "prevTotal": 6830,
   "categories": [
     {
       "key": "training",
@@ -43,7 +43,7 @@
     {
       "key": "general",
       "requests": 6662,
-      "prev": 6938
+      "prev": 6830
     }
   ],
   "providers": [
@@ -54,7 +54,7 @@
           "name": "GPTBot",
           "category": "general",
           "requests": 968,
-          "prev": 1012
+          "prev": 1002
         }
       ]
     },
@@ -65,7 +65,7 @@
           "name": "ClaudeBot",
           "category": "general",
           "requests": 775,
-          "prev": 824
+          "prev": 803
         }
       ]
     },
@@ -76,7 +76,7 @@
           "name": "ChatGPT-User",
           "category": "general",
           "requests": 614,
-          "prev": 646
+          "prev": 630
         }
       ]
     },
@@ -87,7 +87,7 @@
           "name": "Bytespider",
           "category": "general",
           "requests": 558,
-          "prev": 573
+          "prev": 565
         }
       ]
     },
@@ -98,7 +98,7 @@
           "name": "OAI-SearchBot",
           "category": "general",
           "requests": 480,
-          "prev": 592
+          "prev": 587
         }
       ]
     },
@@ -109,7 +109,7 @@
           "name": "Google-Extended",
           "category": "general",
           "requests": 436,
-          "prev": 426
+          "prev": 422
         }
       ]
     },
@@ -120,7 +120,7 @@
           "name": "PerplexityBot",
           "category": "general",
           "requests": 421,
-          "prev": 461
+          "prev": 455
         }
       ]
     },
@@ -131,7 +131,7 @@
           "name": "Amazonbot",
           "category": "general",
           "requests": 415,
-          "prev": 385
+          "prev": 381
         }
       ]
     },
@@ -142,7 +142,7 @@
           "name": "Meta-ExternalAgent",
           "category": "general",
           "requests": 356,
-          "prev": 394
+          "prev": 380
         }
       ]
     },
@@ -153,7 +153,7 @@
           "name": "Applebot",
           "category": "general",
           "requests": 351,
-          "prev": 351
+          "prev": 347
         }
       ]
     },
@@ -164,7 +164,7 @@
           "name": "Perplexity-User",
           "category": "general",
           "requests": 339,
-          "prev": 313
+          "prev": 308
         }
       ]
     },
@@ -175,7 +175,7 @@
           "name": "CCBot",
           "category": "general",
           "requests": 305,
-          "prev": 294
+          "prev": 292
         }
       ]
     },
@@ -186,7 +186,7 @@
           "name": "Claude-User",
           "category": "general",
           "requests": 249,
-          "prev": 283
+          "prev": 279
         }
       ]
     },
@@ -197,7 +197,7 @@
           "name": "Claude-SearchBot",
           "category": "general",
           "requests": 195,
-          "prev": 189
+          "prev": 187
         }
       ]
     },
@@ -208,7 +208,7 @@
           "name": "DuckAssistBot",
           "category": "general",
           "requests": 125,
-          "prev": 113
+          "prev": 111
         }
       ]
     },
@@ -219,7 +219,7 @@
           "name": "MistralAI-User",
           "category": "general",
           "requests": 75,
-          "prev": 82
+          "prev": 81
         }
       ]
     }
