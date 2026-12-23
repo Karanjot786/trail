@@ -50,7 +50,8 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/setup-go@v6
         with: { go-version-file: go.mod }
-      - run: go test ./internal/query -run Perf -count=1 -v # no -race: it measures time
+      # No -race: it measures time. No -run filter: every test left out of the -race build runs here.
+      - run: go test ./internal/query -count=1 -v
 
   tracker:
     runs-on: ubuntu-latest
