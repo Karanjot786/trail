@@ -150,6 +150,9 @@ func runCrawlers(args []string, stdin io.Reader, out io.Writer) error {
 	default:
 		fmt.Fprintf(out, "%d lines were not in the %s format\n", st.Bad, *format)
 	}
+	if name := fs.Arg(0); st.Stopped && name != "-" {
+		return fmt.Errorf("crawlers import: stopped before the end of %s; what was read is stored", name)
+	}
 	return nil
 }
 

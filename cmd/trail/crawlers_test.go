@@ -366,6 +366,41 @@ func TestLocalImportWaitsForTheDatabase(t *testing.T) {
 	}
 }
 
+// An import of a file that a signal ends before the end of the file is not a success: a script may delete the log.
+func TestInterruptedFileImportFails(t *testing.T) {
+	db := filepath.Join(t.TempDir(), "i.db")
+	_, st := testRoutesAt(t, db)
+	t.Setenv("TRAIL_DB", db)
+	fifo := filepath.Join(t.TempDir(), "access.log") // a named file whose end never comes
+	if err := syscall.Mkfifo(fifo, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	var out bytes.Buffer
+	done := make(chan error, 1)
+	go func() { done <- runCrawlers([]string{"import", "--site", "s", fifo}, nil, &out) }()
+	w, err := os.OpenFile(fifo, os.O_WRONLY, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer w.Close()
+	_, _ = io.WriteString(w, accessLog)
+	time.Sleep(100 * time.Millisecond)
+	if err := syscall.Kill(os.Getpid(), syscall.SIGINT); err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case err := <-done:
+		if err == nil || !strings.Contains(err.Error(), "before the end of") {
+			t.Errorf("err %v; out %q", err, out.String())
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("the import did not stop")
+	}
+	if n := storedCrawls(t, st); n != 2 || !strings.Contains(out.String(), "kept 2") {
+		t.Errorf("%d requests stored, want 2; out %q", n, out.String())
+	}
+}
+
 // Trail 0.2.0 cannot say what it has stored, nor spot a batch it was sent twice.
 func TestRemoteImportToAnOlderTrail(t *testing.T) {
 	fastRetries(t)

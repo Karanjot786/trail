@@ -241,7 +241,10 @@ type ScanOptions struct {
 }
 
 // ScanStats counts lines read, lines that are not in the format, and records emitted.
-type ScanStats struct{ Lines, Bad, Kept int }
+type ScanStats struct {
+	Lines, Bad, Kept int
+	Stopped          bool // ctx ended before the log did
+}
 
 // FormatError says that no line of a log was in the format.
 type FormatError struct {
@@ -355,6 +358,7 @@ func Scan(ctx context.Context, r io.Reader, o ScanOptions, emit func([]Record) e
 				o.Unreadable = nil
 			}
 		case <-ctx.Done():
+			st.Stopped = true
 			for len(recs) > 0 {
 				if rec, ok := <-recs; ok {
 					buf = append(buf, rec)

@@ -180,7 +180,7 @@ The importer reads the nginx and Apache `combined` format and Caddy's JSON log w
 
 Images, scripts, styles, fonts and media are left out, as the server hook does. PDF and ZIP files in a log are kept; the hook does not report them.
 
-To follow a live log, pipe it in: `tail -F access.log | trail crawlers import --site mysite -`. New lines are stored within about 5 seconds. Ctrl-C or a service stop stores what was read, then ends.
+To follow a live log, pipe it in: `tail -F access.log | trail crawlers import --site mysite -`. New lines are stored within about 5 seconds. Ctrl-C or a service stop stores what was read, then ends. If that happens while a file is imported, the command ends with an error, because the rest of the file is missing.
 
 ## Check it works
 
