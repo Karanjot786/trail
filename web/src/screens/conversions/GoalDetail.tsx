@@ -125,7 +125,7 @@ export function GoalDetail({ id, share }: { id: number; share: boolean }) {
   const cmpOn = s.cmp !== 'none' && !!basis && !basis.none && prev != null
   const visits = byVisit.first + byVisit.second + byVisit.later
   const goalFiltered = s.filters.some((f) => f.dim === 'goal')
-  const currency = site?.features?.currency || 'USD'
+  const currency = d.data.currency || site?.features?.currency || 'USD'
 
   const remove = async () => {
     try {

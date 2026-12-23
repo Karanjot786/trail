@@ -41,7 +41,7 @@ export default function OverviewScreen() {
   const st = stats.data
   const metrics = visibleMetrics(showRevenue)
   const metric = metrics.includes(s.metric) ? s.metric : 'visitors'
-  const currency = site?.features.currency || 'USD'
+  const currency = st.currency || site?.features.currency || 'USD' // the report names the currency of its own amounts
   const compareOn = !st.window.basis.none
   const empty = st.visitors === 0 && st.pageviews === 0
   return (

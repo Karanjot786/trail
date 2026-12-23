@@ -92,6 +92,13 @@ describe('KPI strip', () => {
     expect(kpiName(d.bounce, m.stats, basis, true, 'USD')).toContain('too little data')
   })
 
+  it('labels revenue with the currency the report names, and says how many visitors had no cookie', async () => {
+    m.stats = { ...m.stats, currency: 'EUR', privateVisitors: 300 } // the site list still says USD
+    const r = render(<OverviewScreen />)
+    expect(await r.findByRole('tab', { name: /^Net revenue €1,200/ })).toBeTruthy()
+    expect(r.getByTestId('private-note').textContent).toMatch(/^300 of 525 visitors were counted without a cookie/)
+  })
+
   it('hides the revenue tile when the site has no revenue', async () => {
     history.replaceState(null, '', '/?site=docs&range=7d')
     const r = render(<OverviewScreen />)
