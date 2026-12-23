@@ -43,7 +43,7 @@ A bad parameter returns `400` with a plain-text reason.
 | `GET /api/v1/visitors` | optional `q` (part of the person id), `search` (part of what the table shows: label, city, country, source, device, browser or system), `limit` (default 100, max 1000) and `offset`. The `X-Total-Count` header has the total | `[{person, identified, firstSeen, lastSeen, visits, country, device, source}]` |
 | `GET /api/v1/journey` | `person` | That person's sessions, newest first, each with `{sessionId, start, source, steps:[{ts, type, path, name, engagedMs, scrollPct, props}]}` |
 | `GET /api/v1/goals` | | `[{id, name, kind, match}]` |
-| `GET /api/v1/goals/report` | | `[{id, name, kind, match, conversions, visitors, rate, prev:{...}}]` |
+| `GET /api/v1/goals/report` | | `[{id, name, kind, match, conversions, visitors, rate, baseVisitors, prev:{...}}]`. `rate` is `visitors` / `baseVisitors` |
 | `GET /api/v1/delivery` | | `{events, retried, retriedRate}` |
 | `POST /api/v1/goals` | JSON `{site, name, kind, match}`; write token | `201` with the goal |
 | `DELETE /api/v1/goals/{id}?site=` | write token | `204` |

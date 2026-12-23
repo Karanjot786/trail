@@ -621,7 +621,8 @@ export const goal = {
 export const goalStats = {
   "conversions": 1,
   "visitors": 1,
-  "rate": 0.5
+  "rate": 0.5,
+  "baseVisitors": 1
 } satisfies GoalStats
 
 export const goalRow = {
@@ -632,10 +633,12 @@ export const goalRow = {
   "conversions": 1,
   "visitors": 1,
   "rate": 0.5,
+  "baseVisitors": 1,
   "prev": {
     "conversions": 1,
     "visitors": 1,
-    "rate": 0.5
+    "rate": 0.5,
+    "baseVisitors": 1
   }
 } satisfies GoalRow
 
@@ -659,12 +662,14 @@ export const goalDetail = {
   "cur": {
     "conversions": 1,
     "visitors": 1,
-    "rate": 0.5
+    "rate": 0.5,
+    "baseVisitors": 1
   },
   "prev": {
     "conversions": 1,
     "visitors": 1,
-    "rate": 0.5
+    "rate": 0.5,
+    "baseVisitors": 1
   },
   "series": [
     {

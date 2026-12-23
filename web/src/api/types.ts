@@ -102,7 +102,7 @@ export interface EventDetail {
 }
 
 export interface Goal { id: number; name: string; kind: 'page' | 'event'; match: string }
-export interface GoalStats { conversions: number; visitors: number; rate: number }
+export interface GoalStats { conversions: number; visitors: number; rate: number; baseVisitors: number } // rate = visitors / baseVisitors
 export interface GoalRow extends Goal, GoalStats { prev: GoalStats }
 export interface FirstTouchRow { key: string; converted: number; share: number; visitors: number; rate: number; lowBase: boolean; revenueMinor: number }
 export interface GoalDetail {

@@ -24,6 +24,7 @@ Subscribe with the [RSS feed](/changelog.xml).
 - Revenue in a currency without two decimals is right: yen, won, rupiah and others were shown 100 times too high, and dinars 10 times too low. Stored purchases were always correct. In the API, every `...Minor` field is hundredths of the main unit in every currency, so ¥500 is `50000`.
 - The tiles on Acquisition count each person once. **Referred visitors** left out everybody who also came directly, and the AI and campaign tiles counted people twice who came through two of them. When a report fails, its tile shows a dash instead of 0% or "none yet".
 - **Visitors** in the Pages, Routes, Hosts, Location and Devices lists are the people who viewed a page there, as in the totals and in each row's own report. The lists also counted people who only sent an event, so a page could show more visitors than views.
+- A goal that nobody has reached yet says of how many visitors, not "Of visitors 0", and the first improvement of a new goal is no longer hidden as "too little data". The goal reports of the API carry `baseVisitors`.
 
 ## v0.2.0: bug-fix pass {#v0-2-0}
 

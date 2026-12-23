@@ -149,3 +149,17 @@ func TestGoalDetailEmpty(t *testing.T) {
 		t.Fatalf("paths %+v %v", r, err)
 	}
 }
+
+// The base is the visitors behind the rate, also when nobody converted (#471).
+func TestGoalBaseVisitors(t *testing.T) {
+	db := fixture(t, pv("A", "a1", "/", t0), pv("B", "b1", "/", t0), pv("C", "c1", "/", t0-30*day))
+	g := mustGoal(t, db, Goal{Name: "Signup", Kind: "event", Match: "Signup"})
+	d, err := GoalDetail(db, thirtyDays(), g.ID)
+	if err != nil || d.Cur != (GoalStats{Base: 2}) || *d.Prev != (GoalStats{Base: 1}) {
+		t.Fatalf("detail %+v prev %+v, %v", d.Cur, d.Prev, err)
+	}
+	r, err := GoalReport(db, thirtyDays())
+	if err != nil || r[0].Base != 2 || r[0].Prev.Base != 1 || r[0].Rate != 0 {
+		t.Fatalf("report %+v, %v", r, err)
+	}
+}

@@ -16,9 +16,6 @@ import { EmptyState, ErrorState, Skeleton } from '../../ui/states'
 import { GoalDialog } from './GoalDialog'
 import { Method, useReport } from './kit'
 
-/** Base visitors behind a rate (converters ÷ rate); 0 when nobody converted. */
-export const baseOf = (s: { visitors: number; rate: number }) => (s.rate > 0 ? Math.round(s.visitors / s.rate) : 0)
-
 function GoalCard({ g, basis, cmp }: { g: GoalRow; basis: Basis | null; cmp: boolean }) {
   const d = useReport(`goal:${g.id}`, (q, sig) => api.goalDetail(q, g.id, sig), { dropGoal: true })
   const spark = (d.data?.series ?? []).map((p) => p.v).slice(-7)
@@ -38,7 +35,7 @@ function GoalCard({ g, basis, cmp }: { g: GoalRow; basis: Basis | null; cmp: boo
           <span className="rate-big">{fmtPct(g.rate)}</span>
           <span className="rate-sub">
             conversion rate
-            {cmp && basis && <DeltaPill cur={g.rate} prev={g.prev?.rate ?? null} kind="rate" goodWhen="up" basis={basis} n={baseOf(g.prev ?? { visitors: 0, rate: 0 })} />}
+            {cmp && basis && <DeltaPill cur={g.rate} prev={g.prev?.rate ?? null} kind="rate" goodWhen="up" basis={basis} n={g.prev?.baseVisitors ?? 0} />}
           </span>
         </span>
         {spark.length > 1 && <Sparkline values={spark} width={150} height={44} color="var(--goal)" area className="spark" />}
@@ -54,7 +51,7 @@ function GoalCard({ g, basis, cmp }: { g: GoalRow; basis: Basis | null; cmp: boo
         </span>
         <span>
           <span className="k">Of visitors</span>
-          <span className="v">{fmtInt(baseOf(g))}</span>
+          <span className="v">{fmtInt(g.baseVisitors)}</span>
         </span>
       </span>
     </RouteLink>

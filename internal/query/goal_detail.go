@@ -34,14 +34,13 @@ func goalStats(db *sql.DB, q Params, g Goal) (GoalStats, error) {
 		return s, err
 	}
 	where, wargs := goalWhere(g)
-	var total int
 	if err := db.QueryRow(cte+`SELECT count(DISTINCT CASE WHEN type='pageview' THEN person END), coalesce(sum(`+where+`),0),
   count(DISTINCT CASE WHEN (`+where+`) AND `+pvPeople+` THEN person END) FROM ev`, append(append(args, wargs...), wargs...)...).
-		Scan(&total, &s.Conversions, &s.Visitors); err != nil {
+		Scan(&s.Base, &s.Conversions, &s.Visitors); err != nil {
 		return s, fmt.Errorf("goal stats: %w", err)
 	}
-	if total > 0 {
-		s.Rate = float64(s.Visitors) / float64(total)
+	if s.Base > 0 {
+		s.Rate = float64(s.Visitors) / float64(s.Base)
 	}
 	return s, nil
 }
@@ -184,7 +183,7 @@ func goalCredit(db *sql.DB, p Params, g Goal, res GoalDetailResult) (GoalDetailR
 	for _, h := range hits {
 		converters[h.person] = true
 	}
-	res.Cur = GoalStats{Conversions: nHits, Visitors: len(hits)}
+	res.Cur = GoalStats{Conversions: nHits, Visitors: len(hits), Base: len(persons)}
 	if len(persons) > 0 {
 		res.Cur.Rate = float64(len(hits)) / float64(len(persons))
 	}
