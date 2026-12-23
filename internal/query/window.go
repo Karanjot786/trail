@@ -385,7 +385,8 @@ func lastBucket(w Window, now time.Time, loc *time.Location) int {
 }
 
 // BucketStarts lists the start (unix ms) of every bucket of w in loc: each hour of a
-// one-day window (23 or 25 on DST days) or each calendar day. Never fixed 24 h steps.
+// one-day window (23 or 25 on DST days), each starting when the clock shows a full hour, or each
+// calendar day. Never fixed 24 h steps.
 func BucketStarts(w Window, loc *time.Location) []int64 {
 	return bucketStarts(w.From, w.To, w.Bucket, loc)
 }
@@ -404,11 +405,21 @@ func bucketStarts(fromMs, toMs int64, bucket string, loc *time.Location) []int64
 		// Start on the local hour holding from (an exact window need not begin at midnight), by
 		// arithmetic on the offset in force: time.Date may pick the other of two repeated hours.
 		const hourMs = int64(time.Hour / time.Millisecond)
-		_, off := f.Zone()
-		wall := fromMs + int64(off)*1000
+		// past is how far the clock at instant ms is past the hour.
+		past := func(ms int64) int64 {
+			_, off := time.UnixMilli(ms).In(loc).Zone()
+			return (((ms + int64(off)*1000) % hourMs) + hourMs) % hourMs
+		}
 		end := dayAt(last, 1).UnixMilli()
-		for t := fromMs - ((wall%hourMs)+hourMs)%hourMs; t < end && len(out) < maxBuckets; t += hourMs {
+		for t := fromMs - past(fromMs); t < end && len(out) < maxBuckets; {
 			out = append(out, t)
+			// The next bucket starts when the clock next shows a full hour: 60 minutes on, or, where
+			// the clocks moved by part of an hour in between (Australia/Lord_Howe, by 30 minutes),
+			// as much later as it takes. That one bucket is longer; none starts at half past.
+			t += hourMs
+			if p := past(t); p != 0 {
+				t += hourMs - p
+			}
 		}
 		return out
 	}

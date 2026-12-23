@@ -9,6 +9,8 @@ Subscribe with the [RSS feed](/changelog.xml).
 
 ## Unreleased {#unreleased}
 
+- In `Australia/Lord_Howe`, where the clocks move by half an hour, the hourly chart of a clock-change day no longer has buckets that start at half past. Each bucket starts on the hour, and the one that holds the change is 90 minutes long. Other time zones are not affected.
+
 - The hour and weekday filter and breakdown use the clock of each event's own day. In a time zone with daylight saving, a range that crosses a clock change (about two months a year on 30 days, always on 12 months) used the offset at the end of the range for every event, so events on the far side of the change were counted an hour off, and half past midnight fell on the day before. Clicking a heatmap cell could then show other visits than the cell had counted. The heatmap itself was already exact.
 
 - A goal shows the same numbers on every screen. When someone converted without viewing a page in the range (a tab opened the day before, or a range that starts in the middle of a visit), the goals list said 2 conversions and the goal's own page 1, the Overview's Goals panel counted a converter the list did not, the goal's chart added up to more converters than its headline, and a source could convert at a higher rate than the whole site. Now conversions are every hit, converters are the people among them who viewed a page in the range, and a rate divides converters by visitors, everywhere: the goals list, goal detail (also its comparison period and chart), the Goals panel, and the goal rates of sources, campaigns, landing pages and countries. Revenue credited to a source still includes every buyer.
