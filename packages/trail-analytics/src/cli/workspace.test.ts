@@ -51,12 +51,44 @@ describe('findWorkspace', () => {
     expect(findWorkspace(d)).toMatchObject({ pm: 'yarn', pmVersion: '4.5.0', lockfile: join(d, 'package-lock.json') });
   });
 
-  it('a lockfile above the app marks a workspace even without a workspaces field', () => {
+  /** A repo with .git, the given files, and an app directory with a package.json. */
+  const repo = (files: Record<string, string>, app: string) => {
     const d = tmp();
     mkdirSync(join(d, '.git'));
-    writeFileSync(join(d, 'bun.lock'), '');
-    mkdirSync(join(d, 'apps/x'), { recursive: true });
-    expect(findWorkspace(join(d, 'apps/x'))).toMatchObject({ root: d, pm: 'bun', isWorkspace: true });
+    mkdirSync(join(d, app), { recursive: true });
+    writeFileSync(join(d, app, 'package.json'), '{}');
+    for (const [f, body] of Object.entries(files)) writeFileSync(join(d, f), body);
+    return { d, app: join(d, app) };
+  };
+
+  it('an app the workspace does not list is its own root, with its own lockfile', () => {
+    const { app } = repo({ 'package.json': '{"workspaces":["packages/*"]}', 'package-lock.json': '{}'}, 'examples/web');
+    writeFileSync(join(app, 'package-lock.json'), '{}');
+    expect(findWorkspace(app)).toEqual({ root: app, pm: 'npm', pmVersion: undefined, lockfile: join(app, 'package-lock.json'), isWorkspace: false });
+  });
+
+  it('a lockfile above the app, without a workspace, only hints at the package manager', () => {
+    for (const [lock, pm] of [['package-lock.json', 'npm'], ['bun.lock', 'bun']]) {
+      const { app } = repo({ [lock]: '{}' }, 'web');
+      expect(findWorkspace(app)).toEqual({ root: app, pm, pmVersion: undefined, lockfile: undefined, isWorkspace: false });
+    }
+  });
+
+  it.each([
+    ['packages:\n  - "apps/*"\n', true],
+    ["packages:\n  # apps\n\n  - 'apps/**' # all\n  - '!apps/old'\n", true],
+    ["packages:\n- packages/*\n- '{apps,sites}/web'\ncatalog:\n  next: 16\n", true],
+    ["packages: ['apps/*']\n", true],
+    ['onlyBuiltDependencies:\n  - esbuild\n', true],
+    ["packages:\n  - 'packages/*'\n", false],
+    ["packages:\n  - 'apps/*'\n  - '!apps/web'\n", false],
+  ])('pnpm-workspace.yaml %j lists apps/web: %s', (yaml, listed) => {
+    const { d, app } = repo({ 'pnpm-workspace.yaml': yaml, 'pnpm-lock.yaml': '' }, 'apps/web');
+    const ws = findWorkspace(app);
+    expect(ws.root).toBe(listed ? d : app);
+    expect(ws.isWorkspace).toBe(listed);
+    expect(ws.outside).toBe(listed ? undefined : true);
+    expect(ws.pm).toBe('pnpm');
   });
 
   it('npm workspaces field counts', () => {

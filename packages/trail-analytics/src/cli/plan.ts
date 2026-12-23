@@ -224,7 +224,7 @@ function planInstall(fs: PlanFs, p: Project, out: Plan) {
   const raw = fs.read('package.json');
   const after = raw === null ? null : withTrailDep(raw);
   if (raw !== null && after !== null) out.changes.push({ path: 'package.json', before: raw, after });
-  if (p.ws.lockfile) out.install = { cmd: p.ws.pm, args: ['install'], cwd: p.ws.root };
+  if (p.ws.lockfile) out.install = { cmd: p.ws.pm, args: ['install', ...(p.ws.outside ? ['--ignore-workspace'] : [])], cwd: p.ws.root };
   else out.warnings.push('No lockfile found, so init did not install (that would create one). Run your usual install.');
 }
 
