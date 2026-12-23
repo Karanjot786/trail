@@ -78,6 +78,8 @@ var (
 	// Anon ids are stored and shown in reports, so keep them to a plain charset.
 	reToken = regexp.MustCompile(`^[A-Za-z0-9_-]+$`)
 	reID    = regexp.MustCompile(`^[A-Za-z0-9_-]{1,64}$`)
+	// An escape, or a % that starts none.
+	rePercent = regexp.MustCompile(`%([0-9A-Fa-f]{2})?`)
 )
 
 // payload is the wire format sent by the tracker.
@@ -507,9 +509,19 @@ func realUID(uid string) bool {
 
 // cleanURL keeps scheme, host and path of an absolute URL and drops the rest: a query string
 // or a fragment can hold a reset token, an OAuth code or an email address, and no report
-// reads them. Anything that does not parse as such a URL is not stored at all.
+// reads them. A % that starts no escape is written as %25: browsers leave it as it is in the
+// addresses they send, and url.Parse refuses it. Anything that still does not parse as such a URL
+// is not stored at all.
 func cleanURL(raw string) string {
-	u, err := url.Parse(raw)
+	if i := strings.IndexAny(raw, "?#"); i >= 0 {
+		raw = raw[:i]
+	}
+	u, err := url.Parse(rePercent.ReplaceAllStringFunc(raw, func(m string) string {
+		if len(m) == 3 {
+			return m
+		}
+		return "%25"
+	}))
 	if err != nil || u.Host == "" {
 		return ""
 	}
@@ -624,6 +636,7 @@ func (h *handler) geoFor(res edgegeo.Result) (country, region, city, src string)
 
 func (h *handler) event(r *http.Request, p *payload, domain, props string, res edgegeo.Result) store.Event {
 	host, path, utm := enrich.ParseURL(p.U)
+	ref := cleanURL(p.R)
 	device, browser, os, bot := enrich.ParseUA(r.UserAgent())
 	country, region, city, geoSrc := h.geoFor(res)
 	if p.M == "p" {
@@ -638,7 +651,7 @@ func (h *handler) event(r *http.Request, p *payload, domain, props string, res e
 		SiteID: p.S, Type: p.T, AnonID: p.A, SessionID: p.SS, UserID: p.UID,
 		Host: host, Path: path, Route: route,
 		UTMSource: utm[0], UTMMedium: utm[1], UTMCampaign: utm[2], UTMTerm: utm[3], UTMContent: utm[4],
-		RefHost: enrich.RefHost(p.R, host), RefURL: cleanURL(p.R),
+		RefHost: enrich.RefHost(ref, host), RefURL: ref,
 		Name: p.N, Props: props,
 		Country: country, Region: region, City: city, GeoSrc: geoSrc,
 		Device: device, Browser: browser, OS: os,

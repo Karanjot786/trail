@@ -13,6 +13,7 @@ func TestReferrerStoredWithoutQueryOrFragment(t *testing.T) {
 		"outside, query":     {"https://www.google.com/search?q=private+words", "https://www.google.com/search", "google.com"},
 		"outside, bare":      {"https://news.example.org/", "https://news.example.org/", "news.example.org"},
 		"userinfo":           {"https://jane:pw@partner.example/a%2Fb?x=1", "https://partner.example/a%2Fb", "partner.example"},
+		"bare percent":       {"https://news.example.org/50%-off?t=SECRET#100%", "https://news.example.org/50%25-off", "news.example.org"},
 		"app":                {"android-app://com.google.android.gm/", "android-app://com.google.android.gm/", "com.google.android.gm"},
 		"not a URL":          {"token=abc", "", ""},
 		"none":               {"", "", ""},
@@ -109,5 +110,31 @@ func TestOutboundOddProps(t *testing.T) {
 	}
 	if n := rows(t, st); n != 2 {
 		t.Errorf("rows = %d, want 2", n)
+	}
+}
+
+// Browsers leave a % that starts no escape as it is, in a path and in a fragment.
+// url.Parse refuses such an address; the destination must not be lost for that.
+func TestCleanURL(t *testing.T) {
+	for in, want := range map[string]string{
+		"https://shop.example/50%":                        "https://shop.example/50%25",
+		"https://shop.example/50%-off":                    "https://shop.example/50%25-off",
+		"https://shop.example/50%-off?t=SECRET":           "https://shop.example/50%25-off",
+		"https://shop.example/a#100%":                     "https://shop.example/a",
+		"https://shop.example/a?q=100%#x%":                "https://shop.example/a",
+		"https://shop.example/%E0%A4%A/caf%C3%A9%2Fx%zz%": "https://shop.example/%E0%A4%25A/caf%C3%A9%2Fx%25zz%25",
+		"https://jane:p%w@shop.example/50%":               "https://shop.example/50%25",
+		"https://shop.example:8443/a%20b":                 "https://shop.example:8443/a%20b",
+		"https://shop.example":                            "https://shop.example",
+		"https://shop.example?t=SECRET":                   "https://shop.example",
+		"https://jane:pw@":                                "",
+		"https://sh op.example/a":                         "", // not an address
+		"mailto:jane@shop.example":                        "",
+		"/50%?t=SECRET":                                   "",
+		"":                                                "",
+	} {
+		if got := cleanURL(in); got != want {
+			t.Errorf("cleanURL(%q) = %q, want %q", in, got, want)
+		}
 	}
 }
