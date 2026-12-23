@@ -182,11 +182,23 @@ describe('verify', () => {
     expect(c.detail).toContain('TRAIL_URL is not set on the server');
   });
 
-  it('reports 403 origin', async () => {
-    const m = mock(base({ '/t/e': { status: 403 } }));
-    const c = by(await verify({ url: PAGE }, m.f), 'event');
-    expect(c.ok).toBe(false);
-    expect(c.detail).toBe('origin shop.example.com is not allowed for site plumb (Trail → Settings → Websites)');
+  it('reports 403 origin, through the proxy and from Trail itself', async () => {
+    for (const headers of [{ 'x-trail-proxy-status': 'ok', 'x-trail-ip-via': 'vercel' }, { 'access-control-expose-headers': 'X-Trail-K', server: 'cloudflare' }] as Record<string, string>[]) {
+      const c = by(await verify({ url: PAGE }, mock(base({ '/t/e': { status: 403, headers } })).f), 'event');
+      expect(c.ok).toBe(false);
+      expect(c.detail).toBe('origin shop.example.com is not allowed for site plumb (Trail → Settings → Websites)');
+    }
+  });
+
+  it('a 403 that does not come from Trail names the firewall first (#113)', async () => {
+    const at = async (headers: Record<string, string>) => by(await verify({ url: PAGE }, mock(base({ '/t/e': { status: 403, headers } })).f), 'event');
+    const elb = await at({ server: 'awselb/2.0' });
+    expect(elb.ok).toBe(false);
+    expect(elb.detail).toMatch(/^https:\/\/shop\.example\.com\/t\/e answered 403 \(server: awselb\/2\.0\) without Trail's own headers: a firewall/);
+    // through the site's proxy, but something in front of Trail answered
+    expect((await at({ 'x-trail-ip-via': 'vercel', 'x-trail-geo-src': 'vercel' })).detail).toContain('in front of the site or of Trail');
+    expect((await at({ server: 'cloudflare', 'cf-mitigated': 'challenge' })).detail).toContain('Cloudflare bot protection');
+    expect((await at({ 'x-vercel-mitigated': 'deny' })).detail).toContain('Vercel bot protection');
   });
 
   it('reports 400 body, 503 unsigned and 502', async () => {

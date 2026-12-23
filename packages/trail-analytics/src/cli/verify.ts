@@ -143,6 +143,23 @@ function robotsBlocking(txt: string): string[] {
   });
 }
 
+/** The firewall that answered in place of the site, when it says so. */
+function challengedBy(r: Response): string | undefined {
+  if (r.headers.get('cf-mitigated')) return 'Cloudflare';
+  if (/^(challenge|deny)$/i.test(r.headers.get('x-vercel-mitigated') ?? '')) return 'Vercel';
+  return undefined;
+}
+
+/** Why the beacon got a 403. Trail exposes X-Trail-K on every answer; through the first-party proxy its answer carries x-trail-proxy-status. */
+function refused(r: Response, api: string, origin: string): string {
+  const fromTrail = r.headers.has('x-trail-proxy-status') || /x-trail-k/i.test(r.headers.get('access-control-expose-headers') ?? '');
+  if (fromTrail) return origin;
+  const by = challengedBy(r);
+  if (by) return `${by} bot protection answered ${api} with 403; let POST requests to it through`;
+  const server = r.headers.get('server');
+  return `${api} answered 403${server ? ` (server: ${server})` : ''} without Trail's own headers: a firewall, bot protection or another server, in front of the site or of Trail, refused it. If none does, ${origin}`;
+}
+
 /** Drives the real endpoints the way a browser does. Read-only apart from one `w:1` verify event. */
 export async function verify(o: { url: string; site?: string; api?: string }, f: typeof fetch): Promise<Check[]> {
   const checks: Check[] = [];
@@ -235,7 +252,7 @@ export async function verify(o: { url: string; site?: string; api?: string }, f:
       const info = via || geo ? `ip via ${via ?? 'unknown'}, geo source ${geo ?? 'unknown'}` : 'no ip or geo headers (an older proxy, or a direct post)';
       if (h('x-trail-proxy-status') === 'invalid') push('event', false, 'the crawl token was rejected (revoked or for another site); visitors are recorded with your server\'s IP');
       else push('event', via === 'xff' || via === 'none' ? 'warn' : true, `accepted ${h('x-trail-accepted') ?? ''}`.trim() + `; ${info}`);
-    } else if (r.status === 403) push('event', false, `origin ${new URL(pageUrl).host} is not allowed for site ${site} (Trail → Settings → Websites)`);
+    } else if (r.status === 403) push('event', false, refused(r, api, `origin ${new URL(pageUrl).host} is not allowed for site ${site} (Trail → Settings → Websites)`));
     else if (r.status === 400) push('event', false, `Trail rejected the event: ${(await r.text()).trim() || '400'}`);
     else if (r.status === 503 && h('x-trail-error') === 'unsigned') push('event', false, 'TRAIL_SITE or TRAIL_CRAWL_TOKEN missing on the server');
     else if (r.status === 502 || r.status === 504) push('event', false, "the site's proxy cannot reach Trail");
