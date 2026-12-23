@@ -68,8 +68,9 @@ const sendTime = 5 * time.Second
 func WithReportTimeout(d time.Duration) Option { return func(s *server) { s.timeout = d } }
 
 // WithReportGate sets the gate that bounds how many reports run at once. cmd/trail gives one
-// gate to the dashboard API, the share links and MCP, so the bound holds for the process;
-// without the option the handler has a gate of its own with query.DefaultSlots turns.
+// gate to the dashboard API, the share links and MCP, so the bound holds for all of
+// them together; without the option the handler has a gate of its own with query.DefaultSlots
+// turns (the public demo, whose database runs one report at a time anyway).
 func WithReportGate(g *query.Gate) Option { return func(s *server) { s.gate = g } }
 
 // maxSpan caps a query range (ms) so series bucketing stays bounded.

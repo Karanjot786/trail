@@ -122,6 +122,9 @@ func (d *demo) reseed() error {
 		_ = st.Close()
 		return fmt.Errorf("demo site: %w", err)
 	}
+	// The demo does not take part in the gate the real sites share. Its one connection runs one
+	// report at a time whatever comes in, so it needs no other bound, and its visitors, who need
+	// no login, would otherwise hold turns of the real sites while they wait for that connection.
 	next := &snapshot{st: st, h: api.New(st.DB(), reg, d.tz, api.WithClock(d.now))}
 	if old := d.snap.Swap(next); old != nil {
 		time.AfterFunc(grace, func() { _ = old.st.Close() })
