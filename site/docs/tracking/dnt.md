@@ -7,6 +7,8 @@ description: 'Trail skips visitors who send Do Not Track or Global Privacy Contr
 
 If a visitor's browser sends **Do Not Track** (`navigator.doNotTrack == "1"`) or **Global Privacy Control** (`navigator.globalPrivacyControl`), the tracker stops before doing anything: no request, no storage, no listeners. They are simply not in your numbers.
 
+`window.trail` still exists for these visitors, and every method on it does nothing. Your own calls, such as `trail.track('Signup')` in a click handler or `trail.consent(true)` in a banner, run without an error and have no effect. The same holds on `localhost` without `data-dev`.
+
 To count those visitors anyway, set `data-dnt="off"`:
 
 ```html

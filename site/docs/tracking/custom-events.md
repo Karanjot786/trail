@@ -34,6 +34,12 @@ track('Signup', { plan: 'pro' });
 
 With the stub in place, call it as `trail('track', 'Signup')` until the tracker has loaded; see [Calls before the script loads](/add/script-tag#calls-before-the-script-loads).
 
+## When the tracker is off
+
+For a visitor who sends Do Not Track or Global Privacy Control, and on `localhost` without `data-dev`, the tracker sends and stores nothing, but `window.trail` is still there and its methods do nothing. Code such as `trail.track('Signup')` runs without an error.
+
+When the script itself did not load, because a content blocker stopped it or the network failed, there is no `window.trail` and the same line throws. Write `window.trail?.track('Signup')` where the rest of the handler must run either way.
+
 ## Naming
 
 Pick names a person would read in a report, such as `Signup` or `Invite sent`, and keep them stable: renaming an event starts a new row, and goals that match the old name stop counting.

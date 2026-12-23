@@ -13,13 +13,13 @@ declare const MODE: string;
   const D = s.dataset;
   const site = D.site;
   const api = D.api || '/_t/e';
-  // skip: no site, localhost unless data-dev, Do Not Track / GPC unless data-dnt="off"
-  if (
+  // dead: no site, localhost unless data-dev, Do Not Track / GPC unless data-dnt="off".
+  // window.trail is still set, so the site's own calls do not throw, but it stays stopped:
+  // nothing is sent, stored or listened to.
+  const dead =
     !site ||
     (D.dev == null && /^(localhost|127\.|\[::1\])/.test(l.hostname)) ||
-    (D.dnt != 'off' && (n.doNotTrack == '1' || n.globalPrivacyControl))
-  )
-    return;
+    (D.dnt != 'off' && (n.doNotTrack == '1' || n.globalPrivacyControl));
 
   const ls: (k: string, v?: string) => any =
     MODE == 'full'
@@ -37,8 +37,8 @@ declare const MODE: string;
 
   // consent: _t_c "1" = granted (upgraded), "0" = denied (send nothing, store nothing else)
   // data-mode="private" on t.js: never read or write storage, same as t.p.js
-  const st = MODE == 'full' && D.mode != 'private';
-  let stop: any = 0;
+  const st = MODE == 'full' && !dead && D.mode != 'private';
+  let stop: any = dead;
   let full: any = st && D.mode == 'full';
 
   // identity (full mode only): cookie wins over localStorage; both are (re)written
@@ -214,14 +214,14 @@ declare const MODE: string;
       send('identify');
     },
     reset: () => MODE == 'full' && !off() && full && rot(uuid()),
-    consent: (g: boolean) => (g ? (off(), (stop = 0), grant()) : deny()),
+    consent: (g: boolean) => (g ? (off(), (stop = dead), grant()) : deny()),
   };
-
-  w.__trail = send; // also the double-load guard; t.x.js reports through it
 
   // queue stub: calls made before load wait in window.trailq as [method, ...args]
   // (arrays or arguments objects: the stub printed in the docs up to v0.2.0 pushes the latter)
   w.trail = api_;
+  if (dead) return;
+  w.__trail = send; // also the double-load guard; t.x.js reports through it
   off(); // a stored denial stops here and wipes what is left; a stored yes loads the identity
   w.trailq?.map(([m, ...x]: any) => api_[m]?.(...x));
   // resend last page's failed events, after the queue so a queued consent(false) wins

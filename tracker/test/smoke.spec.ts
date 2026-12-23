@@ -1242,3 +1242,45 @@ test.describe('Trusted Types (#131)', () => {
     expect(c.of('engage').length).toBeGreaterThan(0);
   });
 });
+
+test.describe('window.trail when the tracker is off (#134)', () => {
+  const handler = `(() => {
+    try {
+      trail.track('Newsletter signup');
+      trail.identify('u1');
+      trail.pageview();
+      trail.reset();
+      trail.consent(true);
+      trail.consent(false);
+      return 'ran to the end';
+    } catch (e) { return String(e); }
+  })()`;
+  for (const [name, init, url] of [
+    ['Do Not Track', () => Object.defineProperty(Navigator.prototype, 'doNotTrack', { get: () => '1' }), '/full.html'],
+    ['Global Privacy Control', () => Object.defineProperty(Navigator.prototype, 'globalPrivacyControl', { get: () => true }), '/full.html'],
+    ['localhost without data-dev', () => {}, '/nodev.html'],
+  ] as const)
+    test(`${name}: the documented calls do not throw, and nothing is sent or stored`, async ({ page }) => {
+      await page.addInitScript(spy);
+      await page.addInitScript(init);
+      const c = await capture(page);
+      await page.goto(url);
+      expect(await page.evaluate(handler)).toBe('ran to the end');
+      await hide(page);
+      await page.evaluate(() => dispatchEvent(new PageTransitionEvent('pagehide')));
+      await page.evaluate(() => history.pushState({}, '', '/x'));
+      await page.waitForTimeout(300);
+      expect(c.reqs).toHaveLength(0);
+      expect(await writes(page)).toEqual([]);
+      expect(await reads(page)).toEqual([]);
+    });
+
+  test('Global Privacy Control with the queue stub: trail.track() is still callable', async ({ page }) => {
+    await page.addInitScript(() => Object.defineProperty(Navigator.prototype, 'globalPrivacyControl', { get: () => true }));
+    const c = await capture(page);
+    await stubPage(page, docStub(), "trail('track', 'early');", 'data-mode="full"');
+    expect(await page.evaluate(handler)).toBe('ran to the end');
+    await page.waitForTimeout(300);
+    expect(c.reqs).toHaveLength(0);
+  });
+});

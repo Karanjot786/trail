@@ -24,6 +24,7 @@ The tracker changes below reach browsers within an hour of the server upgrade, w
 - A batch of events refused with `503` or `429` is sent again when it was sent because the tab was hidden. A batch sent while the visitor leaves the page still cannot be sent again.
 - One `trail.track()` call with a value that cannot be written as JSON, such as a `BigInt`, loses that event only. It used to lose every later event on the page and make later `track()` and `pushState` calls throw.
 - On a site that enforces Trusted Types, turning on an extra (`data-vitals`, `data-forms` and so on) no longer loses every pageview. The extras themselves still need the site's `default` policy to allow `t.x.js`.
+- For visitors with Do Not Track or Global Privacy Control, and on `localhost` without `data-dev`, `window.trail` exists and does nothing, so `trail.track(...)` or `trail.consent(...)` in your own handlers no longer throws for them.
 
 ## v0.2.0: bug-fix pass {#v0-2-0}
 
