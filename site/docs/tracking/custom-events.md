@@ -27,9 +27,11 @@ track('Signup', { plan: 'pro' });
 
 ```html
 <script>
-  window.trail = window.trail || function () { (window.trailq = window.trailq || []).push(arguments); };
+  window.trail = window.trail || function (...args) { (window.trailq = window.trailq || []).push(args); };
 </script>
 ```
+
+With the stub in place, call it as `trail('track', 'Signup')` until the tracker has loaded; see [Calls before the script loads](/add/script-tag#calls-before-the-script-loads).
 
 ## Naming
 

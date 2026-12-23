@@ -75,12 +75,16 @@ The tag is `defer`, so code that runs earlier cannot call `trail` yet. Define a 
 
 ```html
 <script>
-  window.trail = window.trail || function () { (window.trailq = window.trailq || []).push(arguments); };
+  window.trail = window.trail || function (...args) { (window.trailq = window.trailq || []).push(args); };
 </script>
 <script defer src="/_t/t.js" data-site="mysite"></script>
 ```
 
 Before the tracker loads, call the stub with the method name first, as in `trail('track', 'Signup', { plan: 'pro' })`. Once it has loaded, `window.trail` is the real API: `trail.track('Signup')`. If the same code can run on either side of that moment, the [npm package](/add/npm) handles both for you.
+
+A queued `trail('consent', false)` is applied before anything is sent.
+
+The stub printed here up to v0.2.0 pushed `arguments` instead of an array. A tracker from v0.2.0 or older stops when it meets such an entry and records nothing on that page. Newer trackers accept both forms, so a page that still has the old stub needs no change once the server is upgraded.
 
 ## Avoid double pageviews with the script tag
 

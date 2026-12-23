@@ -1,4 +1,7 @@
 import { test, expect, type Page } from '@playwright/test';
+import { readFileSync } from 'node:fs';
+import http from 'node:http';
+import { gunzipSync, gzipSync } from 'node:zlib';
 
 type Ev = Record<string, any>;
 const WIRE = new Set(['s', 't', 'a', 'ss', 'uid', 'u', 'r', 'rt', 'n', 'd', 'e', 'sc', 'env', 'w', 'm', 'rc', 'c', 'k']);
@@ -805,4 +808,44 @@ test.describe('visit token', () => {
     await expect.poll(() => c.of('event').length).toBe(1);
     expect(c.of('event')[0].k).toBe('LATE');
   });
+});
+
+// The queue stub as site/docs/add/script-tag.md prints it today, read from the page itself so
+// the two cannot drift apart, and the one printed up to v0.2.0, which sites have already pasted.
+const docStub = () => {
+  const md = readFileSync(new URL('../../site/docs/add/script-tag.md', import.meta.url), 'utf8');
+  const m = md.match(/<script>\n\s*(window\.trail = [^\n]+)\n<\/script>/);
+  if (!m) throw new Error('queue stub not found in site/docs/add/script-tag.md');
+  return m[1];
+};
+const OLD_STUB = 'window.trail = window.trail || function () { (window.trailq = window.trailq || []).push(arguments); };';
+const stubPage = async (page: Page, stub: string, call: string, attrs = '') => {
+  const body = `<!doctype html><meta charset="utf-8"><script>${stub}\n${call}</script><script defer src="/_t/t.js" data-site="demo" data-dev ${attrs}></script>`;
+  await page.route('**/stub.html', (r) => r.fulfill({ contentType: 'text/html', body }));
+  await page.goto('/stub.html');
+};
+
+test.describe('queue stub from the docs (#34, #120)', () => {
+  for (const [name, stub] of [['current docs', docStub()], ['docs up to v0.2.0', OLD_STUB]] as const) {
+    test(`${name}: a queued track() is sent, and so is the pageview`, async ({ page }) => {
+      const c = await capture(page);
+      await stubPage(page, stub, "trail('track', 'Signup', { plan: 'pro' });");
+      await expect.poll(() => c.of('pageview').length).toBe(1);
+      await hide(page);
+      await expect.poll(() => c.of('event').length).toBe(1);
+      expect(c.of('event')[0]).toMatchObject({ n: 'Signup', d: { plan: 'pro' } });
+    });
+
+    test(`${name}: a queued consent(false) is honoured on this page and the next`, async ({ page }) => {
+      const c = await capture(page);
+      await stubPage(page, stub, "trail('consent', false);", 'data-mode="full"');
+      await page.waitForTimeout(300);
+      expect(c.reqs).toHaveLength(0);
+      expect(await page.evaluate(() => ({ ...localStorage }))).toEqual({ _t_c: '0' });
+      expect(await page.evaluate(() => document.cookie)).not.toMatch(/_t_id=/);
+      await page.goto('/full.html');
+      await page.waitForTimeout(300);
+      expect(c.reqs).toHaveLength(0);
+    });
+  }
 });

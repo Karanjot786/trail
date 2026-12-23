@@ -184,8 +184,9 @@ declare const MODE: string;
   w.__trail = send; // also the double-load guard; t.x.js reports through it
 
   // queue stub: calls made before load wait in window.trailq as [method, ...args]
+  // (arrays or arguments objects: the stub printed in the docs up to v0.2.0 pushes the latter)
   w.trail = api_;
-  (w.trailq || []).map((c: any) => api_[c.shift()]?.(...c));
+  w.trailq?.map(([m, ...x]: any) => api_[m]?.(...x));
   // resend last page's failed events, after the queue so a queued consent(false) wins
   if (MODE == 'full' && full)
     try {

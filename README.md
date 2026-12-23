@@ -159,7 +159,7 @@ trail.consent(true);                             // visitor said yes: upgrade to
 trail.consent(false);                            // visitor said no: wipe ids, stop sending
 ```
 
-Calls made before the script loads are queued if you define `window.trail` as a function and collect arguments in `window.trailq`.
+Calls made before the script loads are queued if you define `window.trail` as a function that pushes its arguments, as one array per call, to `window.trailq`: `window.trail = window.trail || function (...args) { (window.trailq = window.trailq || []).push(args); };`. Before the script has loaded, call it as `trail('track', 'signup_clicked')`.
 
 `identify` with a different user on the same device rotates the anonymous id first, so users are never merged by accident.
 

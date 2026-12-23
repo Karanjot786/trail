@@ -7,6 +7,12 @@ description: What changed in each Trail release, newest first.
 
 Subscribe with the [RSS feed](/changelog.xml).
 
+## Unreleased {#unreleased}
+
+The tracker changes below reach browsers within an hour of the server upgrade, when the cached `t.js` expires. Expect these shifts in your numbers: fewer pageviews on pages with a live search box or filter, more pageviews on sites where visitors use the Back button, fewer visitors on sites that ask for consent, and slightly more sessions in the default mode.
+
+- The queue stub from the docs works. A page that pasted it and made one call before the tracker loaded recorded nothing at all, and a queued `consent(false)` was lost. Pages that already have the old stub need no change. The docs now print a stub that pushes an array.
+
 ## v0.2.0: bug-fix pass {#v0-2-0}
 
 <time datetime="2026-11-24">2026-11-24</time>
