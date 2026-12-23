@@ -30,10 +30,12 @@ const (
 	remoteBatchLines = 5000
 )
 
-// A failed post is tried again after shipRetryWait, then twice that and so on, for shipGiveUp. Tests shorten both.
+// A failed post is tried again after shipRetryWait, then twice that and so on, for shipGiveUp. So is a write to a
+// locked local database, after localRetryWait. Tests shorten them.
 var (
-	shipRetryWait = time.Second
-	shipGiveUp    = 5 * time.Minute
+	shipRetryWait  = time.Second
+	localRetryWait = time.Second
+	shipGiveUp     = 5 * time.Minute
 )
 
 // crawlFlushEvery is how long a crawler line from a pipe may wait before it is stored or shipped. Tests shorten it.
@@ -130,10 +132,7 @@ func runCrawlers(args []string, stdin io.Reader, out io.Writer) error {
 				return err
 			}
 		}
-		emit = func(recs []crawlers.Record) error {
-			_, err := crawlers.Ingest(st.DB(), *site, recs, nil) // local import: no list fetch, unverified
-			return err
-		}
+		emit = func(recs []crawlers.Record) error { return ingestLocal(ctx, st, *site, recs, out) }
 	}
 	st, err := crawlers.Scan(ctx, in, crawlers.ScanOptions{Format: *format, Since: since, Batch: batch, Every: every,
 		Unreadable: func(err error) { fmt.Fprintf(out, "trail: %v\n", err) }}, emit)
@@ -152,6 +151,23 @@ func runCrawlers(args []string, stdin io.Reader, out io.Writer) error {
 		fmt.Fprintf(out, "%d lines were not in the %s format\n", st.Bad, *format)
 	}
 	return nil
+}
+
+// ingestLocal stores recs in the local database, again and again while another process keeps it locked. A failed try
+// stores nothing. The addresses are not checked: that would need a download of the lists.
+func ingestLocal(ctx context.Context, st *store.Store, site string, recs []crawlers.Record, out io.Writer) error {
+	giveUp := time.Now().Add(shipGiveUp)
+	for wait := localRetryWait; ; wait = min(2*wait, 30*time.Second) {
+		_, err := crawlers.Ingest(st.DB(), site, recs, nil)
+		if !store.IsBusy(err) || ctx.Err() != nil || time.Now().Add(wait).After(giveUp) {
+			return err
+		}
+		fmt.Fprintf(out, "trail: %v; trying again in %v\n", err, wait)
+		select {
+		case <-time.After(wait):
+		case <-ctx.Done(): // one last try
+		}
+	}
 }
 
 // shipper posts records to a remote /api/v1/crawls as NDJSON batches. It

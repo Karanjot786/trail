@@ -525,3 +525,9 @@ func (s *Store) Close() error {
 	}
 	return flushErr
 }
+
+// IsBusy reports whether err says that another process kept the database locked for longer than the busy timeout.
+func IsBusy(err error) bool {
+	var se *sqlite.Error
+	return errors.As(err, &se) && (se.Code()&0xff == sqlite3.SQLITE_BUSY || se.Code()&0xff == sqlite3.SQLITE_LOCKED)
+}

@@ -334,6 +334,38 @@ func TestRemoteAutoImportNamesWhereToGoOn(t *testing.T) {
 	}
 }
 
+// A database another process holds for longer than the busy timeout does not end a local import.
+func TestLocalImportWaitsForTheDatabase(t *testing.T) {
+	oldWait := localRetryWait
+	localRetryWait = time.Millisecond
+	t.Cleanup(func() { localRetryWait = oldWait })
+	db := filepath.Join(t.TempDir(), "b.db")
+	_, st := testRoutesAt(t, db)
+	t.Setenv("TRAIL_DB", db)
+	w, done, out := importLive(t, 20*time.Millisecond, "--since", "2026-11-01T00:00:00Z")
+	_, _ = io.WriteString(w, accessLog)
+	eventually(t, "the first lines are stored", func() bool { return storedCrawls(t, st) == 2 })
+	c, err := st.DB().Conn(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer c.Close()
+	if _, err := c.ExecContext(t.Context(), `BEGIN IMMEDIATE`); err != nil {
+		t.Fatal(err)
+	}
+	_, _ = io.WriteString(w, accessLog)
+	time.Sleep(6 * time.Second) // the busy timeout is 5 s
+	if _, err := c.ExecContext(t.Context(), `ROLLBACK`); err != nil {
+		t.Fatal(err)
+	}
+	eventually(t, "the lines are stored after the lock", func() bool { return storedCrawls(t, st) == 4 })
+	_ = w.Close()
+	waitImport(t, done)
+	if !strings.Contains(out.String(), "trying again") {
+		t.Errorf("out %q", out)
+	}
+}
+
 // Trail 0.2.0 cannot say what it has stored, nor spot a batch it was sent twice.
 func TestRemoteImportToAnOlderTrail(t *testing.T) {
 	fastRetries(t)

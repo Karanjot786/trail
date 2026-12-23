@@ -174,7 +174,7 @@ trail crawlers import --site mysite --format caddy --url https://trail.example.c
 
 The first form writes to `TRAIL_DB` on the Trail server. The second ships the crawler requests to a remote Trail over HTTPS (the token can also come from `TRAIL_TOKEN`). `--since auto` (the default) skips records up to the newest crawler request already stored for the site, in `TRAIL_DB` or on the remote Trail. To add an older log, name a start: `--since 2026-11-01T00:00:00Z`. Use `auto` for imports you repeat, for example from cron: with a fixed `--since`, lines can be counted again. A log has one time per second, so `auto` can miss requests from the same second as the newest stored one.
 
-If the remote Trail is down or busy, the importer tries again for up to 5 minutes. If it gives up, run the same command again, with the `--since` that the error names if you used `auto`. Trail remembers for 7 days how much of the log it has stored and does not count that twice. This also works for a log that you pipe in, and for one that has grown since.
+If the remote Trail is down or busy, the importer tries again for up to 5 minutes. If it gives up, run the same command again, with the `--since` that the error names if you used `auto`. Trail remembers for 7 days how much of the log it has stored and does not count that twice. This also works for a log that you pipe in, and for one that has grown since. An import into the local database waits in the same way while another process keeps the database locked.
 
 The importer reads the nginx and Apache `combined` format and Caddy's JSON log with any `time_format`, plain or as a `.gz` file. The Apache `common` format has no user agent, so crawlers cannot be recognised in it. If no line can be read, the command ends with an error.
 
