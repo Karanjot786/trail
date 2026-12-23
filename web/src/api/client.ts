@@ -134,7 +134,7 @@ export const api = {
   // Conversions
   goals: (siteId: string, signal?: AbortSignal) => get<Goal[] | null>('/goals', site(siteId), signal).then((g) => g ?? []),
   createGoal: (siteId: string, g: Omit<Goal, 'id'>) => send<Goal>('POST', '/goals', { site: siteId, ...g }),
-  updateGoal: (siteId: string, id: number, patch: Partial<Omit<Goal, 'id'>>) => send<Goal>('PATCH', `/goals/${id}?${site(siteId)}`, patch),
+  updateGoal: (siteId: string, id: number, patch: Partial<Omit<Goal, 'id'>>) => send<Goal>('PATCH', `/goals/${id}`, { site: siteId, ...patch }),
   deleteGoal: (siteId: string, id: number) => send<unknown>('DELETE', `/goals/${id}?${site(siteId)}`).then(() => undefined),
   goalsReport: (q: URLSearchParams, signal?: AbortSignal) => get<GoalRow[]>('/goals/report', q, signal),
   goalDetail: (q: URLSearchParams, id: number, signal?: AbortSignal) => get<GoalDetail>(`/goals/${id}/detail`, q, signal),
@@ -142,7 +142,7 @@ export const api = {
   funnels: (siteId: string, signal?: AbortSignal) => get<Funnel[] | null>('/funnels', site(siteId), signal).then((f) => f ?? []),
   createFunnel: (siteId: string, f: { name: string; windowMs: number; steps: FunnelStep[] }) => send<Funnel>('POST', '/funnels', { site: siteId, ...f }),
   updateFunnel: (siteId: string, id: number, patch: { name?: string; windowMs?: number; steps?: FunnelStep[] }) =>
-    send<Funnel>('PATCH', `/funnels/${id}?${site(siteId)}`, patch),
+    send<Funnel>('PATCH', `/funnels/${id}`, { site: siteId, ...patch }),
   deleteFunnel: (siteId: string, id: number) => send<unknown>('DELETE', `/funnels/${id}?${site(siteId)}`).then(() => undefined),
   funnelReport: (q: URLSearchParams, id: number, signal?: AbortSignal) => get<FunnelReport>(`/funnels/${id}/report`, q, signal),
   funnelDropoff: (q: URLSearchParams, id: number, step: number, opts: ListOpts = {}, signal?: AbortSignal) =>

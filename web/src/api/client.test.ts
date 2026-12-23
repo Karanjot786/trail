@@ -45,6 +45,24 @@ describe('client', () => {
     respond(200, null)
     expect(await api.sessions(q, {})).toEqual({ rows: [], total: 0 })
   })
+  // The server reads the site of a PATCH from the body and the site of a DELETE from the query (internal/api/meta.go).
+  it('names the site where each goal and funnel write route reads it (#163)', async () => {
+    const fetch = respond(200, { id: 7 })
+    const last = () => {
+      const [url, init] = fetch.mock.calls.at(-1)!
+      return { url, method: init?.method, body: init?.body == null ? undefined : JSON.parse(String(init.body)) }
+    }
+    const goal = { name: 'Docs', kind: 'page' as const, match: '/docs' }
+    const funnel = { name: 'F', windowMs: 1000, steps: [] }
+    await api.updateGoal('demo', 7, goal)
+    expect(last()).toEqual({ url: '/api/goals/7', method: 'PATCH', body: { site: 'demo', ...goal } })
+    await api.updateFunnel('demo', 7, funnel)
+    expect(last()).toEqual({ url: '/api/funnels/7', method: 'PATCH', body: { site: 'demo', ...funnel } })
+    await api.deleteGoal('demo', 7)
+    expect(last()).toEqual({ url: '/api/goals/7?site=demo', method: 'DELETE', body: undefined })
+    await api.deleteFunnel('demo', 7)
+    expect(last()).toEqual({ url: '/api/funnels/7?site=demo', method: 'DELETE', body: undefined })
+  })
   it('builds export urls', () => {
     expect(api.exportUrl('/breakdown', q, 'csv')).toBe('/api/breakdown?site=demo&range=7d&format=csv')
   })

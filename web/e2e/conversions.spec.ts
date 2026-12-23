@@ -108,3 +108,38 @@ chk(64, 'equal values get equal bars: Revenue tracks share one x', async ({ page
   expect(new Set(xs).size).toBeLessThanOrEqual(2)
   expect(num('0')).toBe(0)
 })
+
+// Names are unique per site, and the browsers share one server, so each run names its goal after the project.
+const unique = (base: string) => `${base} ${test.info().project.name} ${test.info().retry}`
+
+test('a goal and a funnel can be edited, and the server keeps the change (#163)', async ({ app }) => {
+  gate()
+  const { page, goto, api } = app
+  const post = async (path: string, data: object) => {
+    const res = await page.request.post(`/api/${path}`, { data: { site: 'demo', ...data } })
+    expect(res.status()).toBe(201)
+    return res.json()
+  }
+  const goal = await post('goals', { name: unique('Draft goal'), kind: 'page', match: '/docs' })
+  const funnel = await post('funnels', { name: unique('Draft funnel'), windowMs: 864e5, steps: [{ kind: 'page', match: '/', label: 'Home' }, { kind: 'page', match: '/docs', label: 'Docs' }] })
+  try {
+    await goto(`/conversions/goals/${goal.id}`)
+    await page.getByRole('button', { name: `Edit ${goal.name}` }).click()
+    await page.getByRole('dialog').getByLabel('Name').fill(unique('Edited goal'))
+    await page.getByRole('dialog').getByRole('button', { name: /save/i }).click()
+    await expect(page.getByRole('dialog')).toHaveCount(0)
+    await expect(page.getByRole('heading', { name: unique('Edited goal') })).toBeVisible()
+    expect((await api('goals')).find((g: any) => g.id === goal.id)).toMatchObject({ name: unique('Edited goal'), match: '/docs' })
+
+    await goto(`/conversions/funnels/${funnel.id}`)
+    await page.getByRole('button', { name: `Edit ${funnel.name}` }).click()
+    await page.getByRole('dialog').getByLabel('Name', { exact: true }).first().fill(unique('Edited funnel'))
+    await page.getByRole('dialog').getByRole('button', { name: /save/i }).click()
+    await expect(page.getByRole('dialog')).toHaveCount(0)
+    await expect(page.getByRole('link', { name: unique('Edited funnel') })).toBeVisible()
+    expect((await api('funnels')).find((f: any) => f.id === funnel.id)).toMatchObject({ name: unique('Edited funnel') })
+  } finally {
+    await page.request.delete(`/api/goals/${goal.id}?site=demo`)
+    await page.request.delete(`/api/funnels/${funnel.id}?site=demo`)
+  }
+})
