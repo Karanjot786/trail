@@ -1,8 +1,9 @@
 // useQuery (plan §0.10, Task F1-7): an in-memory cache by key, keep-previous data while refetching,
 // abort of superseded requests, polling that pauses while the tab is hidden or the browser is offline,
 // `stale` (data older than 10 minutes), and the two app-wide signals: Unauthorized → login gate, Gone → share banner.
+// A failed request is tried again by itself, with a growing pause, until it works or the page moves on.
 import { useCallback, useEffect, useReducer, useRef } from 'react'
-import { Gone, Unauthorized } from './client'
+import { Gone, HttpError, Unauthorized } from './client'
 import { useUrlState } from '../state/useUrlState'
 
 export interface QueryOpts {
@@ -14,6 +15,8 @@ export interface QueryOpts {
   keepPrevious?: boolean
   /** Also keep the previous key's data (same site only) when the new key fails; for views whose subject is unchanged and only the window moves. */
   keepOnError?: boolean
+  /** A report over the selected range: refreshReports() fetches it again, so it stays in step with the totals. */
+  report?: boolean
 }
 export interface QueryResult<T> {
   data: T | undefined
@@ -29,6 +32,9 @@ interface Entry {
   data?: unknown
   at: number
   error: Error | null
+  /** When the last request for this key was sent, and how many failed in a row since the last good one. */
+  asked: number
+  fails: number
 }
 const cache = new Map<string, Entry>()
 /** The cache holds at most this many keys; the least recently set go first. */
@@ -37,7 +43,10 @@ function setCache(key: string, e: Entry): void {
   cache.delete(key)
   cache.set(key, e)
   while (cache.size > CACHE_MAX) cache.delete(cache.keys().next().value as string)
+  for (const f of [...(readers.get(key) ?? [])]) f()
 }
+// Every mounted hook on a key repaints when that key's entry changes, whichever hook fetched it.
+const readers = new Map<string, Set<() => void>>()
 // One request per key at a time: a second hook with the same key joins the request in flight.
 const inflight = new Map<string, { p: Promise<unknown>; users: number; ctl: AbortController }>()
 export const STALE_AFTER_MS = 10 * 60_000
@@ -66,10 +75,37 @@ export function invalidate(prefix = ''): void {
 }
 const mounted = new Set<(prefix: string) => void>()
 
+const updates = new Set<(key: string, prev: unknown, next: unknown) => void>()
+/** Calls `f` each time a key that already had data receives new data. */
+export function onUpdate(f: (key: string, prev: unknown, next: unknown) => void): () => void {
+  updates.add(f)
+  return () => void updates.delete(f)
+}
+
+const reports = new Set<{ key: string; run: () => void }>()
+/** Fetches every report on screen again (opts.report). A report already loading is left alone. */
+export function refreshReports(): void {
+  for (const r of [...reports]) r.run()
+}
+/** True while a report on screen shows older numbers because its refresh failed. */
+export function reportsBehind(): boolean {
+  return [...reports].some((r) => {
+    const e = cache.get(r.key)
+    return e?.error != null && e.data !== undefined
+  })
+}
+
+/** Asking again cannot change these answers: no session, a dead share link, no permission, no such thing. */
+export function worthRetrying(e: Error): boolean {
+  return !(e instanceof Unauthorized || e instanceof Gone || (e instanceof HttpError && (e.status === 403 || e.status === 404)))
+}
+/** 5 s, 10 s, 20 s, 40 s, then every minute. */
+export const retryDelay = (fails: number) => Math.min(60_000, 5_000 * 2 ** Math.max(0, fails - 1))
+
 const online = () => (typeof navigator === 'undefined' ? true : navigator.onLine !== false)
 
 export function useQuery<T>(key: string, fn: (signal: AbortSignal) => Promise<T>, opts: QueryOpts = {}): QueryResult<T> {
-  const { staleMs = 30_000, pollMs, enabled = true, keepPrevious = true, keepOnError = false } = opts
+  const { staleMs = 30_000, pollMs, enabled = true, keepPrevious = true, keepOnError = false, report = false } = opts
   const { site, prefix } = useUrlState()
   const [, rerender] = useReducer((n: number) => n + 1, 0)
   const fnRef = useRef(fn)
@@ -89,6 +125,7 @@ export function useQuery<T>(key: string, fn: (signal: AbortSignal) => Promise<T>
     let req = inflight.get(key)
     if (!req) {
       const c = new AbortController()
+      const asked = Date.now()
       const p = fnRef.current(c.signal)
       req = { p, users: 0, ctl: c }
       const r = req
@@ -96,13 +133,15 @@ export function useQuery<T>(key: string, fn: (signal: AbortSignal) => Promise<T>
       p.then(
         (data) => {
           if (c.signal.aborted) return
-          setCache(key, { data, at: Date.now(), error: null })
+          const prev = cache.get(key)?.data
+          setCache(key, { data, at: Date.now(), error: null, asked, fails: 0 })
+          if (prev !== undefined) for (const f of [...updates]) f(key, prev, data)
         },
         (e: unknown) => {
           if (c.signal.aborted) return
           const err = e instanceof Error ? e : new Error(String(e))
           const prev = cache.get(key)
-          setCache(key, { data: prev?.data, at: prev?.at ?? 0, error: err })
+          setCache(key, { data: prev?.data, at: prev?.at ?? 0, error: err, asked, fails: (prev?.fails ?? 0) + 1 })
           reportError(err)
         },
       ).finally(() => {
@@ -156,6 +195,23 @@ export function useQuery<T>(key: string, fn: (signal: AbortSignal) => Promise<T>
   }, [key, enabled, staleMs, run])
 
   useEffect(() => {
+    const set = readers.get(key) ?? new Set()
+    readers.set(key, set)
+    set.add(rerender)
+    return () => {
+      set.delete(rerender)
+      if (!set.size && readers.get(key) === set) readers.delete(key)
+    }
+  }, [key])
+
+  useEffect(() => {
+    if (!enabled || !report) return
+    const r = { key, run: () => !loading.current && run() }
+    reports.add(r)
+    return () => void reports.delete(r)
+  }, [key, enabled, report, run])
+
+  useEffect(() => {
     if (!enabled) return
     const f = (prefix: string) => {
       if (key.startsWith(prefix)) run()
@@ -170,6 +226,8 @@ export function useQuery<T>(key: string, fn: (signal: AbortSignal) => Promise<T>
     const start = () => {
       if (id || document.hidden || !online()) return
       id = window.setInterval(() => {
+        // Several hooks can poll one key: the first to come round asks, the others read its answer.
+        if (Date.now() - (cache.get(key)?.asked ?? 0) < pollMs * 0.9) return
         if (!document.hidden && online() && !loading.current) run()
       }, pollMs)
     }
@@ -198,9 +256,27 @@ export function useQuery<T>(key: string, fn: (signal: AbortSignal) => Promise<T>
       window.removeEventListener('offline', stop)
       window.removeEventListener('online', onOnline)
     }
-  }, [enabled, pollMs, run])
+  }, [enabled, pollMs, run, key])
 
   const entry = cache.get(key)
+  const failed = entry?.error && worthRetrying(entry.error) ? entry.error : null
+  const fails = entry?.fails ?? 0
+  useEffect(() => {
+    if (!enabled || !failed) return
+    const again = () => {
+      if (!document.hidden && online() && !loading.current) run()
+    }
+    const id = window.setTimeout(again, retryDelay(fails))
+    // Hidden or offline at the time: the next look at the page asks at once.
+    document.addEventListener('visibilitychange', again)
+    window.addEventListener('online', again)
+    return () => {
+      window.clearTimeout(id)
+      document.removeEventListener('visibilitychange', again)
+      window.removeEventListener('online', again)
+    }
+  }, [enabled, failed, fails, run])
+
   if (entry && entry.data !== undefined) shown.current = { data: entry.data, at: entry.at, scope }
   const prevOk = keepPrevious && shown.current.scope === scope && (keepOnError || !entry?.error)
   const data = (entry?.data ?? (prevOk ? shown.current.data : undefined)) as T | undefined

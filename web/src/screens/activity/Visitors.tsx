@@ -49,7 +49,7 @@ export function useServerList<T>(name: string, fetch: (q: URLSearchParams, o: { 
     setLimit(PAGE)
   }
   const lim = seen !== view ? PAGE : limit
-  const res = useQuery(`${name}|${key}|${lim}|${sort}`, async (sig) => fetch(q, { limit: lim, sort }, sig), { enabled: reportSite(s) })
+  const res = useQuery(`${name}|${key}|${lim}|${sort}`, async (sig) => fetch(q, { limit: lim, sort }, sig), { enabled: reportSite(s), report: true })
   return { res, limit: lim, setLimit, sort, setSort }
 }
 

@@ -32,7 +32,7 @@ export function steps(r: Pick<SessionRow, 'entry' | 'exit' | 'pages'>): string[]
 export function RecentJourneys({ totalVisitors }: { totalVisitors: number }) {
   const s = useUrlState()
   const { q, key } = useApiQuery()
-  const r = useQuery(`sessions5|${key}`, async (sig) => api.sessions(q, { limit: 5 }, sig), { enabled: !!s.site && s.site !== 'all' })
+  const r = useQuery(`sessions5|${key}`, async (sig) => api.sessions(q, { limit: 5 }, sig), { enabled: !!s.site && s.site !== 'all', report: true })
   const goals = useQuery<Goal[]>(`goals|${s.site}|${s.prefix}`, async (sig) => api.goals(s.site, sig), { enabled: !!s.site && s.site !== 'all' && !s.prefix.startsWith('/share/'), staleMs: 60_000 })
   const goalName = (id: number) => goals.data?.find((g) => g.id === id)?.name ?? 'Goal'
   const rows = r.data?.rows ?? []

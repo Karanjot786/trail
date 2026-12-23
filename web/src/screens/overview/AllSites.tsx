@@ -77,7 +77,7 @@ function Terrain({ values }: { values: (number | null)[] }) {
 export function AllSites() {
   const { q, key } = useApiQuery()
   const stats = useStats()
-  const r = useQuery<SiteSummary[]>(`sites-summary|${key}`, async (sig) => api.sitesSummary(q, sig))
+  const r = useQuery<SiteSummary[]>(`sites-summary|${key}`, async (sig) => api.sitesSummary(q, sig), { pollMs: 60_000 })
   const basis = stats.data?.window.basis
   if (r.error && !r.data) return <ErrorState onRetry={r.refetch} />
   if (!r.data)

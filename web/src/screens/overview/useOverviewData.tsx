@@ -16,7 +16,7 @@ export function useApiQuery() {
 /** One metric's series with its previous period and per-bucket extras. */
 export function useSeries(metric: Metric, enabled = true) {
   const { s, q, key } = useApiQuery()
-  return useQuery<Series>(`series|${metric}|${key}`, async (sig) => api.series(q, metric, true, sig), { enabled: enabled && !!s.site && s.site !== 'all' })
+  return useQuery<Series>(`series|${metric}|${key}`, async (sig) => api.series(q, metric, true, sig), { enabled: enabled && !!s.site && s.site !== 'all', report: true })
 }
 
 /** Notes in the range (deploys, campaigns). A failure only hides the diamonds. */

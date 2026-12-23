@@ -8,6 +8,7 @@ import { StatusDot } from '../ui/small'
 import { RouteLink } from './RouteLink'
 import { tzCity } from './labels'
 import { useReportTz } from './useReportTz'
+import { reportsBehind } from '../api/useQuery'
 import { useStats } from './useStats'
 import { useDataMode } from './useDataMode'
 import { useOnline } from './useOnline'
@@ -63,6 +64,12 @@ export function Freshness() {
         <span>As of {hhmm(at, tz)} · not updating</span>
       ) : (
         <span>{at ? `Updated ${ago(now - at)}` : 'Loading…'}</span>
+      )}
+      {!frozen && reportsBehind() && (
+        <>
+          {sep}
+          <span>some panels show older numbers, trying again</span>
+        </>
       )}
       {sep}
       <span>{tzCity(tz)} time</span>

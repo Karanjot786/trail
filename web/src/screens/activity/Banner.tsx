@@ -18,7 +18,7 @@ export function Banner({ count, filtered, loading, noun, of = 'visitors' }: { co
   const { s } = useAq()
   const stats = useStats()
   const q = apiQuery({ ...s, filters: [] })
-  const all = useQuery<Stats>(`stats|${q.toString()}|${s.prefix}`, async (sig) => api.stats(q, sig), { enabled: filtered && reportSite(s) })
+  const all = useQuery<Stats>(`stats|${q.toString()}|${s.prefix}`, async (sig) => api.stats(q, sig), { enabled: filtered && reportSite(s), pollMs: 60_000 })
   const w = stats.data?.window
   if (loading) return <p className="act-callout" aria-hidden="true">&nbsp;</p>
   return (

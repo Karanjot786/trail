@@ -26,7 +26,7 @@ export function goalNames(goals: Goal[] | undefined): Set<string> {
 export default function Events() {
   const { s, q, key, share } = useAq()
   const stats = useStats()
-  const res = useQuery(`events|${key}`, async (sig) => api.events(q, { limit: 1000 }, sig), { enabled: reportSite(s) })
+  const res = useQuery(`events|${key}`, async (sig) => api.events(q, { limit: 1000 }, sig), { enabled: reportSite(s), report: true })
   const goals = useQuery(`goals|${s.site}`, async (sig) => api.goals(s.site, sig), { enabled: !!s.site && !share && s.site !== 'all', staleMs: 60_000 })
   const rows = res.data?.rows ?? []
   const isGoal = goalNames(goals.data)

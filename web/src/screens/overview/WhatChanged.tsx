@@ -111,7 +111,7 @@ export function dayToIso(day: string, w: Pick<Window, 'from' | 'to' | 'tz'> | un
 export function WhatChanged({ goalName, window: w }: { goalName?: string | null; window?: Window }) {
   const s = useUrlState()
   const { q, key } = useApiQuery()
-  const r = useQuery<Changes>(`changes|${key}`, async (sig) => api.changes(q, sig), { enabled: !!s.site && s.site !== 'all' })
+  const r = useQuery<Changes>(`changes|${key}`, async (sig) => api.changes(q, sig), { enabled: !!s.site && s.site !== 'all', report: true })
   const [method, setMethod] = useState(false)
   const items = (r.data?.items ?? []).slice(0, 4)
   if (!items.length) return null

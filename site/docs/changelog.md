@@ -12,6 +12,8 @@ Subscribe with the [RSS feed](/changelog.xml).
 - Editing a goal or a funnel works again; it always answered "unknown site".
 - Filtering by a goal works in the dashboard, share links, the API and MCP. The filter now takes the goal's name, which is what the dashboard sends; it only took the id, so everything read 0. Ids still work.
 - **Log out**, at the bottom of the sidebar and in the command palette, ends the session on this browser (`POST /api/logout`).
+- Every report on the screen now refreshes with the totals. Before, only the Overview totals did, so the lists and the chart fell behind under "Updated 7s ago". When nothing new happened, only the totals are asked for.
+- A report that failed is tried again by itself until the server answers. Before, it stayed broken until you pressed Try again.
 
 ## v0.2.0: bug-fix pass {#v0-2-0}
 

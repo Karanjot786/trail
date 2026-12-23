@@ -21,8 +21,8 @@ export default function Paths() {
   const conv = stats.data?.conv?.goalId
   const goalId = picked ?? (list.some((g) => g.id === conv) ? conv! : (list[0]?.id ?? null))
   const enabled = goalId != null
-  const paths = useQuery<PathsReport>(`paths|${key}|${goalId}`, async (sig) => api.paths(q, goalId!, sig), { enabled })
-  const detail = useQuery<GoalDetail>(`goal-detail|${key}|${goalId}`, async (sig) => api.goalDetail(q, goalId!, sig), { enabled })
+  const paths = useQuery<PathsReport>(`paths|${key}|${goalId}`, async (sig) => api.paths(q, goalId!, sig), { enabled, report: true })
+  const detail = useQuery<GoalDetail>(`goal-detail|${key}|${goalId}`, async (sig) => api.goalDetail(q, goalId!, sig), { enabled, report: true })
   const w = stats.data?.window
 
   if (goals.loading && !goals.data) return <Skeleton height={200} />

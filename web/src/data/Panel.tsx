@@ -68,7 +68,7 @@ export function Panel({ id, title, tabs, definition }: PanelProps) {
   const [exitSort, setExitSort] = useState<'exits' | 'rate'>('exits')
   const headingId = `panel-${id}-h`
 
-  const rowsQ = useQuery(`breakdown|${tab?.dim}|${qs}|${state.prefix}`, async (signal) => api.breakdown(q, tab.dim, { limit: 100 }, signal), { enabled: reportSite(state) })
+  const rowsQ = useQuery(`breakdown|${tab?.dim}|${qs}|${state.prefix}`, async (signal) => api.breakdown(q, tab.dim, { limit: 100 }, signal), { enabled: reportSite(state), report: true })
   const statsQ = useStats()
 
   const allCols = tab?.columns ?? []
@@ -165,7 +165,7 @@ export function Panel({ id, title, tabs, definition }: PanelProps) {
         </div>
       )}
       <div className="panel-body" role={tabs.length > 1 ? 'tabpanel' : undefined} aria-labelledby={headingId}>
-        {rowsQ.error ? (
+        {rowsQ.error && !rowsQ.data ? (
           <ErrorState onRetry={rowsQ.refetch} />
         ) : rowsQ.loading && !rowsQ.data ? (
           <>

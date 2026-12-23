@@ -215,6 +215,31 @@ describe('Overview', () => {
   })
 })
 
+describe('the reports follow the totals', () => {
+  // Looking at the page again asks for the totals at once, as the minute poll does.
+  const look = () => act(async () => void document.dispatchEvent(new Event('visibilitychange')))
+  const calls = (name: string) => vi.mocked(api[name] as ReturnType<typeof vi.fn>).mock.calls.length
+
+  it('fetches the panels, chart, journeys and What changed again when the totals moved, and only then (#170)', async () => {
+    const r = render(<OverviewScreen />)
+    await r.findByRole('tab', { name: /^Visitors 525/ })
+    await r.findByText('/p0')
+    await waitFor(() => expect(calls('series')).toBeGreaterThan(0))
+    const names = ['breakdown', 'series', 'sessions', 'changes']
+    const before = names.map(calls)
+    await look()
+    await waitFor(() => expect(calls('stats')).toBe(2))
+    expect(names.map(calls)).toEqual(before)
+
+    m.stats = { ...m.stats, visitors: 526, pageviews: 1451 }
+    m.breakdownRows = 13
+    await look()
+    await r.findByRole('tab', { name: /^Visitors 526/ })
+    await waitFor(() => expect(names.map(calls)).toEqual(before.map((n) => n * 2)))
+    m.breakdownRows = 12
+  })
+})
+
 describe('report sheets', () => {
   it('the rep= sheet lists every row (at least 10)', async () => {
     history.replaceState(null, '', '/?site=demo&range=7d&rep=sources:sources')
