@@ -7,6 +7,10 @@ description: What changed in each Trail release, newest first.
 
 Subscribe with the [RSS feed](/changelog.xml).
 
+## Unreleased
+
+- Visits from cities with accented or non-Latin names, such as São Paulo, Łódź or 東京, keep their IP and location through the first-party proxy. With `trail-analytics` 0.3.0 on Vercel some of them were lost. The new package works with a v0.2.0 server, and the new server also reads what older packages send.
+
 ## v0.2.0: bug-fix pass {#v0-2-0}
 
 <time datetime="2026-11-24">2026-11-24</time>

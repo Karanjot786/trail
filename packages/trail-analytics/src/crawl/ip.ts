@@ -25,7 +25,8 @@ export function edgeGeo(req: Request): EdgeGeo | undefined {
   const nf = h.get('x-nf-geo');
   if (nf) {
     try {
-      const g = JSON.parse(atob(nf));
+      // atob gives one character per byte; the JSON inside is UTF-8.
+      const g = JSON.parse(new TextDecoder().decode(Uint8Array.from(atob(nf), (c) => c.charCodeAt(0))));
       return { country: s(g?.country?.code), region: s(g?.subdivision?.code), city: s(g?.city), source: 'netlify' };
     } catch {
       return undefined;

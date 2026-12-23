@@ -21,7 +21,22 @@ export async function proxySignature(token: string, f: SignedFields, body: Uint8
   return `v1;k=${token.slice(0, 12)};t=${f.t};s=${hex(await subtle.sign('HMAC', key, enc(msg)))}`;
 }
 
-const clean = (v: string | undefined) => (v ?? '').replace(/\|/g, '');
+const clean = (v: string | undefined) => (v ?? '').replace(/[|\u0000-\u001f\u007f]/g, '').trim();
+
+/**
+ * Node, Bun and Deno take a header value as bytes: a character above U+00FF throws, and the rest go out as Latin-1.
+ * workerd takes text and sends UTF-8. The signature covers the UTF-8 form, so the wire must carry exactly those bytes.
+ */
+const BYTE_HEADERS = (() => {
+  try {
+    new Headers({ 'x-t': '\u0141' });
+    return false;
+  } catch {
+    return true;
+  }
+})();
+const wire = (s: string) => (BYTE_HEADERS ? Array.from(enc(s), (b) => String.fromCharCode(b)).join('') : s);
+
 const PASS_JS = ['content-type', 'cache-control', 'etag', 'last-modified', 'expires'];
 
 const NO_URL_STUB = '/* trail-analytics: TRAIL_URL is not set on this server; analytics are off. */';
@@ -81,14 +96,20 @@ export async function forward(req: Request, opts: ForwardOptions = {}): Promise<
       site,
       t: String(Math.floor(Date.now() / 1000)),
       ip: (opts.ip ?? addr.ip).slice(0, 64),
-      geo: g ? [g.country, g.region, g.city].map(clean).join('|').slice(0, 256) : '',
+      geo: g ? [g.country, g.region, g.city].map(clean).join('|').slice(0, 256).trim() : '',
       geoSrc: g?.source ?? '',
       host: (h.get('host') ?? new URL(req.url).host).slice(0, 255),
     };
+    try {
+      headers.set('x-trail-geo', wire(f.geo));
+    } catch {
+      // A location the runtime will not send must not cost the visit.
+      f.geo = f.geoSrc = '';
+      headers.set('x-trail-geo', '');
+    }
     headers.set('x-trail-ip', f.ip);
-    headers.set('x-trail-geo', f.geo);
     headers.set('x-trail-geo-src', f.geoSrc);
-    headers.set('x-trail-host', f.host);
+    headers.set('x-trail-host', wire(f.host));
     headers.set('x-trail-proxy', await proxySignature(token, f, body));
     const init: RequestInit = { method: 'POST', headers, body };
     if (typeof AbortSignal !== 'undefined' && AbortSignal.timeout) init.signal = AbortSignal.timeout(5000);

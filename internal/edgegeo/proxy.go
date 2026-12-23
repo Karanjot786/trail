@@ -6,6 +6,7 @@ import (
 	"encoding/hex"
 	"net/http"
 	"net/netip"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -139,15 +140,20 @@ func VerifyProxy(r *http.Request, site string, body []byte, keys Keys, now time.
 	if err != nil {
 		return Result{}, false
 	}
-	msg := message(site, p.ts, ipHdr, geo, src, host, body)
-	verified := false
-	for _, k := range keys(site, p.prefix) {
-		m := hmac.New(sha256.New, k)
-		m.Write(msg)
-		if hmac.Equal(m.Sum(nil), p.sig) {
-			verified = true
-			break
-		}
+	secrets := keys(site, p.prefix)
+	signed := func(geo string) bool {
+		msg := message(site, p.ts, ipHdr, geo, src, host, body)
+		return slices.ContainsFunc(secrets, func(k []byte) bool {
+			m := hmac.New(sha256.New, k)
+			m.Write(msg)
+			return hmac.Equal(m.Sum(nil), p.sig)
+		})
+	}
+	verified := signed(geo)
+	if !verified && !utf8.ValidString(geo) {
+		// trail-analytics up to 0.3.0 signed the UTF-8 location but sent it as Latin-1 bytes.
+		geo = fromLatin1(geo)
+		verified = signed(geo)
 	}
 	if !verified {
 		return Result{}, false
@@ -164,6 +170,15 @@ func VerifyProxy(r *http.Request, site string, body []byte, keys Keys, now time.
 		}
 	}
 	return res, true
+}
+
+// fromLatin1 reads each byte of s as one ISO 8859-1 character.
+func fromLatin1(s string) string {
+	rs := make([]rune, len(s))
+	for i := range len(s) {
+		rs[i] = rune(s[i])
+	}
+	return string(rs)
 }
 
 // validGeo keeps only well-formed edge values. Without a valid country the

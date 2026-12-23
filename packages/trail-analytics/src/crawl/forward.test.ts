@@ -44,6 +44,10 @@ describe('edgeGeo', () => {
     const g = Buffer.from(JSON.stringify({ city: 'Pune', country: { code: 'IN', name: 'India' }, subdivision: { code: 'MH', name: 'Maharashtra' } })).toString('base64');
     expect(edgeGeo(new Request('https://x/', { headers: { 'x-nf-geo': g } }))).toEqual({ country: 'IN', region: 'MH', city: 'Pune', source: 'netlify' });
   });
+  it('decodes a UTF-8 city in x-nf-geo', () => {
+    const g = Buffer.from(JSON.stringify({ city: 'Łódź', country: { code: 'PL' } })).toString('base64');
+    expect(edgeGeo(new Request('https://x/', { headers: { 'x-nf-geo': g } }))?.city).toBe('Łódź');
+  });
   it('returns undefined with no edge data or a broken city', () => {
     expect(edgeGeo(new Request('https://x/'))).toBeUndefined();
     expect(edgeGeo(new Request('https://x/', { headers: { 'x-nf-geo': '!!notbase64' } }))).toBeUndefined();
@@ -104,6 +108,33 @@ describe('forward', () => {
     const h = new Headers(fetchMock.mock.calls[0][1].headers);
     expect(h.get('x-trail-geo')).toBe('US|CA|SanJose');
     expect(h.get('x-trail-geo-src')).toBe('cloudflare');
+  });
+
+  // What a server reads from the socket: header values go out as Latin-1 bytes, and Trail reads them as UTF-8.
+  const onWire = (h: Headers, k: string) => Buffer.from(h.get(k) ?? '', 'latin1').toString('utf8');
+
+  it.each([
+    ['S%C3%A3o%20Paulo', 'São Paulo'],
+    ['%C5%81%C3%B3d%C5%BA', 'Łódź'],
+    ['%C4%B0stanbul', 'İstanbul'],
+    ['%E6%9D%B1%E4%BA%AC', '東京'],
+  ])('sends the city %s as the UTF-8 bytes it signed', async (raw, city) => {
+    const body = '[]';
+    const res = await forward(beacon({ 'x-vercel-id': 'a', 'x-real-ip': '49.36.1.2', 'x-vercel-ip-country': 'PL', 'x-vercel-ip-city': raw }, body), opts);
+    expect(res.status).toBe(202);
+    const h = new Headers(fetchMock.mock.calls[0][1].headers);
+    expect(onWire(h, 'x-trail-geo')).toBe(`PL||${city}`);
+    const p = parseProxy(h.get('x-trail-proxy'));
+    expect(p.s).toBe(expectedSig('demo', p.t, '49.36.1.2', `PL||${city}`, 'vercel', 'shop.example', body));
+  });
+
+  it('drops control characters and outer spaces from a city, so the header is sent as signed', async () => {
+    const res = await forward(beacon({ 'x-vercel-id': 'a', 'x-real-ip': '49.36.1.2', 'x-vercel-ip-country': 'IN', 'x-vercel-ip-city': 'Pu%0D%0Ane%20' }, '[]'), opts);
+    expect(res.status).toBe(202);
+    const h = new Headers(fetchMock.mock.calls[0][1].headers);
+    expect(h.get('x-trail-geo')).toBe('IN||Pune');
+    const p = parseProxy(h.get('x-trail-proxy'));
+    expect(p.s).toBe(expectedSig('demo', p.t, '49.36.1.2', 'IN||Pune', 'vercel', 'shop.example', '[]'));
   });
 
   it('copies Signature headers', async () => {
