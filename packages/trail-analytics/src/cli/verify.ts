@@ -267,7 +267,7 @@ export async function verify(o: { url: string; site?: string; api?: string; user
     if (r.status === 204 || r.status === 202) {
       const via = h('x-trail-ip-via');
       const geo = h('x-trail-geo-src');
-      const info = via || geo ? `ip via ${via ?? 'unknown'}, geo source ${geo ?? 'unknown'}` : 'no ip or geo headers (an older proxy, or a direct post)';
+      const info = via || geo ? `ip via ${via ?? 'unknown'}, geo source ${geo ?? 'unknown'}` : new URL(api).origin !== origin ? 'sent straight to Trail, which reads the IP and location itself' : 'no ip or geo headers (a rewrite, or an older proxy)';
       const verdict = h('x-trail-proxy-status');
       // A v0.2.0 server also says invalid when the proxy sent no address.
       if (verdict === 'no-ip' || (verdict === 'invalid' && via === 'none')) push('event', false, "the site's server found no visitor IP, so visitors are recorded with your server's IP; set TRAIL_IP_HEADER to the header your host puts it in");

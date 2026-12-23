@@ -214,6 +214,13 @@ describe('verify', () => {
     expect(c.detail).toContain('the crawl token was rejected (revoked or for another site); visitors are recorded with your server');
   });
 
+  it('explains an answer without ip and geo headers by the way the event went (useanytools)', async () => {
+    const tag = (h: string) => `<script defer src="${h}/_t/t.js" data-site="plumb" data-api="${h}/_t/e"></script>`;
+    const at = async (h: string) => by(await verify({ url: PAGE }, mock({ '/_t/t.js': JS, '/_t/e': { status: 204 }, '/robots.txt': { status: 404 }, '/': { body: tag(h) } }).f), 'event');
+    expect(await at('https://stats.example.net')).toMatchObject({ ok: true, detail: expect.stringContaining('straight to Trail') });
+    expect(await at('')).toMatchObject({ ok: true, detail: expect.stringContaining('a rewrite, or an older proxy') });
+  });
+
   it('does not blame the token when the proxy found no visitor IP (#96)', async () => {
     for (const status of ['no-ip', 'invalid']) {
       const c = by(await verify({ url: PAGE }, mock(base({ '/t/e': { status: 204, headers: { 'x-trail-proxy-status': status, 'x-trail-ip-via': 'none' } } })).f), 'event');

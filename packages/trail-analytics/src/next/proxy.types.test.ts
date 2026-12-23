@@ -45,6 +45,11 @@ describe('withTrail types', () => {
   it('accepts auth itself and keeps its type', () => {
     expectTypeOf(withTrail(auth)).toEqualTypeOf<Auth>();
   });
+  it('still accepts the cast that 0.2.0 needed (agent-skills)', () => {
+    const middleware = (_r: NextRequest) => new NextResponse();
+    const p = withTrail(middleware as unknown as Parameters<typeof withTrail>[0]);
+    expectTypeOf(p).toBeCallableWith(new NextRequest('https://x'), new NextFetchEvent());
+  });
   it('gives an untyped handler a Request and an event with waitUntil', () => {
     withTrail((req, event) => {
       expectTypeOf(req).toEqualTypeOf<Request>();
