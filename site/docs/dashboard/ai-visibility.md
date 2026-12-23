@@ -74,7 +74,7 @@ The tab shows agent sessions, pages viewed, the verified share and goal completi
 
 Trail checks each request in this order and keeps the first answer:
 
-1. **Signed request (Web Bot Auth).** The request carries a valid signature from the agent operator's published keys.
+1. **Signed request (Web Bot Auth).** The request carries a valid signature from the agent operator's published keys. A signature counts for one hour after it was made, and only for the first website and IP address that used it.
 2. **Signed request seen by your server hook.** Your server hook saw a verified signed page request from the same browser (same site, IP and user agent) in the last 30 minutes and passed it to Trail.
 3. **IP in the operator's published list.** The client IP is in the agent operator's published IP list.
 4. **User agent only.** The user agent names the agent, but nothing else confirms it.

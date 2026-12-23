@@ -119,6 +119,7 @@ type Directory struct {
 	logf      func(string, ...any)
 
 	relay   *relayCache
+	uses    uses
 	waitMu  sync.Mutex
 	waiting []waitingPage
 }
@@ -142,6 +143,7 @@ func NewDirectory(o DirOptions) *Directory {
 	c.CheckRedirect = sameHostRedirect
 	d := &Directory{o: o, client: &c, byName: map[string]*list{}, kickEvery: keyKickEvery, logf: log.Printf}
 	d.relay = newRelayCache(o.Now)
+	d.uses.m = map[sigBytes]use{}
 	specs := defaultLists
 	if o.URLs != nil {
 		specs = specsFor(o.URLs)

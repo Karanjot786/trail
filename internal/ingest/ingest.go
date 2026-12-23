@@ -499,8 +499,9 @@ func (h *handler) classify(r *http.Request, site string, res edgegeo.Result) age
 		Method:         r.Method,
 	}
 	// A signature is good only for one of the site's hosts (through the
-	// proxy) or for Trail's own host (a beacon sent straight to Trail), so a
-	// signature captured elsewhere cannot be replayed here.
+	// proxy) or for the host this beacon was sent to (straight to Trail). The
+	// sender chooses that host, unless the proxy in front of Trail passes on
+	// only Trail's own; Classify limits what a captured signature can do.
 	own := r.Host
 	if hn, _, err := net.SplitHostPort(own); err == nil {
 		own = hn
