@@ -31,7 +31,7 @@ Open `http://<server>:8080` and log in. To choose the password yourself, add `-e
 
 The image sets `TRAIL_DB=/data/trail.db` and `TRAIL_ADDR=:8080`. Use a named volume as above: it takes the ownership of the image's `/data`, so the non-root user can write there. For a bind mount, run `sudo chown 65532:65532 /path/on/host` first.
 
-`docker ps` shows `healthy` once the server answers `/healthz`. You can check it by hand with `docker exec trail /trail health`.
+`docker ps` shows `healthy` once the server answers `/healthz`. You can check it by hand with `docker exec trail /trail health`. It turns `unhealthy` when events cannot be written for a few minutes, for example on a full disk; see [Health check](/operations/configuration#health).
 
 Plain HTTP is fine for a trial. For real sites, serve Trail over HTTPS: use Compose below, or publish the port on `127.0.0.1` only (`-p 127.0.0.1:8080:8080`) and put your own proxy in front (see [HTTPS](#https)).
 

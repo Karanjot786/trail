@@ -16,6 +16,7 @@ Subscribe with the [RSS feed](/changelog.xml).
 - Release binaries and the Docker image are built with Go 1.27.5. The v0.2.0 binaries were built with Go 1.26.0, which has known security fixes missing. On a Mac, the binary now needs macOS 13 or newer.
 - **Check your backups if you use Docker Compose.** The command on the Backups page named the wrong volume for Compose and saved an empty file without an error. The [new commands](/operations/backups) work for each kind of install and fail loudly. The restore steps now also give the file back to Trail's own user.
 - **A restart no longer loses events that Trail had accepted.** After a write outage, a clean stop stored only 10,000 of the waiting events and dropped the rest without a word. And one slow connection could hold up the stop for 10 seconds, long enough for Fly.io or Docker to kill Trail before it wrote the last second of events. Trail now keeps writing while it stops, gives open requests 3 seconds instead of 10, and logs how many events are lost if the database cannot be written. On Fly.io, add `kill_timeout = 30` to your `fly.toml`.
+- The health check now sees a full disk. `/healthz` and `trail health` answer `503` when no event could be written for a minute or more, and the log repeats the problem every 5 minutes. A short lock does not turn them red. See [Health check](/operations/configuration#health).
 
 ## v0.2.0: bug-fix pass {#v0-2-0}
 

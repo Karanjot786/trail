@@ -222,13 +222,13 @@ Commands, run as `trail <command>` (`docker exec trail /trail <command>` in Dock
 | Command | What it does |
 |---|---|
 | `serve` | Run the server (the default) |
-| `health` | Exit 0 if the local server answers `/healthz`. The Docker health check uses it |
+| `health` | Exit 0 if the local server is healthy (`/healthz`), else print the reason. The Docker health check uses it |
 | `reset-password` | Replace the generated password and print the new one. Restart Trail afterwards |
 | `version` | Print the version |
 | `seed` | Fill `TRAIL_DB` with fake data, for trying the dashboard |
 | `crawlers import` | Import AI crawler hits from server logs |
 
-`GET /healthz` returns `200 ok` when the server and its database answer, for uptime monitors and load balancers. It needs no login.
+`GET /healthz` returns `200 ok` for uptime monitors, and needs no login. It returns `503` when the database does not answer, or when no event could be written for a minute or more (a full disk, for example). Events wait in memory meanwhile, so fix the cause before you restart Trail. See [Health check](site/docs/operations/configuration.md#health).
 
 ## Reverse proxies and the visitor IP
 
@@ -274,7 +274,7 @@ To load the tracker from your own site's domain (it survives more ad blockers), 
 - **Caddy cannot get a certificate.** Check that the domain's DNS points at this server and that ports 80 and 443 are open in the firewall and the cloud provider's security group: `docker compose logs caddy` says which.
 - **Signed out after every restart.** You set `TRAIL_SECRET` to a value that changes on each start. Unset it, or fix it to one value.
 - **Every visit has the same country, or is rate limited together.** Your proxy's IP is not trusted, so Trail sees the proxy instead of the visitor. See [Reverse proxies](#reverse-proxies-and-the-visitor-ip).
-- **The container is `unhealthy`.** `docker logs trail` shows why the server stopped answering; `docker exec trail /trail health` checks it by hand.
+- **The container is `unhealthy`.** `docker exec trail /trail health` gives the reason and `docker logs trail` the details. `events cannot be written` usually means a full disk: free some space, and Trail stores the waiting events by itself. Do not restart it first.
 - **Events do not show up, or the install check says Blocked.** The check separates failures from warnings (bot protection on your site, a robots.txt that blocks AI crawlers). Preview hosts need an allowed-origin pattern such as `*-acme.vercel.app`. Rocket Loader needs `data-cfasync="false"` on the script tag.
 - **Events do not show up.** Work through [Troubleshooting](site/docs/operations/troubleshooting.md): it covers the script tag, status codes and allowed origins.
 

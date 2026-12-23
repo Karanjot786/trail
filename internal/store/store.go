@@ -54,6 +54,8 @@ type Store struct {
 	closing                             bool               // Close has begun: refuse new events; guarded by qmu
 	stopWriter                          context.CancelFunc // stops the writer goroutine (nil until Start)
 	wwg                                 sync.WaitGroup     // joins that goroutine at Close
+	failingSince                        time.Time          // first failure of the current run of failed writes; guarded by mu
+	failingFor                          atomic.Int64       // see FailingFor
 	dropped                             atomic.Int64
 	failed                              atomic.Int64
 	pending                             []Event        // drained from the queue, not yet committed; guarded by mu
@@ -328,6 +330,10 @@ func (s *Store) Pending() int {
 	return len(s.pending)
 }
 
+// FailingFor reports how long event writes have kept failing: the time between the first and the
+// latest failure since a write last worked. It is 0 while writes work and after a single failure.
+func (s *Store) FailingFor() time.Duration { return time.Duration(s.failingFor.Load()) }
+
 // Failed reports events dropped because SQLite rejected the row itself.
 func (s *Store) Failed() int64 { return s.failed.Load() }
 
@@ -353,6 +359,9 @@ func nextBackoff(d time.Duration) time.Duration {
 	return min(d*2, 30*time.Second)
 }
 
+// logFailureEvery is how often a write outage that goes on is logged again.
+const logFailureEvery = 5 * time.Minute
+
 // Start runs the background writer: it flushes every second, or as soon as
 // 500 events are waiting, until ctx is cancelled or the store is closed. After a
 // failed write it backs off (1 s doubling to 30 s) and keeps the batch for retry.
@@ -362,6 +371,7 @@ func (s *Store) Start(ctx context.Context) {
 		t := time.NewTicker(s.every)
 		defer t.Stop()
 		var backoff time.Duration
+		var logged time.Time
 		for {
 			select {
 			case <-ctx.Done():
@@ -378,8 +388,9 @@ func (s *Store) Start(ctx context.Context) {
 				s.foldTick()
 				continue
 			}
-			if backoff == 0 {
-				log.Printf("store: flush failed, keeping %d events for retry: %v", s.Pending(), err)
+			if backoff == 0 || time.Since(logged) >= logFailureEvery {
+				logged = time.Now()
+				log.Printf("store: flush failed, keeping %d events for retry (%d refused since start): %v", s.Pending()+len(s.queue), s.Dropped(), err)
 			}
 			backoff = nextBackoff(backoff)
 			select {
@@ -416,6 +427,15 @@ func (s *Store) flush() error {
 		s.pending = nil
 	} else if !retryable(err) {
 		err = s.salvage()
+	}
+	switch {
+	case err == nil:
+		s.failingSince = time.Time{}
+		s.failingFor.Store(0)
+	case s.failingSince.IsZero():
+		s.failingSince = time.Now()
+	default:
+		s.failingFor.Store(int64(time.Since(s.failingSince)))
 	}
 	return err
 }

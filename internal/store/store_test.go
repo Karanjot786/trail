@@ -510,6 +510,34 @@ func TestCloseWhileEventsArrive(t *testing.T) {
 	}
 }
 
+// FailingFor measures the current run of failed writes and is 0 again after a success.
+func TestFailingFor(t *testing.T) {
+	s := openTest(t)
+	limitDisk(t, s)
+	for range 300 {
+		s.Enqueue(bigEv())
+	}
+	if d := s.FailingFor(); d != 0 {
+		t.Fatalf("before any write: %v", d)
+	}
+	_ = s.Flush()
+	if d := s.FailingFor(); d != 0 {
+		t.Fatalf("after one failure: %v, want 0", d)
+	}
+	time.Sleep(20 * time.Millisecond)
+	_ = s.Flush()
+	if d := s.FailingFor(); d < 20*time.Millisecond || d > time.Minute {
+		t.Fatalf("after two failures 20 ms apart: %v", d)
+	}
+	freeDisk(t, s)
+	if err := s.Flush(); err != nil {
+		t.Fatal(err)
+	}
+	if d := s.FailingFor(); d != 0 {
+		t.Fatalf("after a success: %v, want 0", d)
+	}
+}
+
 // Close writes the waiting events before it waits for the pre-fold backup, which can take minutes:
 // a process manager may kill the process first.
 func TestCloseWritesBeforeWaitingForBackup(t *testing.T) {

@@ -9,6 +9,7 @@
 package main
 
 import (
+	"bytes"
 	"context"
 	"crypto/rand"
 	"database/sql"
@@ -443,6 +444,12 @@ type appConfig struct {
 	DBFile    string         `json:"dbFile"`
 }
 
+// writeFailLimit is how long event writes must keep failing before /healthz
+// reports it. It has to outlast an ordinary lock (a backup, a big transaction):
+// something may restart the server on a red check, and the waiting events are
+// only in memory. A variable for the tests.
+var writeFailLimit = time.Minute
+
 func routes(st *store.Store, geo *enrich.Geo, reg *sites.Registry, tz *time.Location, a *auth.Auth, dist fs.FS, demoH http.Handler, rps float64, ips *netx.Resolver, dir agentDirectory, cfg appConfig) *http.ServeMux {
 	a.SetLookup(func(plain string) (auth.Token, bool) { return meta.LookupToken(st.DB(), plain) })
 	// Failed logins are counted per visitor, not per proxy.
@@ -479,6 +486,10 @@ func routes(st *store.Store, geo *enrich.Geo, reg *sites.Registry, tz *time.Loca
 		defer cancel()
 		if err := st.DB().PingContext(ctx); err != nil {
 			http.Error(w, "database unavailable", http.StatusServiceUnavailable)
+			return
+		}
+		if st.FailingFor() >= writeFailLimit {
+			http.Error(w, "events cannot be written to the database, see the server log", http.StatusServiceUnavailable)
 			return
 		}
 		_, _ = io.WriteString(w, "ok\n")
@@ -625,7 +636,8 @@ func runHealth(addr string, timeout time.Duration) error {
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode != http.StatusOK {
-		return fmt.Errorf("healthz: %s", resp.Status)
+		reason, _ := io.ReadAll(io.LimitReader(resp.Body, 200))
+		return fmt.Errorf("healthz: %s: %s", resp.Status, bytes.TrimSpace(reason))
 	}
 	return nil
 }
