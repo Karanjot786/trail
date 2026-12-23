@@ -23,6 +23,7 @@ The tracker changes below reach browsers within an hour of the server upgrade, w
 - In Chrome, a pageview is no longer stored twice when the visitor leaves before the server has answered it (a reload, a redirect by script, a popup).
 - A batch of events refused with `503` or `429` is sent again when it was sent because the tab was hidden. A batch sent while the visitor leaves the page still cannot be sent again.
 - One `trail.track()` call with a value that cannot be written as JSON, such as a `BigInt`, loses that event only. It used to lose every later event on the page and make later `track()` and `pushState` calls throw.
+- On a site that enforces Trusted Types, turning on an extra (`data-vitals`, `data-forms` and so on) no longer loses every pageview. The extras themselves still need the site's `default` policy to allow `t.x.js`.
 
 ## v0.2.0: bug-fix pass {#v0-2-0}
 

@@ -21,7 +21,9 @@ Five features live in `t.x.js`, a separate file the tracker loads from the same 
 
 They work with `t.js` and `t.p.js`, in every mode.
 
-Errors thrown before `t.x.js` has loaded are not caught. Rage clicks show in the Events panel as `rage_click`, so you can make one a [goal](/dashboard/conversions) to watch it.
+Errors thrown before `t.x.js` has loaded are not caught.
+
+On a site that enforces [Trusted Types](https://developer.mozilla.org/docs/Web/API/Trusted_Types_API) (`require-trusted-types-for 'script'`), the browser refuses to load `t.x.js` unless the site's `default` policy allows its URL, and logs the refusal in the console. Pageviews, time on page and events are not affected; only the extras stay off. Rage clicks show in the Events panel as `rage_click`, so you can make one a [goal](/dashboard/conversions) to watch it.
 
 ## Next
 

@@ -258,13 +258,15 @@ declare const MODE: string;
     },
     true,
   );
-  // opt-in extras live in t.x.js, next to this file; it reads data-vitals/-rage/-forms/-errors off this tag
+
+  // t0 = 0: no time counts before the pageview (visibilitychange can come first)
+  (d as any).prerendering ? ((d as any).onprerenderingchange = () => page((t0 = 0))) : page(); // arrow: page(event) would store the Event as route
+  // Opt-in extras live in t.x.js, next to this file; it reads its data- attributes off this tag.
+  // Last: a site that enforces Trusted Types refuses the src and this throws, and by now the
+  // pageview is out and every listener is in place.
   if (/ data-(vitals|rage|forms|errors|hash)/.test(s.outerHTML)) {
     const x = d.createElement('script');
     x.src = s.src.replace(/[^/]*$/, 't.x.js');
     d.head.append(x);
   }
-
-  // t0 = 0: no time counts before the pageview (visibilitychange can come first)
-  (d as any).prerendering ? ((d as any).onprerenderingchange = () => page((t0 = 0))) : page(); // arrow: page(event) would store the Event as route
 })(window, document, location, history, navigator);

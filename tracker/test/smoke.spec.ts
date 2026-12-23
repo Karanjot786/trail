@@ -1227,3 +1227,18 @@ test.describe('values that cannot be sent as JSON (#128)', () => {
       expect(c.of('engage').length).toBeGreaterThan(0);
     });
 });
+
+test.describe('Trusted Types (#131)', () => {
+  // The page enforces Trusted Types, so the browser refuses the script src of the extras file.
+  test('Trusted Types with an extra switched on: the pageview and the rest still work (#131)', async ({ page }) => {
+    const c = await capture(page);
+    await page.goto('/tt.html');
+    await expect.poll(() => c.of('pageview').length).toBe(1);
+    await trail(page, 'track', 'x');
+    await page.evaluate(() => history.pushState({}, '', '/two'));
+    await expect.poll(() => c.of('pageview').length).toBe(2);
+    await hide(page);
+    await expect.poll(() => c.of('event').length).toBe(1);
+    expect(c.of('engage').length).toBeGreaterThan(0);
+  });
+});
