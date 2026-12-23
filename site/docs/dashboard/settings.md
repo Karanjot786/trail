@@ -37,7 +37,7 @@ Every active [read-only link](/dashboard/navigating#share-a-read-only-link), for
 
 ## Data
 
-Export every page view and event of a site as gzipped NDJSON. Every panel and table also exports CSV and JSON from its own menu.
+Export every page view and event of a site as gzipped NDJSON. The download has no time limit while it keeps moving, so a large site or a slow connection still gets the whole file; check it with `gzip -t` before you rely on it. Every panel and table also exports CSV and JSON from its own menu.
 
 ## Config and appearance
 

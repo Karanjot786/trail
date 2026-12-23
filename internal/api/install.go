@@ -71,11 +71,15 @@ func (s *server) siteExport(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Encoding", "gzip")
 	w.Header().Set("Cache-Control", "no-store")
 	w.Header().Set("Content-Disposition", `attachment; filename="trail-`+site.ID+`-events-`+day+`.ndjson.gz"`)
-	gz := gzip.NewWriter(w)
+	// A whole site does not fit in the server's write timeout on a slow connection, or at any
+	// speed once the site is large: each piece of the file gets its own time instead.
+	out := s.steady(w)
+	gz := gzip.NewWriter(out)
 	if err := query.ExportEvents(r.Context(), s.db, site.ID, gz); err != nil {
 		log.Printf("export %s: %v", site.ID, err) // headers are sent; the client sees a truncated file
 	}
 	if err := gz.Close(); err != nil {
 		log.Printf("export %s: %v", site.ID, err)
 	}
+	out.extend() // for what the server still has to flush
 }

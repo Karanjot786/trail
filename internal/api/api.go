@@ -41,6 +41,7 @@ type server struct {
 
 	timeout time.Duration // how long one report may run, the wait for a turn included (WithReportTimeout)
 	gate    *query.Gate   // how many reports run at once (WithReportGate)
+	stall   time.Duration // how long one piece of an export may take to send (writeStall; tests lower it)
 }
 
 type startCache struct {
@@ -93,7 +94,7 @@ func New(db *sql.DB, reg *sites.Registry, tz *time.Location, opts ...Option) htt
 func newServer(db *sql.DB, reg *sites.Registry, tz *time.Location, opts ...Option) *server {
 	s := &server{db: db, sites: reg, tz: tz, now: time.Now, starts: map[string]startCache{},
 		fetcher: install.NewSafeFetcher(), checks: checkCache{byID: map[string]cachedCheck{}}, agents: noAgents{},
-		timeout: DefaultReportTimeout}
+		timeout: DefaultReportTimeout, stall: writeStall}
 	for _, o := range opts {
 		o(s)
 	}
@@ -329,7 +330,12 @@ func (s *server) handleSites(mode allMode, fn func(query.Params, *http.Request) 
 			v = l.rows
 		}
 		if format != "" {
-			if err := writeExport(w, format, strings.TrimPrefix(r.URL.Path, "/api/"), p, v); err != nil {
+			// The report may have used most of the server's write timeout already; the file
+			// gets its own time, piece by piece.
+			out := s.steady(w)
+			err := writeExport(out, format, strings.TrimPrefix(r.URL.Path, "/api/"), p, v)
+			out.extend() // for what the server still has to flush
+			if err != nil {
 				if errors.Is(err, errNoRows) {
 					w.Header().Del("Content-Disposition")
 					http.Error(w, err.Error(), http.StatusBadRequest)
