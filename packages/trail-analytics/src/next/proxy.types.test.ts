@@ -27,4 +27,28 @@ describe('withTrail types', () => {
     const p = withTrail((_request: NextRequest) => NextResponse.next());
     expectTypeOf(p).toBeCallableWith(new NextRequest('https://x'));
   });
+
+  // The shape of `auth` in next-auth 5.0.0-beta.32: overloads for pages, the server and route handlers.
+  interface AuthRequest extends NextRequest { auth: { user?: { id: string } } | null }
+  type RouteContext = { params?: Record<string, string | string[]> };
+  type RouteHandler = (req: NextRequest, ctx: RouteContext) => void | Response | Promise<void | Response>;
+  type Auth = ((...args: [{ query: object }, { status(n: number): void }]) => Promise<object | null>) &
+    ((...args: []) => Promise<object | null>) &
+    ((...args: [(req: AuthRequest, ctx: RouteContext) => ReturnType<RouteHandler>]) => RouteHandler);
+  const auth = ((h: unknown) => h) as unknown as Auth;
+
+  it('accepts an Auth.js v5 auth() callback, as init writes it', () => {
+    const p = withTrail(auth((req) => (req.auth ? undefined : NextResponse.next())));
+    expectTypeOf(p).toBeCallableWith(new NextRequest('https://x'), {});
+    expectTypeOf(p).returns.toEqualTypeOf<ReturnType<RouteHandler>>();
+  });
+  it('accepts auth itself and keeps its type', () => {
+    expectTypeOf(withTrail(auth)).toEqualTypeOf<Auth>();
+  });
+  it('gives an untyped handler a Request and an event with waitUntil', () => {
+    withTrail((req, event) => {
+      expectTypeOf(req).toEqualTypeOf<Request>();
+      expectTypeOf(event.waitUntil).toBeFunction();
+    });
+  });
 });
