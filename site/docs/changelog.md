@@ -36,6 +36,7 @@ Subscribe with the [RSS feed](/changelog.xml).
 - The header fits between 641 and 1,010 px: **Share link** was cut off, and could not be scrolled to. It turns into its icon first, then the comparison label shortens.
 - Live on a phone shows who and when on one line and what they did below; the columns had fallen apart and long paths covered names.
 - In an event's sheet a long property value no longer pushes out the visitor's name and the time.
+- Funnel names in the switcher are whole on phones; the row scrolls.
 
 ## v0.2.0: bug-fix pass {#v0-2-0}
 

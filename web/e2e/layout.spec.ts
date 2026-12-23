@@ -98,3 +98,16 @@ test('a long property value leaves the visitor and the time readable (#207)', as
     expect((await app.page.locator('.occ .who').first().boundingBox())!.width, `at ${width}px`).toBeGreaterThanOrEqual(100)
   }
 })
+
+test('funnel names are whole on a phone; the switcher scrolls (#208)', async ({ app }) => {
+  const names = ['Docs to signup', 'Pricing to signup', 'Landing to pricing', 'Blog to docs', 'Install to first event']
+  await patch(app.page, '**/api/funnels?*', (l) => names.map((name, i) => ({ ...l[0], id: l[0].id + i, name })))
+  await app.page.setViewportSize({ width: 390, height: 844 })
+  await app.goto('/conversions/funnels?site=demo')
+  const links = app.page.getByRole('navigation', { name: 'Funnels' }).getByRole('link')
+  await expect(links).toHaveCount(names.length)
+  for (const l of await links.all()) {
+    const h = await l.evaluate((e) => ({ cut: e.scrollWidth - e.clientWidth, lines: e.getClientRects().length, tall: e.scrollHeight - e.clientHeight }))
+    expect(h).toEqual({ cut: 0, lines: 1, tall: 0 })
+  }
+})
