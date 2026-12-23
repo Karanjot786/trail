@@ -2,7 +2,7 @@
  *  1 theme tokens   2 sidebar items   19 saved views   21 ? sheet   26 every screen, no console errors
  * 27 light theme   37 ranges          49 Esc closes one layer   51 sidebar collapse   57 S saves filters only
  * 69 one overlay stack   74 date picker never cut off */
-import { expect, test, titled, gate, type App } from './fixtures'
+import { expect, test, titled, gate, TZ, type App } from './fixtures'
 
 // Playwright records a test's file from the call site, so the wrappers live in each spec rather than in fixtures.ts.
 const chk = (nums: number | number[], title: string, body: (app: App) => Promise<void>, opts: { phone?: boolean } = {}) =>
@@ -90,8 +90,12 @@ chk(37, 'ranges: calendar presets, 12 months, custom range kept apart from Compa
   }
   await expect(menu).not.toContainText('Compare with')
   await page.keyboard.press('Escape')
-  await goto('/?range=c:2026-10-01~2026-10-31')
-  await expect(page.getByTestId('chart-readout')).toContainText('Oct 1 – Oct 31')
+  // Days inside the seeded 60 days, whatever today is: the server moves an earlier start up to the first event.
+  const day = (ago: number, locale: string, o: Intl.DateTimeFormatOptions = {}) =>
+    new Date(Date.now() - ago * 864e5).toLocaleDateString(locale, { timeZone: TZ, ...o })
+  await goto(`/?range=c:${day(45, 'en-CA')}~${day(15, 'en-CA')}`)
+  const label = (ago: number) => day(ago, 'en-US', { month: 'short', day: 'numeric' })
+  await expect(page.getByTestId('chart-readout')).toContainText(`${label(45)} – ${label(15)}`)
   await goto('/?range=bogus')
   await expect(page.getByText(/not a range Trail knows/)).toBeVisible()
   await goto('/?range=mtd')
