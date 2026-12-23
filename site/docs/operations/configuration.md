@@ -139,7 +139,7 @@ A request to `/_t/e` may be up to 64 KB and hold up to 50 events. Each event sto
 | `data-env` | 64 bytes | shortened |
 | A text property | 1,024 bytes | shortened |
 | A property name, or a number | 128 or 1,024 bytes | refused: the event is skipped |
-| All properties together | 8 KB as stored | refused: the event is skipped |
+| All properties together | 8 KB as stored | shortened: the longest texts are cut to one common length until all fit. Numbers and texts up to 64 bytes stay whole, so a purchase keeps its amount and currency. The event is skipped only if that is still too much |
 | User id | 256 bytes | not stored: `identify` is skipped, other events are kept without it |
 
 Shortening never cuts a character in half. A skipped event is counted in `X-Trail-Rejected`. Values that an older version stored stay as they are.

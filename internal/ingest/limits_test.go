@@ -114,9 +114,9 @@ func TestLongUserIDIsNotStored(t *testing.T) {
 }
 
 func TestPropLimits(t *testing.T) {
-	many := map[string]any{}
-	for i := range maxProps {
-		many[fmt.Sprint("k", i)] = strings.Repeat("v", 2000)
+	numbers := map[string]json.RawMessage{"currency": json.RawMessage(`"USD"`)}
+	for i := range 9 {
+		numbers[fmt.Sprint("k", i)] = json.RawMessage(strings.Repeat("1", 1000))
 	}
 	for _, tt := range []struct {
 		name  string
@@ -133,7 +133,7 @@ func TestPropLimits(t *testing.T) {
 		}},
 		{"long key", map[string]any{strings.Repeat("k", maxPropKey+1): 1}, 400, nil},
 		{"long number", json.RawMessage(`{"k":` + strings.Repeat("1", maxPropValue+1) + `}`), 400, nil},
-		{"too much together", many, 400, nil},
+		{"too much that is not text", numbers, 400, nil},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			st, h := setup(t)
@@ -153,6 +153,87 @@ func TestPropLimits(t *testing.T) {
 			var m map[string]any
 			if err := json.Unmarshal([]byte(props), &m); err != nil || !tt.check(m) {
 				t.Errorf("props %.80s (%v)", props, err)
+			}
+		})
+	}
+}
+
+// Properties that are too large together lose text, longest first, and never the
+// event: a purchase must keep its amount.
+func TestLargePropsAreShortenedTogether(t *testing.T) {
+	// texts returns a purchase with n more text properties of the given value.
+	texts := func(n int, val string) map[string]any {
+		d := map[string]any{"amount": 49, "currency": "EUR", "gift": true, "note": nil, "sku": strings.Repeat("s", 60)}
+		for i := range n {
+			d[fmt.Sprintf("text%02d", i)] = val
+		}
+		return d
+	}
+	longKeys := map[string]any{"amount": 49, "currency": "EUR"}
+	for i := range maxProps - 2 {
+		longKeys[fmt.Sprintf("%0*d", maxPropKey, i)] = strings.Repeat("v", 2000)
+	}
+	escaped := texts(8, "")
+	for i := range 8 {
+		// Some clients write every letter outside ASCII as a \u escape.
+		escaped[fmt.Sprintf("text%02d", i)] = json.RawMessage(`"` + strings.Repeat(`\u0928`, 300) + `"`)
+	}
+	for _, tt := range []struct {
+		name  string
+		d     map[string]any
+		whole bool // it fits, so nothing may be cut
+	}{
+		{"15 Hindi texts", texts(15, strings.Repeat("न", 160)), true},
+		{"15 longer Hindi texts", texts(15, strings.Repeat("न", 300)), false},
+		{"8 long texts", texts(8, strings.Repeat("v", 1200)), false},
+		{"15 texts", texts(15, strings.Repeat("v", 900)), false},
+		{"angle brackets", texts(2, strings.Repeat("<", 900)), true},
+		{"control characters", texts(15, strings.Repeat("\x01", 500)), false},
+		{"escaped letters", escaped, true},
+		{"long names", longKeys, false},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			st, h := setup(t)
+			if c := postEvent(t, h, map[string]any{"t": "event", "n": "purchase", "d": tt.d}, nil); c != http.StatusNoContent {
+				t.Fatalf("status %d, want 204: the purchase is lost", c)
+			}
+			rows(t, st)
+			var props, currency string
+			var amount float64
+			if err := st.DB().QueryRow(`SELECT props, json_extract(props,'$.amount'), json_extract(props,'$.currency') FROM events`).Scan(&props, &amount, &currency); err != nil {
+				t.Fatal(err)
+			}
+			if amount != 49 || currency != "EUR" {
+				t.Errorf("amount %v %q, want 49 EUR", amount, currency)
+			}
+			if len(props) > maxPropsSize || !utf8.ValidString(props) {
+				t.Errorf("stored %d bytes (valid UTF-8: %v), want at most %d", len(props), utf8.ValidString(props), maxPropsSize)
+			}
+			if !tt.whole && len(props) < maxPropsSize-500 {
+				t.Errorf("stored %d bytes: cut more than needed", len(props))
+			}
+			// Compare with what was sent, as a reader of the database sees it.
+			b, _ := json.Marshal(tt.d)
+			var sent, got map[string]any
+			if err := json.Unmarshal(b, &sent); err != nil {
+				t.Fatal(err)
+			}
+			if err := json.Unmarshal([]byte(props), &got); err != nil {
+				t.Fatal(err)
+			}
+			if len(got) != len(sent) {
+				t.Errorf("%d properties, want %d", len(got), len(sent))
+			}
+			for k, want := range sent {
+				w, long := want.(string)
+				g, _ := got[k].(string)
+				if tt.whole || !long || len(w) <= minPropValue {
+					if got[k] != want {
+						t.Errorf("%.10s changed: %.40v", k, got[k])
+					}
+				} else if len(g) < minPropValue-3 || !strings.HasPrefix(w, g) {
+					t.Errorf("%.10s: %d bytes, not a start of what was sent", k, len(g))
+				}
 			}
 		})
 	}

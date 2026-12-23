@@ -15,6 +15,7 @@ import (
 	"net/http"
 	"net/url"
 	"regexp"
+	"sort"
 	"strconv"
 	"strings"
 	"time"
@@ -73,8 +74,8 @@ const (
 
 // Limits on what one event may store, in bytes. Free text that is too long is
 // shortened, so the visit still counts. What cannot be shortened without
-// changing its meaning is refused: a user id (two people could become one), a
-// property key or number, and properties that are too large together.
+// changing its meaning is refused: a user id (two people could become one), and
+// a property key or number.
 // An event stores about 17 KB at most.
 const (
 	maxURL       = 2048 // path, route and referrer, each
@@ -85,6 +86,7 @@ const (
 	maxLabel     = 64 // environment, and browser and system names from the user agent
 	maxPropKey   = 128
 	maxPropValue = 1024
+	minPropValue = 64      // text up to this long is never shortened to make room for the rest
 	maxPropsSize = 8 << 10 // all properties of an event, as stored JSON
 )
 
@@ -522,9 +524,41 @@ func flatProps(d map[string]json.RawMessage) (string, error) {
 		return "", errors.New("bad props")
 	}
 	if len(b) > maxPropsSize {
-		return "", errors.New("props too large")
+		return fitProps(d)
 	}
 	return string(b), nil
+}
+
+// fitProps encodes d in at most maxPropsSize bytes. It writes text as plainly
+// as JSON allows, then shortens the longest texts to one common length, the
+// largest that fits. Numbers and texts up to minPropValue stay whole, so a
+// purchase keeps its amount and currency.
+func fitProps(d map[string]json.RawMessage) (string, error) {
+	texts := map[string]string{}
+	out := make(map[string]any, len(d))
+	for k, v := range d {
+		out[k] = v
+		var s *string // nil after null
+		if json.Unmarshal(v, &s) == nil && s != nil {
+			texts[k] = *s
+		}
+	}
+	var buf bytes.Buffer
+	enc := json.NewEncoder(&buf)
+	enc.SetEscapeHTML(false) // or '<', '>' and '&' take six bytes each
+	fits := func(n int) bool {
+		for k, s := range texts {
+			out[k] = clip(s, n)
+		}
+		buf.Reset()
+		return enc.Encode(out) == nil && buf.Len()-1 <= maxPropsSize // less the newline
+	}
+	cut := sort.Search(maxPropValue-minPropValue, func(i int) bool { return fits(maxPropValue - i) })
+	// Encode once more: the search need not end on its answer.
+	if !fits(maxPropValue - cut) {
+		return "", errors.New("props too large")
+	}
+	return strings.TrimSuffix(buf.String(), "\n"), nil
 }
 
 // resolve returns the client IP and any trusted edge location for r. With no
