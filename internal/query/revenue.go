@@ -219,12 +219,18 @@ func Revenue(db DB, p Params) (RevenueResult, error) {
 	return res, nil
 }
 
-// visitsBefore counts the person's sessions that started before the session at (session, ts).
+// visitsBefore counts the person's visits that began before the visit of the event at (session, ts).
+// sessions are the person's visits, the sessions with a pageview.
+//
+// A session that is not among them has no pageview. That is an event sent from a page that stayed
+// open past the 30 minute idle limit (someone filling in a long form: the tracker sends nothing
+// while they type), which carries a new session id. It is not a visit on any screen, so the event
+// belongs to the last visit that began before it, and that visit is not one "before".
 func visitsBefore(sessions []touch, session string, ts int64) int {
-	start := ts
+	start, found := ts, false
 	for _, s := range sessions {
 		if s.session == session {
-			start = s.start
+			start, found = s.start, true
 		}
 	}
 	n := 0
@@ -232,6 +238,9 @@ func visitsBefore(sessions []touch, session string, ts int64) int {
 		if s.session != session && s.start < start {
 			n++
 		}
+	}
+	if !found && n > 0 {
+		n-- // the newest of them is the event's own visit
 	}
 	return n
 }

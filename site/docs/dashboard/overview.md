@@ -47,6 +47,8 @@ When a range of more than one day holds visitors counted without a cookie, a lin
 
 A **session** ends after 30 minutes without activity, and lasts at most 24 hours. A new outside referrer or new UTM tags start a new session. Sessions do not split at midnight.
 
+The tracker sends nothing while someone fills in a form, so a page can stay open for longer than 30 minutes before an event is sent from it, for example a signup after a long application. That event counts for the visit of its page: the path to a goal shows the pages and the source of that visit, the conversion is counted on that visit and not on a new one, and a purchase does not count the visit as an earlier one. For a private visitor this holds within one day; see [what private counting cannot do](/tracking/privacy#limits).
+
 ## What is on the screen
 
 - **Key numbers and chart.** Hover for a day's numbers against the comparison. Chart notes (for example "deployed v2") appear on the day they were added.
