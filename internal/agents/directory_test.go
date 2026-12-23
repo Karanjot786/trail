@@ -292,12 +292,14 @@ func TestDirectoryShrinkNeedsASecondLook(t *testing.T) {
 	l := d.byName["google-agents"]
 	ctx := context.Background()
 	const one = `{"prefixes":[{"ipv4Prefix":"198.51.100.0/24"}]}`
+	const other = `{"prefixes":[{"ipv4Prefix":"203.0.113.0/24"}]}`
 	steps := []struct {
 		body    string
 		ok      bool
 		entries int
 	}{
 		{threePrefixes, true, 3}, {one, false, 3}, {threePrefixes, true, 3}, {one, false, 3}, {one, true, 1}, {threePrefixes, true, 3},
+		{one, false, 3}, {other, false, 3}, {one, false, 3}, {one, true, 1}, // as short, but not the same
 	}
 	for i, s := range steps {
 		body.Store(s.body)

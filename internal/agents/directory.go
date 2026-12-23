@@ -11,6 +11,7 @@ import (
 	"net/http"
 	"net/netip"
 	"net/url"
+	"reflect"
 	"regexp"
 	"strconv"
 	"strings"
@@ -103,7 +104,8 @@ type list struct {
 	good atomic.Pointer[listState]
 	kick chan struct{} // an on-demand refresh (unknown keyid)
 	// For refresh and refreshLogged only, which run one at a time per list.
-	shrunk, failing bool
+	shrunk  *listState // the last download, when it was refused for having lost most entries
+	failing bool
 }
 
 // Directory holds the published agent and crawler IP lists and the Web Bot
@@ -307,11 +309,12 @@ func (d *Directory) refresh(ctx context.Context, l *list) error {
 	if err != nil {
 		return fmt.Errorf("list %s: %w", l.spec.name, err)
 	}
-	if old := d.current(l); old != nil && l.spec.format != fmtJWKS && st.entries*2 < old.entries && !l.shrunk {
-		l.shrunk = true
+	if old := d.current(l); old != nil && l.spec.format != fmtJWKS && st.entries*2 < old.entries &&
+		(l.shrunk == nil || !reflect.DeepEqual(l.shrunk.sets, st.sets)) {
+		l.shrunk = st
 		return fmt.Errorf("list %s: went from %d entries to %d, waiting for a second download that says the same", l.spec.name, old.entries, st.entries)
 	}
-	l.shrunk = false
+	l.shrunk = nil
 	st.fetchedAt = d.o.Now().UnixMilli()
 	l.good.Store(st)
 	if l.spec.format == fmtJWKS {
