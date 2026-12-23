@@ -60,9 +60,9 @@ FROM ss WHERE `+utmAny+` GROUP BY 1, 2, 3, 4, 5 ORDER BY 6 DESC, 7 DESC, 3, 1, 2
 	ftc, ftArgs := firstTouchCTE(p, "fc", utmCols, "f.utm_source AS utm_source, f.utm_medium AS utm_medium, "+
 		"f.utm_campaign AS utm_campaign, f.utm_term AS utm_term, f.utm_content AS utm_content", "SELECT DISTINCT person FROM ev", nil)
 	q := cte + ", " + ftc + `, pp AS (SELECT person, ` + convExpr + ` AS conv,
-  coalesce(sum(CASE WHEN ` + purchaseWhere + ` AND ` + currencyExpr + `=? THEN ` + amountMinorExpr + ` END),0) AS rev
+  ` + sumMinor(`CASE WHEN `+purchaseWhere+` AND `+currencyExpr+`=? THEN `+amountMinorExpr+` END`) + ` AS rev
   FROM ev GROUP BY person)
-SELECT ` + utmCols + `, count(*), sum(pp.conv), sum(pp.rev) FROM fc JOIN pp USING(person) GROUP BY 1, 2, 3, 4, 5`
+SELECT ` + utmCols + `, count(*), sum(pp.conv), ` + sumMinor("pp.rev") + ` FROM fc JOIN pp USING(person) GROUP BY 1, 2, 3, 4, 5`
 	qargs := append(append(append(append([]any{}, args...), ftArgs...), gargs...), cur)
 	err = forRows(db, q, qargs, func(r *sql.Rows) error {
 		var k utmKey

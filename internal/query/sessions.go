@@ -257,7 +257,7 @@ WHERE x.session_id`+in+` AND `+goalHitCond+` GROUP BY 1, 2 ORDER BY 1, 2`,
 	if err != nil || cur == "" {
 		return out, total, err
 	}
-	err = forRows(db, cte+`SELECT session_id, sum(`+amountMinorExpr+`) FROM ev WHERE `+purchaseWhere+` AND `+currencyExpr+`=?
+	err = forRows(db, cte+`SELECT session_id, `+sumMinor(amountMinorExpr)+` FROM ev WHERE `+purchaseWhere+` AND `+currencyExpr+`=?
   AND session_id`+in+` GROUP BY 1`, append(append(append([]any{}, args...), cur), ids...), func(r *sql.Rows) error {
 		var sid string
 		var amt int64

@@ -339,9 +339,9 @@ func firstTouchColumns(db *sql.DB, p Params, cte string, args []any, col string,
 	}
 	ft, ftArgs := FirstTouch(db, p, "SELECT DISTINCT person FROM ev", nil)
 	q := cte + ", " + ft + `, pp AS (SELECT person, ` + convExpr + ` AS conv,
-  coalesce(sum(CASE WHEN ` + purchaseWhere + ` AND ` + currencyExpr + `=? THEN ` + amountMinorExpr + ` END),0) AS rev
+  ` + sumMinor(`CASE WHEN `+purchaseWhere+` AND `+currencyExpr+`=? THEN `+amountMinorExpr+` END`) + ` AS rev
   FROM ev GROUP BY person)
-SELECT ` + col + `, count(*), sum(pp.conv), sum(pp.rev) FROM ft JOIN pp USING(person) GROUP BY 1`
+SELECT ` + col + `, count(*), sum(pp.conv), ` + sumMinor("pp.rev") + ` FROM ft JOIN pp USING(person) GROUP BY 1`
 	qargs := append(append(append(append([]any{}, args...), ftArgs...), gargs...), cur)
 	idx := map[string]int{}
 	for i, r := range rows {

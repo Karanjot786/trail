@@ -112,8 +112,8 @@ func loadPurchases(db *sql.DB, p Params) ([]sale, error) {
 	}
 	out := []sale{}
 	err = forRows(db, cte+`SELECT ts, person, ident, session_id, `+amountMinorExpr+`, `+currencyExpr+`,
-  coalesce(CAST(json_extract(props,'$.plan') AS TEXT),'')
-FROM ev WHERE `+purchaseWhere+` AND json_valid(props) ORDER BY ts DESC, id DESC`, args, func(r *sql.Rows) error {
+  coalesce(CAST(json_extract(`+propsObj+`,'$.plan') AS TEXT),'')
+FROM ev WHERE `+purchaseWhere+` ORDER BY ts DESC, id DESC`, args, func(r *sql.Rows) error {
 		var b sale
 		if err := r.Scan(&b.ts, &b.person, &b.identified, &b.session, &b.amount, &b.currency, &b.plan); err != nil {
 			return err
@@ -143,7 +143,7 @@ func siteCurrency(db *sql.DB, p Params, inRange []sale) (string, error) {
 		return best, nil
 	}
 	q := `SELECT ` + currencyExpr + ` FROM events WHERE site_id=? AND ` + peopleOnly("events") + ` AND ` + purchaseWhere +
-		` AND json_valid(props) GROUP BY 1 ORDER BY count(*) DESC, 1 LIMIT 1`
+		` GROUP BY 1 ORDER BY count(*) DESC, 1 LIMIT 1`
 	err := db.QueryRow(q, p.Site).Scan(&best)
 	switch {
 	case err == sql.ErrNoRows:
@@ -205,7 +205,7 @@ func Revenue(db *sql.DB, p Params) (RevenueResult, error) {
 			return nil, err
 		}
 		return bucketValues(db, q, cte+`SELECT ts, '', `+amountMinorExpr+` FROM ev WHERE `+purchaseWhere+
-			` AND json_valid(props) AND `+currencyExpr+`=?`, append(args, res.Currency), false)
+			` AND `+currencyExpr+`=?`, append(args, res.Currency), false)
 	})
 	if err != nil {
 		return res, fmt.Errorf("revenue series: %w", err)

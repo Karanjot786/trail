@@ -328,7 +328,7 @@ func totals(db *sql.DB, p Params, goal *Goal) (Totals, error) {
 	t.Bounce = bounce(t.Sessions, engaged)
 	t.DurationMs = int64(math.Round(dur))
 	if err := db.QueryRow(cte+`, pc AS (SELECT `+currencyExpr+` AS cur, `+amountMinorExpr+` AS amt FROM ev WHERE `+purchaseWhere+`)
-SELECT coalesce(sum(amt),0), count(*) FROM pc
+SELECT `+sumMinor("amt")+`, count(*) FROM pc
 WHERE cur=(SELECT cur FROM pc GROUP BY cur ORDER BY count(*) DESC, cur LIMIT 1)`, args...).
 		Scan(&t.RevenueMinor, &t.Purchases); err != nil {
 		return t, fmt.Errorf("revenue: %w", err)

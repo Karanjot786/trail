@@ -7,6 +7,11 @@ description: What changed in each Trail release, newest first.
 
 Subscribe with the [RSS feed](/changelog.xml).
 
+## Unreleased {#unreleased}
+
+- A `Purchase` event sent without properties, for example `trail.track('Purchase')` or a button with `data-trail="Purchase"`, no longer makes the site list, Overview, Sessions, Acquisition and Campaigns answer `500`. Rows already stored are handled too; nothing needs repair. Such an event has no amount, so it is not counted as a purchase on any screen. It still shows under Events.
+- A `Purchase` with an absurd amount can no longer make reports fail. One purchase counts for at most 100,000,000,000 in either direction, and an amount that is not a number counts as 0.
+
 ## v0.2.0: bug-fix pass {#v0-2-0}
 
 <time datetime="2026-11-24">2026-11-24</time>
