@@ -39,7 +39,8 @@ type server struct {
 
 	agents AgentHooks // never nil: newServer sets the no-op
 
-	timeout time.Duration // how long one report may run (WithReportTimeout)
+	timeout time.Duration // how long one report may run, the wait for a turn included (WithReportTimeout)
+	gate    *query.Gate   // how many reports run at once (WithReportGate)
 }
 
 type startCache struct {
@@ -60,6 +61,11 @@ const DefaultReportTimeout = 25 * time.Second
 
 // WithReportTimeout sets how long one report may run (DefaultReportTimeout when not given).
 func WithReportTimeout(d time.Duration) Option { return func(s *server) { s.timeout = d } }
+
+// WithReportGate sets the gate that bounds how many reports run at once. cmd/trail gives one
+// gate to the dashboard API, the share links and MCP, so the bound holds for the process;
+// without the option the handler has a gate of its own with query.DefaultSlots turns.
+func WithReportGate(g *query.Gate) Option { return func(s *server) { s.gate = g } }
 
 // maxSpan caps a query range (ms) so series bucketing stays bounded.
 const maxSpan = 400 * 24 * 60 * 60 * 1000
@@ -90,6 +96,9 @@ func newServer(db *sql.DB, reg *sites.Registry, tz *time.Location, opts ...Optio
 		timeout: DefaultReportTimeout}
 	for _, o := range opts {
 		o(s)
+	}
+	if s.gate == nil {
+		s.gate = query.NewGate(query.DefaultSlots())
 	}
 	return s
 }
@@ -222,6 +231,18 @@ func (s *server) fail(w http.ResponseWriter, r *http.Request, err error) {
 	}
 }
 
+// noTurn answers a report that left the queue without a turn: 503 with the reason when its time
+// ran out, and nothing worth reading when its client went away.
+func (s *server) noTurn(w http.ResponseWriter, r *http.Request) {
+	if !errors.Is(r.Context().Err(), context.DeadlineExceeded) {
+		http.Error(w, "the request was cancelled", http.StatusServiceUnavailable)
+		return
+	}
+	log.Printf("api %s: no turn after %v, the server is busy with other reports", r.URL.Path, s.timeout)
+	http.Error(w, fmt.Sprintf("The server is busy with other reports, and this one did not get its turn within %s. Try again in a moment.", seconds(s.timeout)),
+		http.StatusServiceUnavailable)
+}
+
 // slowMsg is the body of the 503 a report gets when it is stopped for taking too long.
 func (s *server) slowMsg() string {
 	return fmt.Sprintf("This report took longer than %s and was stopped. Try a shorter range or fewer filters, or try again when the server is less busy.",
@@ -290,7 +311,15 @@ func (s *server) handleSites(mode allMode, fn func(query.Params, *http.Request) 
 		ctx, cancel := context.WithTimeout(r.Context(), s.timeout)
 		defer cancel()
 		r = r.WithContext(ctx)
+		// Reports run a few at a time; the wait for a turn is part of the report's time.
+		leave, err := s.gate.Enter(ctx)
+		if err != nil {
+			s.noTurn(w, r)
+			return
+		}
+		defer leave() // if fn panics
 		v, err := fn(p, r)
+		leave() // before the answer is written: a client that reads slowly must not hold a turn
 		if err != nil {
 			s.fail(w, r, err)
 			return

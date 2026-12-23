@@ -361,6 +361,10 @@ const (
 	reportTimeout = writeTimeout - 5*time.Second
 )
 
+// newReportGate makes the gate that bounds how many reports the process runs at once (tests
+// replace it to hold the gate shut).
+var newReportGate = func() *query.Gate { return query.NewGate(query.DefaultSlots()) }
+
 // addEnvSites registers TRAIL_SITES entries that the database lacks. Sites
 // already there keep any edits made in the dashboard.
 func addEnvSites(reg *sites.Registry, env map[string]string) error {
@@ -433,8 +437,10 @@ func routes(st *store.Store, geo *enrich.Geo, reg *sites.Registry, tz *time.Loca
 		loginIPs = netx.Default()
 	}
 	a.SetClientIP(loginIPs.ClientIP)
-	// What every way into the reports shares (dashboard and API, share links; MCP has its own).
-	reportOpts := []api.Option{api.WithReportTimeout(reportTimeout)}
+	// What every way into the reports shares: the dashboard and API, share links and MCP run
+	// their reports through one gate, a few at a time, each with the same time limit.
+	gate := newReportGate()
+	reportOpts := []api.Option{api.WithReportTimeout(reportTimeout), api.WithReportGate(gate)}
 	shareH := api.ShareHandler(st.DB(), reg, tz, reportOpts...)
 	apiOpts := append([]api.Option{api.WithEnvTokens(a.EnvTokens())}, reportOpts...)
 	// Client IP and location: signed first-party proxy forwards (keyed by the
@@ -483,7 +489,7 @@ func routes(st *store.Store, geo *enrich.Geo, reg *sites.Registry, tz *time.Loca
 	})))
 	mux.Handle("/api/v1/", v1)        // scope matrix of plan §0.12
 	mux.Handle("/api/share/", shareH) // read-only links; the token is the credential
-	mux.Handle("/mcp", a.API(mcp.New(st.DB(), reg, tz, mcp.WithReportTimeout(reportTimeout))))
+	mux.Handle("/mcp", a.API(mcp.New(st.DB(), reg, tz, mcp.WithReportTimeout(reportTimeout), mcp.WithReportGate(gate))))
 	if demoH != nil {
 		mux.Handle("/api/demo/", demoH) // unauthenticated; rewrites to /api/ itself
 	}

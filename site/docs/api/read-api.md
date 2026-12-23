@@ -28,7 +28,7 @@ curl -H "Authorization: Bearer $TOKEN" "$TRAIL/api/v1/stats?site=mysite&env=all"
 
 Filter and breakdown dimensions: `path`, `route`, `host`, `referrer`, `utm_source`, `utm_medium`, `utm_campaign`, `country`, `device`, `browser`, `os`, `event`.
 
-A bad parameter returns `400` with a plain-text reason. A report that takes longer than 25 seconds is stopped and returns `503` with a plain-text reason; ask for a shorter range or fewer filters. A request you abandon is stopped too.
+A bad parameter returns `400` with a plain-text reason. A report that takes longer than 25 seconds is stopped and returns `503` with a plain-text reason; ask for a shorter range or fewer filters. A request you abandon is stopped too. Reports run a few at a time (one per CPU, at least two) and the rest wait their turn, so many requests sent at once are answered one after another; the wait counts toward the 25 seconds, and a report that gets no turn in that time returns `503` saying the server is busy. Send it again.
 
 ## Routes
 

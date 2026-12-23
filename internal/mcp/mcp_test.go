@@ -671,3 +671,39 @@ func TestMCPSlowToolSaysWhy(t *testing.T) {
 		t.Errorf("the default limit %v does not fit under the server's 30 s write timeout", DefaultReportTimeout)
 	}
 }
+
+// MCP report tools wait at the gate the dashboard uses (#252): with every turn taken a tool
+// says the server is busy when its time is up, and a tool that is not a report answers.
+func TestMCPToolsWaitTheirTurn(t *testing.T) {
+	_, db, reg := setupReg(t)
+	g := query.NewGate(1)
+	release, err := g.Enter(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer release()
+	h := New(db, reg, time.UTC, WithReportGate(g), WithReportTimeout(60*time.Millisecond))
+	var logs syncBuffer
+	log.SetOutput(&logs)
+	defer log.SetOutput(os.Stderr)
+	for name, args := range map[string]map[string]any{
+		"get_stats":    {"site": "s"},
+		"get_journey":  {"site": "s", "person": "A"},
+		"list_funnels": {"site": "s"},
+	} {
+		res := callTool(t, h, name, args)
+		if !res.IsError || len(res.Content) == 0 || !strings.Contains(res.Content[0].Text, "busy with other reports") {
+			t.Errorf("%s with no turn: %+v", name, res)
+		}
+	}
+	if res := callTool(t, h, "list_sites", map[string]any{}); res.IsError {
+		t.Errorf("list_sites is not a report: %+v", res)
+	}
+	if !strings.Contains(logs.String(), "mcp: no turn after 60ms") {
+		t.Errorf("log:\n%s", logs.String())
+	}
+	release()
+	if res := callTool(t, h, "get_stats", map[string]any{"site": "s"}); res.IsError {
+		t.Errorf("get_stats after the turn was given back: %+v", res.Content)
+	}
+}

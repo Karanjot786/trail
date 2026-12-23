@@ -36,7 +36,8 @@ type server struct {
 	db      *sql.DB
 	sites   *sites.Registry
 	tz      *time.Location
-	timeout time.Duration // how long one report tool may run
+	timeout time.Duration // how long one report tool may run, the wait for a turn included
+	gate    *query.Gate   // how many reports run at once
 }
 
 // DefaultReportTimeout is how long a report tool may run before it is stopped and answers an
@@ -49,6 +50,11 @@ type Option func(*server)
 
 // WithReportTimeout sets how long one report tool may run (DefaultReportTimeout when not given).
 func WithReportTimeout(d time.Duration) Option { return func(s *server) { s.timeout = d } }
+
+// WithReportGate sets the gate that bounds how many reports run at once. cmd/trail passes the
+// gate the dashboard API and the share links use, so the bound holds for the process; without
+// the option the handler has a gate of its own with query.DefaultSlots turns.
+func WithReportGate(g *query.Gate) Option { return func(s *server) { s.gate = g } }
 
 const (
 	rangeDoc = "today, yesterday, wtd, mtd, lastmonth, 7d, 30d (default), 90d, 12mo, d:YYYY-MM-DD, c:YYYY-MM-DD~YYYY-MM-DD; also 24h or {from,to} in unix ms"
@@ -127,6 +133,9 @@ func New(db *sql.DB, reg *sites.Registry, tz *time.Location, opts ...Option) htt
 	for _, o := range opts {
 		o(s)
 	}
+	if s.gate == nil {
+		s.gate = query.NewGate(query.DefaultSlots())
+	}
 	srv := sdk.NewServer(&sdk.Implementation{Name: "trail", Title: "Trail analytics", Version: "3"}, &sdk.ServerOptions{
 		Instructions: "Web analytics for the sites in list_sites. Call list_sites first, then what_changed for a site " +
 			"to see what moved; every other tool needs a site id. Ranges use keys like 7d, 30d, mtd or d:2026-11-12, " +
@@ -168,7 +177,10 @@ func New(db *sql.DB, reg *sites.Registry, tz *time.Location, opts ...Option) htt
 			if in.Person == "" {
 				return nil, nil, errors.New("person is required")
 			}
-			ctx, done := s.callCtx(ctx)
+			ctx, done, err := s.callCtx(ctx)
+			if err != nil {
+				return nil, nil, err
+			}
 			defer done()
 			db := query.Bound(ctx, s.db)
 			goals, err := query.ListGoals(db, in.Site)
@@ -207,7 +219,10 @@ func New(db *sql.DB, reg *sites.Registry, tz *time.Location, opts ...Option) htt
 			if err := s.site(ctx, in.Site); err != nil {
 				return nil, nil, err
 			}
-			ctx, done := s.callCtx(ctx)
+			ctx, done, err := s.callCtx(ctx)
+			if err != nil {
+				return nil, nil, err
+			}
 			defer done()
 			fs, err := query.ListFunnels(query.Bound(ctx, s.db), in.Site)
 			return wrap(fs, stopErr(ctx, s.timeout, err))
@@ -284,7 +299,10 @@ func (s Scope) scope() Scope { return s }
 func report[In scoped](srv *sdk.Server, s *server, name, desc string, fn func(query.DB, query.Params, In) (any, error)) {
 	sdk.AddTool(srv, &sdk.Tool{Name: name, Description: desc, Annotations: &sdk.ToolAnnotations{ReadOnlyHint: true}},
 		func(ctx context.Context, _ *sdk.CallToolRequest, in In) (*sdk.CallToolResult, any, error) {
-			ctx, done := s.callCtx(ctx)
+			ctx, done, err := s.callCtx(ctx)
+			if err != nil {
+				return nil, nil, err
+			}
 			defer done()
 			p, err := s.params(ctx, in.scope())
 			if err != nil {
@@ -304,13 +322,26 @@ type httpCtxKey struct{}
 //
 // The context also ends after s.timeout: an answer that takes longer than the HTTP server's
 // write timeout is never sent, so the tool stops and says why instead.
-func (s *server) callCtx(ctx context.Context) (context.Context, context.CancelFunc) {
+//
+// Reports run a few at a time (s.gate), and the wait for a turn is part of the tool's time. A
+// call that gets no turn returns the error to answer with; otherwise done gives the turn back.
+func (s *server) callCtx(ctx context.Context) (_ context.Context, done context.CancelFunc, err error) {
 	ctx, cancel := context.WithTimeout(ctx, s.timeout)
 	if req, ok := ctx.Value(httpCtxKey{}).(context.Context); ok {
 		stop := context.AfterFunc(req, cancel)
-		return ctx, func() { stop(); cancel() }
+		timeUp := cancel
+		cancel = func() { stop(); timeUp() }
 	}
-	return ctx, cancel
+	leave, err := s.gate.Enter(ctx)
+	if err != nil {
+		defer cancel()
+		if errors.Is(ctx.Err(), context.DeadlineExceeded) {
+			log.Printf("mcp: no turn after %v, the server is busy with other reports", s.timeout)
+			return nil, nil, toolError(fmt.Sprintf("the server is busy with other reports, and this one did not get its turn within %v; try again in a moment", s.timeout))
+		}
+		return nil, nil, errStopped
+	}
+	return ctx, func() { leave(); cancel() }, nil
 }
 
 // stopped wraps a report so that one cut short answers an error the model can act on, with no
