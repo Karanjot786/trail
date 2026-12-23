@@ -19,7 +19,7 @@ import (
 const (
 	maxCrawlBody  = 1 << 20 // 1 MiB of NDJSON per request
 	maxCrawlLines = 10_000
-	maxCrawlField = 4 << 10 // ip, host, sa, si and sig, each
+	maxCrawlField = 4 << 10 // ip, host, sa, si, sig and method, each
 	// maxRelaysPerRequest bounds the signed lines one request may verify, so a
 	// single token cannot flood the shared relay cache.
 	maxRelaysPerRequest = 100
@@ -27,7 +27,7 @@ const (
 
 // postCrawls takes NDJSON request records from a crawl-scoped token bound to
 // a site, and answers 202 {accepted, kept}. A line is {ts, ua, path, status}
-// plus the optional v2 fields ip, host, sa, si and sig (status 0 = unknown).
+// plus the optional fields ip, host, sa, si, sig and method (status 0 = unknown).
 // A line with signature fields is a signed agent navigation seen by the server
 // hook: it goes to the agent relay (never to crawl_hits). Crawler IPs are
 // checked against the operators' published lists. The owner (cookie) or an
@@ -80,7 +80,8 @@ func (s *server) postCrawls(w http.ResponseWriter, r *http.Request) {
 		_, _, _, crawler := crawlers.Lookup(rec.UA)
 		if rec.SA != "" && !crawler && relays < maxRelaysPerRequest {
 			relays++
-			sig := agents.Signed{Authority: rec.Host, SignatureAgent: rec.SA, SignatureInput: rec.SI, Signature: rec.Sig}
+			sig := agents.Signed{Authority: rec.Host, SignatureAgent: rec.SA, SignatureInput: rec.SI, Signature: rec.Sig,
+				Method: rec.Method, Path: rec.Path}
 			if res := s.agents.RelaySigned(site, rec.IP, rec.UA, sig, hostOK); res.ID != "" {
 				continue
 			}
@@ -127,9 +128,9 @@ func parseNDJSON(body []byte) ([]crawlers.Record, error) {
 		dec := json.NewDecoder(bytes.NewReader(line))
 		dec.DisallowUnknownFields()
 		if err := dec.Decode(&rec); err != nil {
-			return nil, fmt.Errorf("line %d: bad JSON or unknown field; want ts, ua, path, status and optional ip, host, sa, si, sig", n)
+			return nil, fmt.Errorf("line %d: bad JSON or unknown field; want ts, ua, path, status and optional ip, host, sa, si, sig, method", n)
 		}
-		for _, f := range []string{rec.IP, rec.Host, rec.SA, rec.SI, rec.Sig} {
+		for _, f := range []string{rec.IP, rec.Host, rec.SA, rec.SI, rec.Sig, rec.Method} {
 			if len(f) > maxCrawlField {
 				return nil, fmt.Errorf("line %d: field too long", n)
 			}

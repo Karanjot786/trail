@@ -81,7 +81,7 @@ Trail checks each request in this order and keeps the first answer:
 
 The first three are shown as **Verified**. The last is shown as **Claimed**, because anyone can send any user agent. The lists and keys are fetched in the background; see [AI agent lists](/operations/configuration#ai-agent-lists). The method note says when they were last updated, or "Lists unavailable: agents are identified by user agent only".
 
-ChatGPT agent signs only page requests, not the requests your script sends. Run `npx trail-analytics init` so your server can pass the signature to Trail. Without it, ChatGPT agent looks like a person.
+ChatGPT agent signs only page requests, not the requests your script sends. Run `npx trail-analytics init` so your server can pass the signature to Trail. Without it, or with `trail-analytics` 0.3.0 or older, ChatGPT agent looks like a person.
 
 ### The journey badge
 

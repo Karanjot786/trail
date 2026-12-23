@@ -33,6 +33,7 @@ export function toLine(req: Request, status = 0): CrawlLine {
   const ip = clientIp(req);
   const extra = { ip: ip || undefined, host: cap(h.get('host') ?? new URL(req.url).host), sa: cap(h.get('signature-agent')), si: cap(h.get('signature-input')), sig: cap(h.get('signature')) };
   for (const [k, v] of Object.entries(extra)) if (v !== undefined) (line as unknown as Record<string, string>)[k] = v;
+  if (line.si?.includes('"@method"')) line.method = req.method;
   return line;
 }
 

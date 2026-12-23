@@ -27,6 +27,8 @@ type Record struct {
 	SA     string `json:"sa,omitempty"`  // Signature-Agent, raw
 	SI     string `json:"si,omitempty"`  // Signature-Input, raw
 	Sig    string `json:"sig,omitempty"` // Signature, raw
+	// Method is sent when the signature covers it.
+	Method string `json:"method,omitempty"`
 }
 
 // clientIP keeps s only when it is an IP address.

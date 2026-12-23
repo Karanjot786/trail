@@ -64,6 +64,12 @@ describe('toLine', () => {
     expect(toLine(rq('/', GPT), 404).status).toBe(404);
   });
 
+  it('sends the method when the signature covers it', () => {
+    const si = 'sig1=("@authority" "@method" "@path" "signature-agent");created=1';
+    expect(toLine(rq('/a', CHROME, { headers: { 'signature-input': si } })).method).toBe('GET');
+    expect('method' in toLine(rq('/a', CHROME, { headers: { 'signature-input': 'sig1=("@authority" "signature-agent")' } }))).toBe(false);
+  });
+
   it('caps signature headers at 4 KB and omits absent ones', () => {
     const l = toLine(rq('/', GPT, { headers: { signature: 'x'.repeat(10000) } }));
     expect(l.sig).toHaveLength(4096);

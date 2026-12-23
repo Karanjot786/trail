@@ -481,6 +481,10 @@ func (h *handler) resolve(r *http.Request, site string, body []byte) edgegeo.Res
 	return h.rv.Resolve(r, site, body)
 }
 
+// proxyPath is where the trail-analytics proxy takes beacons on the site's own host, so it is the path a browser
+// signed for a forwarded one.
+const proxyPath = "/t/e"
+
 // classify runs the agent classifier once for the request. The signature's
 // @authority is tried as the verified proxy's X-Trail-Host first, then as the
 // request's own Host.
@@ -492,6 +496,7 @@ func (h *handler) classify(r *http.Request, site string, res edgegeo.Result) age
 		SignatureAgent: r.Header.Get("Signature-Agent"),
 		SignatureInput: r.Header.Get("Signature-Input"),
 		Signature:      r.Header.Get("Signature"),
+		Method:         r.Method,
 	}
 	// A signature is good only for one of the site's hosts (through the
 	// proxy) or for Trail's own host (a beacon sent straight to Trail), so a
@@ -504,14 +509,14 @@ func (h *handler) classify(r *http.Request, site string, res edgegeo.Result) age
 		HostOK: func(host string) bool {
 			return (own != "" && strings.EqualFold(host, own)) || h.sites.Allowed(site, host)
 		}}
-	in.Signed.Authority = r.Host
+	in.Signed.Authority, in.Signed.Path = r.Host, r.URL.EscapedPath()
 	if res.Host != "" {
-		in.Signed.Authority = res.Host
+		in.Signed.Authority, in.Signed.Path = res.Host, proxyPath
 	}
 	out := h.cls.Classify(in)
 	signed := sig.SignatureAgent != "" || sig.SignatureInput != "" || sig.Signature != ""
 	if out.Via != agents.ViaSig && signed && res.Host != "" && res.Host != r.Host {
-		in.Signed.Authority = r.Host
+		in.Signed.Authority, in.Signed.Path = r.Host, r.URL.EscapedPath()
 		if again := h.cls.Classify(in); again.Via == agents.ViaSig || out.ID == "" {
 			out = again
 		}

@@ -86,7 +86,8 @@ func parseSignatureAgent(s string) (signatureAgent, error) {
 //  2. Signature-Input has tag="web-bot-auth", alg absent or "ed25519", a
 //     keyid, created ≤ now+60 s, expires (default created+5 min) > now−60 s,
 //     and a lifetime of at most 24 h.
-//  3. Only "@authority" and "signature-agent" (optionally ;key=) may be covered.
+//  3. "@authority" and "signature-agent" (optionally ;key=) must be covered. "@method" and "@path" may be, and are
+//     checked against s.Method and s.Path. Any other component, or one whose value is unknown, is refused.
 //  4. The Signature member with the same label verifies with the key.
 func Verify(s Signed, authority string, keys KeySource, now time.Time) (Agent, error) {
 	for _, h := range []string{s.SignatureAgent, s.SignatureInput, s.Signature, authority} {
@@ -118,7 +119,7 @@ func Verify(s Signed, authority string, keys KeySource, now time.Time) (Agent, e
 		if tried++; tried > maxWBAMembers {
 			break
 		}
-		a, err := verifyMember(m, sa, sigs, authority, keys, now)
+		a, err := verifyMember(m, s, sa, sigs, authority, keys, now)
 		if err == nil {
 			return a, nil
 		}
@@ -127,7 +128,7 @@ func Verify(s Signed, authority string, keys KeySource, now time.Time) (Agent, e
 	return Agent{}, lastErr
 }
 
-func verifyMember(m sfMember, sa signatureAgent, sigs []sfMember, authority string, keys KeySource, now time.Time) (Agent, error) {
+func verifyMember(m sfMember, s Signed, sa signatureAgent, sigs []sfMember, authority string, keys KeySource, now time.Time) (Agent, error) {
 	// Which origin does this signature claim? The covered signature-agent
 	// component names it; otherwise the member with the same label, or the
 	// single string.
@@ -161,7 +162,7 @@ func verifyMember(m sfMember, sa signatureAgent, sigs []sfMember, authority stri
 	}
 	values := make([]string, 0, len(m.list))
 	for _, c := range m.list {
-		v, err := componentValue(c, authority, sa)
+		v, err := componentValue(c, authority, s, sa)
 		if err != nil {
 			return Agent{}, err
 		}
@@ -249,7 +250,7 @@ func checkCovered(list []sfInner) error {
 }
 
 // componentValue returns the value of one covered component.
-func componentValue(c sfInner, authority string, sa signatureAgent) (string, error) {
+func componentValue(c sfInner, authority string, s Signed, sa signatureAgent) (string, error) {
 	if c.item.kind != sfString {
 		return "", ErrUnsupportedComponent
 	}
@@ -259,6 +260,15 @@ func componentValue(c sfInner, authority string, sa signatureAgent) (string, err
 			return "", ErrUnsupportedComponent
 		}
 		return authority, nil
+	case "@method", "@path":
+		v := s.Method
+		if c.item.s == "@path" {
+			v = s.Path
+		}
+		if len(c.params) > 0 || v == "" {
+			return "", ErrUnsupportedComponent
+		}
+		return v, nil
 	case "signature-agent":
 		switch {
 		case len(c.params) == 0:

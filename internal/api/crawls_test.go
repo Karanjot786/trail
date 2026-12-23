@@ -61,6 +61,7 @@ func TestCrawlsEndpointLimits(t *testing.T) {
 // relayRecorder records RelaySigned calls and verifies GPTBot from 192.0.2.1.
 type relayRecorder struct {
 	relays []string
+	signed []agents.Signed
 }
 
 func (f *relayRecorder) Status() []agents.ListStatus { return []agents.ListStatus{} }
@@ -70,6 +71,7 @@ func (f *relayRecorder) VerifyCrawler(bot, ip string) bool {
 }
 
 func (f *relayRecorder) RelaySigned(site, ip, ua string, s agents.Signed, hostOK func(string) bool) agents.Result {
+	f.signed = append(f.signed, s)
 	f.relays = append(f.relays, fmt.Sprintf("%s|%s|%s|%s|%v|%v", site, ip, s.Authority, s.SignatureAgent, hostOK(s.Authority), hostOK("evil.example")))
 	if s.SignatureAgent == `"https://chatgpt.com"` && hostOK(s.Authority) {
 		return agents.Result{ID: "chatgpt-agent", Via: agents.ViaSig}
@@ -165,5 +167,19 @@ func TestPostCrawlsCapsRelays(t *testing.T) {
 	}
 	if len(fa.relays) != maxRelaysPerRequest {
 		t.Errorf("%d relays, want %d", len(fa.relays), maxRelaysPerRequest)
+	}
+}
+
+// The relay gets the page's method and path, so a signature that covers them can be checked.
+func TestPostCrawlsRelaysMethodAndPath(t *testing.T) {
+	h, fa, _ := setupAgents(t)
+	line := `{"ts":1795149300000,"ua":"Mozilla/5.0 Chrome/131","path":"/docs/a","status":0,"ip":"203.0.113.9","host":"example.com","sa":"\"https://chatgpt.com\"","si":"s","sig":"g"`
+	for _, body := range []string{line + `,"method":"GET"}`, line + `}`} {
+		if w := postCrawl(h, crawlTok, "", body); w.Code != http.StatusAccepted {
+			t.Fatalf("%d %s", w.Code, w.Body)
+		}
+	}
+	if len(fa.signed) != 2 || fa.signed[0].Method != "GET" || fa.signed[0].Path != "/docs/a" || fa.signed[1].Method != "" {
+		t.Errorf("relayed %+v", fa.signed)
 	}
 }

@@ -7,6 +7,10 @@ description: What changed in each Trail release, newest first.
 
 Subscribe with the [RSS feed](/changelog.xml).
 
+## Unreleased {#unreleased}
+
+- ChatGPT agent is recognised again. Its signature also covers the request method and path, and Trail refused every such signature, so the agent was counted as a person. Upgrade the server first, then `trail-analytics` in each site that uses the hook: the new hook sends the method Trail needs for the check.
+
 ## v0.2.0: bug-fix pass {#v0-2-0}
 
 <time datetime="2026-11-24">2026-11-24</time>
