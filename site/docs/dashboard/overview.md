@@ -37,7 +37,7 @@ The whole state of the screen, including the open sheet, is in the address, so a
 
 | Number | Definition |
 |---|---|
-| Visitors | Distinct people with at least one non-bot event in the range. A person is the id from `identify` if there is one, otherwise the anonymous id. Not reset daily |
+| Visitors | Distinct people with at least one page view in the range, bots left out. A person is the id from `identify` if there is one, otherwise the anonymous id. Not reset daily |
 | Page Views | Pageview events in the range, including single-page-app navigations |
 | Bounce Rate | `1 - engaged sessions / sessions`. A session is engaged after 10 s of visible time, 2 or more pageviews, or any custom event or identify |
 

@@ -294,3 +294,35 @@ func TestAcquisitionCountsPeopleOnce(t *testing.T) {
 		t.Fatalf("filtered: %+v, %v", got, err)
 	}
 }
+
+// A page's row and the page's own report count the same people: those who viewed it (#470).
+func TestPageRowsAgreeWithTheirReport(t *testing.T) {
+	at := func(e store.Event, path string) store.Event {
+		e.Path, e.Route, e.Country, e.Device = path, path, "IN", "mobile"
+		return e
+	}
+	db := fixture(t,
+		pv("A", "a1", "/pricing", t0), pv("A", "a1", "/signup", t0+1000),
+		pv("B", "b1", "/pricing", t0), at(custom("B", "b1", "Signup", t0+1000), "/signup"),
+		pv("C", "c1", "/pricing", t0), at(identify("C", "c1", "u@x.com", t0+1000), "/signup"),
+		pv("D", "d1", "/pricing", t0), at(purchase("D", "d1", t0+1000, 9, ""), "/buy"),
+	)
+	for _, dim := range []string{"path", "route", "country", "device", "hour"} {
+		rows, err := Breakdown(db, around(), dim, "", 10)
+		if err != nil || len(rows) == 0 {
+			t.Fatalf("%s: %v %v", dim, rows, err)
+		}
+		for _, r := range rows {
+			p := around()
+			p.Filters = map[string]string{dim: r.Key}
+			s := mustStats(t, db, p)
+			if r.Visitors != s.Visitors || r.Pageviews != s.Pageviews || *r.Sessions != s.Sessions {
+				t.Errorf("%s %s: row %d visitors %d views %d sessions, its report %d, %d, %d", dim, r.Key,
+					r.Visitors, r.Pageviews, *r.Sessions, s.Visitors, s.Pageviews, s.Sessions)
+			}
+		}
+		if _, ok := rowsByKey(t, rows)["/buy"]; ok {
+			t.Errorf("%s: /buy was never viewed", dim)
+		}
+	}
+}
