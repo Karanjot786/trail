@@ -125,7 +125,7 @@ jobs:
       - run: E2E_ALL=1 pnpm exec playwright test -c playwright.fixtures.config.ts # no Go server is running
         working-directory: web
       - uses: actions/upload-artifact@v4
-        with: { name: demo-dist, path: web/dist, retention-days: 14 }
+        with: { name: demo-dist, path: web/dist-demo, if-no-files-found: error, retention-days: 14 }
 
   npm-package:
     runs-on: ubuntu-latest
