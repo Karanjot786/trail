@@ -23,11 +23,21 @@ const KEYS = [
   { key: 'claimed', label: 'Claimed', color: 'var(--chart-3)' },
 ]
 
+/** The lists and keys that recognise agents (internal/agents). The others only check crawlers. */
+const AGENT_LISTS = new Map([
+  ['anthropic-sail', 'Claude agent’s IP list'],
+  ['google-agents', 'Google-Agent’s IP list'],
+  ['openai-keys', 'ChatGPT agent’s signing keys'],
+  ['google-keys', 'Google-Agent’s signing keys'],
+])
+
 export function listsLine(setup: AISetup | undefined): string {
-  const ok = (setup?.lists ?? []).filter((l) => l.ok && l.fetchedAt != null)
+  const lists = (setup?.lists ?? []).filter((l) => AGENT_LISTS.has(l.name))
+  const ok = lists.filter((l) => l.ok && l.fetchedAt != null)
   if (!ok.length) return 'Lists unavailable: agents are identified by user agent only.'
   const oldest = Math.min(...ok.map((l) => l.fetchedAt as number))
-  return `Lists updated ${ago(oldest)}.`
+  const missing = lists.filter((l) => !ok.includes(l)).map((l) => AGENT_LISTS.get(l.name))
+  return `Lists updated ${ago(oldest)}.${missing.length ? ` Not available: ${missing.join(', ')}.` : ''}`
 }
 
 export function AgentsTab({ domain, setup }: { domain: string; setup: AISetup | undefined }) {

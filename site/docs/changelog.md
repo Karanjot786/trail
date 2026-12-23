@@ -20,6 +20,7 @@ Subscribe with the [RSS feed](/changelog.xml).
 - One website's crawl token can no longer push the signed agents of other websites on the same server out of memory: each website has its own share of 1,000.
 - Trail no longer trusts a published IP list or key file blindly. It refuses a file with an implausibly wide range such as `0.0.0.0/0`, which would have turned every visitor into an AI agent, waits for a second download when a list suddenly loses most of its entries, and stops using a copy that could not be refreshed for 7 days. The log says when a list cannot be downloaded. Anthropic's list is refreshed about every hour, as the file asks.
 - The first visit an AI agent signs with a new key is recognised: Trail fetches the operator's keys and checks the page request again, instead of dropping it. A made-up key id can no longer delay that fetch by 10 minutes.
+- The **Agents** tab names the agent lists and signing keys that could not be downloaded. Before, it said "Lists updated just now" when only the crawler lists had loaded.
 - Log import leaves out images, scripts, styles, fonts and media, as the server hook always did, so they no longer fill **Requested pages**. Requests stored earlier stay.
 
 ## v0.2.0: bug-fix pass {#v0-2-0}

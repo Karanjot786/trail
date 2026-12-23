@@ -389,3 +389,20 @@ func TestDirectoryLogsFailureOnce(t *testing.T) {
 		t.Errorf("a server stop was logged as a failure: %q", lines[2:])
 	}
 }
+
+// The dashboard names the lists that recognise agents (Agents.tsx). A new one must be named there too.
+func TestDashboardKnowsTheAgentLists(t *testing.T) {
+	b, err := os.ReadFile("../../web/src/screens/crawlers/Agents.tsx")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, s := range defaultLists {
+		agentList := s.origin != ""
+		for _, a := range Catalogue {
+			agentList = agentList || a.IPList == s.name
+		}
+		if has := strings.Contains(string(b), "['"+s.name+"', "); has != agentList {
+			t.Errorf("%s: named in Agents.tsx: %v, recognises agents: %v", s.name, has, agentList)
+		}
+	}
+}
