@@ -83,6 +83,10 @@
         "default": "./dist/astro/middleware.js"
       }
     },
+    "./astro/route": {
+      "types": "./dist/astro/route.d.ts",
+      "default": "./dist/astro/route.js"
+    },
     "./crawl": {
       "import": {
         "types": "./dist/crawl/index.d.ts",

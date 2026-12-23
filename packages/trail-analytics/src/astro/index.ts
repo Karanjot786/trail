@@ -25,10 +25,11 @@ export interface AstroIntegration {
   name: string;
   hooks: {
     'astro:config:setup'?: (o: {
-      config: { output?: string; root?: URL; site?: string; trailingSlash?: 'always' | 'never' | 'ignore'; adapter?: { name?: string }; security?: { checkOrigin?: boolean; allowedDomains?: unknown[] } };
+      config: { output?: string; root?: URL; site?: string; base?: string; trailingSlash?: 'always' | 'never' | 'ignore'; adapter?: { name?: string }; security?: { checkOrigin?: boolean; allowedDomains?: unknown[] } };
       updateConfig?: (c: Record<string, unknown>) => unknown;
       command?: 'dev' | 'build' | 'preview' | 'sync';
       addMiddleware: (m: { entrypoint: string; order: 'pre' | 'post' }) => void;
+      injectRoute?: (r: { pattern: string; entrypoint: string; prerender?: boolean }) => void;
       injectScript: (stage: 'head-inline', code: string) => void;
       logger: { warn(msg: string): void; info?(msg: string): void };
     }) => void;
@@ -74,15 +75,16 @@ export default function trail(opts: { site?: string; url?: string } = {}): Astro
   return {
     name: 'trail-analytics',
     hooks: {
-      'astro:config:setup': ({ config, command, addMiddleware, injectScript, logger, updateConfig }) => {
+      'astro:config:setup': ({ config, command, addMiddleware, injectRoute, injectScript, logger, updateConfig }) => {
         if (command === 'dev') loadDevEnv(config.root);
         else if (command === 'build') loadDevEnv(config.root, 'production');
         const site = opts.site ?? env('TRAIL_SITE') ?? '';
         const url = (opts.url ?? env('TRAIL_URL') ?? '').replace(/\/+$/, '');
         const isStatic = (config.output ?? 'static') === 'static';
-        let src = '/t/t.js';
+        const base = (config.base ?? '').replace(/^\/*(.*?)\/*$/, (_, b: string) => b && `/${b}`);
+        let src = `${base}/t/t.js`;
         // With trailingSlash 'always' the node adapter redirects /t/e with a 301, which turns the POST into a GET.
-        let api = config.trailingSlash === 'always' ? '/t/e/' : '/t/e';
+        let api = `${base}/t/e${config.trailingSlash === 'always' ? '/' : ''}`;
         if (isStatic) {
           const mixed = Boolean(config.adapter);
           logger.warn(mixed ? MIXED_WARNING : STATIC_WARNING);
@@ -92,6 +94,7 @@ export default function trail(opts: { site?: string; url?: string } = {}): Astro
           api = `${url}/_t/e`;
         } else {
           addMiddleware({ entrypoint: 'trail-analytics/astro/middleware', order: 'pre' });
+          for (const f of ['t.js', 't.x.js', 't.p.js', 'e']) injectRoute?.({ pattern: `/t/${f}`, entrypoint: 'trail-analytics/astro/route', prerender: false });
           trustSite(config, updateConfig, logger);
         }
         injectScript(

@@ -97,7 +97,7 @@ If `app/t`, `src/app/t`, `pages/t` or `src/pages/t` exists, init warns that `/t/
 
 Static Astro output never runs code at request time. Init warns, crawlers are not captured, and the integration loads the script straight from `TRAIL_URL/_t/t.js` with no first-party path and no edge location. Use server output, or import your access logs (below).
 
-Static output with an adapter and some on-demand pages (`export const prerender = false`) is in between. Crawlers are captured on the on-demand pages only, and the script still loads straight from your Trail server. To get the first-party path and edge location too, set `output: 'server'` and add `export const prerender = true` to the pages you build ahead of time.
+Static output with an adapter and some on-demand pages (`export const prerender = false`) is in between. Crawlers are captured on the on-demand pages only, and the script still loads straight from your Trail server. To get the first-party path and edge location too, set `output: 'server'` and add `export const prerender = true` to the pages you build ahead of time. A 404 page can be one of them.
 
 On a Node adapter, set `site` in `astro.config` so Astro's origin check accepts the `/t/e` beacons.
 
