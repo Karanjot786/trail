@@ -36,7 +36,7 @@ The token can come from `--token`, `--token -` (stdin, which keeps it out of she
 
 Before it writes anything, init checks that your Trail server is reachable and accepts the token. `--offline` skips that check.
 
-Init prints a diff, the warnings and any manual steps, then asks `Apply these changes? [y/N]`. Without a terminal it refuses unless you pass `--yes`. Running it again changes only Trail's own lines. It detects pnpm, yarn, bun and workspaces from `packageManager` and the lockfile, and writes `trail-analytics@^0.3.0` into `package.json`. It runs an install only when a lockfile exists and you did not pass `--no-install`.
+Init prints a diff, the warnings and any manual steps, then asks `Apply these changes? [y/N]`. Without a terminal it refuses unless you pass `--yes`. Running it again changes only Trail's own lines. It detects pnpm, yarn, bun and workspaces from `packageManager` and the lockfile, and writes `trail-analytics@^0.3.1` into `package.json`. It runs an install only when a lockfile exists and you did not pass `--no-install`.
 
 After you deploy, run `npx trail-analytics verify --url https://your-site` to check the install end to end. See [the npm package](/add/npm#test-and-verify).
 

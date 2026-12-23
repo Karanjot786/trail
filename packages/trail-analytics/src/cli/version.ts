@@ -5,13 +5,13 @@ export const VERSION: string = typeof __TRAIL_VERSION__ === 'string' ? __TRAIL_V
 
 export const installSpec = (): string => `trail-analytics@^${VERSION}`;
 
-/** True when there is no range, or the range's major.minor is below `version`'s. workspace:, file:, link: ranges are left alone. */
+/** True when there is no range, or the range starts below `version`. A range without a patch counts as the newest one; workspace:, file:, link: ranges are left alone. */
 export function needsInstall(range: string | undefined, version: string = VERSION): boolean {
   if (!range) return true;
-  const m = /(\d+)\.(\d+)/.exec(range);
-  if (!m) return false;
-  const v = /(\d+)\.(\d+)/.exec(version);
-  if (!v) return false;
-  const [rM, rm, vM, vm] = [Number(m[1]), Number(m[2]), Number(v[1]), Number(v[2])];
-  return rM < vM || (rM === vM && rm < vm);
+  const parse = (s: string) => /(\d+)\.(\d+)(?:\.(\d+))?/.exec(s)?.slice(1).map((x) => (x === undefined ? Infinity : Number(x)));
+  const have = parse(range);
+  const want = parse(version);
+  if (!have || !want) return false;
+  const i = have.findIndex((x, k) => x !== want[k]);
+  return i >= 0 && have[i] < want[i];
 }

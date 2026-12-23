@@ -346,7 +346,7 @@ describe('init', () => {
     const r = await run(d, ['--yes']);
     expect(r.code).toBe(0);
     expect(r.spawn).toHaveBeenCalledWith('pnpm', ['install'], { cwd: d, shell: process.platform === 'win32' });
-    expect(JSON.parse(read(d, 'package.json')).dependencies['trail-analytics']).toBe('^0.3.0');
+    expect(JSON.parse(read(d, 'package.json')).dependencies['trail-analytics']).toBe('^0.3.1');
   });
 
   it('TestInitDryRunWritesNothing', async () => {
@@ -690,12 +690,12 @@ describe('init', () => {
       const r = await run(app, ['--yes']);
       expect(r.code).toBe(0);
       const pkg = JSON.parse(read(app, 'package.json'));
-      expect(pkg.dependencies['trail-analytics']).toBe('^0.3.0');
+      expect(pkg.dependencies['trail-analytics']).toBe('^0.3.1');
       expect(Object.keys(pkg.dependencies)).toEqual(['@vercel/analytics', 'next', 'react', 'react-dom', 'trail-analytics']);
       expect(r.spawn).toHaveBeenCalledWith('pnpm', ['install'], { cwd: d, shell: false });
       expect(existsSync(join(app, 'pnpm-lock.yaml'))).toBe(false);
       expect(read(app, 'src/app/layout.tsx')).toContain('<TrailAnalytics site="shop"');
-      expect(r.text()).toContain('+    "trail-analytics": "^0.3.0"');
+      expect(r.text()).toContain('+    "trail-analytics": "^0.3.1"');
     });
 
     it('TestInitReportTermuiNoLockfile updates package.json and does not install', async () => {
@@ -703,7 +703,7 @@ describe('init', () => {
       const r = await run(d, ['--yes']);
       expect(r.code).toBe(0);
       expect(r.spawn).not.toHaveBeenCalled();
-      expect(JSON.parse(read(d, 'package.json')).dependencies['trail-analytics']).toBe('^0.3.0');
+      expect(JSON.parse(read(d, 'package.json')).dependencies['trail-analytics']).toBe('^0.3.1');
       expect(r.text()).toContain('No lockfile found, so init did not install (that would create one). Run your usual install.');
       expect(existsSync(join(d, 'package-lock.json'))).toBe(false);
     });
@@ -713,7 +713,7 @@ describe('init', () => {
       writeFileSync(join(d, 'package-lock.json'), '{}');
       const r = await run(d, ['--yes', '--no-install']);
       expect(r.spawn).not.toHaveBeenCalled();
-      expect(JSON.parse(read(d, 'package.json')).dependencies['trail-analytics']).toBe('^0.3.0');
+      expect(JSON.parse(read(d, 'package.json')).dependencies['trail-analytics']).toBe('^0.3.1');
       expect(r.text()).toContain('Not installing (--no-install). Run: npm install');
     });
 
@@ -722,11 +722,11 @@ describe('init', () => {
       writeFileSync(join(d, 'package.json'), '{\n\t"dependencies": {\n\t\t"next": "^16.0.0"\n\t},\n\t"devDependencies": {\n\t\t"trail-analytics": "^0.2.0"\n\t}\n}\n');
       await run(d, ['--yes', '--no-install']);
       const txt = read(d, 'package.json');
-      expect(txt).toBe('{\n\t"dependencies": {\n\t\t"next": "^16.0.0"\n\t},\n\t"devDependencies": {\n\t\t"trail-analytics": "^0.3.0"\n\t}\n}\n');
+      expect(txt).toBe('{\n\t"dependencies": {\n\t\t"next": "^16.0.0"\n\t},\n\t"devDependencies": {\n\t\t"trail-analytics": "^0.3.1"\n\t}\n}\n');
     });
 
     it('leaves workspace: and current ranges alone', async () => {
-      for (const range of ['workspace:*', '^0.3.1']) {
+      for (const range of ['workspace:*', '^0.3.2']) {
         const d = fixture('next16-app');
         writeFileSync(join(d, 'package.json'), JSON.stringify({ dependencies: { next: '^16.0.0', 'trail-analytics': range } }));
         const before = read(d, 'package.json');
@@ -750,7 +750,7 @@ describe('init', () => {
       expect(r.text()).toContain('npm install');
       expect(r.text()).toContain('All other changes were written.');
       expect(existsSync(join(d, 'proxy.ts'))).toBe(true);
-      expect(JSON.parse(read(d, 'package.json')).dependencies['trail-analytics']).toBe('^0.3.0');
+      expect(JSON.parse(read(d, 'package.json')).dependencies['trail-analytics']).toBe('^0.3.1');
     });
 
     it('uses shell on win32', () => {

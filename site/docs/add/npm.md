@@ -90,4 +90,4 @@ Load a page. The network panel should show `POST /_t/e` answered with `204`, and
 - Pick a [privacy mode](/tracking/privacy).
 - Read your numbers in the [dashboard](/dashboard/overview).
 
-<small>Reviewed on 2026-11-24 against `trail-analytics` 0.3.0.</small>
+<small>Reviewed on 2026-12-23 against `trail-analytics` 0.3.1.</small>
