@@ -25,6 +25,7 @@ Subscribe with the [RSS feed](/changelog.xml).
 - The install check recognises the Next.js component with its props in any order and with only `site` set, as the docs show it. It also reports a wrong site id in those forms.
 - The install check no longer says the security policy allows Trail when it cannot see how the page loads it and the policy allows only one of the ways. It warns and names what each way needs.
 - `npx trail-analytics verify` recognises the Astro integration, the Next.js component with any props, private mode and the full build. A component that only runs in the browser is a warning, not a failure, and `--site` also finds the `/_t/` paths.
+- `verify` and the install check read robots.txt by the standard: the `*` group, wildcards such as `Disallow: /*`, and the longest rule. `verify` knows every AI crawler Trail does. Before, it said a file with `User-agent: *` and `Disallow: /` blocked none.
 
 ## v0.2.0: bug-fix pass {#v0-2-0}
 

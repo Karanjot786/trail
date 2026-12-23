@@ -12,9 +12,9 @@ const robotsLabel = "AI crawlers may read your site"
 
 // robotsBlocked returns the bots that robots.txt does not let fetch "/".
 // RFC 9309: a bot obeys the group naming it (case-insensitive), else the "*"
-// group; "/" is blocked by Disallow: / unless Allow: / is also present.
+// group; the longest rule that applies wins, Allow on a tie.
 func robotsBlocked(txt string, bots []string) []string {
-	type rules struct{ disallow, allow bool }
+	type rules struct{ disallow, allow int } // length of the longest rule that applies to "/"
 	groups := map[string]*rules{}
 	var cur []string
 	inRules := false
@@ -41,11 +41,10 @@ func robotsBlocked(txt string, bots []string) []string {
 					g = &rules{}
 					groups[a] = g
 				}
-				if k == "disallow" && v == "/" {
-					g.disallow = true
-				}
-				if k == "allow" && v == "/" {
-					g.allow = true
+				if k == "disallow" {
+					g.disallow = max(g.disallow, rootRule(v))
+				} else {
+					g.allow = max(g.allow, rootRule(v))
 				}
 			}
 		}
@@ -56,11 +55,21 @@ func robotsBlocked(txt string, bots []string) []string {
 		if !ok {
 			g = groups["*"]
 		}
-		if g != nil && g.disallow && !g.allow {
+		if g != nil && g.disallow > g.allow {
 			out = append(out, b)
 		}
 	}
 	return out
+}
+
+// rootRule is the length of a robots.txt rule when it applies to "/", else 0:
+// "*" is any text and a final "$" marks the end.
+func rootRule(v string) int {
+	p := strings.TrimLeft(strings.TrimSuffix(v, "$"), "*")
+	if v != "" && (p == "" || strings.Trim(p, "*") == "/") {
+		return len(v)
+	}
+	return 0
 }
 
 // robotsCheck warns when robots.txt turns AI crawlers away. It never fails:

@@ -480,6 +480,20 @@ func TestRobotsBlocked(t *testing.T) {
 	if got := robotsBlocked("User-agent: GPTBot\nUser-agent: CCBot # both\nDisallow: /  # all\n", bots); !slices.Equal(got, []string{"GPTBot", "CCBot"}) {
 		t.Errorf("shared group and comments: %v", got)
 	}
+	for txt, want := range map[string]int{
+		"Disallow: /*":                      1, // #86
+		"Disallow: *":                       1,
+		"Disallow: /$":                      1,
+		"Disallow: /\nAllow: /":             0,
+		"Disallow: /\nAllow: /$":            0,
+		"Disallow: /*.pdf$":                 0,
+		"Disallow:":                         0,
+		"Disallow: /a\nDisallow: /*/print/": 0,
+	} {
+		if got := robotsBlocked("User-agent: GPTBot\n"+txt+"\n", bots); len(got) != want {
+			t.Errorf("%q: %v, want %d", txt, got, want)
+		}
+	}
 	if got := robotsBlocked("", bots); len(got) != 0 {
 		t.Errorf("empty: %v", got)
 	}

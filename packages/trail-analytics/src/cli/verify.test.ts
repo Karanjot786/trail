@@ -228,6 +228,29 @@ describe('verify', () => {
     expect(c.detail).toContain('GPTBot');
   });
 
+  // #86
+  it.each<[string, string, 'warn' | true, string]>([
+    ['the * group blocks all', 'User-agent: *\nDisallow: /', 'warn', 'every AI crawler'],
+    ['a wildcard rule', 'User-agent: GPTBot\nDisallow: /*', 'warn', 'GPTBot'],
+    ['bots outside the old list of four', 'User-agent: OAI-SearchBot\nUser-agent: CCBot\nUser-agent: Bytespider\nDisallow: /', 'warn', 'OAI-SearchBot, Bytespider, CCBot'],
+    ['Google-Extended', 'User-agent: Google-Extended\nDisallow: /', 'warn', 'Google-Extended'],
+    ['two groups for one bot', 'User-agent: GPTBot\nDisallow: /a\n\nUser-agent: gptbot\nDisallow: /', 'warn', 'GPTBot'],
+    ['only paths below the root', 'User-agent: *\nDisallow: /admin\nDisallow: /*.pdf$\nDisallow:', true, 'does not block'],
+    ['Allow wins a tie', 'User-agent: GPTBot\nDisallow: /\nAllow: /', true, 'does not block'],
+    ['the longer rule wins', 'User-agent: *\nDisallow: /\nAllow: /$', true, 'does not block'],
+    ['a rule with regex characters', 'User-agent: *\nDisallow: /(\nDisallow: /[a', true, 'does not block'],
+  ])('robots: %s', async (_n, body, ok, text) => {
+    const c = by(await verify({ url: PAGE }, mock(base({ '/robots.txt': { body } })).f), 'robots');
+    expect(c.ok).toBe(ok);
+    expect(c.detail).toContain(text);
+  });
+  it("robots: a bot's own group replaces the * group", async () => {
+    const c = by(await verify({ url: PAGE }, mock(base({ '/robots.txt': { body: 'User-agent: *\nDisallow: /\n\nUser-agent: GPTBot\nAllow: /\n' } })).f), 'robots');
+    expect(c.ok).toBe('warn');
+    expect(c.detail).not.toContain('GPTBot');
+    expect(c.detail).toContain('more');
+  });
+
   it('robots: an allow-all file is ok, a missing file is ok', async () => {
     expect(by(await verify({ url: PAGE }, mock(base()).f), 'robots').ok).toBe(true);
     expect(by(await verify({ url: PAGE }, mock(base({ '/robots.txt': { status: 404 } })).f), 'robots').ok).toBe(true);

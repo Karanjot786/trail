@@ -1,8 +1,9 @@
+import { CRAWLER_TOKENS } from '../crawl/ua.gen';
+
 export interface Check { name: string; ok: boolean | 'warn'; detail: string }
 
 const CHROME = 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36';
 const HEADERS = { 'user-agent': CHROME, accept: 'text/html' };
-const AI_BOTS = ['gptbot', 'claudebot', 'perplexitybot', 'google-extended'];
 
 /** The tracker builds, at whatever folder the site serves them from. */
 const TRACKER = /(?:^|\/)t(?:\.[a-z]+)?\.js(?:[?#]|$)/;
@@ -106,38 +107,40 @@ async function sdkInBundle(f: typeof fetch, html: string, pageUrl: string): Prom
   return hits.includes(true);
 }
 
+/** Google-Extended is not a crawler but a robots.txt name for the use of pages in Gemini. */
+const AI_BOTS = [...CRAWLER_TOKENS, 'Google-Extended'];
+
+/** The length of a robots.txt rule when it applies to "/", else 0 (RFC 9309: `*` is any text, a final `$` the end). */
+function rootRule(v: string): number {
+  const re = v.replace(/[.+?^{}()|[\]\\]/g, '\\$&').replace(/\*+/g, '.*').replace(/\$(?!$)/g, '\\$');
+  return v && new RegExp(`^${re}`).test('/') ? v.length : 0;
+}
+
+/** The AI bots that robots.txt keeps from "/": a bot obeys the group that names it, else the `*` group; the longest rule wins, Allow on a tie. */
 function robotsBlocking(txt: string): string[] {
-  const hit = new Set<string>();
+  const groups = new Map<string, { allow: number; disallow: number }>();
   let agents: string[] = [];
   let inRules = false;
-  let group: { agents: string[]; disallowAll: boolean; noTrain: boolean }[] = [];
-  let cur: (typeof group)[number] | undefined;
   for (const raw of txt.split(/\r?\n/)) {
-    const line = raw.replace(/#.*/, '').trim();
-    const m = /^([A-Za-z-]+)\s*:\s*(.*)$/.exec(line);
+    const m = /^\s*([A-Za-z-]+)\s*:\s*(.*)$/.exec(raw.replace(/#.*/, '').trim());
     if (!m) continue;
     const k = m[1].toLowerCase();
-    const v = m[2].trim();
     if (k === 'user-agent') {
       if (inRules) agents = [];
       inRules = false;
-      agents.push(v);
-      cur = undefined;
-      continue;
-    }
-    inRules = true;
-    if (!cur) group.push((cur = { agents: [...agents], disallowAll: false, noTrain: false }));
-    if (k === 'disallow' && v === '/') cur.disallowAll = true;
-    if (k === 'content-signal' && /ai[-_]train\s*=\s*no/i.test(v)) cur.noTrain = true;
-  }
-  for (const g of group) {
-    if (!g.disallowAll) continue;
-    for (const a of g.agents) {
-      if (AI_BOTS.includes(a.toLowerCase())) hit.add(a);
-      else if (a === '*' && g.noTrain) hit.add('* (ai_train=no)');
+      agents.push(m[2].toLowerCase());
+    } else if (k === 'allow' || k === 'disallow') {
+      inRules = true;
+      for (const a of agents) {
+        const g = groups.get(a) ?? { allow: 0, disallow: 0 };
+        groups.set(a, { ...g, [k]: Math.max(g[k], rootRule(m[2])) });
+      }
     }
   }
-  return [...hit];
+  return AI_BOTS.filter((b) => {
+    const g = groups.get(b.toLowerCase()) ?? groups.get('*');
+    return g !== undefined && g.disallow > g.allow;
+  });
 }
 
 /** Drives the real endpoints the way a browser does. Read-only apart from one `w:1` verify event. */
@@ -249,7 +252,7 @@ async function robots(f: typeof fetch, pageUrl: string, push: (n: string, ok: bo
     const r = await f(new URL('/robots.txt', pageUrl).href, { headers: HEADERS });
     if (!r.ok) return push('robots', true, `no robots.txt (${r.status})`);
     const blocked = robotsBlocking(await r.text());
-    if (blocked.length) push('robots', 'warn', `robots.txt disallows ${blocked.join(', ')}: AI crawlers will not read your pages`);
+    if (blocked.length) push('robots', 'warn', `robots.txt disallows ${blocked.length === AI_BOTS.length ? 'every AI crawler' : blocked.slice(0, 5).join(', ') + (blocked.length > 5 ? ` and ${blocked.length - 5} more` : '')}: they will not read your home page`);
     else push('robots', true, 'robots.txt does not block AI crawlers');
   } catch {
     push('robots', true, 'robots.txt not reachable');
