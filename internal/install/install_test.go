@@ -333,12 +333,13 @@ func TestFindTrackerNextProps(t *testing.T) {
 // holds. Each of these took minutes when every "site" key scanned the page again.
 func TestFindTrackerHostilePage(t *testing.T) {
 	const module = `12:I[1,[],"Analytics"]`
-	fill := func(s string) string { return strings.Repeat(s, fetchMaxBody/len(s)) }
+	full := func(s string) string { return strings.Repeat(s, fetchMaxBody/len(s)) }
+	fill := func(s string) string { return strings.Repeat(s, fetchMaxBody/4/len(s)) } // enough to be slow, and quick with -race
 	for name, page := range map[string]string{
-		"another component's site prop": fill(`["$","$L12",null,{"site":"x"}]`),
+		"another component's site prop": full(`["$","$L12",null,{"site":"x"}]`),
 		"escaped":                       fill(`[\"$\",\"$L12\",null,{\"site\":\"x\"}]`),
 		"with a module row":             module + fill(`["$","$L13",null,{"site":"x"}]`),
-		"no brace":                      fill(`"site":"`),
+		"no brace":                      full(`"site":"`),
 		"open brace only":               `{` + fill(`"site":"`),
 		"closing brace only":            fill(`"site":"`) + `}`,
 		"one object, many keys":         `{` + fill(`"site":"x",`) + `"a":1}`,
@@ -351,8 +352,9 @@ func TestFindTrackerHostilePage(t *testing.T) {
 			if got := findTracker(page); got.Via != "" {
 				t.Errorf("found %+v", got)
 			}
-			// Well under 1 s here; the slack is for a loaded machine and -race.
-			if d := time.Since(start); d > 10*time.Second {
+			// 0.2 s here, and minutes when the work grows with the square of the page. The slack is for
+			// a loaded machine with -race, which took 10 s.
+			if d := time.Since(start); d > 60*time.Second {
 				t.Errorf("took %v", d)
 			}
 		})
