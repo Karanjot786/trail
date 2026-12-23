@@ -765,6 +765,29 @@ test.describe('data-hash (t.x.js)', () => {
     expect(c.of('pageview')[2].u).toMatch(/#\/b$/);
   });
 
+  // The core leaves out a replaceState that changes only the query string (#354), so a new hash
+  // route written together with one is counted here, and once, with data-query or without.
+  for (const attrs of ['', 'data-query'])
+    test(`a new hash route with a new query string is one pageview (data-hash ${attrs})`, async ({ page }) => {
+      const c = await capture(page);
+      await page.route('**/app', (r) =>
+        r.fulfill({ contentType: 'text/html', body: `<!doctype html><script defer src="/_t/t.js" data-site="demo" data-mode="full" data-dev data-hash ${attrs}></script>` }),
+      );
+      const extras = page.waitForResponse('**/t.x.js');
+      await page.goto('/app#/one');
+      await extras;
+      await page.waitForTimeout(200);
+      for (const [how, url] of [
+        ['replaceState', '/app?tab=2#/two'],
+        ['replaceState', '/app?tab=2#/three'],
+        ['pushState', '/app?tab=3#/four'],
+        ['replaceState', '/other?tab=4#/five'],
+      ])
+        await page.evaluate(([how, url]) => (history as any)[how](null, '', url), [how, url]);
+      await page.waitForTimeout(300);
+      expect(c.of('pageview').map((e) => new URL(e.u).hash)).toEqual(['#/one', '#/two', '#/three', '#/four', '#/five']);
+    });
+
   test('in-page anchors are not pageviews', async ({ page }) => {
     const c = await capture(page);
     await page.goto('/hash.html');

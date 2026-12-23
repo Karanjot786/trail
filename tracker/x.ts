@@ -31,20 +31,23 @@
     addEventListener('unhandledrejection', (e) => err('' + (e.reason?.message || e.reason)));
   }
   if (D.hash != null) {
-    // hash routers (#/x, #!/x): a hash change on an unchanged path is a pageview; the core counts path changes
-    let k = location.hash, P = location.pathname + location.search;
-    const c = () => {
-      const h = location.hash, p = location.pathname + location.search;
-      h != k && /^#!?\//.test(h) && p == P && w.trail.pageview();
+    // hash routers (#/x, #!/x): a hash change on an unchanged page is a pageview. The rest is counted
+    // elsewhere, so it is left out here: a new path or query string by the core, and a new query string
+    // by replaceState (r) by data-query. Without data-query nobody counts that one, so it is not left out.
+    let k = location.hash, P = location.pathname, Q = location.search;
+    const c = (r?: any) => {
+      const h = location.hash, p = location.pathname, q = location.search;
+      h != k && /^#!?\//.test(h) && p == P && (q == Q || r) && w.trail.pageview();
       k = h;
       P = p;
+      Q = q;
     };
-    addEventListener('hashchange', c);
+    addEventListener('hashchange', () => c());
     for (const m of ['pushState', 'replaceState'] as const) {
       const o = history[m];
       history[m] = function () {
         o.apply(this, arguments as any);
-        c();
+        c(m > 'q' && D.query == null);
       };
     }
   }
