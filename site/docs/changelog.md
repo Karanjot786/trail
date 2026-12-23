@@ -13,6 +13,7 @@ Subscribe with the [RSS feed](/changelog.xml).
 - A burst of crawler requests is no longer cut to about 300 a minute. Crawler reports have their own limit of 6,000 a minute per token; other API calls keep theirs of 300. The `trail-analytics` hook sends the requests that arrive together in one report, and when Trail answers `429` it waits and sends them again.
 - `tail -F access.log | trail crawlers import ... -` stores new lines within about 5 seconds. Before, nothing was stored until thousands of crawler lines had piled up, and stopping the pipe lost them. Ctrl-C and a service stop now store what was read first.
 - `trail crawlers import` ends with an error when it cannot read a single line of the log, and says how many lines it could not read otherwise. Before, a wrong `--format` ended with "kept 0" and success. It also reads `.gz` files and every Caddy `time_format`. Caddy's `unix_milli_float` and `unix_nano` were stored thousands of years ahead, after which `--since auto` skipped every line; such rows no longer count for `--since auto`.
+- Log import leaves out images, scripts, styles, fonts and media, as the server hook always did, so they no longer fill **Requested pages**. Requests stored earlier stay.
 
 ## v0.2.0: bug-fix pass {#v0-2-0}
 

@@ -3,6 +3,7 @@ package crawlers
 import (
 	"context"
 	"database/sql"
+	"fmt"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -365,5 +366,45 @@ func TestLastTSIgnoresTheFuture(t *testing.T) {
 	}
 	if ts, err := LastTS(db, "other"); err != nil || ts != 0 {
 		t.Errorf("LastTS of an empty site = %d %v", ts, err)
+	}
+}
+
+// A log lists every image and script a crawler fetched. The server hook does not report those, so the importer
+// leaves them out too. Documents a crawler reads stay.
+func TestScanSkipsAssets(t *testing.T) {
+	want := map[string]bool{
+		"/": true, "/docs/a.html": true, "/robots.txt": true, "/llms.txt": true, "/sitemap-0.xml": true, "/feed.xml": true,
+		"/doc.pdf": true, "/data.zip": true, "/node.js/guide": true, "/image?file=a.png": true,
+		"/_next/static/x.js": false, "/_next/image?url=%2Fa": false, "/_astro/a.css": false, "/_t/t.js": false,
+		"/logo.PNG": false, "/style.css?v=2": false, "/font.woff2": false, "/a/b.svg": false, "/m.mjs": false,
+		"https://x.dev/logo.png": false,
+	}
+	var combined, caddy strings.Builder
+	for p := range want {
+		fmt.Fprintf(&combined, `1.1.1.1 - - [20/Nov/2026:04:00:00 +0000] "GET %s HTTP/1.1" 200 1 "-" "GPTBot"`+"\n", p)
+		fmt.Fprintf(&caddy, `{"ts":1795149300,"request":{"method":"GET","uri":%q,"headers":{"User-Agent":["GPTBot"]}},"status":200}`+"\n", p)
+	}
+	fmt.Fprintf(&combined, `1.1.1.1 - - [20/Nov/2026:04:00:00 +0000] "POST /upload.png HTTP/1.1" 200 1 "-" "GPTBot"`+"\n")
+	for format, log := range map[string]string{"combined": combined.String(), "caddy": caddy.String()} {
+		got := map[string]bool{}
+		if _, err := scan(log, format, 0, 10, func(recs []Record) error {
+			for _, r := range recs {
+				got[r.Path] = true
+				if r.Method != "" { // older servers refuse the field
+					t.Errorf("%s: record carries method %q", format, r.Method)
+				}
+			}
+			return nil
+		}); err != nil {
+			t.Fatal(err)
+		}
+		for p, keep := range want {
+			if got[p] != keep {
+				t.Errorf("%s: %s kept=%v, want %v", format, p, got[p], keep)
+			}
+		}
+		if format == "combined" && !got["/upload.png"] {
+			t.Error("a POST to an asset path was dropped")
+		}
 	}
 }

@@ -176,6 +176,8 @@ The first form writes to `TRAIL_DB` on the Trail server. The second ships the cr
 
 The importer reads the nginx and Apache `combined` format and Caddy's JSON log with any `time_format`, plain or as a `.gz` file. The Apache `common` format has no user agent, so crawlers cannot be recognised in it. If no line can be read, the command ends with an error.
 
+Images, scripts, styles, fonts and media are left out, as the server hook does. PDF and ZIP files in a log are kept; the hook does not report them.
+
 To follow a live log, pipe it in: `tail -F access.log | trail crawlers import --site mysite -`. New lines are stored within about 5 seconds. Ctrl-C or a service stop stores what was read, then ends.
 
 ## Check it works

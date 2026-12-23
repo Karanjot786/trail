@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"io"
 	"net/netip"
+	"path"
 	"strconv"
 	"strings"
 	"sync/atomic"
@@ -86,7 +87,7 @@ func ParseCombined(line string) (Record, bool) {
 		return rec, false
 	}
 	ip, _ := nextField(line)
-	return Record{TS: ts.UnixMilli(), UA: ua, Path: parts[1], Status: status, IP: clientIP(ip)}, true
+	return Record{TS: ts.UnixMilli(), UA: ua, Path: parts[1], Status: status, IP: clientIP(ip), Method: parts[0]}, true
 }
 
 // nextField splits the next space-separated token off s.
@@ -133,6 +134,7 @@ type caddyLine struct {
 	TS      json.RawMessage `json:"ts"`
 	Status  int             `json:"status"`
 	Request struct {
+		Method   string              `json:"method"`
 		URI      string              `json:"uri"`
 		RemoteIP string              `json:"remote_ip"`
 		ClientIP string              `json:"client_ip"`
@@ -194,11 +196,34 @@ func ParseCaddyJSON(line []byte) (Record, bool) {
 	if ip == "" {
 		ip = clientIP(l.Request.RemoteIP)
 	}
-	return Record{TS: ts, UA: ua, Path: l.Request.URI, Status: l.Status, IP: ip}, true
+	return Record{TS: ts, UA: ua, Path: l.Request.URI, Status: l.Status, IP: ip, Method: l.Request.Method}, true
 }
 
 // maxLine caps one log line; longer lines are skipped.
 const maxLine = 64 << 10
+
+// The static files the server hook leaves out (packages/trail-analytics/src/crawl/filter.ts), except .pdf and .zip:
+// a document in a log is a page the crawler read.
+var (
+	assetDirs = []string{"/_next/static/", "/_next/image", "/_astro/", "/_t/"}
+	assetExts = map[string]bool{"js": true, "mjs": true, "css": true, "map": true, "png": true, "jpg": true, "jpeg": true,
+		"gif": true, "webp": true, "avif": true, "svg": true, "ico": true, "woff": true, "woff2": true, "ttf": true,
+		"otf": true, "mp4": true, "webm": true, "mp3": true, "wav": true}
+)
+
+// isAsset reports whether r fetched a static file.
+func isAsset(r Record) bool {
+	if r.Method != "GET" && r.Method != "HEAD" {
+		return false
+	}
+	p := cleanPath(r.Path)
+	for _, dir := range assetDirs {
+		if strings.HasPrefix(p, dir) {
+			return true
+		}
+	}
+	return assetExts[strings.ToLower(strings.TrimPrefix(path.Ext(p), "."))]
+}
 
 // ScanOptions says how Scan reads an access log.
 type ScanOptions struct {
@@ -265,9 +290,10 @@ func Scan(ctx context.Context, r io.Reader, o ScanOptions, emit func([]Record) e
 			if rec.TS <= o.Since {
 				return true
 			}
-			if _, _, _, known := Lookup(rec.UA); !known {
+			if _, _, _, known := Lookup(rec.UA); !known || isAsset(rec) {
 				return true
 			}
+			rec.Method = "" // only signed lines carry it, and older servers refuse it
 			select {
 			case recs <- rec:
 				return true
