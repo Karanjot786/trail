@@ -169,6 +169,8 @@ app.use(express());                           // Express, before any body parser
 export default { fetch: withTrail(handler) }; // Cloudflare Workers
 ```
 
+In a framework with its own hooks, such as SvelteKit, call `forward(request, { peer: clientAddress })` for `/t/t.js` and `/t/e`: it returns the `Response`. `env` takes the variables when they are not in `process.env`.
+
 Then load the script first-party: `<script defer src="/t/t.js" data-site="SITE_ID" data-api="/t/e"></script>`.
 
 ## Client IP
