@@ -40,6 +40,14 @@ describe('fixtures transport', () => {
     expect(res.headers['x-trail-preset']).toBe('1')
   })
 
+  it('a journey is the whole history, so another range or filter is not a preset (#327)', async () => {
+    const key = fixtureKey('/journey', q('site=demo&range=30d&cmp=prev&env=production&person=p'))
+    const { t } = transport({ j: [{ sessionId: 's' }] }, { [key]: 'j' })
+    const res = await t.get('/journey', q('site=demo&range=90d&cmp=none&env=production&f=country:IN&person=p'))
+    expect(res.body).toEqual([{ sessionId: 's' }])
+    expect(res.headers['x-trail-preset']).toBeUndefined()
+  })
+
   it('applies limit and offset to a recorded list and sets x-total-count', async () => {
     const key = fixtureKey('/breakdown', q('site=demo&range=30d&cmp=prev&dim=path'))
     const rows = Array.from({ length: 30 }, (_, i) => ({ key: `/${i}`, visitors: 30 - i }))

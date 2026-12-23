@@ -120,7 +120,8 @@ export function createFixtureTransport(base = `${import.meta.env.BASE_URL}demo-d
             rows = rows.slice(off, off + lim)
             body = rows
           } else if (Array.isArray(body) && headers['x-total-count'] == null) headers['x-total-count'] = String(body.length)
-          if (i > 0) {
+          // A journey is the person's whole history: the recorded one is right for every range and filter.
+          if (i > 0 && path !== '/journey') {
             headers['x-trail-preset'] = '1'
             markPreset(describe(tries[i], core))
           }
