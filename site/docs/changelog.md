@@ -28,6 +28,7 @@ Subscribe with the [RSS feed](/changelog.xml).
 - `verify` and the install check read robots.txt by the standard: the `*` group, wildcards such as `Disallow: /*`, and the longest rule. `verify` knows every AI crawler Trail does. Before, it said a file with `User-agent: *` and `Disallow: /` blocked none.
 - `verify` blames the allowed origins for a refused event only when the answer came from Trail. Otherwise it names your firewall or server.
 - `verify` says it is a current Chrome, and `--user-agent` sets another one. With `--site`, it checks the tracker, the event and robots.txt even when bot protection blocks the page.
+- `verify` says when your server passes no visitor IP to Trail, or an address that may be wrong, and which setting fixes it. Before, a missing IP was reported as a rejected token.
 - The SvelteKit guide's server hook no longer breaks the script or sends your site's cookies to Trail, and it signs the visitor's IP. The nginx and Caddy recipes drop cookies too. If you copied the older hook or recipes, replace them.
 
 ## v0.2.0: bug-fix pass {#v0-2-0}

@@ -163,6 +163,14 @@ function refused(r: Response, api: string, origin: string): string {
   return `${api} answered 403${server ? ` (server: ${server})` : ''} without Trail's own headers: a firewall, bot protection or another server, in front of the site or of Trail, refused it. If none does, ${origin}`;
 }
 
+/** The x-trail-ip-via answers that do not surely name the visitor. */
+const WEAK_IP: Record<string, string> = {
+  xff: 'a visitor can forge x-forwarded-for unless your proxy overwrites it',
+  none: 'no address was found',
+  private: 'that is a private address, so every visitor looks like your load balancer',
+  'socket-xff': 'the address of the connection was used although x-forwarded-for names another one',
+};
+
 /** Drives the real endpoints the way a browser does. Read-only apart from one `w:1` verify event. */
 export async function verify(o: { url: string; site?: string; api?: string; userAgent?: string }, fetcher: typeof fetch): Promise<Check[]> {
   const f: Get = (url, init) => fetcher(url, { ...init, headers: { 'user-agent': o.userAgent || CHROME, accept: 'text/html', ...init?.headers } });
@@ -264,7 +272,10 @@ export async function verify(o: { url: string; site?: string; api?: string; user
       // A v0.2.0 server also says invalid when the proxy sent no address.
       if (verdict === 'no-ip' || (verdict === 'invalid' && via === 'none')) push('event', false, "the site's server found no visitor IP, so visitors are recorded with your server's IP; set TRAIL_IP_HEADER to the header your host puts it in");
       else if (verdict === 'invalid') push('event', false, 'the crawl token was rejected (revoked or for another site); visitors are recorded with your server\'s IP');
-      else push('event', via === 'xff' || via === 'none' ? 'warn' : true, `accepted ${h('x-trail-accepted') ?? ''}`.trim() + `; ${info}`);
+      else {
+        const why = via ? WEAK_IP[via] : undefined;
+        push('event', why ? 'warn' : true, `accepted ${h('x-trail-accepted') ?? ''}`.trim() + `; ${info}${why ? `: ${why}; set TRAIL_IP_HEADER (Client IP in the README)` : ''}`);
+      }
     } else if (r.status === 403) push('event', false, refused(r, api, `origin ${new URL(pageUrl).host} is not allowed for site ${site} (Trail → Settings → Websites)`));
     else if (r.status === 400) push('event', false, `Trail rejected the event: ${(await r.text()).trim() || '400'}`);
     else if (r.status === 503 && h('x-trail-error') === 'unsigned') push('event', false, 'TRAIL_SITE or TRAIL_CRAWL_TOKEN missing on the server');

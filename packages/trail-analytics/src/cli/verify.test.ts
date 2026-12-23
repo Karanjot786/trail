@@ -229,9 +229,15 @@ describe('verify', () => {
     expect(c.detail).toContain('ip via cf-connecting-ip, geo source cloudflare');
   });
 
-  it('warns when the ip came from xff or none', async () => {
-    const m = mock(base({ '/t/e': { status: 204, headers: { 'x-trail-ip-via': 'xff', 'x-trail-geo-src': 'none' } } }));
-    expect(by(await verify({ url: PAGE }, m.f), 'event').ok).toBe('warn');
+  it('warns when the ip may not be the visitor\'s, and says what to set', async () => {
+    for (const via of ['xff', 'none', 'private', 'socket-xff']) {
+      const c = by(await verify({ url: PAGE }, mock(base({ '/t/e': { status: 204, headers: { 'x-trail-ip-via': via, 'x-trail-geo-src': 'none' } } })).f), 'event');
+      expect(c.ok, via).toBe('warn');
+      expect(c.detail).toContain('TRAIL_IP_HEADER');
+    }
+    for (const via of ['vercel', 'cloudflare', 'header', 'socket']) {
+      expect(by(await verify({ url: PAGE }, mock(base({ '/t/e': { status: 204, headers: { 'x-trail-ip-via': via } } })).f), 'event').ok, via).toBe(true);
+    }
   });
 
   it('reports a Cloudflare challenge', async () => {
