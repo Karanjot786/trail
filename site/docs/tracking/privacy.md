@@ -24,7 +24,7 @@ When the browser stores nothing, the server works out who is who. For each event
 "p_" + HMAC-SHA256(daily key, site | IP | user agent), first 22 hex characters
 ```
 
-and groups that visitor's pages into sessions in memory (30 minutes idle, 24 hours at most). The daily key is 32 random bytes held only in memory and replaced at midnight in `TRAIL_TZ`. The IP and the key are never written to disk. Yesterday's key is kept until the next midnight so that a visit running past midnight stays one visitor.
+and groups that visitor's pages into sessions in memory: a session ends after 30 minutes idle or 24 hours, and a pageview that arrives from a new `utm_source` or a new outside site starts a new one, as in full mode. The daily key is 32 random bytes held only in memory and replaced at midnight in `TRAIL_TZ`. The IP and the key are never written to disk. Yesterday's key is kept until the next midnight so that a visit running past midnight stays one visitor.
 
 For an IPv6 visitor the IP in that formula is the /64 network, not the full address, since devices rotate through addresses in it. Upgrading to a version with this rule gives IPv6 visitors a new private id once; IPv4 visitors are not affected.
 

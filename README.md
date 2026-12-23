@@ -194,7 +194,7 @@ Any element with `data-trail="Name"` records a named click event (full mode). `/
 
 Definitions:
 
-- **Session**: ends after 30 minutes of inactivity, 24-hour hard cap. A new external referrer or new UTM starts a new session. Sessions do not split at midnight.
+- **Session**: ends after 30 minutes of inactivity, 24-hour hard cap. A pageview from a new external referrer or with a new `utm_source` starts a new session, in every privacy mode. Sessions do not split at midnight.
 - **Visitors**: distinct people with at least one non-bot event in the range. A person is the user id from `identify` if there is one, otherwise the anonymous id. Visitors are not reset daily.
 - **Engaged session**: 10 s or more of visible time, or 2+ pageviews, or any custom event or identify.
 - **Bounce rate**: `1 - engaged sessions / sessions`.

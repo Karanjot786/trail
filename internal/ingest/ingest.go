@@ -346,14 +346,22 @@ func (h *handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 				continue
 			}
 		}
+		// The landing source of a pageview: utm_source, else an outside referrer. Hosts the
+		// site itself may send from (its domain, subdomains, extra origins) are not outside.
+		var src string
+		if ps[i].T == "pageview" {
+			if src = evs[i].UTMSource; src == "" && !h.sites.Allowed(site.ID, evs[i].RefHost) {
+				src = evs[i].RefHost
+			}
+		}
 		var a, ss string
 		// A token from before today's salt belongs to yesterday's rotation: resuming it would
 		// keep one private id across the boundary for a tab that stays open. Identify issues
 		// today's id instead (and keeps a still-live yesterday visit by its own rule).
 		if hasVisit && !v.Issued.Before(startOfDay(h.priv.now().In(h.priv.tz))) {
-			a, ss = h.priv.Resume(v)
+			a, ss = h.priv.ResumeFrom(v, src)
 		} else {
-			a, ss = h.priv.Identify(ps[i].S, res.IP, r.UserAgent())
+			a, ss = h.priv.IdentifyFrom(ps[i].S, res.IP, r.UserAgent(), src)
 		}
 		if tok == "" {
 			tok, _ = sealVisit(h.key, site.ID, visit{Anon: a, Session: ss, Issued: h.priv.now()})

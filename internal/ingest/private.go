@@ -40,7 +40,13 @@ type Private struct {
 type session struct {
 	id          string
 	start, last time.Time
+	src         string // landing source the session began with ("" for none)
 }
+
+// begins reports whether a pageview from src starts a new session although cur is live: a
+// campaign or an outside site the session did not begin with, as in the first-party rule.
+// Events other than pageviews pass "" and never do.
+func (s *session) begins(src string) bool { return src != "" && src != s.src }
 
 // link is where a private visit went when its visitor accepted consent or was
 // identified: the ids the browser sends from then on.
@@ -80,6 +86,13 @@ func (p *Private) Linked(site string, v visit, t time.Time) (anon, session strin
 // Identify returns the private-mode anon id ("p_" + 22 hex chars) and the
 // server-side session id for a request.
 func (p *Private) Identify(site, ip, ua string) (anon, sessionID string) {
+	return p.IdentifyFrom(site, ip, ua, "")
+}
+
+// IdentifyFrom is Identify for a pageview that landed from src (a utm_source or
+// an outside referrer host; "" for none): a source the live session did not
+// begin with starts a new one.
+func (p *Private) IdentifyFrom(site, ip, ua, src string) (anon, sessionID string) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 
@@ -111,12 +124,12 @@ func (p *Private) Identify(site, ip, ua string) (anon, sessionID string) {
 
 	p.sweep(t)
 	cur := p.sess[anon]
-	if !p.live(cur, t) {
+	if !p.live(cur, t) || cur.begins(src) {
 		if cur == nil && len(p.sess) >= p.max {
 			// Full of live sessions: keep the event with a stable fallback id.
 			return anon, fallbackSession(anon, t)
 		}
-		cur = &session{id: randomID(), start: t}
+		cur = &session{id: randomID(), start: t, src: src}
 		p.sess[anon] = cur
 	}
 	cur.last = t
