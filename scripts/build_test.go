@@ -78,3 +78,35 @@ func TestPublishingWaitsForCI(t *testing.T) {
 		t.Error("docker.yml pushes the image before its smoke test")
 	}
 }
+
+// The guides name an exact version where you can pin one. It must be the newest
+// release in the changelog: a version that was never released fails to download.
+func TestDocsPinTheNewestRelease(t *testing.T) {
+	m := regexp.MustCompile(`(?m)^## v(\d+\.\d+)(\.\d+)`).FindStringSubmatch(read(t, "../site/docs/changelog.md"))
+	if m == nil {
+		t.Fatal("no release in the changelog")
+	}
+	line, exact := m[1], m[1]+m[2]
+	pin := regexp.MustCompile("TRAIL_VERSION=v([\\d.]+\\d)|e\\.g\\. v([\\d.]+\\d)|/trail:(\\d[\\d.]*)|\\(or `:([\\d.]+)`\\)|^\\| `(\\d+\\.\\d+)`, `([\\d.]+)` \\|")
+	files := []string{"../install.sh", "../SELF_HOSTING.md", "../README.md", "../deploy/compose.yaml"}
+	pages, _ := filepath.Glob("../site/docs/*/*.md")
+	found := 0
+	for _, f := range append(files, pages...) {
+		for i, l := range strings.Split(read(t, f), "\n") {
+			for _, m := range pin.FindAllStringSubmatch(l, -1) {
+				for _, v := range m[1:] {
+					if v == "" {
+						continue
+					}
+					found++
+					if v != line && v != exact {
+						t.Errorf("%s:%d names version %s, the newest release is %s", f, i+1, v, exact)
+					}
+				}
+			}
+		}
+	}
+	if found < 8 {
+		t.Errorf("found %d pinned versions, the pattern no longer matches the guides", found)
+	}
+}

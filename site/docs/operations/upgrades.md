@@ -19,7 +19,7 @@ An upgrade is a new binary or image over the same SQLite file. Schema changes ru
    | From source, built elsewhere | `git pull`, repeat the [build and copy](/install/binary#build-from-source), then `sudo systemctl restart trail` |
    | Fly.io | `git pull && fly deploy` |
 
-   Pin a version to choose when you move: `ghcr.io/karanjot786/trail:0.3` (or `:0.3.1`), or `TRAIL_VERSION=v0.3.1` for the install script. `:edge` follows the `main` branch.
+   Pin a version to choose when you move: `ghcr.io/karanjot786/trail:0.2` (or `:0.2.0`), or `TRAIL_VERSION=v0.2.0` for the install script. `:edge` follows the `main` branch.
 
 The tracker files are embedded in the binary, so sites that load `/_t/t.js` get the new tracker as soon as the server restarts. They are served with `Cache-Control: public, max-age=3600`, so browsers pick them up within an hour.
 
