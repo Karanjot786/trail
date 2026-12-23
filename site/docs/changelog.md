@@ -14,6 +14,7 @@ Subscribe with the [RSS feed](/changelog.xml).
 - Docs for AI assistants: links in `llms-full.txt` and the `.md` pages missed the `/docs` prefix and images pointed into the repository. Both are full addresses now, and the tracker cost page's markdown has the size table.
 - Public demo: most visitors and sessions in the tables failed to open with "Could not load this". The demo now records a journey for every person it lists.
 - Public site: the landing page said the server binary is 14 MB. The released one is 25 MB.
+- Public site: the landing page said the MCP endpoint has 7 tools. It has 25; the seven named are a selection.
 
 ## v0.2.0: bug-fix pass {#v0-2-0}
 

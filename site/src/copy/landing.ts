@@ -11,7 +11,7 @@ type Html = string
 export const facts = {
   binaryMB: '25 MB', // `trail` from the v0.2.0 linux/amd64 archive, 25,272,482 B; cmd/trail/landing_test.go checks it
   serverRamMB: '30 MB', // about 30 MB resident while running (owner); the label says "about"
-  mcpTools: 7, // internal/mcp tool list: list_sites ... goal_report
+  mcpTools: 25, // tools/list on /mcp; internal/mcp/site_claim_test.go checks it
   cookiesBeforeConsent: 0, // default mode writes nothing until trail.consent(true)
   requestsPerPageview: 2, // tracker/bench/last.json results['t.js'].requests.median
 } as const
@@ -237,7 +237,7 @@ export const mcp = {
   https://stats.example.com/mcp \\
   --header "Authorization: Bearer <read-token>"`,
   cmdCopy: 'claude mcp add --transport http trail https://stats.example.com/mcp --header "Authorization: Bearer <read-token>"',
-  toolsLabel: `${facts.mcpTools} tools`,
+  toolsLabel: `${facts.mcpTools} tools, including`,
   tools: ['list_sites', 'get_stats', 'get_series', 'get_breakdown', 'list_visitors', 'get_journey', 'goal_report'],
   trust: '<b>Read-only token.</b> The tools read your stats. They cannot change goals, sites or settings.',
   window: { title: '~/mysite', sample: 'Sample conversation' },
