@@ -253,7 +253,7 @@ func TestDemoAllowlistCoversReads(t *testing.T) {
 	d := sharedDemo(t)
 	for site, goal := range map[string]string{"demo": "1", "docs": "3"} {
 		for _, p := range []string{"sites", "sites/summary?site=all", "sites/" + site + "/status", "stats", "series?metric=revenue&extras=1",
-			"breakdown?dim=channel", "changes", "heatmap", "live", "visitors", "sessions", "campaigns", "ai-referrals", "events",
+			"breakdown?dim=channel", "changes", "heatmap", "live", "visitors", "sessions", "acquisition", "campaigns", "ai-referrals", "events",
 			"events/detail?name=Signup", "goals", "goals/report", "goals/" + goal + "/detail", "paths?goal=" + goal, "funnels", "revenue",
 			"revenue/breakdown?dim=source", "crawlers", "notes", "views", "delivery"} {
 			sep := "?"

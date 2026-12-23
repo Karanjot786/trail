@@ -88,6 +88,7 @@ export interface JourneySession {
   verified: boolean                     // via is ip, relay or sig
 }
 
+export interface Acquisition { referred: number; ai: number; tagged: number } // distinct people
 export interface Campaign { source: string; medium: string; campaign: string; term: string; content: string; visitors: number; sessions: number; bounce: number; convRate: number | null; revenueMinor: number }
 export interface AIReferral { key: string; visitors: number; sessions: number; topEntry: string; convRate: number | null; revenueMinor: number }
 

@@ -213,6 +213,7 @@ func goldens() []golden {
 		{"step", "Step", filled[query.Step]()},
 		{"goalHit", "GoalHit", filled[query.GoalHit]()},
 		{"journeySession", "JourneySession", filled[query.JourneySession]()},
+		{"acquisition", "Acquisition", filled[query.AcquisitionResult]()},
 		{"campaign", "Campaign", filled[query.Campaign]()},
 		{"aiReferral", "AIReferral", filled[query.AIReferral]()},
 		{"eventProp", "EventProp", filled[query.EventProp]()},

@@ -81,6 +81,9 @@ func (s *server) reportRoutes(mux *http.ServeMux) {
 		}
 		return js, nil
 	}))
+	mux.HandleFunc("GET /api/acquisition", s.handle(func(p query.Params, _ *http.Request) (any, error) {
+		return query.Acquisition(s.db, p)
+	}))
 	mux.HandleFunc("GET /api/campaigns", s.handle(func(p query.Params, _ *http.Request) (any, error) {
 		return query.Campaigns(s.db, p)
 	}))

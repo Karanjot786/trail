@@ -81,7 +81,7 @@ var shareIDRoute = regexp.MustCompile(`^(goals/[0-9]+/detail|funnels/[0-9]+/(rep
 
 func init() {
 	for _, r := range strings.Fields(`stats series breakdown changes heatmap live visitors sessions journey
-		campaigns ai-referrals events events/detail goals goals/report paths funnels revenue revenue/breakdown
+		acquisition campaigns ai-referrals events events/detail goals goals/report paths funnels revenue revenue/breakdown
 		crawlers notes`) {
 		shareReads[r] = true
 	}

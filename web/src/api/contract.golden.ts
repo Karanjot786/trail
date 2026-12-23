@@ -9,6 +9,7 @@ import type {
   AIReferral,
   AISetup,
   AIVisibility,
+  Acquisition,
   AgentPage,
   AgentPoint,
   AgentRow,
@@ -511,6 +512,12 @@ export const journeySession = {
   "via": "sig",
   "verified": true
 } satisfies JourneySession
+
+export const acquisition = {
+  "referred": 1,
+  "ai": 1,
+  "tagged": 1
+} satisfies Acquisition
 
 export const campaign = {
   "source": "x",

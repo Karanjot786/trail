@@ -20,6 +20,7 @@ vi.mock('../../api/client', async (orig) => {
       stats: vi.fn(async () => ({ ...stats(), conv: { goalId: 1, name: 'Signup' } })),
       breakdown: vi.fn(async () => ({ rows, total: rows.length })),
       aiReferrals: vi.fn(async () => ({ rows: [], total: 0 })),
+      acquisition: vi.fn(async () => ({ referred: 150, ai: 12, tagged: 1 })),
       campaigns: vi.fn(async () => ({ rows: [camp], total: 1 })),
     },
   }
@@ -28,7 +29,7 @@ vi.mock('../../api/client', async (orig) => {
 import Acquisition from './index'
 import { startRouter } from '../../shell/router'
 import { invalidate } from '../../api/useQuery'
-import { api } from '../../api/client'
+import { api, HttpError } from '../../api/client'
 
 function visit(url: string) {
   history.replaceState(null, '', url)
@@ -38,6 +39,10 @@ beforeEach(() => {
   vi.clearAllMocks()
   invalidate()
   m.revenue = false
+  vi.mocked(api.breakdown).mockImplementation(async () => ({ rows, total: rows.length }))
+  vi.mocked(api.aiReferrals).mockImplementation(async () => ({ rows: [], total: 0 }))
+  vi.mocked(api.acquisition).mockImplementation(async () => ({ referred: 150, ai: 12, tagged: 1 }))
+  vi.mocked(api.campaigns).mockImplementation(async () => ({ rows: [camp], total: 1 }))
 })
 afterEach(cleanup)
 
@@ -62,6 +67,33 @@ describe('Acquisition', () => {
     const bars = table.querySelectorAll<HTMLElement>('[data-bar]')
     expect(bars[0].style.transform).toBe('scaleX(1)')
     expect(bars[1].style.transform).toBe('scaleX(0.5)')
+  })
+
+  /** A tile of the strip by its label: [value, note]. */
+  const tile = (k: string) => {
+    const box = screen.getByText(k).parentElement!
+    return [box.querySelector('.v')!.textContent, box.querySelector('.s')?.textContent ?? '']
+  }
+
+  it('the tiles count people once, although the rows overlap (#174)', async () => {
+    vi.mocked(api.breakdown).mockResolvedValue({ rows: [...rows, { key: 'Direct', visitors: 160, pageviews: 1, total: 0 }], total: 3 })
+    visit('/acquisition?site=demo')
+    render(<Acquisition />)
+    await screen.findByText(/^12$/)
+    const total = stats().visitors
+    expect(tile('Referred visitors')[0]).toBe(`${Math.round((150 / total) * 100)}%`)
+    expect(tile('From AI assistants')).toEqual(['12', `${Math.round((12 / total) * 100)}% of visitors · 0 assistants`])
+    expect(tile('Tagged campaigns')).toEqual(['1', '1 visitor with UTM tags'])
+  })
+
+  it('a report that failed shows a dash in its tile, never a number (#167)', async () => {
+    const down = async () => Promise.reject(new HttpError(500, 'boom'))
+    for (const f of [api.breakdown, api.aiReferrals, api.campaigns, api.acquisition]) vi.mocked(f as () => Promise<never>).mockImplementation(down)
+    visit('/acquisition?site=demo')
+    render(<Acquisition />)
+    await screen.findByRole('alert')
+    for (const k of ['Referred visitors', 'From AI assistants', 'Top source', 'Tagged campaigns']) expect(tile(k)[0], k).toBe('–')
+    expect(screen.queryByText(/0 assistants|none yet|no visits in this range/)).toBeNull()
   })
 
   it('a campaign row shows its five UTM tags as chips', async () => {

@@ -2,7 +2,7 @@
 // It goes only through getTransport() (§0.13), so no caller knows whether data is live or recorded.
 // Report reads take the caller's query (`apiQuery(state, tz)`), add route params to a copy, and never mutate it.
 import type {
-  Agents, AIReferral, AISetup, AIVisibility, ApiToken, Campaign, Changes, Config, Crawlers, DropoffPerson, EventDetail, EventRow, Funnel,
+  Acquisition, Agents, AIReferral, AISetup, AIVisibility, ApiToken, Campaign, Changes, Config, Crawlers, DropoffPerson, EventDetail, EventRow, Funnel,
   FunnelReport, FunnelStep, Goal, GoalDetail, GoalRow, Heatmap, InstallCheck, JourneySession, Live, Metric,
   NewToken, Note, PathsReport, Person, Revenue, RevenueRow, Row, SavedView, Series, SessionRow, Share, ShareMeta,
   Site, SiteStatus, SiteSummary, Stats, TokenScope, WhoAmI, Dim,
@@ -143,6 +143,7 @@ export const api = {
   eventDetail: (q: URLSearchParams, name: string, signal?: AbortSignal) => get<EventDetail>('/events/detail', withParams(q, { name }), signal),
 
   // Acquisition
+  acquisition: (q: URLSearchParams, signal?: AbortSignal) => get<Acquisition>('/acquisition', q, signal),
   campaigns: (q: URLSearchParams, opts: ListOpts = {}, signal?: AbortSignal) => list<Campaign>('/campaigns', withParams(q, listParams(opts)), signal),
   aiReferrals: (q: URLSearchParams, opts: ListOpts = {}, signal?: AbortSignal) => list<AIReferral>('/ai-referrals', withParams(q, listParams(opts)), signal),
 

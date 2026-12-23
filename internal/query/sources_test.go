@@ -269,3 +269,28 @@ func TestBreakdownNewDimsAllowed(t *testing.T) {
 		}
 	}
 }
+
+// The Acquisition tiles count people, not rows: A comes from Google and directly, B from two AI
+// assistants, C by two campaigns, D only directly, E with a campaign name alone.
+func TestAcquisitionCountsPeopleOnce(t *testing.T) {
+	utm := func(e store.Event, source, campaign string) store.Event {
+		e.UTMSource, e.UTMCampaign = source, campaign
+		return e
+	}
+	db := fixture(t,
+		ref(pv("A", "a1", "/", t0), "google.com"), pv("A", "a2", "/", t0+minute),
+		ref(pv("B", "b1", "/", t0), "chatgpt.com"), ref(pv("B", "b2", "/", t0+minute), "claude.ai"),
+		utm(pv("C", "c1", "/", t0), "news", "one"), utm(pv("C", "c2", "/", t0+minute), "news", "two"),
+		pv("D", "d1", "/", t0),
+		utm(pv("E", "e1", "/", t0), "", "poster"),
+	)
+	got, err := Acquisition(db, around())
+	if err != nil || got != (AcquisitionResult{Referred: 4, AI: 1, Tagged: 2}) {
+		t.Fatalf("%+v, %v", got, err)
+	}
+	p := around()
+	p.Filters = map[string]string{"source": "Google"}
+	if got, err := Acquisition(db, p); err != nil || got != (AcquisitionResult{Referred: 1}) {
+		t.Fatalf("filtered: %+v, %v", got, err)
+	}
+}

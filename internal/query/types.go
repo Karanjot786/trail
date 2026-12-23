@@ -431,6 +431,14 @@ type EventDetailResult struct {
 	Latest     []EventLatest   `json:"latest"`
 }
 
+// AcquisitionResult is the /api/acquisition payload: distinct people with at least one session in
+// range that came with a referrer or UTM tag, from an AI assistant, or with UTM tags.
+type AcquisitionResult struct {
+	Referred int `json:"referred"`
+	AI       int `json:"ai"`
+	Tagged   int `json:"tagged"`
+}
+
 // GoalStats is a goal's numbers for one period (TS GoalStats).
 type GoalStats = GoalPrev
 
