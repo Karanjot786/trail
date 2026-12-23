@@ -61,6 +61,8 @@ It finds the script on the page, fetches it, posts one `trail_verify` event (sto
 
 The React component, and `<Analytics>` in the Pages Router's `pages/_app`, add the script in the browser, where `verify` cannot see it. When the page's JavaScript contains the package, that line is a warning. Pass `--site <id>` to test the event too, and `--api <event URL>` when events do not go to `/t/e` or `/_t/e`.
 
+If bot protection stops the check, `--site <id>` still tests everything but the page, and `--user-agent "<your browser's>"` gets past rules that stop old browsers.
+
 ## Wire a consent banner
 
 By default the tracker is private until consent: nothing is stored in the browser until you call `consent(true)` or `identify()`. Wire your banner to `consent`:

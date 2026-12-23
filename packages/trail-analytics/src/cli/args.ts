@@ -10,6 +10,7 @@ export interface Args {
   offline: boolean;
   json: boolean;
   api?: string;
+  userAgent?: string;
   help: boolean;
 }
 
@@ -32,8 +33,10 @@ Options:
   --help, -h        Show this help
 
 Verify a deployed install:
-  npx trail-analytics verify --url https://your-site [--site <id>] [--api <path>] [--json]
+  npx trail-analytics verify --url https://your-site [--site <id>] [--api <path>] [--user-agent <ua>] [--json]
   Checks the page, the script, the tracker, a real test event and robots.txt.
+  --site also checks the rest when the page itself cannot be read; --user-agent replaces
+  the Chrome one, for sites whose firewall stops it.
 
 Environment: TRAIL_URL, TRAIL_SITE and TRAIL_CRAWL_TOKEN must be set on your host before you
 deploy (init prints the exact commands). They are read by the server-side proxy at runtime.
@@ -63,6 +66,7 @@ export function parseArgs(argv: string[]): Args {
       case '--dry-run': a.dryRun = true; break;
       case '--no-install': a.install = false; break;
       case '--api': a.api = take(); break;
+      case '--user-agent': a.userAgent = take(); break;
       case '--json': a.json = true; break;
       case '--offline': a.offline = true; break;
       case '--help': case '-h': a.help = true; break;

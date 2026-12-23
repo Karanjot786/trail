@@ -231,6 +231,35 @@ describe('verify', () => {
     expect(cs).toHaveLength(1);
     expect(cs[0].ok).toBe(false);
     expect(cs[0].detail).toContain('Cloudflare bot protection blocked the check');
+    expect(cs[0].detail).toMatch(/--site.*--user-agent/);
+  });
+
+  // #114
+  it('with --site a blocked page does not stop the other checks', async () => {
+    for (const headers of [{ server: 'cloudflare', 'cf-mitigated': 'challenge' }, { 'x-vercel-mitigated': 'challenge' }] as Record<string, string>[]) {
+      const cs = await verify({ url: PAGE, site: 'plumb' }, mock(base({ '/': { status: 403, headers } })).f);
+      expect(cs.map((c) => [c.name, c.ok])).toEqual([['page', 'warn'], ['script', 'warn'], ['tracker', true], ['event', true], ['robots', true]]);
+      expect(cs[1].detail).toContain('the page could not be read');
+    }
+  });
+  it('a page that really fails still stops the check', async () => {
+    const cs = await verify({ url: PAGE, site: 'plumb' }, mock(base({ '/': { status: 500 } })).f);
+    expect(cs).toEqual([{ name: 'page', ok: false, detail: expect.stringContaining('answered 500') }]);
+  });
+  it('--user-agent is sent on every request', async () => {
+    // agentskills.in: a rule that challenges Chrome 100 to 135
+    const m = mock(base());
+    const f = (async (u: any, init: any) => {
+      const v = Number(/Chrome\/(\d+)/.exec(init.headers['user-agent'])?.[1]);
+      return v >= 100 && v <= 135 ? new Response(null, { status: 403, headers: { server: 'cloudflare', 'cf-mitigated': 'challenge' } }) : m.f(u, init);
+    }) as unknown as typeof fetch;
+    expect((await verify({ url: PAGE }, f)).every((c) => c.ok === true)).toBe(true);
+    const out: string[] = [];
+    const io: Io = { stdout: (s) => out.push(s), stderr: (s) => out.push(s), isTTY: false, ask: async () => false, spawn: async () => 0, env: {}, readStdin: async () => '', askSecret: async () => '', fetch: m.f };
+    m.calls.length = 0;
+    expect(await main(['verify', '--url', PAGE, '--user-agent', 'My Browser/1'], io)).toBe(0);
+    expect(m.calls.length).toBeGreaterThan(3);
+    for (const c of m.calls) expect((c.init!.headers as Record<string, string>)['user-agent']).toBe('My Browser/1');
   });
 
   it('warns on robots Disallow for GPTBot', async () => {

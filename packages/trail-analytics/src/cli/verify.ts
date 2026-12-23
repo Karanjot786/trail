@@ -2,13 +2,16 @@ import { CRAWLER_TOKENS } from '../crawl/ua.gen';
 
 export interface Check { name: string; ok: boolean | 'warn'; detail: string }
 
-const CHROME = 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36';
-const HEADERS = { 'user-agent': CHROME, accept: 'text/html' };
+// Firewalls challenge old browsers: at a release, set the major version of the current stable Chrome.
+const CHROME = 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/159.0.0.0 Safari/537.36';
 
 /** The tracker builds, at whatever folder the site serves them from. */
 const TRACKER = /(?:^|\/)t(?:\.[a-z]+)?\.js(?:[?#]|$)/;
 /** The props of <Analytics>. A payload object with any other key belongs to another component. */
 const PROPS = new Set(['site', 'src', 'api', 'env', 'dev', 'route', 'vitals', 'rage', 'forms', 'errors', 'mode', 'dnt']);
+
+/** A fetch that adds the browser's headers. */
+type Get = (url: string, init?: { method?: string; redirect?: 'follow'; headers?: Record<string, string>; body?: string }) => Promise<Response>;
 
 interface Found { site: string; src: string; api?: string; how: string }
 
@@ -83,7 +86,7 @@ const apiFromSrc = (src: string) => src.replace(/[^/]*$/, 'e');
 const srcFromApi = (api: string) => api.replace(/[^/]*\/?$/, 't.js');
 
 /** Whether a script the page loads contains the SDK (inject marks its tag with data-trail-sdk). */
-async function sdkInBundle(f: typeof fetch, html: string, pageUrl: string): Promise<boolean> {
+async function sdkInBundle(f: Get, html: string, pageUrl: string): Promise<boolean> {
   const urls = new Set<string>();
   for (const m of html.matchAll(/<(script|link)\b[^>]*>/gi)) {
     const u = m[1].toLowerCase() === 'script' ? attr(m[0], 'src') : /preload/i.test(attr(m[0], 'rel') ?? '') ? attr(m[0], 'href') : undefined;
@@ -97,7 +100,7 @@ async function sdkInBundle(f: typeof fetch, html: string, pageUrl: string): Prom
   const hits = await Promise.all(
     [...urls].slice(0, 60).map(async (u) => {
       try {
-        const r = await f(u, { headers: HEADERS });
+        const r = await f(u);
         return r.ok && (await r.text()).includes('data-trail-sdk');
       } catch {
         return false;
@@ -161,28 +164,35 @@ function refused(r: Response, api: string, origin: string): string {
 }
 
 /** Drives the real endpoints the way a browser does. Read-only apart from one `w:1` verify event. */
-export async function verify(o: { url: string; site?: string; api?: string }, f: typeof fetch): Promise<Check[]> {
+export async function verify(o: { url: string; site?: string; api?: string; userAgent?: string }, fetcher: typeof fetch): Promise<Check[]> {
+  const f: Get = (url, init) => fetcher(url, { ...init, headers: { 'user-agent': o.userAgent || CHROME, accept: 'text/html', ...init?.headers } });
   const checks: Check[] = [];
   const push = (name: string, ok: boolean | 'warn', detail: string) => checks.push({ name, ok, detail });
   let page: Response;
   try {
-    page = await f(o.url, { headers: HEADERS, redirect: 'follow' });
+    page = await f(o.url, { redirect: 'follow' });
   } catch (e) {
     push('page', false, `cannot reach ${o.url}`);
     return checks;
   }
   const pageUrl = page.url || o.url;
-  const server = (page.headers.get('server') ?? '').toLowerCase();
-  if (page.headers.get('cf-mitigated') || ((page.status === 403 || page.status === 503) && server === 'cloudflare')) {
-    push('page', false, 'Cloudflare bot protection blocked the check; allow it or run verify from a browser network');
-    return checks;
-  }
-  if (!page.ok) {
+  const wall = challengedBy(page) ?? ((page.status === 403 || page.status === 503) && /^cloudflare$/i.test(page.headers.get('server') ?? '') ? 'Cloudflare' : undefined);
+  let html = '';
+  if (wall) {
+    const why = `${wall} bot protection blocked the check (${page.status}); this does not stop real visitors`;
+    const ua = `if a rule stops old browsers, pass --user-agent "<your browser's>"`;
+    if (!o.site) {
+      push('page', false, `${why}. Pass --site <id> to check the rest without the page, or allow the check in your firewall; ${ua}`);
+      return checks;
+    }
+    push('page', 'warn', `${why}. Checking the rest without the page; ${ua}`);
+  } else if (!page.ok) {
     push('page', false, `${pageUrl} answered ${page.status}`);
     return checks;
+  } else {
+    push('page', true, `${page.status} ${pageUrl}`);
+    html = await page.text();
   }
-  push('page', true, `${page.status} ${pageUrl}`);
-  const html = await page.text();
 
   const found = findScript(html);
   const site = o.site ?? found?.site;
@@ -190,9 +200,9 @@ export async function verify(o: { url: string; site?: string; api?: string }, f:
 
   const tracker = async (src: string): Promise<[boolean, string]> => {
     try {
-      const r = await f(src, { headers: HEADERS });
+      const r = await f(src);
       if (r.headers.get('x-trail-error') === 'no-url') return [false, 'TRAIL_URL is not set on the server (see init\'s environment steps)'];
-      if (r.status !== 200) return [false, `${src} answered ${r.status}`];
+      if (r.status !== 200) return [false, `${src} answered ${r.status}${challengedBy(r) ? ` (${challengedBy(r)} bot protection)` : ''}`];
       if (!/javascript/i.test(r.headers.get('content-type') ?? '')) return [false, `${src} is not JavaScript (${r.headers.get('content-type') ?? 'no content type'})`];
       return [true, `${src} served`];
     } catch {
@@ -223,7 +233,7 @@ export async function verify(o: { url: string; site?: string; api?: string }, f:
   }
   if (!found) {
     const bundled = await sdkInBundle(f, html, pageUrl);
-    const unseen = `the tag is not in the page HTML${bundled ? ', but trail-analytics is in its JavaScript, which adds the tag in the browser' : ''}`;
+    const unseen = wall ? 'the page could not be read' : `the tag is not in the page HTML${bundled ? ', but trail-analytics is in its JavaScript, which adds the tag in the browser' : ''}`;
     if (!site) {
       if (bundled) {
         push('script', 'warn', `${unseen}, where this check cannot look`);
@@ -244,7 +254,7 @@ export async function verify(o: { url: string; site?: string; api?: string }, f:
   const id = Array.from({ length: 12 }, () => 'abcdefghijklmnopqrstuvwxyz0123456789'[Math.floor(Math.random() * 36)]).join('');
   const body = JSON.stringify([{ s: site, t: 'event', n: 'trail_verify', a: `verify${id}`, u: pageUrl, env: 'verify', w: 1, m: 'f' }]);
   try {
-    const r = await f(api, { method: 'POST', headers: { ...HEADERS, origin, referer: pageUrl, 'content-type': 'text/plain;charset=UTF-8' }, body });
+    const r = await f(api, { method: 'POST', headers: { origin, referer: pageUrl, 'content-type': 'text/plain;charset=UTF-8' }, body });
     const h = (n: string) => r.headers.get(n);
     if (r.status === 204 || r.status === 202) {
       const via = h('x-trail-ip-via');
@@ -264,9 +274,9 @@ export async function verify(o: { url: string; site?: string; api?: string }, f:
   return checks;
 }
 
-async function robots(f: typeof fetch, pageUrl: string, push: (n: string, ok: boolean | 'warn', d: string) => void) {
+async function robots(f: Get, pageUrl: string, push: (n: string, ok: boolean | 'warn', d: string) => void) {
   try {
-    const r = await f(new URL('/robots.txt', pageUrl).href, { headers: HEADERS });
+    const r = await f(new URL('/robots.txt', pageUrl).href);
     if (!r.ok) return push('robots', true, `no robots.txt (${r.status})`);
     const blocked = robotsBlocking(await r.text());
     if (blocked.length) push('robots', 'warn', `robots.txt disallows ${blocked.length === AI_BOTS.length ? 'every AI crawler' : blocked.slice(0, 5).join(', ') + (blocked.length > 5 ? ` and ${blocked.length - 5} more` : '')}: they will not read your home page`);

@@ -201,4 +201,6 @@ It loads the page, finds the Trail script (in the HTML, in the Next payload for 
 
 A component in client code (`trail-analytics/react`, or `pages/_app`) adds the tag in the browser, where `verify` cannot see it. When the page's JavaScript contains the package, that is a warning; pass `--site mysite` to test the event too, and `--api https://trail.example.com/_t/e` when events do not go to `/t/e` or `/_t/e`.
 
+If bot protection stops the check, `--site mysite` still tests everything but the page, and `--user-agent "<your browser's>"` gets past rules that stop old browsers.
+
 MIT

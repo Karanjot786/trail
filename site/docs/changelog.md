@@ -27,6 +27,7 @@ Subscribe with the [RSS feed](/changelog.xml).
 - `npx trail-analytics verify` recognises the Astro integration, the Next.js component with any props, private mode and the full build. A component that only runs in the browser is a warning, not a failure, and `--site` also finds the `/_t/` paths.
 - `verify` and the install check read robots.txt by the standard: the `*` group, wildcards such as `Disallow: /*`, and the longest rule. `verify` knows every AI crawler Trail does. Before, it said a file with `User-agent: *` and `Disallow: /` blocked none.
 - `verify` blames the allowed origins for a refused event only when the answer came from Trail. Otherwise it names your firewall or server.
+- `verify` says it is a current Chrome, and `--user-agent` sets another one. With `--site`, it checks the tracker, the event and robots.txt even when bot protection blocks the page.
 
 ## v0.2.0: bug-fix pass {#v0-2-0}
 

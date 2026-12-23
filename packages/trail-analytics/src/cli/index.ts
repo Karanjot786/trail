@@ -75,7 +75,7 @@ export async function main(argv: string[], io: Io): Promise<number> {
       io.stderr('trail-analytics: --url must be an http(s) URL\n');
       return 1;
     }
-    const checks = await verify({ url: target.href, site: a.site, api: a.api }, io.fetch ?? globalThis.fetch);
+    const checks = await verify({ url: target.href, site: a.site, api: a.api, userAgent: a.userAgent }, io.fetch ?? globalThis.fetch);
     if (a.json) io.stdout(JSON.stringify(checks, null, 2) + '\n');
     else for (const c of checks) io.stdout(`${c.ok === true ? 'ok  ' : c.ok === 'warn' ? 'warn' : 'FAIL'}  ${c.name.padEnd(8)} ${c.detail}\n`);
     return checks.some((c) => c.ok === false) ? 1 : 0;
