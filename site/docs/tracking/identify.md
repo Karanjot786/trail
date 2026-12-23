@@ -17,6 +17,7 @@ trail.reset();           // on logout
 - If a different user signs in on the same device, the tracker starts a new anonymous id first, so the two people are never merged.
 - `reset` starts a fresh anonymous id and forgets the user id.
 - With several tabs open, each tab follows the id the browser holds now. After a sign-out and a new sign-in in one tab, the next event from another tab belongs to the new person, even if that tab was never reloaded.
+- `identify()` with no id does nothing: `null`, `undefined` and `''` are ignored, so `trail.identify(user?.id)` is safe before the user has loaded. The server also refuses the ids `undefined`, `null`, `NaN` and `[object Object]`, which is what an older tracker made of a missing id.
 
 Use an id that means nothing outside your app, such as a database key. Avoid email addresses: the id is visible in the dashboard and the API.
 

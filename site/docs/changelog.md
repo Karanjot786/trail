@@ -13,6 +13,7 @@ The tracker changes below reach browsers within an hour of the server upgrade, w
 
 - **A visitor's "no" now reaches every open page.** After `consent(false)`, another open tab, or a page the browser restores with the Back button, went on sending events and wrote the ids back to storage; in the default mode `identify()` in a second tab even turned the refusal into a yes. Each page now checks the stored choice before it sends or stores anything, and a load after a refusal removes ids that were left behind.
 - The queue stub from the docs works. A page that pasted it and made one call before the tracker loaded recorded nothing at all, and a queued `consent(false)` was lost. Pages that already have the old stub need no change. The docs now print a stub that pushes an array.
+- `identify(undefined)`, `identify(null)` and `identify('')` do nothing. Before, `trail.identify(user?.id)` on a page where the user had not loaded yet merged every such visitor into one person called "undefined", and in the default mode switched them to stored ids. The server also refuses the user ids `undefined`, `null`, `NaN` and `[object Object]`. People merged this way in the past are not separated.
 - With two tabs open, a tab that missed a sign-out and a new sign-in no longer records the new user's pages and purchases under the old user.
 
 ## v0.2.0: bug-fix pass {#v0-2-0}

@@ -295,6 +295,9 @@ func (h *handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		msg := validate(p, true)
 		var props string
 		if msg == "" {
+			if !realUID(p.UID) {
+				p.UID = "" // an old tracker after identify(undefined): keep the event, drop the name
+			}
 			var err error
 			if props, err = flatProps(p.D); err != nil {
 				msg = err.Error()
@@ -445,10 +448,21 @@ func validate(p *payload, knownSite bool) string {
 		return "bad anon id"
 	case p.SS != "" && !reID.MatchString(p.SS):
 		return "bad session id"
-	case p.T == "identify" && p.UID == "":
+	case p.T == "identify" && !realUID(p.UID):
 		return "identify needs uid"
 	}
 	return ""
+}
+
+// realUID is false for a blank user id and for the text JavaScript makes of a missing one:
+// identify(user?.id) before the user has loaded sends "undefined", and every such visitor
+// would become one person of that name.
+func realUID(uid string) bool {
+	switch strings.TrimSpace(uid) {
+	case "", "undefined", "null", "NaN", "[object Object]":
+		return false
+	}
+	return true
 }
 
 // flatProps re-encodes d, rejecting more than 20 keys or non-scalar values.

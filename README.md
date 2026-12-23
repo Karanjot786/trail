@@ -161,6 +161,8 @@ trail.consent(false);                            // visitor said no: wipe ids, s
 
 Calls made before the script loads are queued if you define `window.trail` as a function that pushes its arguments, as one array per call, to `window.trailq`: `window.trail = window.trail || function (...args) { (window.trailq = window.trailq || []).push(args); };`. Before the script has loaded, call it as `trail('track', 'signup_clicked')`.
 
+`identify()` with `null`, `undefined` or `''` does nothing.
+
 `identify` with a different user on the same device rotates the anonymous id first, so users are never merged by accident. Every open tab follows the id the browser holds now.
 
 Script attributes:

@@ -1000,3 +1000,33 @@ test.describe('two tabs, one identity (#36)', () => {
     expect(pv.uid).toBeUndefined();
   });
 });
+
+test.describe('identify() without an id (#38)', () => {
+  for (const v of ['undefined', 'null', "''"])
+    test(`identify(${v}) is ignored: no upgrade, no storage, no event (#38)`, async ({ page }) => {
+      await page.addInitScript(spy);
+      const c = await capture(page);
+      await page.goto('/default.html');
+      await expect.poll(() => c.of('pageview').length).toBe(1);
+      await page.evaluate(`trail.identify(${v})`); // identify(user?.id) before the user has loaded
+      await trail(page, 'track', 'x');
+      await hide(page);
+      await expect.poll(() => c.of('event').length).toBe(1);
+      expect(c.of('identify')).toHaveLength(0);
+      expect(c.events.every((e) => e.m === 'p' && e.a === '' && e.uid === undefined)).toBe(true);
+      expect(await writes(page)).toEqual([]);
+    });
+
+  test('identify(undefined) in full mode keeps the visitor anonymous (#38)', async ({ page }) => {
+    const c = await capture(page);
+    await page.goto('/full.html');
+    await expect.poll(() => c.of('pageview').length).toBe(1);
+    await page.evaluate('trail.identify(undefined); trail.identify(null)');
+    await trail(page, 'track', 'x');
+    await hide(page);
+    await expect.poll(() => c.of('event').length).toBe(1);
+    expect(c.of('identify')).toHaveLength(0);
+    expect(c.of('event')[0].uid).toBeUndefined();
+    expect(await page.evaluate(() => localStorage.getItem('_t_u'))).toBeNull();
+  });
+});

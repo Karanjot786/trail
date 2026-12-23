@@ -188,11 +188,11 @@ declare const MODE: string;
     track: (name: string, p?: any) => send('event', { n: name, d: p }),
     pageview: (o?: { route?: string }) => page(o?.route),
     identify: (id: any) => {
-      if (off()) return;
+      if (!(id = '' + [id]) || off()) return; // [id]: null and undefined become '', as in identify(user?.id)
       grant();
       if (MODE != 'full' || !full) return; // private mode: the server takes no identify
       U && U != id && rot(uuid());
-      ls('_t_u', (U = '' + id)); // a string, or the server rejects the batch
+      ls('_t_u', (U = id)); // a string, or the server rejects the batch
       send('identify');
     },
     reset: () => MODE == 'full' && !off() && full && rot(uuid()),
