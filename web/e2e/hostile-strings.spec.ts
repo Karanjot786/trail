@@ -8,7 +8,7 @@ const check = (title: string, body: (app: App) => Promise<void>, opts: { phone?:
   })
 
 const ORIGIN = 'https://demo.trail.dev'
-const longPath = '/' + 'a'.repeat(2500) + '/middle-marker/' + 'b'.repeat(2500)
+const longPath = '/' + 'a'.repeat(1000) + '/middle-marker/' + 'b'.repeat(1000) // ingest keeps 2,048 bytes of a path
 const names = ['<img src=x onerror=window.__x=1>', 'שלום עולם مرحبا', '🔥 launch 🚀', '=1+1']
 
 async function post(page: import('@playwright/test').Page, body: object) {
