@@ -123,6 +123,23 @@ describe('init', () => {
     expect(r.text()).toContain('<Analytics site="shop" src="/t/t.js" api="/t/e" />');
   });
 
+  it('accepts a Pages Router project whose _app renders the tag', async () => {
+    const app = (tag: string, from = 'react') => `import { Analytics } from 'trail-analytics/${from}';\nexport default function App({ Component, pageProps }) { return <><Component {...pageProps} />${tag}</>; }\n`;
+    const d = fixture('next15-pages');
+    writeFileSync(join(d, 'pages/_app.tsx'), app('<Analytics site="shop" src="/t/t.js" api="/t/e" />'));
+    const r = await run(d, ['--yes', '--no-install']);
+    expect(r.code).toBe(0);
+    expect(r.text()).not.toContain('Manual step');
+    expect((await run(d, ['--yes', '--no-install'])).text()).toContain('already set up here');
+    // Imported but not rendered, or without the proxy's path: nothing is recorded, so the step stays.
+    for (const tag of ['', '<Analytics site="shop" />', '<Analytics site="other" src="/t/t.js" />']) {
+      writeFileSync(join(d, 'pages/_app.tsx'), app(tag));
+      const open = await run(d, ['--yes', '--no-install']);
+      expect(open.code).toBe(2);
+      expect(open.text()).toContain('Manual step');
+    }
+  });
+
   it('names the Pages Router pages of a mixed project as a manual step', async () => {
     const put = (d: string, f: string, body: string) => {
       mkdirSync(dirname(join(d, f)), { recursive: true });
@@ -140,7 +157,7 @@ describe('init', () => {
     expect(r.text()).toContain('also has Pages Router pages (pages/shop/old.tsx)');
     expect(r.text()).toContain("import { Analytics } from 'trail-analytics/react';");
     expect(read(d, 'app/layout.tsx')).toContain('<Analytics site="shop"');
-    put(d, 'pages/_app.tsx', "import { Analytics } from 'trail-analytics/react';\nexport default function App({ Component, pageProps }) { return <><Component {...pageProps} /><Analytics site=\"shop\" /></>; }\n");
+    put(d, 'pages/_app.tsx', "import { Analytics } from 'trail-analytics/react';\nexport default function App({ Component, pageProps }) { return <><Component {...pageProps} /><Analytics site=\"shop\" src=\"/t/t.js\" /></>; }\n");
     expect((await run(d, ['--yes', '--no-install'])).code).toBe(0);
   });
 
@@ -684,6 +701,48 @@ describe('init', () => {
       ])('warns that the tag paths need a check with %s', async (_n, config, keys) => {
         const r = await withNext(config);
         expect(r.text()).toContain(`Warning: Init could not read ${keys} from next.config.mjs`);
+      });
+
+      const LAYOUT = (tag: string) => `import { Analytics } from 'trail-analytics/next';\nexport default function L({ children }) {\n  return <html><body>{children}${tag}</body></html>;\n}\n`;
+      it.each([
+        ['corrected paths', '<Analytics site="demo" src="/docs/t/t.js" api="/docs/t/e" />', '<Analytics site="shop" src="/docs/t/t.js" api="/docs/t/e" />'],
+        ['a corrected src only', '<Analytics site="shop" src="/docs/t/t.js" />', '<Analytics site="shop" src="/docs/t/t.js" />'],
+        ['an expression', '<Analytics site="shop" src={src} />', '<Analytics site="shop" src={src} />'],
+      ])('keeps %s on a rerun while next.config cannot be read', async (_n, tag, want) => {
+        const d = fixture('next16-app');
+        writeFileSync(join(d, 'next.config.mjs'), 'export default { basePath: process.env.BASE_PATH };\n');
+        writeFileSync(join(d, 'app/layout.tsx'), LAYOUT(tag));
+        const r = await run(d, ['--yes', '--no-install']);
+        expect(r.code).toBe(0);
+        expect(read(d, 'app/layout.tsx')).toBe(LAYOUT(want));
+        expect(r.text()).toContain('Init could not read basePath from next.config.mjs');
+        expect(r.text()).toContain('left src and api in app/layout.tsx as they are');
+        expect(r.text()).not.toContain('the tag it wrote');
+      });
+
+      it('keeps the paths its own warning asked for, and sets them once the config can be read', async () => {
+        const d = fixture('next16-app');
+        writeFileSync(join(d, 'next.config.mjs'), 'export default { basePath: process.env.BASE_PATH };\n');
+        expect((await run(d, ['--yes', '--no-install'])).text()).toContain('check the tag it wrote: src="/t/t.js" api="/t/e"');
+        const fixed = read(d, 'app/layout.tsx').replace('src="/t/t.js" api="/t/e"', 'src="/docs/t/t.js" api="/docs/t/e"');
+        writeFileSync(join(d, 'app/layout.tsx'), fixed);
+        const again = await run(d, ['--yes', '--no-install']);
+        expect(read(d, 'app/layout.tsx')).toBe(fixed);
+        expect(again.text()).toContain('Nothing to change');
+        writeFileSync(join(d, 'next.config.mjs'), "export default { basePath: '/shop' };\n");
+        await run(d, ['--yes', '--no-install']);
+        expect(read(d, 'app/layout.tsx')).toContain('src="/shop/t/t.js" api="/shop/t/e"');
+      });
+
+      it('keeps the corrected paths of pages/_app too', async () => {
+        const d = fixture('next15-pages');
+        writeFileSync(join(d, 'next.config.mjs'), 'export default { basePath: process.env.BASE_PATH };\n');
+        writeFileSync(join(d, 'pages/_app.tsx'), "import { Analytics } from 'trail-analytics/react';\nexport default function App({ Component, pageProps }) { return <><Component {...pageProps} /><Analytics site=\"shop\" src=\"/docs/t/t.js\" /></>; }\n");
+        const r = await run(d, ['--yes', '--no-install']);
+        expect(r.code).toBe(0);
+        expect(r.text()).toContain('left src and api in pages/_app.tsx as they are');
+        writeFileSync(join(d, 'next.config.mjs'), "export default { basePath: '/shop' };\n"); // now it is known to be wrong
+        expect((await run(d, ['--yes', '--no-install'])).code).toBe(2);
       });
 
       it('stays quiet for a config with nothing to miss', async () => {

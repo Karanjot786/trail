@@ -5,7 +5,7 @@ import type { Project } from './detect';
 import type { Change } from './diff';
 import { editAstroConfig, readAstroConfig } from './astroconfig';
 import { wrapHook } from './hook';
-import { editLayout, findRootLayouts, handScriptLines } from './layout';
+import { editLayout, findRootLayouts, handScriptLines, hasOwnSrc, loadsTrail } from './layout';
 import { readNextConfig } from './nextconfig';
 import * as T from './templates';
 
@@ -60,12 +60,20 @@ export function nodeFs(cwd: string, gitIgnored: (rel: string) => boolean, gitTra
 const eolOf = (s: string | null) => (s && /\r\n/.test(s) ? '\r\n' : '\n');
 const firstExisting = (fs: PlanFs, names: string[]) => names.find((n) => fs.read(n) !== null);
 
-interface TagPaths { src: string; api: string }
+interface TagPaths { src: string; api: string; /** next.config could not be read, so src and api are a guess. */ guess: boolean }
+
+/** pages/_app, when it already loads Trail in a way that works here. */
+function appWithTrail(fs: PlanFs, at: string, o: PlanOptions, tp: TagPaths): string | undefined {
+  const app = firstExisting(fs, ['tsx', 'jsx', 'ts', 'js'].map((e) => `${at}pages/_app.${e}`));
+  const dir = (s: string) => s.replace(/[^/]*$/, '');
+  const served = (s: string) => tp.guess || /^https?:|\/_t\//.test(s) || dir(s) === dir(tp.src);
+  return app && loadsTrail(fs.read(app)!, app, o.site, served) ? app : undefined;
+}
 
 function planLayout(fs: PlanFs, p: Project, o: PlanOptions, out: Plan, tp: TagPaths) {
   const at = p.srcDir ? 'src/' : '';
   if (p.router !== 'app') {
-    out.manual.push(T.pagesSnippet(o.site, at, tp.src, tp.api));
+    if (!appWithTrail(fs, at, o, tp)) out.manual.push(T.pagesSnippet(o.site, at, tp.src, tp.api));
     return;
   }
   planMixedPages(fs, at, o, out, tp);
@@ -77,7 +85,7 @@ function planLayout(fs: PlanFs, p: Project, o: PlanOptions, out: Plan, tp: TagPa
   }
   for (const file of files) {
     const before = fs.read(file)!;
-    const e = editLayout(before, file, { site: o.site, ...tp });
+    const e = editLayout(before, file, { site: o.site, src: tp.src, api: tp.api }, tp.guess);
     if (e && 'manual' in e) out.manual.push(`${e.manual}\n\n${T.layoutSnippet(o.site, file, tp.src, tp.api)}`);
     else if (e) out.changes.push({ path: file, before, after: e.after });
     for (const n of handScriptLines(before, file)) out.warnings.push(`${file} also loads the Trail script by hand (line ${n}); remove it, the component replaces it.`);
@@ -89,10 +97,18 @@ function planNext(fs: PlanFs, p: Project, o: PlanOptions, out: Plan) {
   const cfg = readNextConfig(fs);
   const staticExport = cfg.output === 'export';
   const base = cfg.basePath ?? '';
+  const guess = cfg.unknown.length > 0;
   const tp: TagPaths = staticExport
-    ? { src: `${o.url}/_t/t.js`, api: `${o.url}/_t/e` }
-    : { src: `${base}/t/t.js`, api: `${base}/t/e${cfg.trailingSlash ? '/' : ''}` };
-  if (cfg.unknown.length) out.warnings.push(T.unreadConfig(cfg.file!, cfg.unknown, tp, `${o.url}/_t`));
+    ? { src: `${o.url}/_t/t.js`, api: `${o.url}/_t/e`, guess }
+    : { src: `${base}/t/t.js`, api: `${base}/t/e${cfg.trailingSlash ? '/' : ''}`, guess };
+  if (guess) {
+    // The warning asks for a correction by hand, so a tag that has paths keeps them.
+    const files = p.router === 'app' ? findRootLayouts(fs, `${at}app`) : [];
+    const app = appWithTrail(fs, at, o, tp);
+    const kept = [...files.filter((f) => hasOwnSrc(fs.read(f)!, f)), ...(app ? [app] : [])];
+    const wrote = p.router === 'app' ? files.some((f) => !kept.includes(f)) || !files.length : !app;
+    out.warnings.push(T.unreadConfig(cfg.file!, cfg.unknown, wrote ? tp : undefined, `${o.url}/_t`, kept));
+  }
   if (staticExport) {
     out.warnings.push(T.STATIC_EXPORT_WARNING);
   } else if (p.hookFile) {
@@ -246,8 +262,7 @@ function firstPage(fs: PlanFs, dir: string, top = true): string | undefined {
 function planMixedPages(fs: PlanFs, at: string, o: PlanOptions, out: Plan, tp: TagPaths) {
   const page = firstPage(fs, `${at}pages`);
   if (!page) return;
-  const app = firstExisting(fs, ['tsx', 'jsx', 'ts', 'js'].map((e) => `${at}pages/_app.${e}`));
-  if (app && (/['"]trail-analytics(?:\/(?:react|next))?['"]/.test(fs.read(app)!) || handScriptLines(fs.read(app)!, app).length)) return;
+  if (appWithTrail(fs, at, o, tp)) return;
   out.manual.push(`This project also has Pages Router pages (${page}), which the root layout does not cover: without the script in _app, their visits are not recorded.\n\n${T.pagesSnippet(o.site, at, tp.src, tp.api)}`);
 }
 

@@ -1,4 +1,4 @@
-import { applyEdits, boundNames, findAll, importEdit, parse, stringValue, eolOf, type Edit, type Node } from './ast';
+import { applyEdits, boundNames, findAll, importEdit, parse, stringValue, eolOf, type Ast, type Edit, type Node } from './ast';
 import type { PlanFs } from './plan';
 
 const LAYOUT_FILES = ['tsx', 'jsx', 'ts', 'js'].map((e) => `layout.${e}`);
@@ -50,8 +50,44 @@ export function handScriptLines(src: string, file: string): number[] {
   return [...lines].sort((a, b) => a - b);
 }
 
-/** Adds, aliases or updates the Trail tag. null means the file is already correct. */
-export function editLayout(src: string, file: string, tag: TagAttrs): LayoutEdit {
+const attrOf = (el: Node, name: string): Node => el.openingElement.attributes.find((x: Node) => x.type === 'JSXAttribute' && x.name.name === name);
+/** The local names `name` has in imports from the given modules. */
+const localsOf = (ast: Ast, from: RegExp, name: string): string[] =>
+  ast.program.body
+    .filter((n: Node) => n.type === 'ImportDeclaration' && from.test(n.source.value))
+    .flatMap((n: Node) => n.specifiers.filter((s: Node) => s.type === 'ImportSpecifier' && (s.imported.name ?? s.imported.value) === name).map((s: Node) => s.local.name));
+
+/** The src and api that a Trail tag in `src` already has are its owner's to keep when next.config cannot be read: the tag has a src. */
+export function hasOwnSrc(src: string, file: string): boolean {
+  const ast = parse(src, file);
+  const local = ast && localsOf(ast, /^trail-analytics\/next$/, 'Analytics').pop();
+  const el = local && findAll(ast.program, 'JSXElement').find((e) => jsxName(e) === local);
+  return Boolean(el && attrOf(el, 'src'));
+}
+
+/** Whether `src` (pages/_app) loads Trail for `site`. `served` tells whether a script path works on this site. */
+export function loadsTrail(src: string, file: string, site: string, served: (path: string) => boolean): boolean {
+  const ast = parse(src, file);
+  if (handScriptLines(src, file).length) return true;
+  if (!ast) return false;
+  const from = /^trail-analytics(?:\/(?:react|next))?$/;
+  // import('trail-analytics/react') or require: how it is rendered is not followed.
+  if (!ast.program.body.some((n: Node) => n.type === 'ImportDeclaration' && from.test(n.source.value))) return /['"]trail-analytics(?:\/(?:react|next))?['"]/.test(src);
+  const inject = localsOf(ast, from, 'inject');
+  if (findAll(ast.program, 'CallExpression').some((c) => inject.includes(c.callee.name))) return true;
+  const tags = localsOf(ast, from, 'Analytics');
+  const text = (a: Node) => stringValue(a.value?.type === 'JSXExpressionContainer' ? a.value.expression : a.value);
+  return findAll(ast.program, 'JSXElement').some((el) => {
+    if (!tags.includes(jsxName(el) ?? '')) return false;
+    if (el.openingElement.attributes.some((x: Node) => x.type === 'JSXSpreadAttribute')) return true;
+    const [id, path] = [attrOf(el, 'site'), attrOf(el, 'src')];
+    // Without src the component asks for /_t/t.js, which the proxy does not serve.
+    return Boolean(id && path) && (text(id) ?? site) === site && served(text(path) ?? 'https:');
+  });
+}
+
+/** Adds, aliases or updates the Trail tag. null means the file is already correct. With `keepPaths`, a tag that has a src keeps its src and api. */
+export function editLayout(src: string, file: string, tag: TagAttrs, keepPaths = false): LayoutEdit {
   const ast = parse(src, file);
   if (!ast) return { manual: `${file} could not be parsed; add <Analytics site="${tag.site}" src="${tag.src}" api="${tag.api}" /> inside the <body> yourself.` };
   const body: Node[] = ast.program.body;
@@ -69,8 +105,10 @@ export function editLayout(src: string, file: string, tag: TagAttrs): LayoutEdit
       const op = el.openingElement;
       const edits: Edit[] = [];
       const missing: string[] = [];
+      const keep = keepPaths && attrOf(el, 'src');
       for (const [k, v] of want) {
-        const a = op.attributes.find((x: Node) => x.type === 'JSXAttribute' && x.name.name === k);
+        if (keep && k !== 'site') continue;
+        const a = attrOf(el, k);
         if (!a) missing.push(` ${k}="${v}"`);
         else if (a.value?.type === 'StringLiteral' && a.value.value !== v) edits.push({ start: a.value.start, end: a.value.end, text: `"${v}"` });
         else if (!a.value) edits.push({ start: a.end, end: a.end, text: `="${v}"` });
