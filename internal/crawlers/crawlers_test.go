@@ -423,3 +423,44 @@ func TestIngestUncheckedWithoutVerify(t *testing.T) {
 		t.Errorf("verified %d checked %d %v", verified, checked, err)
 	}
 }
+
+// Reports that arrive together wait for each other without a database connection each: a connection costs memory,
+// and those that wait for SQLite's lock can time out.
+func TestIngestBurstNeedsFewConnections(t *testing.T) {
+	db := openDB(t)
+	tx, err := db.Begin()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = tx.Rollback() }()
+	if _, err := tx.Exec(`DELETE FROM crawl_hits`); err != nil { // takes the write lock, so no report can finish
+		t.Fatal(err)
+	}
+	const reports = 20
+	errs := make(chan error, reports)
+	for range reports {
+		go func() {
+			_, err := Ingest(db, "s", []Record{{TS: 1795633200000, UA: "GPTBot", Path: "/a", Status: 200}}, nil)
+			errs <- err
+		}()
+	}
+	most := 0
+	for end := time.Now().Add(300 * time.Millisecond); time.Now().Before(end); time.Sleep(5 * time.Millisecond) {
+		most = max(most, db.Stats().InUse)
+	}
+	if err := tx.Commit(); err != nil {
+		t.Fatal(err)
+	}
+	for range reports {
+		if err := <-errs; err != nil {
+			t.Error(err)
+		}
+	}
+	if most > 2 { // this test's and one report's
+		t.Errorf("%d connections in use for %d reports", most, reports)
+	}
+	var n int
+	if err := db.QueryRow(`SELECT sum(n) FROM crawl_hits`).Scan(&n); err != nil || n != reports {
+		t.Errorf("%d requests stored, want %d; %v", n, reports, err)
+	}
+}
