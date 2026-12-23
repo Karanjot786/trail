@@ -215,3 +215,29 @@ func TestPostCrawlsRelaysMethodAndPath(t *testing.T) {
 		t.Errorf("relayed %+v", fa.signed)
 	}
 }
+
+// Proxies write one address in many ways. The relay and the crawler check get the form beacons are matched by.
+func TestPostCrawlsCleansTheAddress(t *testing.T) {
+	for raw, want := range map[string]string{
+		"203.0.113.3": "203.0.113.3", "::ffff:203.0.113.3": "203.0.113.3", "203.0.113.3:51000": "203.0.113.3",
+		" 203.0.113.3 ": "203.0.113.3", "[2001:db8::5]:443": "2001:db8::5", "[2001:db8::5]": "2001:db8::5",
+		"2001:0DB8:0:0:0:0:0:5": "2001:db8::5", "fe80::1%eth0": "fe80::1", "unknown": "", "made-up-1-2": "", "": "",
+	} {
+		h, fa, _ := setupAgents(t)
+		line := fmt.Sprintf(`{"ts":1795149300000,"ua":"Chrome","path":"/","status":0,"ip":%q,"host":"example.com","sa":"\"https://chatgpt.com\"","si":"s","sig":"g"}`, raw)
+		if w := postCrawl(h, crawlTok, "", line); w.Code != http.StatusAccepted {
+			t.Fatalf("%d %s", w.Code, w.Body)
+		}
+		if len(fa.relays) != 1 || !strings.HasPrefix(fa.relays[0], "s|"+want+"|") {
+			t.Errorf("%q relayed as %q, want %q", raw, fa.relays, want)
+		}
+	}
+	h, _, db := setupAgents(t)
+	if w := postCrawl(h, crawlTok, "", `{"ts":1795149300000,"ua":"GPTBot/1.2","path":"/a","status":200,"ip":"192.0.2.1:51000"}`); w.Code != http.StatusAccepted {
+		t.Fatalf("%d %s", w.Code, w.Body)
+	}
+	var verified int
+	if err := db.QueryRow(`SELECT verified FROM crawl_hits`).Scan(&verified); err != nil || verified != 1 {
+		t.Errorf("a listed GPTBot address with a port: verified %d %v", verified, err)
+	}
+}

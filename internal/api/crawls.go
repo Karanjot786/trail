@@ -87,6 +87,7 @@ func (s *server) postCrawls(w http.ResponseWriter, r *http.Request) {
 	crawls := recs[:0:0]
 	relays := 0
 	for _, rec := range recs {
+		rec.IP = crawlers.CleanIP(rec.IP)
 		_, _, _, crawler := crawlers.Lookup(rec.UA)
 		if rec.SA != "" && !crawler && relays < maxRelaysPerRequest {
 			relays++

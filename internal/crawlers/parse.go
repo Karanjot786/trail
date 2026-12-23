@@ -34,13 +34,18 @@ type Record struct {
 	Method string `json:"method,omitempty"`
 }
 
-// clientIP keeps s only when it is an IP address.
-func clientIP(s string) string {
-	a, err := netip.ParseAddr(strings.TrimSpace(s))
+// CleanIP is the address in s in its one canonical form, without a port, a zone or an IPv4-in-IPv6 prefix; "" when s
+// is not an IP address.
+func CleanIP(s string) string {
+	s = strings.TrimSpace(s)
+	if ap, err := netip.ParseAddrPort(s); err == nil {
+		return ap.Addr().Unmap().WithZone("").String()
+	}
+	a, err := netip.ParseAddr(strings.TrimSuffix(strings.TrimPrefix(s, "["), "]"))
 	if err != nil {
 		return ""
 	}
-	return a.Unmap().String()
+	return a.Unmap().WithZone("").String()
 }
 
 const combinedTime = "02/Jan/2006:15:04:05 -0700"
@@ -87,7 +92,7 @@ func ParseCombined(line string) (Record, bool) {
 		return rec, false
 	}
 	ip, _ := nextField(line)
-	return Record{TS: ts.UnixMilli(), UA: ua, Path: parts[1], Status: status, IP: clientIP(ip), Method: parts[0]}, true
+	return Record{TS: ts.UnixMilli(), UA: ua, Path: parts[1], Status: status, IP: CleanIP(ip), Method: parts[0]}, true
 }
 
 // nextField splits the next space-separated token off s.
@@ -192,9 +197,9 @@ func ParseCaddyJSON(line []byte) (Record, bool) {
 			ua = v[0]
 		}
 	}
-	ip := clientIP(l.Request.ClientIP)
+	ip := CleanIP(l.Request.ClientIP)
 	if ip == "" {
-		ip = clientIP(l.Request.RemoteIP)
+		ip = CleanIP(l.Request.RemoteIP)
 	}
 	return Record{TS: ts, UA: ua, Path: l.Request.URI, Status: l.Status, IP: ip, Method: l.Request.Method}, true
 }

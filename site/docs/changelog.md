@@ -16,6 +16,7 @@ Subscribe with the [RSS feed](/changelog.xml).
 - `trail crawlers import --url ...` works without `--since`, as the dashboard and the docs show it: `--since auto` now asks the remote Trail for its newest record. Both sides need this version; with an older remote, pass `--since`.
 - A remote log import tries again when Trail is down or busy, for up to 5 minutes. If it still stops, run the same command again: a batch that was already stored is not counted twice, for 7 days.
 - The share of crawler requests from listed addresses counts only requests that were compared with a list, and it now includes Anthropic's crawlers. Before, a site with imported logs was told that 0% came from the operators' addresses, although nothing had been checked. Requests stored by older versions do not say whether they were checked, so the share starts again with the first new requests.
+- A crawler or a signed agent is matched by its IP address however the proxy in front of the site wrote it: with a port, as `::ffff:1.2.3.4` or as a long IPv6 address.
 - Log import leaves out images, scripts, styles, fonts and media, as the server hook always did, so they no longer fill **Requested pages**. Requests stored earlier stay.
 
 ## v0.2.0: bug-fix pass {#v0-2-0}
