@@ -155,7 +155,8 @@ host_tz() {
 }
 
 # point_unit makes an existing trail.service run $BIN. It changes the path and
-# nothing else, and only when TRAIL_INSTALL_DIR asks for another place.
+# nothing else, and only when TRAIL_INSTALL_DIR asks for another place. A command
+# that it does not know, such as a start script, stays as it is.
 point_unit() {
 	cmd=$(unit_cmd)
 	case " $cmd " in
@@ -164,7 +165,10 @@ point_unit() {
 	old=${cmd%% *}
 	case ${TRAIL_INSTALL_DIR:+moved}$old in
 	moved/*/trail) ;;
-	*) die "trail.service runs '$cmd', not $BIN. Change ExecStart in $UNIT, then run: systemctl daemon-reload && systemctl restart trail" ;;
+	*)
+		say "Note: trail.service runs '$cmd'. If that does not start $BIN, change ExecStart in $UNIT."
+		return
+		;;
 	esac
 	as_root cat "$UNIT" | OLD=$old NEW=$BIN awk '
 		/^ExecStart=/ && (i = index($0, ENVIRON["OLD"])) {

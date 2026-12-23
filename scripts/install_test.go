@@ -294,16 +294,24 @@ func TestInstallFollowsTheUnit(t *testing.T) {
 		t.Errorf("unit:\n%s\nwant\n%s", got, want)
 	}
 
-	// A command line this script does not know is left alone, and it says so.
-	h.write("etc/systemd/system/trail.service", "[Service]\nExecStart="+h.root+"/opt/run-trail serve\n", 0o644)
+	// The unit runs a script that starts the default binary: left alone and
+	// restarted as before, with a note, because install.sh cannot tell.
+	h.write("opt/run-trail", "#!/bin/sh\nexec "+h.root+"/usr/local/bin/trail serve\n", 0o755)
+	unit = "[Service]\nExecStart=" + h.root + "/opt/run-trail serve\n"
+	h.write("etc/systemd/system/trail.service", unit, 0o644)
 	h.release("1.3")
-	if out, err := h.install(); err == nil || !strings.Contains(out, "ExecStart") {
-		t.Errorf("err=%v\n%s", err, out)
+	out := h.mustInstall()
+	if got := h.lastStart(); got != "/usr/local/bin/trail 1.3" || h.read("etc/systemd/system/trail.service") != unit {
+		t.Errorf("with a start script %q runs", got)
+	}
+	if !strings.Contains(out, "Note: trail.service runs") {
+		t.Errorf("no note about the unknown command:\n%s", out)
 	}
 	// A wrapper around the installed binary keeps working.
 	h.write("etc/systemd/system/trail.service", "[Service]\nExecStart=/usr/bin/env "+h.root+"/usr/local/bin/trail serve\n", 0o644)
+	h.release("1.4")
 	h.mustInstall()
-	if got := h.lastStart(); got != "/usr/local/bin/trail 1.3" {
+	if got := h.lastStart(); got != "/usr/local/bin/trail 1.4" {
 		t.Errorf("with a wrapper %q runs", got)
 	}
 }
