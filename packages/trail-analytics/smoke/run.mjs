@@ -78,6 +78,16 @@ function run(cmd, args, cwd, env = {}) {
   execFileSync(cmd, args, { cwd, stdio: ['ignore', 'pipe', 'inherit'], env: { ...process.env, ...env }, maxBuffer: 64 << 20 });
 }
 
+/** The packed CLI's own `verify` against the running app finds the tag and fails no check. Not spawnSync: the mock Trail answers from this process. */
+async function verifies(dir, base, check) {
+  const cli = spawn('node', [join(dir, 'node_modules/trail-analytics/dist/cli.js'), 'verify', '--url', base + '/', '--json'], { stdio: ['ignore', 'pipe', 'inherit'] });
+  let out = '';
+  cli.stdout.on('data', (d) => (out += d));
+  const code = await new Promise((ok, fail) => cli.on('close', ok).on('error', fail));
+  const ok = code === 0 && JSON.parse(out).find((c) => c.name === 'script')?.ok === true;
+  check(ok, `verify finds the tag and exits 0 (got ${code})${ok ? '' : '\n' + out}`);
+}
+
 async function target(name, tarball, mock) {
   const t = TARGETS[name];
   const dir = mkdtempSync(join(process.env.SMOKE_TMP ?? tmpdir(), `trail-smoke-${name}-`));
@@ -145,6 +155,7 @@ async function target(name, tarball, mock) {
     await fetch(base + '/', { headers: { 'user-agent': CHROME, 'signature-agent': '"https://chatgpt.com"', 'signature-input': 'sig1=("@authority");created=1', signature: 'sig1=:AA==:' } });
     await until(() => lines().length >= 1);
     check(lines()[0]?.line.sa === '"https://chatgpt.com"' && lines()[0]?.line.si && lines()[0]?.line.sig, 'signature-agent request sends a line carrying sa/si/sig');
+    await verifies(dir, base, check);
     res.lines = mock.state.total;
   } catch (e) {
     fails.push(String(e?.message ?? e).slice(0, 2000));
@@ -231,6 +242,7 @@ async function reportTarget(name, tarball, mock) {
     check(js.status === 200 && (await js.text()) === STUB_JS, 'GET /t/t.js is served from Trail');
     const home = await fetch(base + '/', { headers: { 'user-agent': CHROME }, redirect: 'manual' });
     check(home.status < 500, `GET / answers ${home.status}`);
+    await verifies(dir, base, check);
     await stopApp(app);
     app = undefined;
     // TRAIL_URL unset (CI or preview): stub, never a 404
