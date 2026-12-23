@@ -1,6 +1,6 @@
 name: Release
-# On a v* tag: test, build the binaries for every OS/CPU with the dashboard and
-# tracker embedded, and attach them plus checksums.txt to a GitHub release.
+# On a v* tag: run the whole CI workflow on the tagged commit. When it passes,
+# build the binaries for every OS/CPU with the dashboard and tracker embedded, and attach them plus checksums.txt to a GitHub release.
 # install.sh downloads from here.
 on:
   push:
@@ -10,7 +10,12 @@ permissions:
   contents: write
 
 jobs:
+  ci:
+    uses: ./.github/workflows/ci.yml
+    permissions: { contents: read }
+
   release:
+    needs: ci
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -20,7 +25,6 @@ jobs:
         with: { version: 9 }
       - uses: actions/setup-node@v4
         with: { node-version: 22 }
-      - run: go test ./...
       - name: Build the tracker and the dashboard
         run: |
           (cd tracker && npm ci && node build.mjs)

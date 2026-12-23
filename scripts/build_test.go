@@ -3,7 +3,9 @@ package scripts
 
 import (
 	"os"
+	"path/filepath"
 	"regexp"
+	"strings"
 	"testing"
 )
 
@@ -27,5 +29,52 @@ func TestGoVersionIsPinned(t *testing.T) {
 	img := regexp.MustCompile(`(?m)^FROM .*\bgolang:(\S+)-alpine\b`).FindStringSubmatch(read(t, "../Dockerfile"))
 	if img == nil || img[1] != mod[1] {
 		t.Errorf("Dockerfile builds with golang %v, go.mod says %s", img, mod[1])
+	}
+}
+
+// A workflow that publishes must first pass the whole CI workflow on the same
+// commit: its publishing job needs a job that calls ci.yml. The image must also
+// start before it is pushed.
+func TestPublishingWaitsForCI(t *testing.T) {
+	publishes := regexp.MustCompile(`gh release create|push: true|npm publish`)
+	job := regexp.MustCompile(`(?m)^  ([\w-]+):$`)
+	files, err := filepath.Glob("../.github/workflows/*.yml")
+	if err != nil || len(files) == 0 {
+		t.Fatal(files, err)
+	}
+	found := 0
+	for _, f := range files {
+		_, jobs, _ := strings.Cut(read(t, f), "\njobs:\n")
+		if !publishes.MatchString(jobs) {
+			continue
+		}
+		ci := ""
+		starts := job.FindAllStringSubmatchIndex(jobs, -1)
+		for i, m := range starts {
+			end := len(jobs)
+			if i+1 < len(starts) {
+				end = starts[i+1][0]
+			}
+			name, body := jobs[m[2]:m[3]], jobs[m[0]:end]
+			if strings.Contains(body, "uses: ./.github/workflows/ci.yml") {
+				ci = name
+			}
+			if publishes.MatchString(body) {
+				found++
+				if ci == "" || !strings.Contains(body, "\n    needs: "+ci+"\n") {
+					t.Errorf("%s: job %s publishes without waiting for CI", filepath.Base(f), name)
+				}
+			}
+		}
+	}
+	if found != 2 {
+		t.Errorf("found %d publishing jobs, want the release and the image", found)
+	}
+	if !strings.Contains(read(t, "../.github/workflows/ci.yml"), "\n  workflow_call:") {
+		t.Error("ci.yml cannot be called by the release workflows")
+	}
+	image := read(t, "../.github/workflows/docker.yml")
+	if smoke := strings.Index(image, "name: Smoke test"); smoke < 0 || smoke > strings.Index(image, "push: true") {
+		t.Error("docker.yml pushes the image before its smoke test")
 	}
 }

@@ -3,11 +3,13 @@ on:
   push:
     branches: [main]
   pull_request:
+  workflow_call: # release.yml and docker.yml publish only after this passes
   schedule:
     - cron: '17 3 * * *' # nightly: also runs the framework smoke
 
 jobs:
   changes:
+    if: github.ref_type != 'tag' # a tag has no base to compare with; npm-smoke is then skipped too
     runs-on: ubuntu-latest
     outputs:
       packages: ${{ steps.f.outputs.packages }}
