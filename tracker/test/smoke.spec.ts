@@ -197,7 +197,7 @@ test('errors capped at 5 per page', async ({ page }) => {
   await page.waitForTimeout(200);
   await hide(page);
   await expect.poll(() => c.of('error').length).toBe(5);
-  expect(c.of('error')[0].d.message).toBe('Uncaught Error: boom0');
+  expect(c.of('error')[0].d.message).toMatch(/^(Uncaught )?Error: boom0$/); // Chromium and WebKit / Firefox
 });
 
 test('form submit sends id and never field values', async ({ page }) => {
@@ -420,6 +420,7 @@ test.describe('delivery: batching, beacon, retry', () => {
     await page.route('**/_t/e', (r) => r.abort());
     await page.goto('/full.html');
     await expect.poll(() => page.evaluate(() => localStorage.getItem('_t_q'))).toContain('pageview');
+    await hide(page); // time on this page goes out now (and fails), not in a beacon while the page unloads: Firefox shows those to the route below
     await page.unroute('**/_t/e');
     const c = await capture(page);
     await page.addInitScript(() => ((window as any).trailq = [['consent', false]]));
@@ -733,7 +734,8 @@ test.describe('modes and consent', () => {
   });
 });
 
-test('prerender: no pageview until activation, then exactly one', async ({ page }) => {
+test('prerender: no pageview until activation, then exactly one', async ({ page, browserName }) => {
+  test.skip(browserName !== 'chromium', 'only Chromium prerenders pages and has document.onprerenderingchange');
   const c = await capture(page);
   await page.goto('/prerender.html');
   await page.waitForTimeout(300);
@@ -1411,6 +1413,45 @@ test('docs: the SvelteKit server hook hands the tracker on unbroken (#323)', asy
     expect(sent.headers.get('x-trail-accepted')).toBe('1');
     expect(posted).toEqual(['[{"t":"pageview"}]']);
     expect(await (await call(new Request('http://site.test/pricing'))).text()).toBe('the app');
+  } finally {
+    srv.close();
+  }
+});
+
+// A real server: route interception does not see requests sent while a page unloads.
+test('real navigation: the leave batch reaches the server, once', async ({ page }) => {
+  const got: Ev[] = [];
+  const tag = '<script defer src="/_t/t.js" data-site="demo" data-mode="full" data-dev></script>';
+  const srv = http.createServer((req, res) => {
+    const path = new URL(req.url!, 'http://x').pathname;
+    if (req.method === 'POST') {
+      let b = '';
+      req.on('data', (d) => (b += d));
+      req.on('end', () => (got.push(...[].concat(JSON.parse(b))), res.writeHead(204).end()));
+    } else if (path.startsWith('/_t/')) {
+      res.writeHead(200, { 'Content-Type': 'text/javascript' }).end(readFileSync(new URL('../../internal/ingest/' + path.slice(4), import.meta.url)));
+    } else {
+      res.writeHead(200, { 'Content-Type': 'text/html' }).end(`<!doctype html><meta charset="utf-8">${tag}<a id="next" href="/b.html">next</a><div style="height:2000px"></div>`);
+    }
+  });
+  await new Promise<void>((r) => srv.listen(0, '127.0.0.1', r));
+  try {
+    const base = `http://127.0.0.1:${(srv.address() as any).port}`;
+    const of = (t: string) => got.filter((e) => e.t === t);
+    await page.goto(base + '/a.html');
+    await expect.poll(() => of('pageview').length).toBe(1);
+    await trail(page, 'track', 'Purchase', { amount: 5 });
+    await page.waitForTimeout(300);
+    await page.click('#next'); // unloads /a.html
+    await expect.poll(() => of('pageview').length).toBe(2);
+    await expect.poll(() => of('event').length).toBe(1);
+    await expect.poll(() => of('engage').length).toBe(1);
+    await page.waitForTimeout(1500); // nothing is sent a second time
+    expect(of('event')).toMatchObject([{ n: 'Purchase', d: { amount: 5 } }]);
+    expect(of('engage')).toHaveLength(1);
+    expect(of('engage')[0].u).toMatch(/a\.html$/);
+    expect(of('engage')[0].ss).toBe(of('pageview')[0].ss);
+    expect(got.filter((e) => e.rc)).toEqual([]);
   } finally {
     srv.close();
   }
