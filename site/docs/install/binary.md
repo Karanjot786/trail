@@ -18,15 +18,15 @@ The script:
 1. downloads `trail_<os>_<cpu>.tar.gz` from the latest [GitHub release](https://github.com/karanjot786/trail/releases) (Linux, macOS 13 or newer, and FreeBSD; amd64 and arm64);
 2. checks it against the release's `checksums.txt` and stops on a mismatch;
 3. installs `/usr/local/bin/trail`;
-4. on Linux with systemd: creates a `trail` system user, `/var/lib/trail`, `/etc/trail.env` (mode 600, listening on `127.0.0.1:8080`) and the hardened `trail.service` shown [below](#systemd), starts it and prints the generated dashboard password.
+4. on Linux with systemd: creates a `trail` system user, `/var/lib/trail`, `/etc/trail.env` (mode 600, listening on `127.0.0.1:8080`) and the hardened `trail.service` shown [below](#systemd), starts it, waits until it answers and prints the generated dashboard password. If the service does not stay up, the script shows its log and ends with an error.
 
-Running it again updates the binary and restarts the service. It never touches an existing `/etc/trail.env` or the database.
+Running it again updates the binary that `trail.service` runs, wherever it is, and restarts the service. It never touches an existing `/etc/trail.env` or the database. To fix a wrong setting, edit `/etc/trail.env` and run `sudo systemctl restart trail`.
 
 | Variable | Effect |
 |---|---|
 | `TRAIL_VERSION=v0.3.1` | Install that release instead of the latest |
 | `TRAIL_ADDR=:8080` | Listen address for a new `/etc/trail.env` (default `127.0.0.1:8080`) |
-| `TRAIL_INSTALL_DIR=$HOME/.local/bin` | Put the binary elsewhere |
+| `TRAIL_INSTALL_DIR=/opt/trail` | Put the binary elsewhere. An existing `trail.service` is changed to run it from there |
 | `TRAIL_NO_SERVICE=1` | Install the binary only |
 
 Pass them to `sh`, e.g. `curl -fsSL .../install.sh | TRAIL_NO_SERVICE=1 sh`. To read the script first, download it, look, then run `sh install.sh`. Or do it by hand: download the archive and `checksums.txt` from the release page, run `sha256sum -c --ignore-missing checksums.txt`, and unpack `trail`.

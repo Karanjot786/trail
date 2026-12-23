@@ -6,19 +6,22 @@
 # It downloads the binary for this OS and CPU, checks it against the release's
 # checksums.txt and puts it in /usr/local/bin. On Linux with systemd it also
 # creates a `trail` user, /var/lib/trail, /etc/trail.env and a trail.service,
-# then starts it. Running it again updates the binary and restarts the service;
-# your settings and data are left alone.
+# then starts it. Running it again updates the binary the service runs and
+# restarts it; your settings and data are left alone. It ends with an error when
+# the service does not stay up.
 #
 # Settings (environment variables):
 #   TRAIL_VERSION      release tag to install, e.g. v0.3.0 (default: latest)
 #   TRAIL_ADDR         listen address written to a new /etc/trail.env (default: 127.0.0.1:8080)
 #   TRAIL_TZ           IANA time zone written to a new /etc/trail.env (default: this server's zone, else UTC)
-#   TRAIL_INSTALL_DIR  where the binary goes (default: /usr/local/bin)
+#   TRAIL_INSTALL_DIR  where the binary goes (default: where trail.service runs it, else /usr/local/bin)
 #   TRAIL_NO_SERVICE   1 skips the systemd setup
 #   TRAIL_DOWNLOAD_URL base URL holding the archives and checksums.txt (default: GitHub Releases)
 set -eu
 
 REPO=karanjot786/trail
+UNIT=/etc/systemd/system/trail.service
+START_WAIT=120 # seconds to wait for the service to answer
 
 say() { printf '%s\n' "$*"; }
 die() { printf 'install.sh: %s\n' "$*" >&2; exit 1; }
@@ -69,6 +72,30 @@ detect() {
 	esac
 }
 
+uses_systemd() {
+	[ "${TRAIL_NO_SERVICE:-}" != 1 ] && [ "$OS" = linux ] && [ -d /run/systemd/system ]
+}
+
+# unit_cmd prints the command line of an installed trail.service.
+unit_cmd() {
+	[ -f "$UNIT" ] || return 0
+	{ cat "$UNIT" 2>/dev/null || as_root cat "$UNIT"; } | sed -n 's/^ExecStart=[-@:+!|]*//p' | tail -n 1
+}
+
+# default_dir prints where the service runs its binary from, so that an update
+# replaces the one in use.
+default_dir() {
+	bin=
+	if uses_systemd; then
+		bin=$(unit_cmd)
+		bin=${bin%% *}
+	fi
+	case $bin in
+	/*/trail) printf '%s\n' "${bin%/trail}" ;;
+	*) printf '/usr/local/bin\n' ;;
+	esac
+}
+
 install_binary() {
 	version=${TRAIL_VERSION:-latest}
 	if [ -n "${TRAIL_DOWNLOAD_URL:-}" ]; then
@@ -92,7 +119,7 @@ install_binary() {
 	say "Checksum OK"
 
 	tar -xzf "$tmp/$name" -C "$tmp" trail
-	dir=${TRAIL_INSTALL_DIR:-/usr/local/bin}
+	dir=${TRAIL_INSTALL_DIR:-$(default_dir)}
 	mkdir -p "$dir" 2>/dev/null || true
 	if [ -d "$dir" ] && [ -w "$dir" ]; then
 		install -m 0755 "$tmp/trail" "$dir/trail"
@@ -101,7 +128,8 @@ install_binary() {
 		as_root install -m 0755 "$tmp/trail" "$dir/trail"
 	fi
 	BIN="$dir/trail"
-	say "Installed $("$BIN" version) to $BIN"
+	ver=$("$BIN" version) || die "$BIN does not run on this machine"
+	say "Installed $ver to $BIN"
 }
 
 # host_tz prints this server's IANA time zone, or UTC when it cannot tell.
@@ -126,10 +154,101 @@ host_tz() {
 	printf '%s\n' "$tz"
 }
 
+# point_unit makes an existing trail.service run $BIN. It changes the path and
+# nothing else, and only when TRAIL_INSTALL_DIR asks for another place.
+point_unit() {
+	cmd=$(unit_cmd)
+	case " $cmd " in
+	*" $BIN "*) return ;;
+	esac
+	old=${cmd%% *}
+	case ${TRAIL_INSTALL_DIR:+moved}$old in
+	moved/*/trail) ;;
+	*) die "trail.service runs '$cmd', not $BIN. Change ExecStart in $UNIT, then run: systemctl daemon-reload && systemctl restart trail" ;;
+	esac
+	as_root cat "$UNIT" | OLD=$old NEW=$BIN awk '
+		/^ExecStart=/ && (i = index($0, ENVIRON["OLD"])) {
+			$0 = substr($0, 1, i - 1) ENVIRON["NEW"] substr($0, i + length(ENVIRON["OLD"]))
+		}
+		{ print }' >"$tmp/unit"
+	[ -s "$tmp/unit" ] || die "cannot read $UNIT"
+	as_root cp "$tmp/unit" "$UNIT"
+	say "trail.service now runs $BIN instead of $old"
+}
+
+# service_addr prints the address the running service got from its settings.
+service_addr() {
+	a=$(as_root cat "/proc/$1/environ" 2>/dev/null | tr '\0' '\n' | sed -n 's/^TRAIL_ADDR=//p')
+	[ -n "$a" ] || a=$(as_root sed -n 's/^TRAIL_ADDR=//p' /etc/trail.env 2>/dev/null | tail -n 1)
+	printf '%s\n' "${a:-:8080}"
+}
+
+# wait_running returns 0 once the service has been one process for 3 seconds and
+# answers its health check. Both count: systemctl calls a service started before
+# it has opened its port, and on a taken port another program answers the check.
+# It returns 1 when the service keeps dying and 2 when it never answers.
+wait_running() {
+	steady=0
+	deaths=0
+	last=
+	i=0
+	while [ $i -lt $START_WAIT ]; do
+		sleep 1
+		i=$((i + 1))
+		pid=$(systemctl show -p MainPID trail | sed 's/^MainPID=//')
+		if [ "${pid:-0}" != 0 ] && [ "$pid" = "$last" ] && systemctl is-active --quiet trail; then
+			steady=$((steady + 1))
+		else
+			steady=0
+			[ $i -eq 1 ] || deaths=$((deaths + 1))
+		fi
+		last=$pid
+		[ $deaths -lt 3 ] || return 1
+		if [ $steady -ge 3 ]; then
+			addr=$(service_addr "$pid")
+			if TRAIL_ADDR=$addr "$BIN" health >/dev/null 2>&1; then
+				return 0
+			fi
+		fi
+	done
+	return 2
+}
+
+# start_service (re)starts the service and stops with an error unless it stays up.
+# It sets addr, and pw when this start generated the dashboard password.
+start_service() {
+	since=$(date '+%Y-%m-%d %H:%M:%S')
+	as_root systemctl daemon-reload
+	as_root systemctl enable trail
+	up=0
+	if as_root systemctl restart trail; then
+		wait_running || up=$?
+	else
+		up=1
+	fi
+	pw=$(as_root journalctl -u trail --since "$since" --no-pager -o cat 2>/dev/null | sed -n 's/.*Log in with:  //p' | tail -n 1)
+	[ $up -ne 0 ] || return 0
+	say ""
+	say "The last lines of its log:"
+	as_root journalctl -u trail --since "$since" --no-pager -o cat -n 20 2>/dev/null || true
+	say ""
+	if [ -n "$pw" ]; then
+		say "The dashboard password was generated: $pw"
+	fi
+	if [ $up -eq 2 ]; then
+		die "trail.service runs, but did not answer for $START_WAIT seconds. The first start of a new version can take longer on a large database. Follow it with: journalctl -u trail -f"
+	fi
+	die "trail.service does not stay up; its log above says why. The settings are in /etc/trail.env, and running this script again does not change them. Edit that file, then: systemctl restart trail"
+}
+
 setup_service() {
-	if [ -f /etc/systemd/system/trail.service ]; then
-		as_root systemctl restart trail
+	if [ -f "$UNIT" ]; then
+		point_unit
+		start_service
 		say "Restarted trail.service. Settings in /etc/trail.env are unchanged."
+		if [ -n "$pw" ]; then
+			say "Dashboard password: $pw"
+		fi
 		return
 	fi
 	if ! id trail >/dev/null 2>&1; then
@@ -149,7 +268,7 @@ TRAIL_TZ=${TRAIL_TZ:-$(host_tz)}
 #TRAIL_SITES=blog=example.com
 EOF
 	fi
-	as_root sh -c "cat >/etc/systemd/system/trail.service" <<EOF
+	as_root sh -c "cat >$UNIT" <<EOF
 [Unit]
 Description=Trail web analytics
 After=network-online.target
@@ -170,17 +289,7 @@ PrivateTmp=true
 [Install]
 WantedBy=multi-user.target
 EOF
-	as_root systemctl daemon-reload
-	as_root systemctl enable --now trail
-
-	pw=""
-	i=0
-	while [ $i -lt 15 ] && [ -z "$pw" ]; do
-		sleep 1
-		pw=$(as_root journalctl -u trail --no-pager -o cat 2>/dev/null | sed -n 's/.*Log in with:  //p' | tail -n 1)
-		i=$((i + 1))
-	done
-	addr=$(as_root sed -n 's/^TRAIL_ADDR=//p' /etc/trail.env)
+	start_service
 	say ""
 	say "Trail is running (systemctl status trail) and listening on $addr."
 	if [ -n "$pw" ]; then
@@ -200,7 +309,7 @@ EOF
 main() {
 	detect
 	install_binary
-	if [ "${TRAIL_NO_SERVICE:-}" = 1 ] || [ "$OS" != linux ] || [ ! -d /run/systemd/system ]; then
+	if ! uses_systemd; then
 		say ""
 		say "Run it with:"
 		say "  TRAIL_DB=\$HOME/trail.db $BIN serve"

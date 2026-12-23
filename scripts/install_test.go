@@ -1,0 +1,329 @@
+//go:build unix
+
+package scripts
+
+import (
+	"archive/tar"
+	"compress/gzip"
+	"crypto/sha256"
+	"fmt"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strings"
+	"testing"
+)
+
+// fakeTrail stands in for the release binary. `serve` runs until it is killed,
+// or dies at once when the settings name a taken port; `health` answers when
+// something listens, also when that is another program.
+const fakeTrail = `#!/bin/sh
+case ${1:-serve} in
+version) [ ! -f "$ROOT/broken" ] || exit 1; echo "trail VERSION" ;;
+health) [ -f "$ROOT/listening" ] ;;
+serve)
+	echo "$0 VERSION" >>"$ROOT/started"
+	[ -f "$ROOT/password" ] || { echo "Log in with:  pw-$$" | tee "$ROOT/password"; }
+	case $TRAIL_ADDR in *:1) echo "listen tcp $TRAIL_ADDR: bind: address already in use"; exit 1 ;; esac
+	[ -f "$ROOT/hangs" ] || : >"$ROOT/listening"
+	exec sleep 1000 ;;
+esac
+`
+
+// fakeSystemctl runs the unit's ExecStart like systemd does for a simple
+// service with Restart=on-failure: start returns at once, a crash is retried
+// five times, then the unit has failed.
+const fakeSystemctl = `#!/bin/sh
+echo "$*" >>"$ROOT/systemctl.log"
+stop() {
+	for f in super pid; do # the restart loop first, then the server
+		p=$(cat "$ROOT/$f" 2>/dev/null)
+		[ "${p:-0}" -le 1 ] || kill "$p" 2>/dev/null
+		rm -f "$ROOT/$f"
+	done
+	echo inactive >"$ROOT/state"
+}
+start() {
+	cmd=$(sed -n 's/^ExecStart=//p' "$ROOT/etc/systemd/system/trail.service")
+	echo active >"$ROOT/state"
+	(
+		n=0
+		while [ $n -lt 5 ]; do
+			env - PATH="$PATH" ROOT="$ROOT" sh -c "set -a; . '$ROOT/etc/trail.env'; exec $cmd" >>"$ROOT/journal" 2>&1 &
+			echo $! >"$ROOT/pid"
+			wait $!
+			n=$((n + 1)); sleep 0.1
+		done
+		rm -f "$ROOT/pid" "$ROOT/super"; echo failed >"$ROOT/state"
+	) >/dev/null 2>&1 &
+	echo $! >"$ROOT/super"
+}
+case $1 in
+daemon-reload) ;;
+enable) : >"$ROOT/enabled"; case " $* " in *" --now "*) start ;; esac ;;
+restart) stop; start ;;
+stop) stop ;;
+is-active) [ "$(cat "$ROOT/state")" = active ] ;;
+show) echo "MainPID=$(cat "$ROOT/pid" 2>/dev/null || echo 0)" ;;
+*) echo "unexpected: systemctl $*" >&2; exit 1 ;;
+esac
+`
+
+// installHost is a scratch machine: install.sh runs unchanged except that its
+// system paths point into root, and systemctl and friends are stand-ins.
+type installHost struct {
+	t    *testing.T
+	root string
+}
+
+func newInstallHost(t *testing.T) *installHost {
+	t.Helper()
+	h := &installHost{t, t.TempDir()}
+	for _, d := range []string{"bin", "etc/systemd/system", "run/systemd/system", "usr/local/bin", "var/lib", "release"} {
+		if err := os.MkdirAll(filepath.Join(h.root, d), 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for name, body := range map[string]string{
+		"systemctl":  fakeSystemctl,
+		"journalctl": "#!/bin/sh\ncat \"$ROOT/journal\" 2>/dev/null\n",
+		"uname":      "#!/bin/sh\ncase $1 in -s) echo Linux ;; *) echo x86_64 ;; esac\n",
+		"id":         "#!/bin/sh\ncase $1 in -u) echo 0 ;; *) exit 0 ;; esac\n", // root, and the user exists
+		"chown":      "#!/bin/sh\n",
+	} {
+		h.write("bin/"+name, body, 0o755)
+	}
+	t.Cleanup(func() { _, _ = h.sh("systemctl stop") })
+	return h
+}
+
+func (h *installHost) write(name, body string, mode os.FileMode) {
+	h.t.Helper()
+	if err := os.WriteFile(filepath.Join(h.root, name), []byte(body), mode); err != nil {
+		h.t.Fatal(err)
+	}
+}
+
+func (h *installHost) read(name string) string {
+	b, _ := os.ReadFile(filepath.Join(h.root, name))
+	return string(b)
+}
+
+func (h *installHost) sh(script string, env ...string) (string, error) {
+	cmd := exec.Command("/bin/sh", "-c", script)
+	cmd.Env = append([]string{"ROOT=" + h.root, "HOME=" + h.root, "PATH=" + h.root + "/bin:" + os.Getenv("PATH")}, env...)
+	out, err := cmd.CombinedOutput()
+	return string(out), err
+}
+
+// release publishes the stand-in binary as version.
+func (h *installHost) release(version string) {
+	h.t.Helper()
+	f, err := os.Create(filepath.Join(h.root, "release/trail_linux_amd64.tar.gz"))
+	if err != nil {
+		h.t.Fatal(err)
+	}
+	sum := sha256.New()
+	z := gzip.NewWriter(f)
+	w := tar.NewWriter(z)
+	body := strings.ReplaceAll(fakeTrail, "VERSION", version)
+	_ = w.WriteHeader(&tar.Header{Name: "trail", Mode: 0o755, Size: int64(len(body))})
+	_, _ = w.Write([]byte(body))
+	_, _, _ = w.Close(), z.Close(), f.Close()
+	b, _ := os.ReadFile(f.Name())
+	_, _ = sum.Write(b)
+	h.write("release/checksums.txt", fmt.Sprintf("%x  trail_linux_amd64.tar.gz\n", sum.Sum(nil)), 0o644)
+}
+
+// install runs install.sh and returns what it printed.
+func (h *installHost) install(env ...string) (string, error) {
+	h.t.Helper()
+	src := read(h.t, "../install.sh")
+	for _, p := range []string{"/etc/systemd", "/etc/trail.env", "/var/lib/trail", "/run/systemd", "/usr/local/bin"} {
+		src = strings.ReplaceAll(src, p, h.root+p)
+	}
+	src = strings.Replace(src, "START_WAIT=120", "START_WAIT=6", 1)
+	h.write("install.sh", src, 0o755)
+	return h.sh(h.root+"/install.sh", append([]string{"TRAIL_DOWNLOAD_URL=file://" + h.root + "/release"}, env...)...)
+}
+
+func (h *installHost) mustInstall(env ...string) string {
+	h.t.Helper()
+	out, err := h.install(env...)
+	if err != nil {
+		h.t.Fatalf("install.sh: %v\n%s", err, out)
+	}
+	return out
+}
+
+func (h *installHost) lastStart() string {
+	lines := strings.Split(strings.TrimSpace(h.read("started")), "\n")
+	return strings.TrimPrefix(lines[len(lines)-1], h.root)
+}
+
+func needInstallTools(t *testing.T) {
+	t.Helper()
+	if testing.Short() {
+		t.Skip("runs install.sh, which waits for the service")
+	}
+	for _, c := range []string{"curl", "awk", "tar", "install"} {
+		if _, err := exec.LookPath(c); err != nil {
+			t.Skipf("needs %s", c)
+		}
+	}
+}
+
+func TestInstallAndUpdate(t *testing.T) {
+	needInstallTools(t)
+	t.Parallel() // the script mostly sleeps
+	h := newInstallHost(t)
+	h.release("1.0")
+	out := h.mustInstall("TRAIL_TZ=Europe/Berlin")
+	for _, want := range []string{"Trail is running", "listening on 127.0.0.1:8080", "Dashboard password: pw-"} {
+		if !strings.Contains(out, want) {
+			t.Errorf("install did not print %q:\n%s", want, out)
+		}
+	}
+	if h.read("enabled") != "" || h.lastStart() != "/usr/local/bin/trail 1.0" {
+		t.Errorf("started %q", h.lastStart())
+	}
+	if _, err := os.Stat(h.root + "/enabled"); err != nil {
+		t.Error("the service is not enabled at boot")
+	}
+
+	// An update keeps the operator's own edits.
+	unit := h.read("etc/systemd/system/trail.service") + "# my note\n"
+	h.write("etc/systemd/system/trail.service", unit, 0o644)
+	settings := h.read("etc/trail.env")
+	h.release("1.1")
+	out = h.mustInstall("TRAIL_TZ=Asia/Kolkata")
+	if h.lastStart() != "/usr/local/bin/trail 1.1" {
+		t.Errorf("after the update %q runs", h.lastStart())
+	}
+	if h.read("etc/systemd/system/trail.service") != unit || h.read("etc/trail.env") != settings {
+		t.Error("the update changed the unit or the settings")
+	}
+	if !strings.Contains(out, "Restarted trail.service") {
+		t.Errorf("update printed:\n%s", out)
+	}
+}
+
+// A service that dies right after its start must not be reported as running,
+// also when another program answers the health check on the same port (#296).
+func TestInstallReportsAFailedStart(t *testing.T) {
+	needInstallTools(t)
+	t.Parallel()
+	for _, update := range []bool{false, true} {
+		t.Run(fmt.Sprintf("update=%v", update), func(t *testing.T) {
+			t.Parallel()
+			h := newInstallHost(t)
+			h.release("1.0")
+			if update {
+				h.mustInstall()
+				h.write("etc/trail.env", strings.Replace(h.read("etc/trail.env"), ":8080", ":1", 1), 0o644)
+			}
+			h.write("listening", "", 0o644) // the other program
+			out, err := h.install("TRAIL_ADDR=127.0.0.1:1")
+			if err == nil {
+				t.Error("exit status 0")
+			}
+			if strings.Contains(out, "is running") || strings.Contains(out, "Restarted trail.service") {
+				t.Error("said that Trail runs")
+			}
+			for _, want := range []string{"address already in use", "/etc/trail.env"} {
+				if !strings.Contains(out, want) {
+					t.Errorf("did not print %q", want)
+				}
+			}
+			if t.Failed() {
+				t.Log(out)
+			}
+		})
+	}
+}
+
+// A service that runs but never answers is not reported as running either.
+func TestInstallReportsAServiceThatNeverAnswers(t *testing.T) {
+	needInstallTools(t)
+	t.Parallel() // the script mostly sleeps
+	h := newInstallHost(t)
+	h.release("1.0")
+	h.write("hangs", "", 0o644)
+	out, err := h.install()
+	if err == nil || strings.Contains(out, "is running") || !strings.Contains(out, "did not answer") {
+		t.Errorf("err=%v\n%s", err, out)
+	}
+}
+
+// A binary that cannot run stops the update before the old process is touched.
+func TestInstallKeepsTheServiceWhenTheBinaryIsBroken(t *testing.T) {
+	needInstallTools(t)
+	t.Parallel() // the script mostly sleeps
+	h := newInstallHost(t)
+	h.release("1.0")
+	h.mustInstall()
+	h.write("broken", "", 0o644)
+	h.release("1.1")
+	out, err := h.install()
+	if err == nil || h.lastStart() != "/usr/local/bin/trail 1.0" {
+		t.Errorf("err=%v, last start %q\n%s", err, h.lastStart(), out)
+	}
+}
+
+// The unit decides which binary runs, so an update goes there, and a new
+// directory is written into the unit (#308).
+func TestInstallFollowsTheUnit(t *testing.T) {
+	needInstallTools(t)
+	t.Parallel() // the script mostly sleeps
+	h := newInstallHost(t)
+	h.release("1.0")
+	h.mustInstall("TRAIL_INSTALL_DIR=" + h.root + "/opt/a")
+	h.release("1.1")
+	h.mustInstall() // as the upgrade page says, without the variable
+	if got := h.lastStart(); got != "/opt/a/trail 1.1" {
+		t.Errorf("after a plain update %q runs", got)
+	}
+	unit := h.read("etc/systemd/system/trail.service") + "# my note\n"
+	h.write("etc/systemd/system/trail.service", unit, 0o644)
+	h.release("1.2")
+	h.mustInstall("TRAIL_INSTALL_DIR=" + h.root + "/opt/b")
+	if got := h.lastStart(); got != "/opt/b/trail 1.2" {
+		t.Errorf("after moving to /opt/b %q runs", got)
+	}
+	if got, want := h.read("etc/systemd/system/trail.service"), strings.Replace(unit, "/opt/a/trail", "/opt/b/trail", 1); got != want {
+		t.Errorf("unit:\n%s\nwant\n%s", got, want)
+	}
+
+	// A command line this script does not know is left alone, and it says so.
+	h.write("etc/systemd/system/trail.service", "[Service]\nExecStart="+h.root+"/opt/run-trail serve\n", 0o644)
+	h.release("1.3")
+	if out, err := h.install(); err == nil || !strings.Contains(out, "ExecStart") {
+		t.Errorf("err=%v\n%s", err, out)
+	}
+	// A wrapper around the installed binary keeps working.
+	h.write("etc/systemd/system/trail.service", "[Service]\nExecStart=/usr/bin/env "+h.root+"/usr/local/bin/trail serve\n", 0o644)
+	h.mustInstall()
+	if got := h.lastStart(); got != "/usr/local/bin/trail 1.3" {
+		t.Errorf("with a wrapper %q runs", got)
+	}
+}
+
+// The first run stopped after it wrote the unit: the next run finishes it.
+func TestInstallFinishesAnInterruptedInstall(t *testing.T) {
+	needInstallTools(t)
+	t.Parallel() // the script mostly sleeps
+	h := newInstallHost(t)
+	h.release("1.0")
+	h.mustInstall()
+	_, _ = h.sh("systemctl stop")
+	for _, f := range []string{"enabled", "started", "journal", "password", "listening", "pid", "state"} {
+		_ = os.Remove(filepath.Join(h.root, f))
+	}
+	out := h.mustInstall()
+	if _, err := os.Stat(h.root + "/enabled"); err != nil {
+		t.Error("the service is still not enabled at boot")
+	}
+	if !strings.Contains(out, "Dashboard password: pw-") {
+		t.Errorf("no password:\n%s", out)
+	}
+}
