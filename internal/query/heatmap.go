@@ -12,8 +12,8 @@ const (
 	heatClearness = 1.2 // the peak is clear when it beats the runner-up by 20%
 )
 
-// Heatmap counts distinct visitor-hours by local weekday (Mon=0) and hour over the 28 days
-// ending at the window end, in p.TZ (exact across DST). It ignores the dow and hour filters
+// Heatmap counts distinct visitor-hours (people with a pageview in the hour) by local weekday
+// (Mon=0) and hour over the 28 days ending at the window end, in p.TZ (exact across DST). It ignores the dow and hour filters
 // (they would empty the other cells). Under 150 visitor-hours the status is "sparse". The
 // peak is "clear" when it is at least 1.2 times the runner-up; otherwise busiest names the
 // best 3 to 6-hour band of the weekday or weekend averages.
@@ -46,7 +46,9 @@ func Heatmap(db DB, p Params) (HeatmapResult, error) {
 		return res, err
 	}
 	seen := map[string]bool{}
-	err = forRows(db, cte+`SELECT ts, person FROM ev WHERE type<>'engage'`, args, func(r *sql.Rows) error {
+	// A visitor is a person with a pageview, here as in Stats and Series: a cell is then what the
+	// Overview shows when it is filtered to that weekday and hour.
+	err = forRows(db, cte+`SELECT ts, person FROM ev WHERE type='pageview'`, args, func(r *sql.Rows) error {
 		var ts int64
 		var person string
 		if err := r.Scan(&ts, &person); err != nil {
