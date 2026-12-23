@@ -143,6 +143,33 @@ func TestDocumentedBackupAndRestore(t *testing.T) {
 	}
 }
 
+// The README and the landing page show a command without the Backups page around
+// it, so theirs must be the tested one and say what it needs. A bare
+// `sqlite3 trail.db ".backup backup.db"` makes an empty backup and exits 0.
+func TestBackupCommandOutsideTheDocs(t *testing.T) {
+	page := read(t, "../site/docs/operations/backups.md")
+	landing := read(t, "../site/src/copy/landing.ts")
+	_, cmd, _ := strings.Cut(landing, "\n    backup: `")
+	cmd, _, _ = strings.Cut(cmd, "`")
+	if want := strings.TrimSpace(docBlock(t, page, "Install script", 1)); cmd != want {
+		t.Errorf("the landing page copies %q, want the install script's command:\n%s", cmd, want)
+	}
+	if !strings.Contains(landing, `href="/docs/operations/backups"`) {
+		t.Error("the landing page does not link to the commands for the other installs")
+	}
+
+	_, readme, _ := strings.Cut(read(t, "../README.md"), "\n## Backups\n")
+	readme, _, _ = strings.Cut(readme, "\n## ")
+	_, cron, _ := strings.Cut(page, "```sh\n0 3 * * * ")
+	cron, _, _ = strings.Cut(cron, "```")
+	if cron == "" || !strings.Contains(readme, "0 3 * * * "+cron) {
+		t.Error("the README has another nightly command than the Backups page")
+	}
+	if !strings.Contains(readme, "sudo mkdir -p /backups") {
+		t.Error("the README does not say to create /backups, so its nightly command fails")
+	}
+}
+
 func count(t *testing.T, path string) (n int) {
 	t.Helper()
 	db, err := sql.Open("sqlite", path)

@@ -223,9 +223,11 @@ curl -fsSL https://raw.githubusercontent.com/karanjot786/trail/main/install.sh |
   },
   db: {
     h3: 'Your data is one file.',
-    p: 'Every event, goal and site lives in <code>trail.db</code>. Back it up with <code>.backup</code> while Trail runs. Stop Trail and copy it to move servers.',
-    backupTitle: 'backup',
-    backup: 'sqlite3 trail.db ".backup backup.db"',
+    p: 'Every event, goal and site lives in <code>trail.db</code>. Back it up with <code>.backup</code> while Trail runs. Stop Trail and copy it to move servers. This command is for the install script; Docker, Compose and Fly <a class="link" href="/docs/operations/backups">have their own</a>.',
+    backupTitle: 'backup, install script',
+    // The install script's command from docs/operations/backups.md; scripts/backup_test.go keeps them the same.
+    backup: `sudo mkdir -p /backups
+sudo sh -c 'test -s /var/lib/trail/trail.db && sqlite3 /var/lib/trail/trail.db ".backup /backups/trail-$(date +%F).db"'`,
   },
 }
 
@@ -272,7 +274,7 @@ export const faq = {
     { q: 'Do I need a cookie banner for Trail?', a: 'In the default mode the tracker writes nothing to the browser until you call <code>trail.consent(true)</code> or <code>trail.identify()</code>. Until then it stores no cookie and no localStorage. Whether your site needs a banner for other reasons is a question for your own legal advice.' },
     { q: 'Will ad blockers stop it?', a: 'Serve the tracker and its endpoint from your own domain with a <code>/_t/*</code> rewrite. The browser then sees a first-party script and a first-party request.' },
     { q: 'What do I need to run it?', a: 'One machine that can run a static Go binary, or Docker. The database is SQLite inside the same process, so there is nothing else to install or keep running.' },
-    { q: 'How do I back up or move my data?', a: 'All data is one SQLite file. Snapshot it with <code>sqlite3 .backup</code> on a schedule, and copy the file to move to a new server.' },
+    { q: 'How do I back up or move my data?', a: 'All data is one SQLite file. Snapshot it with <code>sqlite3 .backup</code> on a schedule. To move to a new server, stop Trail and copy the file.' },
     { q: 'Can one server track several sites?', a: 'Yes. List them in <code>TRAIL_SITES</code> as <code>id=domain</code> pairs, or add them in Settings, and switch between them in the dashboard.' },
     { q: 'What does it cost?', a: 'Nothing. Trail is MIT licensed and there is no hosted plan or paid tier. You pay only for the server you run it on.' },
   ] as { q: string; a: Html }[],
