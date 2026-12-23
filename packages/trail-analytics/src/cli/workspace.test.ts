@@ -79,7 +79,10 @@ describe('findWorkspace', () => {
     ["packages:\n  # apps\n\n  - 'apps/**' # all\n  - '!apps/old'\n", true],
     ["packages:\n- packages/*\n- '{apps,sites}/web'\ncatalog:\n  next: 16\n", true],
     ["packages: ['apps/*']\n", true],
-    ['onlyBuiltDependencies:\n  - esbuild\n', true],
+    // pnpm 10 takes only the root when the file has just settings, and pnpm 9 refuses it.
+    ['onlyBuiltDependencies:\n  - esbuild\n', false],
+    ['', false],
+    ["'packages':\n  - apps/*\n", true],
     ["packages:\n  - 'packages/*'\n", false],
     ["packages:\n  - 'apps/*'\n  - '!apps/web'\n", false],
   ])('pnpm-workspace.yaml %j lists apps/web: %s', (yaml, listed) => {
@@ -89,6 +92,17 @@ describe('findWorkspace', () => {
     expect(ws.isWorkspace).toBe(listed);
     expect(ws.outside).toBe(listed ? undefined : true);
     expect(ws.pm).toBe('pnpm');
+  });
+
+  it('an app below a pnpm-workspace.yaml with only settings keeps its own npm lockfile', () => {
+    const { app } = repo({ 'package.json': '{}', 'pnpm-workspace.yaml': 'onlyBuiltDependencies:\n  - esbuild\n', 'pnpm-lock.yaml': '' }, 'web');
+    writeFileSync(join(app, 'package-lock.json'), '{}');
+    expect(findWorkspace(app)).toEqual({ root: app, pm: 'npm', pmVersion: undefined, lockfile: join(app, 'package-lock.json'), isWorkspace: false });
+  });
+
+  it('a leftover pnpm-workspace.yaml does not hide the workspaces of another package manager', () => {
+    const { d, app } = repo({ 'package.json': '{"workspaces":["apps/*"]}', 'pnpm-workspace.yaml': 'onlyBuiltDependencies: []\n', 'yarn.lock': '' }, 'apps/web');
+    expect(findWorkspace(app)).toMatchObject({ root: d, pm: 'yarn', isWorkspace: true });
   });
 
   it('npm workspaces field counts', () => {

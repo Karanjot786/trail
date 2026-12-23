@@ -37,15 +37,16 @@ function workspaceGlobs(dir: string): string[] | undefined {
     /* not a pnpm workspace */
   }
   if (yaml !== undefined) {
-    const block = /^packages\s*:[ \t]*(?:#.*)?\r?\n((?:[ \t]*(?:-.*|#.*)?(?:\r?\n|$))*)/m.exec(yaml)?.[1];
-    const inline = /^packages\s*:[ \t]*\[([^\]]*)\]/m.exec(yaml)?.[1];
+    const block = /^["']?packages["']?\s*:[ \t]*(?:#.*)?\r?\n((?:[ \t]*(?:-.*|#.*)?(?:\r?\n|$))*)/m.exec(yaml)?.[1];
+    const inline = /^["']?packages["']?\s*:[ \t]*\[([^\]]*)\]/m.exec(yaml)?.[1];
     const items = block !== undefined ? block.split(/\r?\n/).map((l) => /^\s*-\s*(.*)$/.exec(l)?.[1] ?? '') : inline?.split(',');
-    // Without a list pnpm takes every directory.
-    return items ? items.map((x) => x.replace(/\s+#.*$/, '').trim().replace(/^(['"])(.*)\1$/, '$2')).filter(Boolean) : ['**'];
+    if (items) return items.map((x) => x.replace(/\s+#.*$/, '').trim().replace(/^(['"])(.*)\1$/, '$2')).filter(Boolean);
+    // Only settings, no list: pnpm 10 takes the root alone, and pnpm 9 refuses the file.
+    if (existsSync(join(dir, 'pnpm-lock.yaml'))) return [];
   }
   const w = readJson(join(dir, 'package.json'))?.workspaces;
   const globs = Array.isArray(w) ? w : w?.packages;
-  return Array.isArray(globs) ? globs.filter((x) => typeof x === 'string') : w ? [] : undefined;
+  return Array.isArray(globs) ? globs.filter((x) => typeof x === 'string') : w || yaml !== undefined ? [] : undefined;
 }
 
 function globRegex(glob: string): RegExp {
