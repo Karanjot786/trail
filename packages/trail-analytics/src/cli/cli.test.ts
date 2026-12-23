@@ -231,6 +231,17 @@ describe('init', () => {
       expect(other.after).toContain('integrations: [t({ site: "shop" })]');
     });
 
+    it.each([
+      ['a condition', "defineConfig({ integrations: [prod && t({ site: 'shop' })] })"],
+      ['a conditional spread', "defineConfig({ integrations: [...(prod ? [t({ site: 'shop' })] : [])] })"],
+      ['a variable', "defineConfig({ integrations: list })"],
+    ])('does not add a second integration when it is there behind %s', async (_n, body) => {
+      const src = `${HEAD}import t from 'trail-analytics/astro';\nconst prod = true;\nconst list = [t({ site: 'shop' })];\nexport default ${body};\n`;
+      const r = await withConfig(src);
+      expect(r.after).toBe(src);
+      expect(r.code).toBe(0);
+    });
+
     it('says what static output with an adapter captures', async () => {
       const cfg = (extra: string) => `${HEAD}import node from '@astrojs/node';\nexport default defineConfig({ site: 'https://a.example',${extra} integrations: [] });\n`;
       const mixed = await withConfig(cfg(" adapter: node({ mode: 'standalone' }),"));
@@ -239,6 +250,20 @@ describe('init', () => {
       const commented = await withConfig(cfg(" /* output: 'server', */"));
       expect(commented.text()).toContain('Static Astro sites never run middleware at request time');
     });
+  });
+
+  it('does not claim success while a manual step is open', async () => {
+    const src = 'const list = [];\nexport default { integrations: list };\n';
+    const d = fixture('astro-static');
+    writeFileSync(join(d, 'astro.config.mjs'), src);
+    const first = await run(d, ['--yes', '--no-install']);
+    expect(first.code).toBe(2);
+    expect(first.text()).not.toContain('Done.');
+    expect(first.text()).toContain('Not finished: do the manual step above');
+    const again = await run(d, ['--yes', '--no-install']);
+    expect(again.code).toBe(2);
+    expect(again.text()).not.toContain('already set up');
+    expect(again.text()).toContain('Not finished: do the manual step above');
   });
 
   it('TestInitUnknownExits2', async () => {
@@ -606,6 +631,7 @@ describe('init', () => {
         ['process.env', 'export default { basePath: process.env.BASE_PATH };\n', 'basePath'],
         ['an imported spread', "import base from './base.mjs';\nexport default { ...base };\n", 'output and basePath'],
         ['an imported config inside a plugin', "import cfg from './c.mjs';\nimport { withX } from 'x';\nexport default withX(cfg, { silent: true });\n", 'output and basePath'],
+        ['a merge of two objects', "export default Object.assign({}, { basePath: '/docs' });\n", 'basePath'],
         ['one phase only', "export default (phase) => {\n  if (phase === 'x') return { output: 'export' };\n  return {};\n};\n", 'output'],
         ['a mutation in an if', "const c = {};\nif (process.env.X) c.output = 'export';\nexport default c;\n", 'output'],
         ['a syntax error', 'export default {\n', 'output and basePath'],

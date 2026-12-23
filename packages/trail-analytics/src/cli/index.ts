@@ -158,8 +158,9 @@ export async function main(argv: string[], io: Io): Promise<number> {
     return code;
   };
 
+  const open = p.manual.length ? `Not finished: do the manual step${p.manual.length > 1 ? 's' : ''} above, then deploy.` : '';
   if (!p.changes.length && !install) {
-    say('Nothing to change: Trail is already set up here.\n');
+    say(open ? `Nothing for init to change. ${open}\n` : 'Nothing to change: Trail is already set up here.\n');
     return finish(exit);
   }
   if (a.dryRun) return finish(exit);
@@ -186,7 +187,7 @@ export async function main(argv: string[], io: Io): Promise<number> {
       return 1;
     }
   }
-  say(`\n${envFile} is only for local runs: set TRAIL_URL, TRAIL_SITE and TRAIL_CRAWL_TOKEN on your host before you deploy (commands above).\n${DONE}\n`);
+  say(`\n${envFile} is only for local runs: set TRAIL_URL, TRAIL_SITE and TRAIL_CRAWL_TOKEN on your host before you deploy (commands above).\n${open || DONE}\n`);
   return exit;
 }
 

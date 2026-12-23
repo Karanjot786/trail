@@ -111,12 +111,16 @@ function shape(n: Node, scope: Scope, depth = 0): Shape | undefined {
     return s;
   }
   if (n.type === 'CallExpression') {
-    let skipped = false;
-    for (const a of n.arguments) {
+    let skipped = false; // withPlugin(importedConfig, { pluginOptions }): the config itself stayed unread
+    for (const [i, a] of n.arguments.entries()) {
       const r = shape(a, scope, depth + 1);
-      // withPlugin(importedConfig, { pluginOptions }): the config itself stayed unread.
-      if (r) return skipped ? { ...r, open: true } : r;
-      if (unwrapTs(a).type !== 'ArrayExpression') skipped = true;
+      if (!r) {
+        if (unwrapTs(a).type !== 'ArrayExpression') skipped = true;
+        continue;
+      }
+      // Object.assign(base, { basePath }): how the call merges its arguments is not known.
+      for (const b of n.arguments.slice(i + 1)) for (const k of shape(b, scope, depth + 1)?.props.keys() ?? []) r.props.set(k, { type: 'Unreadable' });
+      return skipped ? { ...r, open: true } : r;
     }
   }
   return undefined;

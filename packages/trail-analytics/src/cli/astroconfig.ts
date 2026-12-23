@@ -1,4 +1,4 @@
-import { applyEdits, boundNames, eolOf, importEdit, parse, stringValue, unwrapTs, type Ast, type Edit, type Node } from './ast';
+import { applyEdits, boundNames, eolOf, findAll, importEdit, parse, stringValue, unwrapTs, type Ast, type Edit, type Node } from './ast';
 
 const TRAIL_IMPORT = 'trail-analytics/astro';
 
@@ -46,13 +46,13 @@ export function editAstroConfig(src: string, cfg: AstroConfig, site: string): st
   const value = unwrapTs(prop?.value);
   const array = value?.type === 'ArrayExpression' ? value : undefined;
   const arg = JSON.stringify(site);
-  if (local && array) {
-    const call = array.elements.map(unwrapTs).find((e: Node) => e?.type === 'CallExpression' && e.callee.name === local);
-    if (call) {
-      const old = unwrapTs(configProp(unwrapTs(call.arguments[0]), 'site')?.value);
-      const cur = stringValue(old);
-      return cur === undefined || cur === site ? null : applyEdits(src, [{ start: old.start, end: old.end, text: arg }]);
-    }
+  // Already there, perhaps behind a condition or in a list declared above: a second one would load Trail twice.
+  const list = value?.type === 'Identifier' ? topValue(ast, value.name) : value;
+  const call = local && findAll(list, 'CallExpression').find((e: Node) => e.callee.name === local);
+  if (call) {
+    const old = unwrapTs(configProp(unwrapTs(call.arguments[0]), 'site')?.value);
+    const cur = stringValue(old);
+    return cur === undefined || cur === site ? null : applyEdits(src, [{ start: old.start, end: old.end, text: arg }]);
   }
   // A spread could bring its own `integrations`, and any other value is not a list init can add to.
   if (!obj || (prop && !array) || (!prop && hasSpread(obj))) return 'manual';
@@ -63,11 +63,11 @@ export function editAstroConfig(src: string, cfg: AstroConfig, site: string): st
     if (!local) return 'manual';
     edits.push(importEdit(src, ast, `import ${local} from '${TRAIL_IMPORT}'`));
   }
-  const call = `${local}({ site: ${arg} })`;
+  const add = `${local}({ site: ${arg} })`;
   // Only a list or object with nothing in it, not even a comment, is written anew.
   const blank = (n: Node) => src.slice(n.start + 1, n.end - 1).trim() === '';
-  if (array) edits.push(blank(array) ? { start: array.start, end: array.end, text: `[${call}]` } : { start: array.start + 1, end: array.start + 1, text: `${call}, ` });
-  else if (!blank(obj)) edits.push({ start: obj.start + 1, end: obj.start + 1, text: `${eolOf(src)}  integrations: [${call}],` });
-  else edits.push({ start: obj.start, end: obj.end, text: `{ integrations: [${call}] }` });
+  if (array) edits.push(blank(array) ? { start: array.start, end: array.end, text: `[${add}]` } : { start: array.start + 1, end: array.start + 1, text: `${add}, ` });
+  else if (!blank(obj)) edits.push({ start: obj.start + 1, end: obj.start + 1, text: `${eolOf(src)}  integrations: [${add}],` });
+  else edits.push({ start: obj.start, end: obj.end, text: `{ integrations: [${add}] }` });
   return applyEdits(src, edits);
 }
