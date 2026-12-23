@@ -7,6 +7,7 @@ import { invalidRange, navigate, useUrlState } from '../state/useUrlState'
 import { EmptyState, Skeleton } from '../ui/states'
 import { Toaster } from '../ui/toast'
 import { Button } from '../ui/button'
+import { Boundary } from '../ui/boundary'
 import { ShareDialog } from '../screens/settings/ShareDialog'
 import { AddSiteDialog } from '../screens/settings/AddSiteDialog'
 import { invalidate } from '../api/useQuery'
@@ -117,9 +118,11 @@ export function Shell() {
                   <Freshness />
                 </>
               )}
-              <Suspense fallback={<ScreenFallback />}>
-                <Screen />
-              </Suspense>
+              <Boundary resetKey={location.pathname + location.search}>
+                <Suspense fallback={<ScreenFallback />}>
+                  <Screen />
+                </Suspense>
+              </Boundary>
             </>
           )}
         </main>

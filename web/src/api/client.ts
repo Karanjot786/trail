@@ -25,6 +25,12 @@ export class HttpError extends Error {
     super(message)
   }
 }
+/** A 2xx reply that Trail did not write: a sign-in page, a captive portal or a proxy's own page. */
+export class NotTrail extends Error {
+  constructor(path: string) {
+    super(`${path}: the answer did not come from Trail. A proxy or a sign-in page may be in between.`)
+  }
+}
 /** 410: a share link that expired or was revoked. */
 export class Gone extends HttpError {
   constructor(message = 'This link has expired or was revoked') {
@@ -55,7 +61,11 @@ function errorText(body: unknown, path: string, status: number): string {
 }
 
 function check(res: TransportResponse, path: string): TransportResponse {
-  if (res.status >= 200 && res.status < 300) return res
+  if (res.status >= 200 && res.status < 300) {
+    // Trail answers with JSON, or with nothing after some writes. The transport leaves anything else as text.
+    if (typeof res.body === 'string' && res.body !== '') throw new NotTrail(path)
+    return res
+  }
   if (res.status === 401) throw new Unauthorized()
   const msg = errorText(res.body, path, res.status)
   if (res.status === 410) throw new Gone(msg)
@@ -76,11 +86,14 @@ const site = (id: string) => new URLSearchParams({ site: id })
 const enc = encodeURIComponent
 
 async function get<T>(path: string, p: URLSearchParams, signal?: AbortSignal): Promise<T> {
-  return check(await getTransport().get(path, p, signal), path).body as T
+  const { body } = check(await getTransport().get(path, p, signal), path)
+  if (body === '') throw new NotTrail(path)
+  return body as T
 }
 async function list<T>(path: string, p: URLSearchParams, signal?: AbortSignal): Promise<List<T>> {
   const res = check(await getTransport().get(path, p, signal), path)
-  const rows = Array.isArray(res.body) ? (res.body as T[]) : []
+  if (res.body !== null && !Array.isArray(res.body)) throw new NotTrail(path)
+  const rows = (res.body as T[] | null) ?? []
   const total = Number(res.headers['x-total-count'])
   return { rows, total: Number.isFinite(total) && res.headers['x-total-count'] != null ? total : rows.length }
 }
@@ -94,7 +107,7 @@ export const api = {
   logout: () => send<unknown>('POST', '/logout').then(() => undefined),
 
   // Sites
-  sites: (signal?: AbortSignal) => get<Site[]>('/sites', new URLSearchParams(), signal),
+  sites: (signal?: AbortSignal) => list<Site>('/sites', new URLSearchParams(), signal).then((l) => l.rows),
   sitesSummary: (q: URLSearchParams, signal?: AbortSignal) => get<SiteSummary[]>('/sites/summary', q, signal),
   createSite: (s: { id: string; domain: string; origins: string[] }) => send<Site>('POST', '/sites', s),
   updateSite: (id: string, patch: { domain?: string; origins?: string[] }) => send<Site>('PATCH', `/sites/${enc(id)}`, patch),
@@ -166,7 +179,11 @@ export const api = {
   shares: (signal?: AbortSignal) => get<Share[]>('/shares', new URLSearchParams(), signal),
   createShare: (s: { site: string; label: string; state: string; hideRevenue: boolean; ttl: '24h' | '7d' | '30d' | 'never' }) => send<Share>('POST', '/shares', s),
   deleteShare: (id: string) => send<unknown>('DELETE', `/shares/${enc(id)}`).then(() => undefined),
-  shareMeta: (signal?: AbortSignal) => get<ShareMeta>('/meta', new URLSearchParams(), signal),
+  shareMeta: async (signal?: AbortSignal) => {
+    const m = await get<ShareMeta | null>('/meta', new URLSearchParams(), signal)
+    if (!m?.site) throw new NotTrail('/meta') // the whole page is drawn from it
+    return m
+  },
   tokens: (signal?: AbortSignal) => get<ApiToken[]>('/tokens', new URLSearchParams(), signal),
   createToken: (t: { name: string; scope: TokenScope; site: string | null }) => send<NewToken>('POST', '/tokens', t),
   deleteToken: (id: string) => send<unknown>('DELETE', `/tokens/${enc(id)}`).then(() => undefined),

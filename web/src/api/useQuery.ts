@@ -68,8 +68,8 @@ export function reportError(e: unknown): void {
 }
 
 /** Drops cached entries (all, or those whose key starts with `prefix`), e.g. after a write or a login. */
-export function invalidate(prefix = ''): void {
-  for (const k of [...cache.keys()]) if (k.startsWith(prefix)) cache.delete(k)
+export function invalidate(prefix = '', keep: (key: string) => boolean = () => false): void {
+  for (const k of [...cache.keys()]) if (k.startsWith(prefix) && !keep(k)) cache.delete(k)
   // Mounted hooks on those keys fetch again, so a write shows up without a reload.
   for (const f of [...mounted]) f(prefix)
 }

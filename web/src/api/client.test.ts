@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { api, Gone, HttpError, Unauthorized } from './client'
+import { api, Gone, HttpError, NotTrail, Unauthorized } from './client'
 
 function respond(status: number, body: unknown, headers: Record<string, string> = {}) {
   const fn = vi.fn(async (_url: string, _init?: RequestInit) =>
@@ -62,6 +62,26 @@ describe('client', () => {
     expect(last()).toEqual({ url: '/api/goals/7?site=demo', method: 'DELETE', body: undefined })
     await api.deleteFunnel('demo', 7)
     expect(last()).toEqual({ url: '/api/funnels/7?site=demo', method: 'DELETE', body: undefined })
+  })
+  it('a 200 that Trail did not write is an error, not data (#180)', async () => {
+    const page = '<!doctype html><title>Sign in to the Wi-Fi</title>'
+    for (const body of [page, '', '{"visitors": 1']) {
+      respond(200, body)
+      await expect(api.stats(q)).rejects.toBeInstanceOf(NotTrail)
+      await expect(api.sites()).rejects.toBeInstanceOf(NotTrail)
+      await expect(api.breakdown(q, 'path')).rejects.toBeInstanceOf(NotTrail)
+    }
+    respond(200, page)
+    await expect(api.login('pw')).rejects.toBeInstanceOf(NotTrail)
+    respond(200, {})
+    await expect(api.visitors(q)).rejects.toBeInstanceOf(NotTrail) // an object where a list belongs is not "no visitors"
+    await expect(api.sites()).rejects.toBeInstanceOf(NotTrail)
+    await expect(api.shareMeta()).rejects.toBeInstanceOf(NotTrail)
+  })
+  it('an empty answer to a write is fine', async () => {
+    vi.stubGlobal('fetch', vi.fn(async () => new Response(null, { status: 204 })))
+    await expect(api.deleteView(3)).resolves.toBeUndefined()
+    await expect(api.login('pw')).resolves.toBe(true)
   })
   it('builds export urls', () => {
     expect(api.exportUrl('/breakdown', q, 'csv')).toBe('/api/breakdown?site=demo&range=7d&format=csv')

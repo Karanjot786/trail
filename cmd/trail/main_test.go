@@ -37,7 +37,13 @@ func TestSPAFallback(t *testing.T) {
 	if w := spaGet(h, "/assets/app.js"); w.Body.String() != "js()" {
 		t.Errorf("asset: %d %q", w.Code, w.Body)
 	}
-	for _, p := range []string{"/", "/visitors/u1", "/assets/missing.js", "/../etc/passwd"} {
+	for _, p := range []string{"/assets/missing.js", "/assets/index-old.css"} {
+		w := spaGet(h, p)
+		if w.Code != http.StatusNotFound || strings.Contains(w.Body.String(), "app") || w.Header().Get("Cache-Control") != "no-cache" {
+			t.Errorf("%s: %d %q %v, want an uncached 404", p, w.Code, w.Body, w.Header())
+		}
+	}
+	for _, p := range []string{"/", "/visitors/u1", "/assets", "/../etc/passwd"} {
 		if w := spaGet(h, p); w.Code != 200 || !strings.Contains(w.Body.String(), "app") {
 			t.Errorf("%s: %d %q", p, w.Code, w.Body)
 		}

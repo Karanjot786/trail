@@ -17,6 +17,8 @@ Subscribe with the [RSS feed](/changelog.xml).
 - A report that failed to load says so everywhere. Recent journeys, What changed, the chart, the row report, a goal's paths and the Events tiles used to show zeros, "Nobody in this range" or a loading state without end.
 - Activity > Paths works after you switch websites with a goal picked.
 - A share link that does not exist says so, and one that cannot reach the server says that and tries again. Both showed a white page.
+- A tab left open across a Trail upgrade reloads itself once when it needs a file of the old version, instead of going white. A missing file under `/assets/` is now a `404`, not the dashboard page.
+- One broken report no longer takes the whole page with it, and an answer that did not come from Trail (a sign-in page, a captive portal) counts as an error.
 
 ## v0.2.0: bug-fix pass {#v0-2-0}
 

@@ -5,6 +5,7 @@ import { clearFilters } from '../../shell/FilterBar'
 import { useShowRevenue, useSite } from '../../shell/useSite'
 import { useStats } from '../../shell/useStats'
 import { useUrlState } from '../../state/useUrlState'
+import { Boundary, inPanel } from '../../ui/boundary'
 import { Button } from '../../ui/button'
 import { EmptyState, ErrorState, Skeleton } from '../../ui/states'
 import { AllSites } from './AllSites'
@@ -47,7 +48,9 @@ export default function OverviewScreen() {
   return (
     <div className="ov">
       <h2 className="sr-only">Key numbers, {st.window.label}</h2>
-      <WhatChanged goalName={st.conv?.name} window={st.window} />
+      <Boundary frame={inPanel}>
+        <WhatChanged goalName={st.conv?.name} window={st.window} />
+      </Boundary>
       <KpiStrip stats={st} metrics={metrics} active={metric} currency={currency} compareOn={compareOn} />
       {empty ? (
         <div className="panel ov-empty">
@@ -68,11 +71,17 @@ export default function OverviewScreen() {
       ) : (
         <>
           <div className="ov-top">
-            <MainChart stats={st} metric={metric} metrics={metrics} currency={currency} />
-            <RecentJourneys totalVisitors={st.visitors} />
+            <Boundary frame={inPanel}>
+              <MainChart stats={st} metric={metric} metrics={metrics} currency={currency} />
+            </Boundary>
+            <Boundary frame={inPanel}>
+              <RecentJourneys totalVisitors={st.visitors} />
+            </Boundary>
           </div>
           <OverviewPanels ctx={{ goalName: st.conv?.name ?? null, currency }} />
-          <Heatmap />
+          <Boundary frame={inPanel}>
+            <Heatmap />
+          </Boundary>
         </>
       )}
     </div>

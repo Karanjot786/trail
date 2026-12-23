@@ -648,8 +648,14 @@ func spaHandler(fsys fs.FS) http.Handler {
 				return
 			}
 		}
-		w.Header().Set("Content-Type", "text/html; charset=utf-8")
 		w.Header().Set("Cache-Control", "no-cache")
+		if strings.HasPrefix(name, "assets/") {
+			// A file of another build: an open tab asks for it after an upgrade. The page here would be
+			// read as a script or a stylesheet.
+			http.NotFound(w, r)
+			return
+		}
+		w.Header().Set("Content-Type", "text/html; charset=utf-8")
 		_, _ = w.Write(index)
 	})
 }
