@@ -226,6 +226,9 @@ func TestPurgeCascades(t *testing.T) {
 			t.Fatal(err)
 		}
 		for _, q := range []string{
+			`INSERT INTO events(site_id,ts,type) VALUES(?,1,'pageview')`,
+			`INSERT INTO goals(site_id,name,kind,match,created) VALUES(?,'g','page','/',1)`,
+			`INSERT INTO identity_map(site_id,anon_id,user_id,ts) VALUES(?,'a','u',1)`,
 			`INSERT INTO funnels(site_id,name,window_ms,steps,created) VALUES(?,'f',1,'[]',1)`,
 			`INSERT INTO notes(site_id,ts,label,created) VALUES(?,1,'n',1)`,
 			`INSERT INTO shares(id,site_id,hash,pkey,state,created) VALUES(?||'-sh',?,randomblob(32),randomblob(32),'',1)`,
@@ -243,17 +246,42 @@ func TestPurgeCascades(t *testing.T) {
 			}
 		}
 	}
+	// Every table with a site_id, from the database itself, so that a new one cannot be forgotten here or in purgeTables.
+	var tables []string
+	rows, err := db.Query(`SELECT m.name FROM sqlite_master m, pragma_table_info(m.name) c WHERE m.type='table' AND c.name='site_id'`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for rows.Next() {
+		var name string
+		if err := rows.Scan(&name); err != nil {
+			t.Fatal(err)
+		}
+		tables = append(tables, name)
+	}
+	if err := rows.Close(); err != nil || len(tables) < 10 {
+		t.Fatalf("tables %q, %v", tables, err)
+	}
+	count := func(table, site string) (n int) {
+		t.Helper()
+		if err := db.QueryRow(`SELECT count(*) FROM `+table+` WHERE site_id=?`, site).Scan(&n); err != nil {
+			t.Fatal(err)
+		}
+		return n
+	}
+	for _, table := range tables {
+		if count(table, "gone") == 0 {
+			t.Errorf("%s: this test adds no row", table)
+		}
+	}
 	if err := r.Remove("gone", true); err != nil {
 		t.Fatal(err)
 	}
-	for _, table := range purgeTables {
-		var gone, kept int
-		_ = db.QueryRow(`SELECT count(*) FROM ` + table + ` WHERE site_id='gone'`).Scan(&gone)
-		_ = db.QueryRow(`SELECT count(*) FROM ` + table + ` WHERE site_id='keep'`).Scan(&kept)
-		if gone != 0 {
-			t.Errorf("%s: %d rows left", table, gone)
+	for _, table := range tables {
+		if n := count(table, "gone"); n != 0 {
+			t.Errorf("%s: %d rows left", table, n)
 		}
-		if kept == 0 && table != "events" && table != "goals" && table != "identity_map" {
+		if count(table, "keep") == 0 {
 			t.Errorf("%s: other site's rows deleted", table)
 		}
 	}
