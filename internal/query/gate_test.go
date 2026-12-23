@@ -326,8 +326,8 @@ func TestGateDoesNotStarveASlowSite(t *testing.T) {
 	r.ask("q0", "")
 	held := []gateRun{r.next()}
 	for i := range 6 { // every one a site of its own, so none has used anything
-		r.ask("q", string(rune('a'+i)))
-		r.ask("p", string(rune('a'+i)))
+		r.ask("q"+string(rune('a'+i)), "")
+		r.ask("p"+string(rune('a'+i)), "")
 	}
 	r.finish(first, 20*time.Second)
 	held = append(held, r.next())
@@ -339,7 +339,7 @@ func TestGateDoesNotStarveASlowSite(t *testing.T) {
 		if waited > maxIdle+time.Second {
 			t.Fatalf("the slow site has waited %v with nothing running", waited)
 		}
-		r.ask("q", string(rune('g'+i))) // the quick ones keep coming
+		r.ask("q"+string(rune('g'+i)), "") // the quick ones keep coming
 		r.finish(held[0], 500*time.Millisecond)
 		waited += 500 * time.Millisecond
 		held = []gateRun{held[1], r.next()}
