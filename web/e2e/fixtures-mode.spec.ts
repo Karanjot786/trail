@@ -43,6 +43,15 @@ test('the freshness line reads "Sample data as of"', async ({ page }) => {
   await expect(page.getByTestId('freshness')).toContainText(/Sample data as of/)
 })
 
+test('a recorded range or filter shows no preset banner (#328)', async ({ page }) => {
+  for (const q of ['range=7d', 'range=today', 'range=90d', 'f=country%3AIN', 'f=source%3AGoogle']) {
+    await page.goto(`/demo/?site=demo&${q}`)
+    await expect(page.getByRole('tab', { name: /^Visitors/ })).toBeVisible()
+    await page.waitForLoadState('networkidle')
+    await expect(page.getByRole('status').filter({ hasText: 'The demo shows preset views' }), q).toHaveCount(0)
+  }
+})
+
 test('an unrecorded filter combination shows the preset banner', async ({ page }) => {
   await page.goto('/demo/?f=country:ZZ&f=device:tablet&f=os:Plan9')
   await expect(page.getByRole('status').filter({ hasText: 'The demo shows preset views' })).toBeVisible()
