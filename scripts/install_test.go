@@ -16,23 +16,24 @@ import (
 
 // fakeTrail stands in for the release binary. `serve` runs until it is killed,
 // or dies at once when the settings name a taken port; `health` answers when
-// something listens, also when that is another program.
+// something listens on its address, also when that is another program.
 const fakeTrail = `#!/bin/sh
 case ${1:-serve} in
 version) [ ! -f "$ROOT/broken" ] || exit 1; echo "trail VERSION" ;;
-health) [ -f "$ROOT/listening" ] ;;
+health) [ -f "$ROOT/listening" ] && { [ ! -s "$ROOT/listening" ] || [ "$(cat "$ROOT/listening")" = "$TRAIL_ADDR" ]; } ;;
 serve)
 	echo "$0 VERSION" >>"$ROOT/started"
 	[ -f "$ROOT/password" ] || { echo "Log in with:  pw-$$" | tee "$ROOT/password"; }
 	case $TRAIL_ADDR in *:1) echo "listen tcp $TRAIL_ADDR: bind: address already in use"; exit 1 ;; esac
-	[ -f "$ROOT/hangs" ] || : >"$ROOT/listening"
+	[ -f "$ROOT/hangs" ] || echo "$TRAIL_ADDR" >"$ROOT/listening"
 	exec sleep 1000 ;;
 esac
 `
 
 // fakeSystemctl runs the unit's ExecStart like systemd does for a simple
 // service with Restart=on-failure: start returns at once, a crash is retried
-// five times, then the unit has failed.
+// five times, then the unit has failed. A binary under /home with ProtectHome=true,
+// or in a folder named hidden (closed to the trail user), ends with status 203.
 const fakeSystemctl = `#!/bin/sh
 echo "$*" >>"$ROOT/systemctl.log"
 stop() {
@@ -41,17 +42,26 @@ stop() {
 		[ "${p:-0}" -le 1 ] || kill "$p" 2>/dev/null
 		rm -f "$ROOT/$f"
 	done
+	[ ! -s "$ROOT/listening" ] || rm -f "$ROOT/listening" # an empty one is another program's
 	echo inactive >"$ROOT/state"
 }
 start() {
-	cmd=$(sed -n 's/^ExecStart=//p' "$ROOT/etc/systemd/system/trail.service")
+	unit=$ROOT/etc/systemd/system/trail.service
+	cmd=$(sed -n 's/^ExecStart=//p' "$unit")
+	run="exec $cmd"
+	case $cmd in
+	"$ROOT"/home/*) ! grep -q '^ProtectHome=true' "$unit" || run="echo 'Failed to locate executable'; exit 203" ;;
+	*/hidden/*) run="echo 'Permission denied'; exit 203" ;;
+	esac
 	echo active >"$ROOT/state"
+	echo 0 >"$ROOT/status"
 	(
 		n=0
 		while [ $n -lt 5 ]; do
-			env - PATH="$PATH" ROOT="$ROOT" sh -c "set -a; . '$ROOT/etc/trail.env'; exec $cmd" >>"$ROOT/journal" 2>&1 &
+			env - PATH="$PATH" ROOT="$ROOT" sh -c "set -a; . '$ROOT/etc/trail.env'; $run" >>"$ROOT/journal" 2>&1 &
 			echo $! >"$ROOT/pid"
 			wait $!
+			echo $? >"$ROOT/status"
 			n=$((n + 1)); sleep 0.1
 		done
 		rm -f "$ROOT/pid" "$ROOT/super"; echo failed >"$ROOT/state"
@@ -64,7 +74,11 @@ enable) : >"$ROOT/enabled"; case " $* " in *" --now "*) start ;; esac ;;
 restart) stop; start ;;
 stop) stop ;;
 is-active) [ "$(cat "$ROOT/state")" = active ] ;;
-show) echo "MainPID=$(cat "$ROOT/pid" 2>/dev/null || echo 0)" ;;
+show)
+	case $* in
+	*ExecMainStatus*) echo "ExecMainStatus=$(cat "$ROOT/status")" ;;
+	*) echo "MainPID=$(cat "$ROOT/pid" 2>/dev/null || echo 0)" ;;
+	esac ;;
 *) echo "unexpected: systemctl $*" >&2; exit 1 ;;
 esac
 `
@@ -111,7 +125,8 @@ func (h *installHost) read(name string) string {
 
 func (h *installHost) sh(script string, env ...string) (string, error) {
 	cmd := exec.Command("/bin/sh", "-c", script)
-	cmd.Env = append([]string{"ROOT=" + h.root, "HOME=" + h.root, "PATH=" + h.root + "/bin:" + os.Getenv("PATH")}, env...)
+	cmd.Dir = h.root
+	cmd.Env = append([]string{"ROOT=" + h.root, "PWD=" + h.root, "HOME=" + h.root, "PATH=" + h.root + "/bin:" + os.Getenv("PATH")}, env...)
 	out, err := cmd.CombinedOutput()
 	return string(out), err
 }
@@ -142,7 +157,9 @@ func (h *installHost) install(env ...string) (string, error) {
 	for _, p := range []string{"/etc/systemd", "/etc/trail.env", "/var/lib/trail", "/run/systemd", "/usr/local/bin"} {
 		src = strings.ReplaceAll(src, p, h.root+p)
 	}
+	src = strings.ReplaceAll(src, "/home/*", h.root+"/home/*")
 	src = strings.Replace(src, "START_WAIT=120", "START_WAIT=10", 1)
+	src = strings.Replace(src, "SCRIPT_WAIT=15", "SCRIPT_WAIT=5", 1)
 	h.write("install.sh", src, 0o755)
 	return h.sh(h.root+"/install.sh", append([]string{"TRAIL_DOWNLOAD_URL=file://" + h.root + "/release"}, env...)...)
 }
@@ -160,6 +177,14 @@ func (h *installHost) lastStart() string {
 	lines := strings.Split(strings.TrimSpace(h.read("started")), "\n")
 	return strings.TrimPrefix(lines[len(lines)-1], h.root)
 }
+
+// running tells whether the service runs path in that version.
+func (h *installHost) running(start string) bool {
+	_, err := h.sh(`kill -0 "$(cat "$ROOT/pid")" && [ "$(cat "$ROOT/state")" = active ]`)
+	return err == nil && h.lastStart() == start
+}
+
+const unitFile = "etc/systemd/system/trail.service"
 
 func needInstallTools(t *testing.T) {
 	t.Helper()
@@ -333,5 +358,97 @@ func TestInstallFinishesAnInterruptedInstall(t *testing.T) {
 	}
 	if !strings.Contains(out, "Dashboard password: pw-") {
 		t.Errorf("no password:\n%s", out)
+	}
+}
+
+// The unit has ProtectHome=true, so systemd cannot run a binary under /home. The
+// script says so before it changes anything, and the service stays up (#308).
+func TestInstallRefusesAHomeDirectoryForTheService(t *testing.T) {
+	needInstallTools(t)
+	t.Parallel() // the script mostly sleeps
+	h := newInstallHost(t)
+	h.release("1.0")
+	home := "TRAIL_INSTALL_DIR=" + h.root + "/home/me/.local/bin"
+	refused := func() {
+		t.Helper()
+		out, err := h.install(home)
+		if err == nil || !strings.Contains(out, "TRAIL_INSTALL_DIR=/opt/trail") || !strings.Contains(out, "TRAIL_NO_SERVICE=1") {
+			t.Errorf("err=%v\n%s", err, out)
+		}
+		if _, err := os.Stat(h.root + "/home/me"); err == nil {
+			t.Error("installed something first")
+		}
+	}
+	refused()
+	if h.read(unitFile) != "" || h.read("etc/trail.env") != "" {
+		t.Error("a refused first install left files behind")
+	}
+
+	h.mustInstall()
+	unit := h.read(unitFile)
+	h.release("1.1")
+	refused()
+	if h.read(unitFile) != unit || !h.running("/usr/local/bin/trail 1.0") {
+		t.Errorf("unit:\n%s\nlast start %q", h.read(unitFile), h.lastStart())
+	}
+	h.mustInstall(home, "TRAIL_NO_SERVICE=1") // the documented use of a home directory
+	if h.read(unitFile) != unit || !h.running("/usr/local/bin/trail 1.0") {
+		t.Error("TRAIL_NO_SERVICE=1 touched the service")
+	}
+
+	// An own unit that may run it from there is updated in place.
+	h.write(unitFile, strings.NewReplacer("/usr/local/bin/", "/home/me/.local/bin/", "ProtectHome=true\n", "").Replace(unit), 0o644)
+	for i, env := range []string{home, home + "/", "TRAIL_TZ="} {
+		v := fmt.Sprintf("2.%d", i)
+		h.release(v)
+		h.mustInstall(env)
+		if !h.running("/home/me/.local/bin/trail " + v) {
+			t.Errorf("%s: last start %q", env, h.lastStart())
+		}
+	}
+
+	// v0.2.0 wrote a unit that cannot start. A rerun names the way out, which works.
+	h.write(unitFile, strings.Replace(unit, "/usr/local/bin/", "/home/me/.local/bin/", 1), 0o644)
+	fix := "TRAIL_INSTALL_DIR=" + h.root + "/usr/local/bin"
+	if out, err := h.install(); err == nil || !strings.Contains(out, fix) || strings.Contains(out, "The settings are in") {
+		t.Errorf("err=%v\n%s", err, out)
+	}
+	h.mustInstall(fix)
+	if h.read(unitFile) != unit || !h.running("/usr/local/bin/trail 2.2") {
+		t.Errorf("not repaired: %q\n%s", h.lastStart(), h.read(unitFile))
+	}
+}
+
+// When systemd cannot run the binary in its new place, the service goes back to
+// the old one instead of staying down.
+func TestInstallGoesBackWhenTheNewPlaceCannotRun(t *testing.T) {
+	needInstallTools(t)
+	t.Parallel() // the script mostly sleeps
+	h := newInstallHost(t)
+	h.release("1.0")
+	h.mustInstall()
+	unit := h.read(unitFile)
+	h.release("1.1")
+	out, err := h.install("TRAIL_INSTALL_DIR=" + h.root + "/opt/hidden")
+	if err == nil || !strings.Contains(out, "runs "+h.root+"/usr/local/bin/trail again") {
+		t.Errorf("err=%v\n%s", err, out)
+	}
+	if h.read(unitFile) != unit || !h.running("/usr/local/bin/trail 1.0") {
+		t.Errorf("last start %q\n%s", h.lastStart(), h.read(unitFile))
+	}
+}
+
+// systemd needs an absolute path in ExecStart.
+func TestInstallMakesTheDirectoryAbsolute(t *testing.T) {
+	needInstallTools(t)
+	t.Parallel() // the script mostly sleeps
+	h := newInstallHost(t)
+	h.release("1.0")
+	h.mustInstall()
+	h.mustInstall("TRAIL_INSTALL_DIR=bin2")
+	root, _ := filepath.EvalSymlinks(h.root)
+	unit := h.read(unitFile)
+	if !strings.Contains(unit, "ExecStart="+h.root+"/bin2/trail serve\n") && !strings.Contains(unit, "ExecStart="+root+"/bin2/trail serve\n") {
+		t.Errorf("last start %q, unit:\n%s", h.lastStart(), unit)
 	}
 }

@@ -14,7 +14,8 @@
 #   TRAIL_VERSION      release tag to install, e.g. v0.2.0 (default: latest)
 #   TRAIL_ADDR         listen address written to a new /etc/trail.env (default: 127.0.0.1:8080)
 #   TRAIL_TZ           IANA time zone written to a new /etc/trail.env (default: this server's zone, else UTC)
-#   TRAIL_INSTALL_DIR  where the binary goes (default: where trail.service runs it, else /usr/local/bin)
+#   TRAIL_INSTALL_DIR  where the binary goes (default: where trail.service runs it, else /usr/local/bin);
+#                      with the systemd service it cannot be a home directory
 #   TRAIL_NO_SERVICE   1 skips the systemd setup
 #   TRAIL_DOWNLOAD_URL base URL holding the archives and checksums.txt (default: GitHub Releases)
 set -eu
@@ -96,6 +97,27 @@ default_dir() {
 	esac
 }
 
+# choose_dir sets dir, an absolute path, and BIN. It stops before anything is
+# changed when trail.service would have to run a binary that it cannot see.
+choose_dir() {
+	dir=${TRAIL_INSTALL_DIR:-$(default_dir)}
+	case $dir in
+	/) ;;
+	/*) dir=${dir%/} ;;
+	*) dir=$(pwd)/${dir%/} ;;
+	esac
+	BIN="$dir/trail"
+	uses_systemd || return 0
+	if [ -f "$UNIT" ] && ! moves_unit; then
+		return 0
+	fi
+	case $dir/ in
+	/home/* | /root/* | /run/user/*)
+		die "trail.service cannot run from $dir: systemd hides home directories from it (ProtectHome). Nothing was changed. Choose another directory, such as TRAIL_INSTALL_DIR=/opt/trail, or set TRAIL_NO_SERVICE=1 to install the binary only"
+		;;
+	esac
+}
+
 install_binary() {
 	version=${TRAIL_VERSION:-latest}
 	if [ -n "${TRAIL_DOWNLOAD_URL:-}" ]; then
@@ -119,7 +141,6 @@ install_binary() {
 	say "Checksum OK"
 
 	tar -xzf "$tmp/$name" -C "$tmp" trail
-	dir=${TRAIL_INSTALL_DIR:-$(default_dir)}
 	mkdir -p "$dir" 2>/dev/null || true
 	if [ -d "$dir" ] && [ -w "$dir" ]; then
 		install -m 0755 "$tmp/trail" "$dir/trail"
@@ -127,7 +148,6 @@ install_binary() {
 		as_root mkdir -p "$dir"
 		as_root install -m 0755 "$tmp/trail" "$dir/trail"
 	fi
-	BIN="$dir/trail"
 	ver=$("$BIN" version) || die "$BIN does not run on this machine"
 	say "Installed $ver to $BIN"
 }
@@ -154,27 +174,37 @@ host_tz() {
 	printf '%s\n' "$tz"
 }
 
-# point_unit makes an existing trail.service run $BIN. It changes the path and
-# nothing else, and only when TRAIL_INSTALL_DIR asks for another place. A command
-# that it does not know, such as a start script, stays as it is.
-point_unit() {
+# moves_unit tells whether an existing trail.service has to change to run $BIN:
+# only when TRAIL_INSTALL_DIR asks for another place, and only a command that it
+# knows, so not a start script. It sets cmd and old, the path that runs now.
+moves_unit() {
 	cmd=$(unit_cmd)
-	case " $cmd " in
-	*" $BIN "*) return ;;
-	esac
 	old=${cmd%% *}
-	case ${TRAIL_INSTALL_DIR:+moved}$old in
-	moved/*/trail) ;;
-	*)
-		say "Note: trail.service runs '$cmd'. If that does not start $BIN, change ExecStart in $UNIT."
-		return
-		;;
+	case " $cmd " in
+	*" $BIN "*) return 1 ;;
 	esac
-	as_root cat "$UNIT" | OLD=$old NEW=$BIN awk '
+	case ${TRAIL_INSTALL_DIR:+moved}$old in
+	moved/*/trail) return 0 ;;
+	esac
+	return 1
+}
+
+# point_unit makes an existing trail.service run $BIN. It changes the path and
+# nothing else, and keeps the old unit in $tmp/unit.old.
+point_unit() {
+	if ! moves_unit; then
+		case " $cmd " in
+		*" $BIN "*) ;;
+		*) say "Note: trail.service runs '$cmd'. If that does not start $BIN, change ExecStart in $UNIT." ;;
+		esac
+		return 0
+	fi
+	as_root cat "$UNIT" >"$tmp/unit.old"
+	OLD=$old NEW=$BIN awk '
 		/^ExecStart=/ && (i = index($0, ENVIRON["OLD"])) {
 			$0 = substr($0, 1, i - 1) ENVIRON["NEW"] substr($0, i + length(ENVIRON["OLD"]))
 		}
-		{ print }' >"$tmp/unit"
+		{ print }' "$tmp/unit.old" >"$tmp/unit"
 	[ -s "$tmp/unit" ] || die "cannot read $UNIT"
 	as_root cp "$tmp/unit" "$UNIT"
 	say "trail.service now runs $BIN instead of $old"
@@ -218,10 +248,8 @@ wait_running() {
 	return 2
 }
 
-# start_service (re)starts the service and stops with an error unless it stays up.
-# It sets addr, and pw when this start generated the dashboard password.
-start_service() {
-	since=$(date '+%Y-%m-%d %H:%M:%S')
+# restart_service sets up to 0 when the service runs, else to the result of wait_running.
+restart_service() {
 	as_root systemctl daemon-reload
 	as_root systemctl enable trail
 	as_root systemctl reset-failed trail 2>/dev/null || true # or a crash loop just before blocks this start
@@ -231,6 +259,13 @@ start_service() {
 	else
 		up=1
 	fi
+}
+
+# start_service (re)starts the service and stops with an error unless it stays up.
+# It sets addr, and pw when this start generated the dashboard password.
+start_service() {
+	since=$(date '+%Y-%m-%d %H:%M:%S')
+	restart_service
 	pw=$(as_root journalctl -u trail --since "$since" --no-pager -o cat 2>/dev/null | sed -n 's/.*Log in with:  //p' | tail -n 1)
 	[ $up -ne 0 ] || return 0
 	say ""
@@ -242,6 +277,20 @@ start_service() {
 	fi
 	if [ $up -eq 2 ]; then
 		die "trail.service runs, but did not answer for $START_WAIT seconds. The first start of a new version can take longer on a large database. Follow it with: journalctl -u trail -f"
+	fi
+	# Status 203: systemd could not execute the file, so the new version never ran
+	# and going back to the old one is safe for the database.
+	cmd=$(unit_cmd)
+	if [ "${cmd%% *}" = "$BIN" ] && [ "$(systemctl show -p ExecMainStatus trail)" = ExecMainStatus=203 ]; then
+		why="systemd cannot run $BIN. The service's user may not enter that directory, or it is a home directory, which ProtectHome hides."
+		if [ ! -f "$tmp/unit.old" ]; then
+			die "$why Run this script again with a directory that the service can reach, such as TRAIL_INSTALL_DIR=/usr/local/bin"
+		fi
+		as_root cp "$tmp/unit.old" "$UNIT"
+		BIN=$old
+		restart_service
+		[ $up -eq 0 ] || die "$why trail.service has its old command back, but does not run with it either. See: journalctl -u trail"
+		die "$why trail.service runs $old again. Choose another directory with TRAIL_INSTALL_DIR"
 	fi
 	die "trail.service does not stay up; its log above says why. The settings are in /etc/trail.env, and running this script again does not change them. Edit that file, then: systemctl restart trail"
 }
@@ -313,6 +362,7 @@ EOF
 
 main() {
 	detect
+	choose_dir
 	install_binary
 	if ! uses_systemd; then
 		say ""

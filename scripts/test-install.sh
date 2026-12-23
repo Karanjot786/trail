@@ -59,6 +59,18 @@ release 0.0.3
 install
 runs /opt/trail/trail 0.0.3
 
+echo "== places the service cannot run from: it stays where it is"
+sudo cp /etc/systemd/system/trail.service "$tmp/unit"
+if install TRAIL_INSTALL_DIR="$HOME/.local/bin"; then die "moved the service into a home directory"; fi
+runs /opt/trail/trail 0.0.3
+sudo mkdir /opt/closed # this user may run it, the trail user may not
+sudo chown "$(id -un)" /opt/closed
+chmod 0700 /opt/closed
+if install TRAIL_INSTALL_DIR=/opt/closed; then die "reported a service that cannot start as running"; fi
+grep -q 'runs /opt/trail/trail again' "$tmp/out" || die "did not go back"
+runs /opt/trail/trail 0.0.3
+sudo cmp /etc/systemd/system/trail.service "$tmp/unit" || die "the unit was changed"
+
 echo "== a taken port, where another program answers the health check"
 mkdir "$tmp/www" && echo ok >"$tmp/www/healthz"
 python3 -m http.server 8099 --bind 127.0.0.1 --directory "$tmp/www" >/dev/null 2>&1 &

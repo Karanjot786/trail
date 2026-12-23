@@ -26,7 +26,7 @@ Running it again updates the binary that `trail.service` runs, wherever it is, a
 |---|---|
 | `TRAIL_VERSION=v0.2.0` | Install that release instead of the latest |
 | `TRAIL_ADDR=:8080` | Listen address for a new `/etc/trail.env` (default `127.0.0.1:8080`) |
-| `TRAIL_INSTALL_DIR=/opt/trail` | Put the binary elsewhere. An existing `trail.service` is changed to run it from there |
+| `TRAIL_INSTALL_DIR=/opt/trail` | Put the binary elsewhere. An existing `trail.service` is changed to run it from there. The service cannot run a binary in a home directory; use one only with `TRAIL_NO_SERVICE=1` |
 | `TRAIL_NO_SERVICE=1` | Install the binary only |
 
 Pass them to `sh`, e.g. `curl -fsSL .../install.sh | TRAIL_NO_SERVICE=1 sh`. To read the script first, download it, look, then run `sh install.sh`. Or do it by hand: download the archive and `checksums.txt` from the release page, run `sha256sum -c --ignore-missing checksums.txt`, and unpack `trail`.

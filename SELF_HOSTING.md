@@ -94,7 +94,7 @@ stats.example.com {
 sudo systemctl reload caddy
 ```
 
-Options for the script, set as environment variables: `TRAIL_VERSION=v0.2.0` pins a release, `TRAIL_ADDR=:8080` listens on every interface, `TRAIL_INSTALL_DIR=$HOME/.local/bin` installs elsewhere, and `TRAIL_NO_SERVICE=1` skips systemd. For example:
+Options for the script, set as environment variables: `TRAIL_VERSION=v0.2.0` pins a release, `TRAIL_ADDR=:8080` listens on every interface, `TRAIL_INSTALL_DIR=/opt/trail` installs elsewhere, and `TRAIL_NO_SERVICE=1` skips systemd. The service cannot run a binary in a home directory, so use one only together with `TRAIL_NO_SERVICE=1`:
 
 ```sh
 curl -fsSL https://raw.githubusercontent.com/karanjot786/trail/main/install.sh | TRAIL_NO_SERVICE=1 TRAIL_INSTALL_DIR=$HOME/.local/bin sh
