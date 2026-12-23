@@ -44,3 +44,43 @@ test('the header controls stay inside the header (#205)', async ({ app }) => {
     expect(await app.page.locator('.range-btn').evaluate((e) => e.scrollWidth <= e.clientWidth), `range label at ${width}px`).toBe(true)
   }
 })
+
+/** Pairs of cells that share pixels in any row, and cells that leave their row. */
+const collisions = (page: Page, row: string, cells: string[]) =>
+  page.locator(row).evaluateAll((rows, names) => {
+    const bad = new Set<string>()
+    for (const el of rows) {
+      const box = el.getBoundingClientRect()
+      const at = names
+        .map((n) => [n, el.querySelector(n)] as const)
+        .filter(([, e]) => e && getComputedStyle(e).display !== 'none')
+        .map(([n, e]) => [n, e!.getBoundingClientRect()] as const)
+      at.forEach(([n, a], i) => {
+        if (a.right > box.right + 1 || a.width < 1) bad.add(`${n} leaves the row`)
+        for (const [m, b] of at.slice(i + 1)) if (a.left < b.right - 1 && b.left < a.right - 1 && a.top < b.bottom - 1 && b.top < a.bottom - 1) bad.add(`${n} over ${m}`)
+      })
+    }
+    return [...bad]
+  }, cells)
+
+test('live rows keep who, what and when apart (#206)', async ({ app }) => {
+  const paths = ['/docs/guides/a-really-long-path-that-does-not-fit-on-a-phone/and-goes-on', '/']
+  await patch(app.page, '**/api/live?*', (d) => ({
+    ...d,
+    stream: [0, 1, 2].map((i) => ({
+      ts: d.asOf - i * 1000, person: `p${i}`, label: i ? `Visitor ${i}` : 'a.long.customer.address@some-company.example.com', sessionId: `s${i}`,
+      type: i === 2 ? 'event' : 'pageview', path: paths[i % 2], name: i === 2 ? 'Signup' : '', country: 'IN', city: 'Pune', source: 'Google',
+    })),
+    streamTotal: 3,
+  }))
+  for (const width of [390, 720, 768, 1440]) {
+    await app.page.setViewportSize({ width, height: 900 })
+    await app.goto('/live?site=docs')
+    await expect(app.page.locator('.ev-row')).toHaveCount(3)
+    expect(await collisions(app.page, '.ev-row', ['.who2', '.what', '.ctx', '.when']), `at ${width}px`).toEqual([])
+    // Who and when share the first line, beside the picture.
+    const [who, when] = await Promise.all(['.who2', '.when'].map((c) => app.page.locator('.ev-row').first().locator(c).boundingBox()))
+    expect(who!.x, `at ${width}px`).toBeLessThan(when!.x)
+    if (width <= 720) expect(Math.abs(who!.y - when!.y), `at ${width}px`).toBeLessThan(6)
+  }
+})

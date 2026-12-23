@@ -34,6 +34,7 @@ Subscribe with the [RSS feed](/changelog.xml).
 - Copy buttons work on plain HTTP, and say "Copied" only when the text was copied. On such an address an API token, a share link or a prompt was reported as copied when nothing was.
 - The Overview tiles never cut off digits. A long amount such as $123,568.50 lost its last ones at laptop widths; the numbers in the strip now shrink together to fit.
 - The header fits between 641 and 1,010 px: **Share link** was cut off, and could not be scrolled to. It turns into its icon first, then the comparison label shortens.
+- Live on a phone shows who and when on one line and what they did below; the columns had fallen apart and long paths covered names.
 
 ## v0.2.0: bug-fix pass {#v0-2-0}
 
