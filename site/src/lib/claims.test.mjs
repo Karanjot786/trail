@@ -38,5 +38,6 @@ test('tracker sizes typed by hand match the built files (#341)', () => {
     assert.ok(Math.abs(Number(typed.replace(',', '')) - built(file)) <= 20, `README says ${file} is ${typed} B, it is ${built(file)} B`)
   }
   // The cost page shows the sizes measured at build time, so its prose must not carry a second set.
+  assert.doesNotMatch(read('packages/trail-analytics/README.md'), /\b\d[\d,]{2,} B\b/)
   assert.deepEqual(read('site/docs/tracking/cost.md').match(/\b\d[\d,]{2,}(?= bytes| B\b)/g), ['2,048'])
 })
