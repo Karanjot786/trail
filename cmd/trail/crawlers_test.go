@@ -2,13 +2,17 @@ package main
 
 import (
 	"bytes"
+	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
+	"sync/atomic"
 	"testing"
+	"time"
 
 	"trail/internal/sites"
 	"trail/internal/store"
@@ -100,4 +104,59 @@ func TestCLIFallsBackWithoutIP(t *testing.T) {
 	if !strings.Contains(out.String(), "kept 4") {
 		t.Errorf("out %s", out.String())
 	}
+}
+
+// A busy crawl reaches Trail as one small report per request, many at a time: every one is stored.
+func TestCrawlBurstIsStored(t *testing.T) {
+	h, st := testRoutesWith(t, nil, nil)
+	as := owner(t, h)
+	tok := newToken(t, as, "edge", "crawl", "s")
+	srv := httptest.NewServer(h)
+	defer srv.Close()
+	const total, workers = 2000, 25
+	start := time.Now()
+	jobs := make(chan int)
+	var wg sync.WaitGroup
+	var bad atomic.Int64
+	for range workers {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			for i := range jobs {
+				line := fmt.Sprintf(`{"ts":%d,"ua":"GPTBot/1.2","path":"/p%d","status":0,"ip":"192.0.2.1"}`+"\n", start.UnixMilli(), i%50)
+				req, _ := http.NewRequest(http.MethodPost, srv.URL+"/api/v1/crawls?site=s", strings.NewReader(line))
+				req.Header.Set("Authorization", "Bearer "+tok.Token)
+				req.Header.Set("Content-Type", "application/x-ndjson")
+				resp, err := http.DefaultClient.Do(req)
+				if err != nil {
+					bad.Add(1)
+					continue
+				}
+				_, _ = io.Copy(io.Discard, resp.Body)
+				_ = resp.Body.Close()
+				if resp.StatusCode != http.StatusAccepted {
+					bad.Add(1)
+				}
+			}
+		}()
+	}
+	for i := range total {
+		jobs <- i
+	}
+	close(jobs)
+	wg.Wait()
+	t.Logf("%d reports in %v", total, time.Since(start))
+	if n := storedCrawls(t, st); bad.Load() != 0 || n != total {
+		t.Fatalf("%d of %d reports refused, %d stored", bad.Load(), total, n)
+	}
+}
+
+// storedCrawls is the number of crawler requests in the database.
+func storedCrawls(t *testing.T, st *store.Store) int {
+	t.Helper()
+	var n int
+	if err := st.DB().QueryRow(`SELECT coalesce(sum(n), 0) FROM crawl_hits`).Scan(&n); err != nil {
+		t.Fatal(err)
+	}
+	return n
 }

@@ -36,6 +36,11 @@ func TokenFrom(ctx context.Context) (Token, bool) {
 const (
 	minTokenLen = 24
 	rateLimit   = 300 // requests per minute per token
+	// Crawl reports have their own bucket: the site hook sends about one small report per crawler request. A report
+	// costs 1, and up to crawlMaxCost by size, so full 1 MiB bodies stay at 300 a minute.
+	crawlLimit   = 6000
+	crawlMaxCost = crawlLimit / rateLimit
+	crawlMaxBody = 1 << 20
 )
 
 // ParseTokens parses "name:token:scope,..." into token→Token. Errors name the
@@ -129,11 +134,21 @@ func (a *Auth) API(h http.Handler) http.Handler {
 	})
 }
 
+const crawlsPath = "/api/v1/crawls"
+
+// crawlCost is what one crawl report of n bytes (-1: unknown) takes from the crawl bucket.
+func crawlCost(n int64) float64 {
+	if n < 0 || n > crawlMaxBody {
+		n = crawlMaxBody
+	}
+	return float64(1 + n*(crawlMaxCost-1)/crawlMaxBody)
+}
+
 // Allowed applies the scope matrix to one request.
 func Allowed(scope, method, path string) bool {
 	read := method == http.MethodGet || method == http.MethodHead
 	mcp := path == "/mcp" || strings.HasPrefix(path, "/mcp/")
-	crawls := path == "/api/v1/crawls"
+	crawls := path == crawlsPath
 	notes := path == "/api/v1/notes" || strings.HasPrefix(path, "/api/v1/notes/")
 	switch scope {
 	case "write":
@@ -157,7 +172,11 @@ func (a *Auth) authenticate(w http.ResponseWriter, r *http.Request) (Token, bool
 		http.Error(w, "unauthorized", http.StatusUnauthorized)
 		return t, false
 	}
-	if !a.allow(t.ID) {
+	name, limit, cost := t.ID, float64(rateLimit), 1.0
+	if r.URL.Path == crawlsPath && Allowed(t.Scope, r.Method, r.URL.Path) {
+		name, limit, cost = "crawls:"+t.ID, crawlLimit, crawlCost(r.ContentLength)
+	}
+	if !a.allow(name, limit, cost) {
 		w.Header().Set("Retry-After", "1")
 		http.Error(w, "rate limited", http.StatusTooManyRequests)
 		return t, false
@@ -203,22 +222,21 @@ func (a *Auth) lookup(header string) (Token, bool) {
 	return Token{}, false
 }
 
-// allow takes one request from the token's bucket (300 capacity, refilled at
-// 5 per second).
-func (a *Auth) allow(name string) bool {
+// allow takes cost from the named bucket, which holds limit and refills it once a minute.
+func (a *Auth) allow(name string, limit, cost float64) bool {
 	now := a.now()
 	a.bearer.mu.Lock()
 	defer a.bearer.mu.Unlock()
 	b := a.bearer.buckets[name]
 	if b == nil {
-		b = &bucket{left: rateLimit, at: now}
+		b = &bucket{left: limit, at: now}
 		a.bearer.buckets[name] = b
 	}
-	b.left = min(rateLimit, b.left+now.Sub(b.at).Seconds()*rateLimit/60)
+	b.left = min(limit, b.left+now.Sub(b.at).Seconds()*limit/60)
 	b.at = now
-	if b.left < 1 {
+	if b.left < cost {
 		return false
 	}
-	b.left--
+	b.left -= cost
 	return true
 }

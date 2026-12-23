@@ -4,6 +4,7 @@ import (
 	"database/sql"
 	"fmt"
 	"strings"
+	"sync"
 	"unicode/utf8"
 )
 
@@ -19,6 +20,9 @@ type hitKey struct {
 }
 
 type hit struct{ n, last int64 }
+
+// ingestMu queues the writes of a burst of reports here, where they wait without a database connection each.
+var ingestMu sync.Mutex
 
 // Ingest stores the records whose user agent is in the catalogue for site,
 // adding to crawl_hits per hour x bot x path x status class (1 to 5, or 0 when
@@ -49,6 +53,8 @@ func Ingest(db *sql.DB, site string, recs []Record, verify func(bot, ip string) 
 	if len(agg) == 0 {
 		return 0, nil
 	}
+	ingestMu.Lock()
+	defer ingestMu.Unlock()
 	tx, err := db.Begin()
 	if err != nil {
 		return 0, fmt.Errorf("ingest crawls: %w", err)

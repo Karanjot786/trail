@@ -138,6 +138,109 @@ describe('report', () => {
   });
 });
 
+describe('report in a burst', () => {
+  const GPT_LINES = (calls: any[][]) => calls.flatMap(([, init]) => (init.body as string).trim().split('\n').map((l) => JSON.parse(l)));
+  const wait = async (p: Promise<unknown>[]) => {
+    for (let i = 0; i < p.length; i++) await p[i];
+  };
+  let n = 0;
+  const fresh = () => ({ url: 'https://t.example', site: 'demo', token: `burst${n++}` });
+  beforeEach(() => void vi.useFakeTimers());
+  afterEach(() => {
+    vi.useRealTimers();
+    vi.unstubAllGlobals();
+  });
+
+  it('loses no line when Trail limits the rate, and waits as long as it says', async () => {
+    // A server with room for 3 requests that then admits one a second.
+    let room = 3;
+    const accepted: any[][] = [];
+    const refused: number[] = [];
+    const fetchMock = vi.fn(async (...a: any[]) => {
+      if (room < 1) {
+        refused.push(Date.now());
+        setTimeout(() => room++, 1000);
+        return new Response('rate limited', { status: 429, headers: { 'retry-after': '1' } });
+      }
+      room--;
+      accepted.push(a);
+      return new Response(null, { status: 202 });
+    });
+    vi.stubGlobal('fetch', fetchMock);
+    const o = fresh();
+    const waits: Promise<unknown>[] = [];
+    for (let i = 0; i < 1000; i++) report(rq(`/p${i}`, GPT), { ...o, waitUntil: (p) => waits.push(p) });
+    await vi.advanceTimersByTimeAsync(20_000);
+    await wait(waits);
+    const lines = GPT_LINES(accepted);
+    expect(lines.length).toBe(1000);
+    expect(new Set(lines.map((l) => l.path)).size).toBe(1000);
+    expect(refused.length).toBeGreaterThan(0);
+    for (let i = 1; i < refused.length; i++) expect(refused[i] - refused[i - 1]).toBeGreaterThanOrEqual(1000);
+    expect(fetchMock.mock.calls.length).toBeLessThan(60);
+  });
+
+  it('sends the first line at once and gathers the rest while that request runs', async () => {
+    const done: ((r: Response) => void)[] = [];
+    const fetchMock = vi.fn((..._a: any[]) => new Promise<Response>((ok) => done.push(ok)));
+    vi.stubGlobal('fetch', fetchMock);
+    const o = fresh();
+    for (const p of ['/a', '/b', '/c']) report(rq(p, GPT), o);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    done[0](new Response(null, { status: 202 }));
+    await vi.advanceTimersByTimeAsync(0);
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    expect(GPT_LINES(fetchMock.mock.calls).map((l) => l.path)).toEqual(['/a', '/b', '/c']);
+  });
+
+  it('a line Trail refuses does not take its neighbours with it', async () => {
+    const accepted: any[][] = [];
+    const fetchMock = vi.fn(async (...a: any[]) => {
+      if (a[1].body.includes('/bad')) return new Response('line 1: field too long', { status: 400 });
+      accepted.push(a);
+      return new Response(null, { status: 202 });
+    });
+    vi.stubGlobal('fetch', fetchMock);
+    const o = fresh();
+    for (let i = 0; i < 50; i++) report(rq(i === 20 ? '/bad' : `/p${i}`, GPT), o);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(GPT_LINES(accepted).length).toBe(49);
+    expect(fetchMock.mock.calls.length).toBeLessThan(25);
+  });
+
+  it('keeps each request small enough for keepalive', async () => {
+    const fetchMock = vi.fn(async (..._a: any[]) => new Response(null, { status: 202 }));
+    vi.stubGlobal('fetch', fetchMock);
+    const o = fresh();
+    for (let i = 0; i < 400; i++) report(rq(`/${'x'.repeat(1000)}${i}`, GPT), o);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(GPT_LINES(fetchMock.mock.calls).length).toBe(400);
+    for (const [, init] of fetchMock.mock.calls) expect(init.body.length).toBeLessThan(60_000);
+  });
+
+  it('a sender that never came back does not block later lines', async () => {
+    const fetchMock = vi.fn((..._a: any[]): Promise<Response> => new Promise(() => {}));
+    vi.stubGlobal('fetch', fetchMock);
+    const o = fresh();
+    report(rq('/a', GPT), o);
+    report(rq('/b', GPT), o);
+    vi.setSystemTime(Date.now() + 60_000);
+    fetchMock.mockImplementation(async () => new Response(null, { status: 202 }));
+    report(rq('/c', GPT), o);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(GPT_LINES(fetchMock.mock.calls).map((l) => l.path)).toEqual(['/a', '/b', '/c']);
+  });
+
+  it('holds a bounded number of lines, and says so once', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    vi.stubGlobal('fetch', vi.fn(() => new Promise(() => {})));
+    const o = fresh();
+    for (let i = 0; i < 6000; i++) report(rq(`/${"x".repeat(1000)}${i}`, GPT), o);
+    expect(warn).toHaveBeenCalledTimes(1);
+    warn.mockRestore();
+  });
+});
+
 describe('adapters', () => {
   const fetchMock = vi.fn();
   const opts = { url: 'https://t.example', site: 'demo', token: 'tk_secret_token' };
