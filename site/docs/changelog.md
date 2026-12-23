@@ -15,6 +15,7 @@ The tracker changes below reach browsers within an hour of the server upgrade, w
 - The queue stub from the docs works. A page that pasted it and made one call before the tracker loaded recorded nothing at all, and a queued `consent(false)` was lost. Pages that already have the old stub need no change. The docs now print a stub that pushes an array.
 - `identify(undefined)`, `identify(null)` and `identify('')` do nothing. Before, `trail.identify(user?.id)` on a page where the user had not loaded yet merged every such visitor into one person called "undefined", and in the default mode switched them to stored ids. The server also refuses the user ids `undefined`, `null`, `NaN` and `[object Object]`. People merged this way in the past are not separated.
 - With two tabs open, a tab that missed a sign-out and a new sign-in no longer records the new user's pages and purchases under the old user.
+- **Time on a page that stays open for more than 30 minutes is kept.** It was reported as about 10 seconds, or as 0 and a bounce in the default mode, and the late report showed up as a visit of its own in journeys. Time on page now always goes to the session of its pageview, also after midnight.
 
 ## v0.2.0: bug-fix pass {#v0-2-0}
 

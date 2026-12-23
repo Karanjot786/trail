@@ -1030,3 +1030,39 @@ test.describe('identify() without an id (#38)', () => {
     expect(await page.evaluate(() => localStorage.getItem('_t_u'))).toBeNull();
   });
 });
+
+test.describe('time on page (#121, #355)', () => {
+  test('a page read for 40 minutes: the engage carries the session of its pageview (#121, #355)', async ({ page }) => {
+    await page.clock.install();
+    const c = await capture(page);
+    await page.goto('/full.html');
+    await expect.poll(() => c.of('pageview').length).toBe(1);
+    await page.clock.fastForward('40:00');
+    await hide(page);
+    await expect.poll(() => c.of('engage').length).toBe(1);
+    const en = c.of('engage')[0];
+    expect(en.ss).toBe(c.of('pageview')[0].ss);
+    expect(en.e).toBeGreaterThanOrEqual(40 * 60 * 1000);
+  });
+
+  test('a tab hidden for 40 minutes and read again: the later time folds into the same pageview (#121)', async ({ page }) => {
+    await page.clock.install();
+    const c = await capture(page);
+    await page.goto('/full.html');
+    await expect.poll(() => c.of('pageview').length).toBe(1);
+    await page.clock.runFor(5000);
+    await hide(page);
+    await expect.poll(() => c.of('engage').length).toBe(1);
+    await page.clock.fastForward('40:00');
+    await page.evaluate(() => {
+      delete (document as any).visibilityState;
+      document.dispatchEvent(new Event('visibilitychange'));
+    });
+    await page.clock.runFor(5000);
+    await hide(page);
+    await expect.poll(() => c.of('engage').length).toBe(2);
+    expect(c.of('engage').map((e) => e.ss)).toEqual([c.of('pageview')[0].ss, c.of('pageview')[0].ss]);
+    expect(c.of('engage')[1].e).toBeGreaterThanOrEqual(10000);
+    expect(c.of('engage')[1].e).toBeLessThan(60000); // the hidden 40 minutes do not count
+  });
+});

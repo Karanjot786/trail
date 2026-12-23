@@ -326,14 +326,24 @@ func (h *handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		if ps[i].M != "p" {
 			continue
 		}
+		v, hasVisit := h.visit(site.ID, ps[i].K)
 		var a, ss string
-		if v, ok := h.visit(site.ID, ps[i].K); ok {
+		// A token from before today's salt belongs to yesterday's rotation: resuming it would
+		// keep one private id across the boundary for a tab that stays open. Identify issues
+		// today's id instead (and keeps a still-live yesterday visit by its own rule).
+		if hasVisit && !v.Issued.Before(startOfDay(h.priv.now().In(h.priv.tz))) {
 			a, ss = h.priv.Resume(v)
 		} else {
 			a, ss = h.priv.Identify(ps[i].S, res.IP, r.UserAgent())
 		}
 		if tok == "" {
 			tok, _ = sealVisit(h.key, site.ID, visit{Anon: a, Session: ss, Issued: h.priv.now()})
+		}
+		if hasVisit && ps[i].T == "engage" {
+			// Time on page belongs to the pageview that handed out this token, however late
+			// it arrives: after 30 idle minutes, or after midnight. Stored anywhere else it
+			// cannot fold into that pageview and shows up as a visit of its own.
+			a, ss = v.Anon, v.Session
 		}
 		evs[i].AnonID, evs[i].SessionID, evs[i].UserID = a, ss, ""
 	}
@@ -361,15 +371,7 @@ func (h *handler) visit(site, k string) (visit, bool) {
 	if k == "" || len(k) > maxTokenLen || !reToken.MatchString(k) {
 		return visit{}, false
 	}
-	now := h.priv.now()
-	v, ok := openVisit(h.key, site, k, now)
-	// A token from before today's salt belongs to yesterday's rotation: resuming it would
-	// keep one private id across the boundary for a tab that stays open. Identify issues
-	// today's id instead (and keeps a still-live yesterday visit by its own rule).
-	if ok && v.Issued.Before(startOfDay(now.In(h.priv.tz))) {
-		return visit{}, false
-	}
-	return v, ok
+	return openVisit(h.key, site, k, h.priv.now())
 }
 
 func startOfDay(t time.Time) time.Time {

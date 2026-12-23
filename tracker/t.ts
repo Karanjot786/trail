@@ -42,7 +42,8 @@ declare const MODE: string;
   let full: any = st && D.mode == 'full';
 
   // identity (full mode only): cookie wins over localStorage; both are (re)written
-  let a = '', U: string | undefined, S: any = {};
+  // P: the session of this page's pageview.
+  let a = '', U: string | undefined, S: any = {}, P: any;
   // v: the new anon id, '' for none. The session and the user id belong to the old one.
   const setA: (v: string) => void =
     MODE == 'full'
@@ -138,7 +139,7 @@ declare const MODE: string;
   const send = (t: string, x?: any, src = '') => {
     if (off()) return;
     const ev = { c: Date.now(), s: site, t, a, ss: sess(src), uid: U, u: l.href, rt: route, env: D.env, w: +n.webdriver, m: full ? 'f' : 'p', k: K, ...x };
-    if (t == 'pageview') post([ev]);
+    if (t == 'pageview') (P = ev.ss), post([ev]);
     else if (q.push(ev) > 49) flush();
   };
 
@@ -147,9 +148,10 @@ declare const MODE: string;
   let acc = 0, t0 = 0, fl = 0, sc = 0;
   const cur = () => acc + (t0 ? Date.now() - t0 : 0);
   const scroll = () => (sc = Math.max(sc, ~~(((w.scrollY + w.innerHeight) / d.documentElement.scrollHeight) * 100 + 0.5))); // ~~: rounds, and NaN is 0. The server caps it at 100
+  // ss: the session of this page's pageview, so the time folds into it however late it is sent
   const eng = () => {
     const e = cur();
-    e > fl && send('engage', { e: (fl = e), sc: scroll(), u: pu });
+    e > fl && send('engage', { e: (fl = e), sc: scroll(), u: pu, ss: P });
   };
 
   const page = (rt?: string) => {

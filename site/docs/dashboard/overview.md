@@ -43,7 +43,7 @@ The whole state of the screen, including the open sheet, is in the address, so a
 
 Each shows the change against the comparison period. Click one to chart it.
 
-A **session** ends after 30 minutes without activity, and lasts at most 24 hours. A new outside referrer or new UTM tags start a new session. Sessions do not split at midnight.
+A **session** ends after 30 minutes without activity, and lasts at most 24 hours. A new outside referrer or new UTM tags start a new session. Sessions do not split at midnight. Time on a page counts for the session of its pageview, however long the page stays open.
 
 ## What is on the screen
 
