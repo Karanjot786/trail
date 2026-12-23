@@ -1122,3 +1122,21 @@ test.describe('consent upgrade (#35, #123)', () => {
     expect(landing).toMatchObject({ m: 'f', ss: ev.ss, k: 'TOK' });
   });
 });
+
+test.describe('leaving before the answer (#122)', () => {
+  test('Chromium: leaving before the pageview is answered does not store it for a second send (#122)', async ({ page }) => {
+    const seen: Ev[] = [];
+    await page.route('**/_t/e', async (route) => {
+      seen.push(...[].concat(JSON.parse(route.request().postData() ?? 'null')));
+      await new Promise((r) => setTimeout(r, 1200)); // a slow server: the visitor is gone before the answer
+      await route.fulfill({ status: 204 }).catch(() => {});
+    });
+    await page.goto('/full.html');
+    await expect.poll(() => seen.length).toBe(1);
+    await page.reload();
+    await expect.poll(() => seen.filter((e) => e.t === 'pageview' && !e.rc).length).toBe(2);
+    await page.waitForTimeout(2500); // past the first retry delay
+    expect(seen.filter((e) => e.rc)).toEqual([]);
+    expect(await page.evaluate(() => localStorage.getItem('_t_q'))).toBeNull();
+  });
+});

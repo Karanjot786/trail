@@ -70,8 +70,9 @@ declare const MODE: string;
   // delivery: pageview posts at once; everything else waits in q for the leave batch.
   // Failed events (F, rc counts resends) retry with backoff; in full mode they are also
   // mirrored in localStorage._t_q and resent on the next page load.
+  // gone: the pagehide event, from pagehide until the page is shown again.
   let route: string | undefined;
-  let q: any[] = [], F: any[] = [], tries = 0, rtm: any, K: any;
+  let q: any[] = [], F: any[] = [], tries = 0, rtm: any, K: any, gone: any;
   const save = () => MODE == 'full' && full && ls('_t_q', F[0] ? JSON.stringify(F.slice(-50)) : '');
   // denial: drop the queue and any armed retry, wipe everything, keep only _t_c = "0";
   // data-mode="private" (st false) stops this page only and touches no storage
@@ -131,7 +132,9 @@ declare const MODE: string;
         K = r.headers.get('x-trail-k') || K;
         save(); // keeps _t_q in step with F (full mode)
       })
-      .catch(() => off() || fail(evs)); // a failure landing after a denial is dropped
+      // A failure landing after a denial is dropped. So is one landing after pagehide: it comes
+      // from the unload itself, the keepalive request still arrives, and a resend would count twice.
+      .catch(() => off() || gone || fail(evs));
   const flush = () => {
     off() || (q[0] && (n.sendBeacon(api, J(q)) || fail(q)));
     q = [];
@@ -178,13 +181,14 @@ declare const MODE: string;
   };
 
   // leaving (pagehide and/or hidden, in any order) sends one engage until visible again
-  const leave = () => {
+  const leave = (e?: any) => {
+    gone = e; // the pagehide event: the page is going away
     acc = cur();
     t0 = 0;
     eng();
     flush();
   };
-  const hide = () => (d.visibilityState == 'visible' ? (t0 = Date.now()) : leave());
+  const hide = () => (d.visibilityState == 'visible' ? (t0 = Date.now()) : leave(gone));
 
   // upgrade to full mode: t.js default mode only; the callers check for a denial first
   const grant = () => MODE == 'full' && st && !full && (ls('_t_c', '1'), on());
@@ -219,6 +223,7 @@ declare const MODE: string;
 
   d.addEventListener('visibilitychange', hide); // document, not window: Safari doesn't bubble it to window
   addEventListener('pagehide', leave);
+  addEventListener('pageshow', () => (gone = 0)); // back from the back/forward cache
   addEventListener('scroll', scroll); // scroll events can't be cancelled, so no passive flag needed
   addEventListener('popstate', nav);
   (['pushState', 'replaceState'] as const).map((k) => {
