@@ -475,7 +475,16 @@ func (s *Store) write(batch []Event) error {
 		defer fold.Close()
 	}
 
+	// The marks are read before anything is written. Take the write lock first: a transaction that starts with a
+	// read fails at its first write when another writer has committed in between.
+	if _, err := tx.Exec(`DELETE FROM settings WHERE key=''`); err != nil {
+		return fmt.Errorf("lock: %w", err)
+	}
+	marks := agentMarks{}
 	for _, e := range batch {
+		if err := marks.apply(tx, &e); err != nil {
+			return fmt.Errorf("agent session: %w", err)
+		}
 		if fold != nil && e.Type == "engage" {
 			if ok, err := foldEngage(fold, e); err != nil {
 				return fmt.Errorf("fold engage: %w", err)

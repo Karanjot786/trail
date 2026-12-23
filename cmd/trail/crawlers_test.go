@@ -4,6 +4,7 @@ import (
 	"bufio"
 	"bytes"
 	"compress/gzip"
+	"encoding/json"
 	"fmt"
 	"io"
 	"net/http"
@@ -18,6 +19,7 @@ import (
 	"testing"
 	"time"
 
+	"trail/internal/agents"
 	"trail/internal/sites"
 	"trail/internal/store"
 )
@@ -515,5 +517,63 @@ func TestLocalImportHasNoVerifiedShare(t *testing.T) {
 	body := owner(t, h)("GET", "/api/ai-visibility?site=s&range=7d", "").Body.String()
 	if !strings.Contains(body, `"verifiedShare":null`) || !strings.Contains(body, `"value":1`) {
 		t.Errorf("%s", body)
+	}
+}
+
+// flakyAgent recognises the agent on every request but the first and the last, as the relay does when a beacon
+// comes before the signed page and another after the entry has run out.
+type flakyAgent struct {
+	noDirectory
+	n atomic.Int64
+}
+
+func (f *flakyAgent) Classify(agents.Input) agents.Result {
+	if n := f.n.Add(1); n == 1 || n == 4 {
+		return agents.Result{}
+	}
+	return agents.Result{ID: "chatgpt-agent", Via: agents.ViaRelay}
+}
+
+type noDirectory struct{}
+
+func (noDirectory) Status() []agents.ListStatus                      { return nil }
+func (noDirectory) VerifyCrawler(string, string) (verified, ok bool) { return false, false }
+func (noDirectory) RelaySigned(string, string, string, agents.Signed, func(string) bool) agents.Result {
+	return agents.Result{}
+}
+
+// A session is counted as an agent or as a visitor, not as both.
+func TestAgentSessionIsNoVisitor(t *testing.T) {
+	h, st := testRoutesWith(t, nil, &flakyAgent{})
+	as := owner(t, h)
+	visitors := func() string {
+		t.Helper()
+		var res struct {
+			Visitors      int `json:"visitors"`
+			AgentSessions int `json:"agentSessions"`
+		}
+		w := as("GET", "/api/stats?site=s&range=7d&env=all", "")
+		if err := json.Unmarshal(w.Body.Bytes(), &res); err != nil {
+			t.Fatal(err)
+		}
+		return fmt.Sprintf("%d visitors, %d agent sessions", res.Visitors, res.AgentSessions)
+	}
+	before := visitors() // the fixture's one visitor
+	for i := range 4 {
+		r := httptest.NewRequest(http.MethodPost, "/_t/e", strings.NewReader(
+			fmt.Sprintf(`{"s":"s","t":"pageview","a":"agent1","ss":"sess1","u":"https://example.com/p%d"}`, i)))
+		r.Header.Set("Origin", "https://example.com")
+		r.Header.Set("User-Agent", "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36")
+		w := httptest.NewRecorder()
+		h.ServeHTTP(w, r)
+		if w.Code != http.StatusNoContent {
+			t.Fatalf("%d %s", w.Code, w.Body)
+		}
+		if err := st.Flush(); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if after := visitors(); before != "1 visitors, 0 agent sessions" || after != "1 visitors, 1 agent sessions" {
+		t.Errorf("before: %s; after: %s", before, after)
 	}
 }

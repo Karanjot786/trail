@@ -79,6 +79,8 @@ Trail checks each request in this order and keeps the first answer:
 3. **IP in the operator's published list.** The client IP is in the agent operator's published IP list.
 4. **User agent only.** The user agent names the agent, but nothing else confirms it.
 
+Once one request of a session is recognised in one of the first three ways, the whole session is that agent's, also the requests before it and those after the 30 minutes. A session is counted as an agent or as a visitor, never as both.
+
 The first three are shown as **Verified**. The last is shown as **Claimed**, because anyone can send any user agent. The lists and keys are fetched in the background; see [AI agent lists](/operations/configuration#ai-agent-lists). The method note says when the agents' lists were last updated and names those that could not be downloaded, or says "Lists unavailable: agents are identified by user agent only".
 
 ChatGPT agent signs only page requests, not the requests your script sends. Run `npx trail-analytics init` so your server can pass the signature to Trail. Without it, or with `trail-analytics` 0.3.0 or older, ChatGPT agent looks like a person.

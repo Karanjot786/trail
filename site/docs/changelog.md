@@ -22,6 +22,7 @@ Subscribe with the [RSS feed](/changelog.xml).
 - The first visit an AI agent signs with a new key is recognised: Trail fetches the operator's keys and checks the page request again, instead of dropping it. A made-up key id can no longer delay that fetch by 10 minutes.
 - The **Agents** tab names the agent lists and signing keys that could not be downloaded. Before, it said "Lists updated just now" when only the crawler lists had loaded.
 - An AI agent's signature on a beacon counts for one hour, and only for the first website and IP address that used it. Before, one captured signature could mark visits to every website on the server as a verified agent for up to 24 hours.
+- A session of a verified AI agent stays that agent's from its first event to its last. Before, events that arrived before the signed page, after 30 minutes or after a restart counted the same session as a human visitor too. Sessions stored earlier do not change.
 - Log import leaves out images, scripts, styles, fonts and media, as the server hook always did, so they no longer fill **Requested pages**. Requests stored earlier stay.
 
 ## v0.2.0: bug-fix pass {#v0-2-0}

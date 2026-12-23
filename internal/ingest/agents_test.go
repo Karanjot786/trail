@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -232,6 +233,9 @@ func signComponents(priv ed25519.PrivateKey, kid string, comps ...[2]string) map
 	}
 }
 
+// otherSession is pageview from another browser session.
+var otherSession = strings.Replace(pageview, `"ss":"`, `"ss":"other-`, 1)
+
 func TestIngestSignedBeacon(t *testing.T) {
 	priv := ed25519.NewKeyFromSeed(bytes.Repeat([]byte{9}, 32))
 	dir, kid := keyServer(t, priv.Public().(ed25519.PublicKey))
@@ -239,8 +243,8 @@ func TestIngestSignedBeacon(t *testing.T) {
 	r := beacon("203.0.113.5", pageview, signAgent(priv, kid, "trail.example.net"))
 	r.Host = "trail.example.net"
 	serve(t, h, r)
-	// A signature for another authority is not this request's.
-	r = beacon("203.0.113.5", pageview, signAgent(priv, kid, "elsewhere.example"))
+	// A signature for another authority is not this request's. (Another session: the first one is an agent's by now.)
+	r = beacon("203.0.113.5", otherSession, signAgent(priv, kid, "elsewhere.example"))
 	r.Host = "trail.example.net"
 	serve(t, h, r)
 	rs := storedAgents(t, st)
@@ -262,7 +266,7 @@ func TestIngestSignedViaProxy(t *testing.T) {
 	}
 	serve(t, h, r)
 	// The same signed headers without a valid proxy HMAC: the forged host is ignored.
-	r = forward(tok, "203.0.113.1", "", "", pageview)
+	r = forward(tok, "203.0.113.1", "", "", otherSession)
 	r.Host = "trail.example.net"
 	r.Header.Set("X-Trail-Proxy", "v1;bad")
 	for k, v := range signAgent(priv, kid, "example.com") {

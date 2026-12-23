@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -406,5 +407,85 @@ func TestCloseFlushesPending(t *testing.T) {
 	defer s2.Close()
 	if n := count(t, s2, "SELECT count(*) FROM events"); n != 300 {
 		t.Fatalf("rows after reopen=%d, want 300", n)
+	}
+}
+
+// One browser session is one visitor or one agent, never both: once an event of it is a verified agent, all of it is.
+func TestAgentMarkCoversTheSession(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "a.db")
+	s, err := Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ev := func(site, session, agent, via string, ts int64) Event {
+		return Event{SiteID: site, Type: "pageview", AnonID: "A", SessionID: session, Path: "/", TS: ts, Agent: agent, AgentVia: via, IsBot: agent != ""}
+	}
+	write := func(evs ...Event) {
+		t.Helper()
+		for _, e := range evs {
+			s.Enqueue(e)
+		}
+		if err := s.Flush(); err != nil {
+			t.Fatal(err)
+		}
+	}
+	// before the relay, after it, and after the relay entry has run out
+	write(ev("s1", "x", "", "", 1))
+	write(ev("s1", "x", "chatgpt-agent", "relay", 2))
+	write(ev("s1", "x", "", "", 3), ev("s1", "x", "", "", 1)) // the second one arrives late
+	// all in one batch
+	write(ev("s1", "y", "", "", 1), ev("s1", "y", "claude-agent", "ip", 2), ev("s1", "y", "", "", 3))
+	// a session of people, a claimed agent (its user agent never changes), and the same id on another site
+	write(ev("s1", "p", "", "", 1), ev("s1", "c", "claude-agent", "ua", 1), ev("s2", "x", "", "", 1), ev("s1", "", "chatgpt-agent", "relay", 1), ev("s1", "", "", "", 2))
+	write(ev("s1", "p", "", "", 2), ev("s1", "c", "", "", 2))
+	_ = s.Close()
+	if s, err = Open(path); err != nil { // a restart empties the relay, not the database
+		t.Fatal(err)
+	}
+	defer s.Close()
+	write(ev("s1", "x", "", "", 9), Event{SiteID: "s1", Type: "engage", AnonID: "A", SessionID: "x", Path: "/", TS: 10, EngagedMs: 5})
+
+	rs, err := s.DB().Query(`SELECT site_id||'/'||session_id, agent||' '||agent_via||' '||is_bot, count(*) FROM events GROUP BY 1, 2 ORDER BY 1, 2`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer rs.Close()
+	got := []string{}
+	for rs.Next() {
+		var session, mark string
+		var n int
+		if err := rs.Scan(&session, &mark, &n); err != nil {
+			t.Fatal(err)
+		}
+		got = append(got, fmt.Sprintf("%s %s %d", session, mark, n))
+	}
+	want := []string{"s1/   0 1", "s1/ chatgpt-agent relay 1 1", "s1/c   0 1", "s1/c claude-agent ua 1 1", "s1/p   0 2",
+		"s1/x chatgpt-agent relay 1 6", "s1/y claude-agent ip 1 3", "s2/x   0 1"}
+	if !slices.Equal(got, want) {
+		t.Errorf("got\n%s\nwant\n%s", strings.Join(got, "\n"), strings.Join(want, "\n"))
+	}
+}
+
+// Another writer that commits while a batch is written must make it wait, not fail.
+func TestFlushWaitsForOtherWriters(t *testing.T) {
+	s := openTest(t)
+	stop, done := make(chan struct{}), make(chan struct{})
+	go func() {
+		defer close(done)
+		for i := 0; ; i++ {
+			select {
+			case <-stop:
+				return
+			default:
+				_, _ = s.DB().Exec(`INSERT OR REPLACE INTO settings(key, value) VALUES('other', ?)`, i)
+			}
+		}
+	}()
+	defer func() { close(stop); <-done }()
+	for i := range 400 {
+		s.Enqueue(Event{SiteID: "s", Type: "pageview", AnonID: "A", SessionID: fmt.Sprint("x", i), Path: "/", TS: int64(i)})
+		if err := s.Flush(); err != nil {
+			t.Fatalf("flush %d: %v", i, err)
+		}
 	}
 }
