@@ -9,6 +9,8 @@ Subscribe with the [RSS feed](/changelog.xml).
 
 ## Unreleased {#unreleased}
 
+- The privacy page lists the moments at which a private visitor's id changes inside a visit, and what each does to the numbers: a change of address or browser (a new visitor and a purchase credited to Direct on sites with ordinary page loads), midnight after a 30 minute pause (a conversion with no visitor on the new day), and a server restart (people counted again that day; the upgrade guide says so too). These follow from counting without a cookie and from never writing the daily key to disk, and are left as they are.
+
 - A signup or purchase sent from a page that stayed open for more than 30 minutes, such as a long form, counts for the visit of that page. The path to the goal read "Direct, Signup" with no pages, the conversion counted as a second-visit conversion, and the Revenue screen showed the purchase as made after one earlier visit. This holds in every mode. Across midnight a private visitor still gets a new id; that is part of the daily identity and is described in [What private counting cannot do](/tracking/privacy#limits).
 
 - In the funnel drop-off list, a person who reached a step through an event and viewed no page in the range (a tab opened before the range began, or a private visitor after midnight) has a proper row. The row had no time, so it read "Jan 1, 00:00" (1970) and sorted last, a signed-in user was labelled as an anonymous "Visitor BOB@", and the source read "Came directly". It now shows the person's name, the time and page of their last step, and "(not known)" for the source, which the range does not hold. The API returns `(not known)` in `source` for these rows.

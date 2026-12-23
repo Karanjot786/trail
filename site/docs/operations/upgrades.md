@@ -24,6 +24,8 @@ The tracker files are embedded in the binary, so sites that load `/_t/t.js` get 
 
 Read the [changelog](/changelog) before upgrading.
 
+Every upgrade restarts the server, and a restart gives all private visitors (those counted without a cookie) a new id. People who are in the middle of a visit, or who come back later the same day, are counted a second time, so Visitors for the day of an upgrade is a little too high and What changed can show that day as growth. Upgrade in a quiet hour to keep it small. See [what private counting cannot do](/tracking/privacy#limits).
+
 ## What an upgrade changes for people
 
 - **Everyone signed in to the dashboard is signed out once.** Session cookies are now bound to the password, so sign in again.
