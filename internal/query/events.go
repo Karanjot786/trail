@@ -131,6 +131,14 @@ func outboundHost(target string) string {
 
 // ---- Event catalogue ----
 
+// The catalogue's property totals are kept per row, and a row is a kind and a name: a site may
+// name its own event "Outbound link", like the built-in row. customKey prefixes a custom event's
+// name; the outbound row has the one key outboundKind, which no custom key can equal.
+const (
+	customKey    = "custom\x00"
+	outboundKind = "outbound"
+)
+
 type propAgg struct {
 	total  int
 	values map[string]int
@@ -180,7 +188,7 @@ WHERE ev.type<>'pageview' AND ev.type='event' GROUP BY 1, 2, 3`, args, func(r *s
 		if _, ok := byName[name]; !ok {
 			return nil
 		}
-		addProp(aggs, name, key, val, n)
+		addProp(aggs, customKey+name, key, val, n)
 		return nil
 	})
 	if err != nil {
@@ -201,18 +209,21 @@ WHERE ev.type<>'pageview' AND ev.type='event' GROUP BY 1, 2, 3`, args, func(r *s
 			if err := r.Scan(&target, &n); err != nil {
 				return err
 			}
-			addProp(aggs, outboundName, "host", outboundHost(target), n)
+			addProp(aggs, outboundKind, "host", outboundHost(target), n)
 			return nil
 		})
 		if err != nil {
 			return nil, fmt.Errorf("outbound hosts: %w", err)
 		}
-		byName[outboundName] = len(rows)
 		rows = append(rows, out)
 	}
 
 	for i := range rows {
-		rows[i].Props = catalogueProps(aggs[rows[i].Name])
+		if rows[i].Kind == "outbound" {
+			rows[i].Props = catalogueProps(aggs[outboundKind])
+		} else {
+			rows[i].Props = catalogueProps(aggs[customKey+rows[i].Name])
+		}
 	}
 	sort.SliceStable(rows, func(i, j int) bool {
 		if rows[i].Count != rows[j].Count {

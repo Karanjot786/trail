@@ -241,3 +241,29 @@ WHERE site_id='s' AND (type='outbound' OR (type='event' AND name<>'')) GROUP BY 
 		t.Errorf("%d people sent an event, want 2", st.EventPeople)
 	}
 }
+
+// A site's own event named "Outbound link" and the built-in row for outbound clicks are two rows
+// with the same name; each keeps its own properties (#468). The property totals were kept by name
+// alone, so both rows showed plan and host together.
+func TestOutboundRowKeepsItsOwnProperties(t *testing.T) {
+	db := fixture(t,
+		pv("A", "sa", "/", t0), ev("A", "sa", "Outbound link", `{"plan":"pro"}`, t0+minute),
+		pv("B", "sb", "/", t0), outbound("B", "sb", "https://x.org/a", t0+minute),
+	)
+	rows, err := EventCatalogue(db, b3Win(t0-hour, t0+hour, 0, 0))
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := map[string]string{}
+	for _, r := range rows {
+		keys := []string{}
+		for _, p := range r.Props {
+			keys = append(keys, p.Key+"="+strings.Join(p.Top, ","))
+		}
+		got[r.Kind] = fmt.Sprintf("%s x%d %v", r.Name, r.Count, keys)
+	}
+	want := map[string]string{"custom": "Outbound link x1 [plan=pro]", "outbound": "Outbound link x1 [host=x.org]"}
+	if len(rows) != 2 || fmt.Sprint(got) != fmt.Sprint(want) {
+		t.Errorf("rows %v, want %v", got, want)
+	}
+}

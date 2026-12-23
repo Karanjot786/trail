@@ -9,6 +9,8 @@ Subscribe with the [RSS feed](/changelog.xml).
 
 ## Unreleased {#unreleased}
 
+- On a site that sends its own event named `Outbound link`, that event and the built-in row for outbound clicks no longer show each other's properties in the Events list. The name is still the built-in row's: opening or filtering by either row shows the outbound clicks, so pick another name for your own event.
+
 - An event sent without a name (`trail.track('')`, `trail.track(undefined)` or an empty `data-trail` attribute) no longer adds a row with no name to the Events list. The row could not be opened or filtered and was missing from the Overview's Events panel, so the two disagreed. Such an event is not an event on any screen now, and "people who sent an event" no longer counts someone who only sent nameless ones. The rows stay in the database and in the raw export.
 
 - In `Australia/Lord_Howe`, where the clocks move by half an hour, the hourly chart of a clock-change day no longer has buckets that start at half past. Each bucket starts on the hour, and the one that holds the change is 90 minutes long. Other time zones are not affected.
