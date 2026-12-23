@@ -133,8 +133,8 @@ aiCheck('the actor toggle: Overview KPIs follow the API and the URL holds actor=
 
 test('the MCP tools agree with the API on agent and crawler totals', async ({ app }, info) => {
   const { request } = app.page
-  // Token names are unique and all projects share one server.
-  const made = await request.post('/api/tokens', { data: { name: `mcp check ${info.project.name} ${info.retry}`, scope: 'read' } })
+  // Token names are unique, and every project, retry and repeat shares one server.
+  const made = await request.post('/api/tokens', { data: { name: `mcp check ${info.project.name} ${info.repeatEachIndex} ${info.retry}`, scope: 'read' } })
   expect(made.status()).toBe(201)
   const { id, token } = await made.json()
   try {
