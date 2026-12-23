@@ -10,6 +10,7 @@ Subscribe with the [RSS feed](/changelog.xml).
 ## Unreleased {#unreleased}
 
 - Public site: the docker command at the end of the landing page now names the published image, `ghcr.io/karanjot786/trail`. It named an image that does not exist.
+- Public site: an unknown address outside `/docs` (`/nope`, `/changelog`) showed a page that reloaded itself without end. It now shows the 404 page once. A `//host` address on that page no longer sends the visitor to that host.
 
 ## v0.2.0: bug-fix pass {#v0-2-0}
 
