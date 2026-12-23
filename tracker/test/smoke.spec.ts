@@ -1352,3 +1352,23 @@ test.describe('query string changes (#354)', () => {
     expect(c.of('pageview')).toHaveLength(3);
   });
 });
+
+// site/docs/tracking/privacy.md: a private-mode site that shows a banner repeats the refusal on
+// every page, through the queue, because private mode stores nothing (#324).
+test('data-mode=private: a refusal queued in window.trailq keeps the page silent and stores nothing (#324)', async ({ page }) => {
+  await page.addInitScript(spy);
+  await page.addInitScript(() => {
+    (window as any).trailq = (window as any).trailq || [];
+    (window as any).trailq.push(['consent', false]);
+  });
+  const c = await capture(page);
+  await page.goto('/private.html');
+  await page.waitForTimeout(300);
+  await trail(page, 'track', 'x');
+  await page.evaluate(() => history.pushState({}, '', '/two'));
+  await hide(page);
+  await page.waitForTimeout(200);
+  expect(c.reqs).toHaveLength(0);
+  expect(await writes(page)).toEqual([]);
+  expect(await reads(page)).toEqual([]);
+});

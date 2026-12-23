@@ -60,7 +60,17 @@ declineButton.onclick = () => trail.consent(false);
 - **`consent(false)`** stops all sending on this page, on later ones and in other open tabs, including a page the browser brings back with the Back button. It deletes `_t_id` (cookie and localStorage), `_t_s`, `_t_u` and any queued events, and keeps only `localStorage._t_c = "0"` so the choice survives the next page load. Another tab sees the choice when it next has something to send; it sends nothing and writes nothing after that.
 - Calling `consent(true)` after a denial clears it and resumes.
 
-With `data-mode="private"`, `consent(true)` never upgrades; `consent(false)` still stops sending and is remembered as above. `t.p.js` contains no storage code at all, so there `consent(false)` stops sending for the current page only.
+With `data-mode="private"` and with `t.p.js`, `consent(true)` never upgrades, and `consent(false)` stops sending for the current page only. Nothing is stored in these modes, not even the refusal, so the next page counts the visitor again. If your site shows a banner in a private mode, remember the answer yourself and repeat it on every page before the tracker loads:
+
+```html
+<script>
+  window.trailq = window.trailq || [];
+  if (visitorSaidNo) window.trailq.push(['consent', false]); // your own cookie or setting
+</script>
+<script defer src="/_t/t.js" data-site="mysite" data-mode="private"></script>
+```
+
+Or leave the script tag out for that visitor.
 
 ::: info
 Whether you need a banner at all depends on your site and where your visitors are, not only on Trail. In the default mode the tracker itself writes nothing to the browser before consent.

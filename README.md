@@ -232,7 +232,7 @@ The database is a single SQLite file. Take consistent snapshots with a cron job 
 - Private visitors are counted on the server as `HMAC-SHA256(daily key, site|IP|UA)`. The key is random, held only in memory and replaced at midnight in `TRAIL_TZ`.
 - The server never sets `_t_id`; the script writes it. Safari clears script-written storage after 7 days without a visit, so a Safari visitor who returns after more than a week can count as new, including on same-site installs.
 - IPv6 visitors are keyed by their /64 network in the private-mode hash and the rate limit.
-- `trail.consent(false)` deletes `_t_id`, `_t_s`, `_t_u` and the queue, stops sending, and remembers the choice in `localStorage._t_c`. Other open tabs and pages restored by the Back button stop too.
+- `trail.consent(false)` deletes `_t_id`, `_t_s`, `_t_u` and the queue, stops sending, and remembers the choice in `localStorage._t_c`. Other open tabs and pages restored by the Back button stop too. With `data-mode="private"` or `t.p.js` nothing is stored, so the refusal lasts for the current page only and the site has to repeat it on each page.
 - `trail.consent(true)` moves the pages of the current visit, with its landing page and source, to the new id, so the visitor counts once.
 - Referrers and outbound link URLs are stored without their query string and `#fragment`.
 - Do Not Track and Global Privacy Control mean nothing is sent, unless the tag has `data-dnt="off"`.
