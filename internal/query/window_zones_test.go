@@ -118,8 +118,11 @@ func TestDayStartEveryZone(t *testing.T) {
 	var late, skipped, checked int
 	watchdog(t, 3*time.Minute, &where, func() {
 		for zi, loc := range zones {
-			if raceOn && zi%8 != 0 {
-				continue // see TestWindowsEveryZone
+			// Under the race detector every eighth zone (see TestWindowsEveryZone), and always
+			// Pacific/Apia, which skipped 30 Dec 2011: the sample must hold a day that does not
+			// exist, or the check at the end fails for a reason that is not a bug.
+			if raceOn && zi%8 != 0 && loc.String() != "Pacific/Apia" {
+				continue
 			}
 			days := map[civil]bool{}
 			for _, tr := range transitions(loc, time.Date(1850, 1, 1, 0, 0, 0, 0, time.UTC), time.Date(2100, 1, 1, 0, 0, 0, 0, time.UTC)) {
