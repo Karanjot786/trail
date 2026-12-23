@@ -1,6 +1,7 @@
 package install
 
 import (
+	"encoding/json"
 	"fmt"
 	"net/url"
 	"regexp"
@@ -15,9 +16,12 @@ var (
 	attrRe    = regexp.MustCompile(`(?is)([a-z][a-z0-9_:-]*)\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'>]+))`)
 	trackerJS = regexp.MustCompile(`(?i)(^|/)(_t|t)/t(\.[a-z]+)?\.js(\?|#|$)`)
 
-	// nextProps matches the Trail component's props in Next.js RSC flight data,
-	// with or without backslash-escaped quotes.
-	nextProps = regexp.MustCompile(`\\?"site\\?":\\?"([a-z0-9-]{1,40})\\?",\\?"src\\?":\\?"([^"\\]*)\\?"(?:,\\?"api\\?":\\?"([^"\\]*)\\?")?`)
+	// siteProp finds a "site" prop in Next.js RSC flight data, with or without
+	// backslash-escaped quotes. nextTag reads the props object around it.
+	siteProp = regexp.MustCompile(`\\?"site\\?":\\?"`)
+	// flightRef is the client component reference right before a props object:
+	// ["$","$L12",null,{ and flightMod its module row: 12:I[id,[chunks],"Analytics"].
+	flightRef = regexp.MustCompile(`\\?"\$L([0-9a-f]+)\\?",(?:null|\\?"[^"\\]*\\?"),$`)
 
 	// Astro's integration injects an inline loader that sets these properties.
 	jsStr    = `("(?:[^"\\]|\\.)*")`
@@ -49,6 +53,70 @@ func unquote(re *regexp.Regexp, s string) string {
 	return ""
 }
 
+// trailProps are the props of trail-analytics' Analytics component.
+var trailProps = map[string]bool{"site": true, "src": true, "api": true, "env": true, "dev": true, "route": true, "vitals": true,
+	"rage": true, "forms": true, "errors": true, "mode": true, "dnt": true}
+
+// nextTag reads the component's props at m, the position of a "site" key, in
+// any order, and fills the defaults the component applies (inject in
+// packages/trail-analytics/src/index.ts).
+func nextTag(html string, m []int) (trackerTag, bool) {
+	from := strings.LastIndexAny(html[:m[0]], "{}")
+	n := strings.IndexAny(html[m[1]:], "{}")
+	if from < 0 || html[from] != '{' || n < 0 || html[m[1]+n] != '}' {
+		return trackerTag{}, false
+	}
+	obj := html[from : m[1]+n+1]
+	if html[m[0]] == '\\' { // inside a JavaScript string
+		if json.Unmarshal([]byte(`"`+obj+`"`), &obj) != nil {
+			return trackerTag{}, false
+		}
+	}
+	var p map[string]any
+	if json.Unmarshal([]byte(obj), &p) != nil {
+		return trackerTag{}, false
+	}
+	for k := range p {
+		if !trailProps[k] {
+			return trackerTag{}, false
+		}
+	}
+	str := func(k string) string {
+		s, _ := p[k].(string)
+		if s == "$undefined" { // how the payload writes a prop passed as undefined
+			return ""
+		}
+		return s
+	}
+	t := trackerTag{Site: str("site"), Src: str("src"), API: str("api"), Via: "next"}
+	if t.Src == "" {
+		// Nothing here names a Trail file: another component could take a site
+		// prop too, so ask which component this is.
+		if !isAnalytics(html, html[:from]) {
+			return trackerTag{}, false
+		}
+		t.Src = "/_t/t.js"
+		if str("mode") == "private" {
+			t.Src = "/_t/t.p.js"
+		}
+	}
+	if t.API == "" {
+		t.API = t.Src[:strings.LastIndexByte(t.Src, '/')+1] + "e"
+	}
+	return t, trackerJS.MatchString(t.Src)
+}
+
+// isAnalytics reports whether the component whose props start right after
+// before is exported as Analytics.
+func isAnalytics(html, before string) bool {
+	m := flightRef.FindStringSubmatch(before[max(0, len(before)-200):])
+	if m == nil {
+		return false
+	}
+	mod := regexp.MustCompile(`(?:^|[^0-9a-f])` + m[1] + `:I\[[^\]]*\],\\?"Analytics\\?"`)
+	return mod.MatchString(html)
+}
+
 // findTracker looks for the tracker the way installs ship it: a plain script
 // tag, the Next.js component's props in the RSC payload, or Astro's inline loader.
 func findTracker(html string) trackerTag {
@@ -58,9 +126,9 @@ func findTracker(html string) trackerTag {
 			return trackerTag{Src: a["src"], API: a["data-api"], Site: a["data-site"], Nonce: a["nonce"], Via: "tag"}
 		}
 	}
-	for _, m := range nextProps.FindAllStringSubmatch(html, -1) {
-		if trackerJS.MatchString(m[2]) {
-			return trackerTag{Site: m[1], Src: m[2], API: m[3], Via: "next"}
+	for _, m := range siteProp.FindAllStringIndex(html, -1) {
+		if t, ok := nextTag(html, m); ok {
+			return t
 		}
 	}
 	if src := unquote(astroSrc, html); trackerJS.MatchString(src) {

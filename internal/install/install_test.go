@@ -278,6 +278,47 @@ func TestFindTrackerAndScriptCheck(t *testing.T) {
 	}
 }
 
+// flight is the page a Next.js build serves for a component with these props
+// in the root layout (taken from a Next 16.3.2 build).
+func flight(export, props string) string {
+	esc := strings.ReplaceAll(`0:{"f":[["$","body",null,{"children":[["$","$L2",null,{}],["$","$L4",null,`+props+`]]}]]}`, `"`, `\"`)
+	return `<!DOCTYPE html><html><body><script>self.__next_f.push([1,"3:I[39756,[\"/_next/static/chunks/a.js\"],\"default\"]\n4:I[60544,[\"/_next/static/chunks/a.js\",\"/_next/static/chunks/b.js\"],\"` +
+		export + `\"]\n"])</script><script>self.__next_f.push([1,"` + esc + `\n"])</script></body></html>`
+}
+
+// #427: the props may come in any order and the documented tag has only site.
+func TestFindTrackerNextProps(t *testing.T) {
+	const trail = "https://trail.example.net"
+	for _, c := range []struct {
+		name, export, props string
+		src, api            string // empty src: nothing found
+		code                ReasonCode
+	}{
+		{"documented tag", "Analytics", `{"site":"n16"}`, "/_t/t.js", "/_t/e", CodeOK},
+		{"private", "Analytics", `{"site":"n16","mode":"private"}`, "/_t/t.p.js", "/_t/e", CodeOK},
+		{"env before src", "Analytics", `{"site":"n16","env":"production","src":"/t/t.js","api":"/t/e"}`, "/t/t.js", "/t/e", CodeOK},
+		{"src before site", "Analytics", `{"src":"/t/t.js","api":"/t/e","site":"n16"}`, "/t/t.js", "/t/e", CodeOK},
+		{"env between src and api", "Analytics", `{"site":"n16","src":"` + trail + `/_t/t.js","env":"production","api":"` + trail + `/_t/e"}`, trail + "/_t/t.js", trail + "/_t/e", CodeOK},
+		{"api follows src", "Analytics", `{"site":"n16","src":"` + trail + `/_t/t.js"}`, trail + "/_t/t.js", trail + "/_t/e", CodeOK},
+		{"props passed as undefined", "Analytics", `{"site":"n16","src":"$undefined","api":"$undefined","env":"$undefined"}`, "/_t/t.js", "/_t/e", CodeOK},
+		{"flags", "Analytics", `{"dev":true,"site":"n16","dnt":false}`, "/_t/t.js", "/_t/e", CodeOK},
+		{"wrong site id", "Analytics", `{"env":"production","site":"wrong"}`, "/_t/t.js", "/_t/e", CodeWrongSiteID},
+		{"another component's site prop", "Banner", `{"site":"n16"}`, "", "", CodeScriptMissing},
+		{"another component's props", "Analytics", `{"site":"n16","theme":"dark"}`, "", "", CodeScriptMissing},
+		{"another vendor's script", "Analytics", `{"site":"n16","src":"https://cdn.example.org/script.js"}`, "", "", CodeScriptMissing},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			got := findTracker(flight(c.export, c.props))
+			if got.Src != c.src || got.API != c.api {
+				t.Errorf("src %q api %q, want %q %q", got.Src, got.API, c.src, c.api)
+			}
+			if it := scriptCheck(got, sites.Site{ID: "n16", Domain: "example.com"}, "trail.example.net", false); it.Code != c.code {
+				t.Errorf("script check %s/%s (%s), want %s", it.Status, it.Code, it.Detail, c.code)
+			}
+		})
+	}
+}
+
 func TestFindTrackerVia(t *testing.T) {
 	next, _ := os.ReadFile("testdata/next-rsc.html")
 	astro, _ := os.ReadFile("testdata/astro-inline.html")
