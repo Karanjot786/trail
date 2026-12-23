@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/ed25519"
 	"encoding/base64"
+	"fmt"
 	"net/http"
 	"testing"
 	"time"
@@ -114,14 +115,14 @@ func TestRelayEvictsOldest(t *testing.T) {
 	c := newRelayCache(func() time.Time { return now })
 	c.max = 3
 	for _, ua := range []string{"a", "b", "c", "d"} {
-		c.put("s", "203.0.113.1", ua, "chatgpt-agent")
+		c.put("s", relayKey("s", "203.0.113.1", ua), "chatgpt-agent")
 		now = now.Add(time.Second)
 	}
-	if _, ok := c.get("s", "203.0.113.1", "a"); ok {
+	if _, ok := c.get("s", relayKey("s", "203.0.113.1", "a")); ok {
 		t.Error("oldest kept")
 	}
 	for _, ua := range []string{"b", "c", "d"} {
-		if _, ok := c.get("s", "203.0.113.1", ua); !ok {
+		if _, ok := c.get("s", relayKey("s", "203.0.113.1", ua)); !ok {
 			t.Errorf("%s evicted", ua)
 		}
 	}
@@ -162,5 +163,37 @@ func TestClassifySigNeedsAllowedHost(t *testing.T) {
 	ok := signWBA(wbaReq{origin: "https://chatgpt.com", authority: "shop.example:443"})
 	if r := d.Classify(Input{Site: "s", UA: chromeUA, IP: "203.0.113.1", Signed: ok, HostOK: allowed}); r != (Result{"chatgpt-agent", ViaSig}) {
 		t.Errorf("allowed authority with port: %+v", r)
+	}
+}
+
+// One site's relays, however many addresses its token makes up, never push out another site's agents.
+func TestRelayIsFairBetweenSites(t *testing.T) {
+	now := testNow
+	d := classifyDir(t, &now)
+	sig := signWBA(wbaReq{origin: "https://chatgpt.com", authority: "shop.example"})
+	ok := func(string) bool { return true }
+	d.RelaySigned("quiet", "203.0.113.9", chromeUA, sig, ok)
+	addr := func(i int) string { return fmt.Sprintf("10.%d.%d.%d", i>>16, i>>8&255, i&255) }
+	const flood = 2 * relayMax
+	for i := range flood {
+		d.RelaySigned("noisy", addr(i), chromeUA, sig, ok)
+	}
+	if r := d.Classify(Input{Site: "quiet", UA: chromeUA, IP: "203.0.113.9"}); r.Via != ViaRelay {
+		t.Errorf("the quiet site's agent was pushed out: %+v", r)
+	}
+	// The noisy site keeps its newest entries, and the whole cache stays bounded.
+	if r := d.Classify(Input{Site: "noisy", UA: chromeUA, IP: addr(flood - 1)}); r.Via != ViaRelay {
+		t.Errorf("newest entry of the noisy site: %+v", r)
+	}
+	for i := range 30 {
+		for j := range relayMax / 20 {
+			d.RelaySigned(fmt.Sprint("site", i), addr(j), chromeUA, sig, ok)
+		}
+	}
+	if n := d.relay.len(); n > relayMax {
+		t.Errorf("%d entries, want at most %d", n, relayMax)
+	}
+	if r := d.Classify(Input{Site: "quiet", UA: chromeUA, IP: "203.0.113.9"}); r.Via != ViaRelay {
+		t.Errorf("the quiet site's agent was pushed out by many sites: %+v", r)
 	}
 }

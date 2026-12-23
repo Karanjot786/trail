@@ -21,8 +21,8 @@ const (
 	maxCrawlBody  = 1 << 20 // 1 MiB of NDJSON per request
 	maxCrawlLines = 10_000
 	maxCrawlField = 4 << 10 // ip, host, sa, si, sig and method, each
-	// maxRelaysPerRequest bounds the signed lines one request may verify, so a
-	// single token cannot flood the shared relay cache.
+	// maxRelaysPerRequest bounds the signatures one request may have checked.
+	// The relay cache itself is shared fairly between sites.
 	maxRelaysPerRequest = 100
 )
 

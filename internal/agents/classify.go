@@ -23,7 +23,7 @@ func (d *Directory) Classify(in Input) Result {
 		}
 	}
 	if in.IP != "" && in.UA != "" {
-		if id, ok := d.relay.get(in.Site, in.IP, in.UA); ok {
+		if id, ok := d.relay.get(in.Site, relayKey(in.Site, in.IP, in.UA)); ok {
 			return Result{ID: id, Via: ViaRelay}
 		}
 	}
