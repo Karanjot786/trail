@@ -14,6 +14,7 @@ import (
 	"net/url"
 	"os"
 	"os/signal"
+	"strconv"
 	"strings"
 	"syscall"
 	"time"
@@ -107,6 +108,8 @@ func runCrawlers(args []string, stdin io.Reader, out io.Writer) error {
 				return errors.New("the remote Trail is older and cannot say what it has stored: upgrade it, or pass --since RFC3339")
 			}
 			since = *ts
+			// auto would skip what is missing of the newest stored second.
+			sh.again = " with --since " + time.UnixMilli(since).UTC().Format(time.RFC3339Nano)
 		}
 		emit, batch = func(recs []crawlers.Record) error { return sh.ship(ctx, recs) }, remoteBatchLines
 	} else {
@@ -160,9 +163,15 @@ type shipper struct {
 	client          *http.Client
 	out             io.Writer
 	noIP            bool
-	dedupes         bool  // the remote is known to spot a batch it has stored before
-	last            int64 // the newest record the remote has confirmed, unix ms
-	repeats         int   // records in batches the remote had already stored
+	dedupes         bool   // the remote is known to spot records it has stored before
+	last            int64  // the newest record the remote has confirmed, unix ms
+	repeats         int    // records the remote had already stored
+	again           string // what to add to the command to go on after a failure
+	// Each remoteBatchLines records are a batch. A batch goes out in one request or, when a live flush cuts it or it
+	// is large, in several. Its id depends on the log alone and pos says where a request starts, so the remote finds
+	// what it has stored when the log is sent again, wherever the requests are cut then.
+	batch string
+	pos   int
 }
 
 // oldRemote is the 400 body an older Trail sends for an unknown field.
@@ -185,11 +194,16 @@ func newShipper(base, site, token string, out io.Writer) (*shipper, error) {
 // ship posts recs, split so that no request is over remoteBatchBytes.
 func (s *shipper) ship(ctx context.Context, recs []crawlers.Record) error {
 	for len(recs) > 0 {
-		body, n, err := s.encode(recs)
+		if s.pos == 0 {
+			if err := s.newBatch(recs[0]); err != nil {
+				return err
+			}
+		}
+		body, n, err := s.encode(recs[:min(len(recs), remoteBatchLines-s.pos)])
 		if err != nil {
 			return err
 		}
-		repeat, err := s.postAgain(ctx, body)
+		repeats, err := s.postAgain(ctx, body)
 		if errors.Is(err, errOldRemote) && !s.noIP {
 			s.noIP = true
 			fmt.Fprintln(s.out, "trail: the remote Trail is older and ignores crawler IPs; upgrade it to verify crawlers")
@@ -201,11 +215,22 @@ func (s *shipper) ship(ctx context.Context, recs []crawlers.Record) error {
 		for _, r := range recs[:n] {
 			s.last = max(s.last, r.TS)
 		}
-		if repeat {
-			s.repeats += n
-		}
+		s.repeats += repeats
+		s.pos = (s.pos + n) % remoteBatchLines
 		recs = recs[n:]
 	}
+	return nil
+}
+
+// newBatch names the batch that starts with r after the batch before it. The remote compares the records too, so
+// two logs that start alike are not taken for one.
+func (s *shipper) newBatch(r crawlers.Record) error {
+	b, err := json.Marshal(r)
+	if err != nil {
+		return err
+	}
+	sum := sha256.Sum256(append([]byte(s.batch), b...))
+	s.batch = hex.EncodeToString(sum[:16])
 	return nil
 }
 
@@ -230,7 +255,7 @@ func (s *shipper) encode(recs []crawlers.Record) (body []byte, n int, err error)
 
 // postAgain posts body, again and again while the remote is down or busy. After a failure that may have come once
 // the batch was stored, it first makes sure that the remote spots repeats.
-func (s *shipper) postAgain(ctx context.Context, body []byte) (repeat bool, err error) {
+func (s *shipper) postAgain(ctx context.Context, body []byte) (repeats int, err error) {
 	giveUp := time.Now().Add(shipGiveUp)
 	unsure := false
 	for wait := shipRetryWait; ; wait = min(2*wait, 30*time.Second) {
@@ -244,7 +269,7 @@ func (s *shipper) postAgain(ctx context.Context, body []byte) (repeat bool, err 
 				if s.last > 0 {
 					upTo = "stored for sure up to " + time.UnixMilli(s.last).UTC().Format(time.RFC3339) + ", go on from there with --since"
 				}
-				return false, fmt.Errorf("ship crawls: a request failed, and the remote Trail is too old to say whether it was stored: %s", upTo)
+				return 0, fmt.Errorf("ship crawls: a request failed, and the remote Trail is too old to say whether it was stored: %s", upTo)
 			}
 		}
 		if err == nil {
@@ -252,11 +277,11 @@ func (s *shipper) postAgain(ctx context.Context, body []byte) (repeat bool, err 
 		}
 		var tmp temporaryError
 		if err == nil || !errors.As(err, &tmp) {
-			return ans.Repeat, err
+			return ans.Repeats, err
 		}
 		unsure = unsure || tmp.unsure
 		if ctx.Err() != nil || time.Now().Add(wait).After(giveUp) {
-			return false, fmt.Errorf("%w; run the same command again to go on, what is stored is not counted twice", err)
+			return 0, fmt.Errorf("%w; run the same command again%s to go on, what is stored is not counted twice", err, s.again)
 		}
 		fmt.Fprintf(s.out, "trail: %v; trying again in %v\n", err, wait)
 		select {
@@ -267,7 +292,7 @@ func (s *shipper) postAgain(ctx context.Context, body []byte) (repeat bool, err 
 }
 
 // newest asks the remote for the time of its newest crawler request (0 = none). It is nil when the remote is too
-// old to say; a remote that answers also spots repeated batches.
+// old to say; a remote that answers also spots repeated records.
 func (s *shipper) newest(ctx context.Context) (*int64, error) {
 	ans, err := s.post(ctx, s.endpoint+"&newest=1", nil)
 	s.dedupes = ans.Newest != nil
@@ -286,8 +311,8 @@ func (e temporaryError) Error() string { return "ship crawls: " + e.msg }
 
 // crawlAnswer is what the shipper reads of the endpoint's 202; an older remote sends neither field.
 type crawlAnswer struct {
-	Repeat bool   `json:"repeat"`
-	Newest *int64 `json:"newest"`
+	Repeats int    `json:"repeats"`
+	Newest  *int64 `json:"newest"`
 }
 
 // post sends one batch and returns the answer. It also runs after ctx has ended, to store what was read.
@@ -301,8 +326,8 @@ func (s *shipper) post(ctx context.Context, endpoint string, body []byte) (ans c
 	req.Header.Set("Content-Type", "application/x-ndjson")
 	req.Header.Set("Authorization", "Bearer "+s.token)
 	if len(body) > 0 {
-		sum := sha256.Sum256(body)
-		req.Header.Set("X-Trail-Batch", hex.EncodeToString(sum[:16]))
+		req.Header.Set("X-Trail-Batch", s.batch)
+		req.Header.Set("X-Trail-Batch-From", strconv.Itoa(s.pos))
 	}
 	resp, err := s.client.Do(req)
 	if err != nil {

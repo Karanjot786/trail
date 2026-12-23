@@ -11,6 +11,7 @@ import (
 	"net"
 	"net/http"
 	"regexp"
+	"strconv"
 
 	"trail/internal/agents"
 	"trail/internal/auth"
@@ -34,9 +35,10 @@ const (
 // checked against the operators' published lists. The owner (cookie) or an
 // all-sites write token names the site with ?site=.
 //
-// A sender that may have to repeat a request names it with an X-Trail-Batch header: a batch the site has sent
-// before is answered {…, repeat: true} and not stored again. With ?newest=1 the answer carries newest, the time of
-// the newest stored crawler request (0 = none), so an importer can go on from there.
+// A sender that may have to repeat lines gives them a batch id in the X-Trail-Batch header, and in X-Trail-Batch-From
+// the number of lines of that batch it sent in earlier requests. Lines the site has already sent in that batch are
+// not stored again, and the answer says how many those were: {…, repeats: 12}. With ?newest=1 the answer carries
+// newest, the time of the newest stored crawler request (0 = none), so an importer can go on from there.
 func (s *server) postCrawls(w http.ResponseWriter, r *http.Request) {
 	site := r.URL.Query().Get("site")
 	if t, ok := auth.TokenFrom(r.Context()); ok && t.Site != "" {
@@ -78,34 +80,39 @@ func (s *server) postCrawls(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, err.Error(), status)
 		return
 	}
-	batch := r.Header.Get("X-Trail-Batch")
-	if batch != "" && !reBatch.MatchString(batch) {
+	batch := crawlers.Batch{ID: r.Header.Get("X-Trail-Batch")}
+	if batch.ID != "" && !reBatch.MatchString(batch.ID) {
 		http.Error(w, "X-Trail-Batch must be 16 to 64 letters or digits", http.StatusBadRequest)
 		return
 	}
+	if from := r.Header.Get("X-Trail-Batch-From"); from != "" {
+		n, err := strconv.ParseUint(from, 10, 31)
+		if err != nil {
+			http.Error(w, "X-Trail-Batch-From must be a number of lines", http.StatusBadRequest)
+			return
+		}
+		batch.From = int(n)
+	}
 	hostOK := func(h string) bool { return s.sites.Allowed(site, hostOnly(h)) }
-	crawls := recs[:0:0]
 	relays := 0
-	for _, rec := range recs {
+	for i := range recs {
+		rec := &recs[i]
 		rec.IP = crawlers.CleanIP(rec.IP)
 		_, _, _, crawler := crawlers.Lookup(rec.UA)
 		if rec.SA != "" && !crawler && relays < maxRelaysPerRequest {
 			relays++
 			sig := agents.Signed{Authority: rec.Host, SignatureAgent: rec.SA, SignatureInput: rec.SI, Signature: rec.Sig,
 				Method: rec.Method, Path: rec.Path}
-			if res := s.agents.RelaySigned(site, rec.IP, rec.UA, sig, hostOK); res.ID != "" {
-				continue
-			}
+			s.agents.RelaySigned(site, rec.IP, rec.UA, sig, hostOK) // no crawler, so IngestBatch leaves the line out
 		}
-		crawls = append(crawls, rec)
 	}
 	res := struct {
 		Accepted int    `json:"accepted"`
 		Kept     int    `json:"kept"`
-		Repeat   bool   `json:"repeat,omitempty"`
+		Repeats  int    `json:"repeats,omitempty"`
 		Newest   *int64 `json:"newest,omitempty"`
 	}{Accepted: len(recs)}
-	if res.Kept, res.Repeat, err = crawlers.IngestBatch(s.db, site, batch, crawls, s.agents.VerifyCrawler); err != nil {
+	if res.Kept, res.Repeats, err = crawlers.IngestBatch(s.db, site, batch, recs, s.agents.VerifyCrawler); err != nil {
 		s.fail(w, r, err)
 		return
 	}

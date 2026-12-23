@@ -1,7 +1,11 @@
 package crawlers
 
 import (
+	"bytes"
+	"crypto/sha256"
 	"database/sql"
+	"encoding/json"
+	"errors"
 	"fmt"
 	"strings"
 	"sync"
@@ -36,18 +40,62 @@ var ingestMu sync.Mutex
 // neither verified nor checked. The path loses its query and
 // fragment and is capped at 512 bytes. It returns how many records were kept.
 func Ingest(db *sql.DB, site string, recs []Record, verify Verify) (int, error) {
-	kept, _, err := IngestBatch(db, site, "", recs, verify)
+	kept, _, err := IngestBatch(db, site, Batch{}, recs, verify)
 	return kept, err
 }
 
-// batchDays is how long a batch id is remembered: long enough to run a failed import again.
+// Batch says which records of a sender's batch a request holds: those from number From on. A batch may arrive in
+// several requests, in order. An empty ID is no batch.
+type Batch struct {
+	ID   string
+	From int
+}
+
+// batchDays is how long a batch is remembered: long enough to run a failed import again.
 const batchDays = 7
 
-// IngestBatch is Ingest for a batch with an id ("" = none). A batch whose id the site has already sent stores
-// nothing and reports repeat, so a sender that did not hear the answer can send it again.
-func IngestBatch(db *sql.DB, site, id string, recs []Record, verify Verify) (n int, repeat bool, err error) {
-	agg := map[hitKey]*hit{}
-	kept := 0
+// IngestBatch is Ingest for records of a batch. It leaves out the first of recs that the site has already sent as
+// part of the same batch, and returns how many those were. So a sender that did not hear the answer can send them
+// again, also divided over the requests in another way.
+func IngestBatch(db *sql.DB, site string, b Batch, recs []Record, verify Verify) (kept, repeats int, err error) {
+	hits, kept := aggregate(recs, verify)
+	if len(recs) == 0 || len(hits) == 0 && b.ID == "" {
+		return 0, 0, nil
+	}
+	ingestMu.Lock()
+	defer ingestMu.Unlock()
+	tx, err := db.Begin()
+	if err != nil {
+		return 0, 0, fmt.Errorf("ingest crawls: %w", err)
+	}
+	defer func() { _ = tx.Rollback() }()
+	if b.ID != "" {
+		if repeats, err = progress(tx, site, b, recs); err != nil {
+			return 0, 0, fmt.Errorf("ingest crawls: %w", err)
+		}
+		if repeats > 0 {
+			hits, kept = aggregate(recs[repeats:], verify)
+		}
+	}
+	stmt, err := tx.Prepare(`INSERT INTO crawl_hits(site_id, hour, bot, path, status, verified, n, checked, last_ts) VALUES(?,?,?,?,?,?,?,?,?)
+		ON CONFLICT(site_id, hour, bot, path, status, verified) DO UPDATE SET n=n+excluded.n, checked=checked+excluded.checked, last_ts=max(last_ts, excluded.last_ts)`)
+	if err != nil {
+		return 0, 0, fmt.Errorf("ingest crawls: %w", err)
+	}
+	defer stmt.Close()
+	for k, h := range hits {
+		if _, err := stmt.Exec(site, k.hour, k.bot, k.path, k.status, k.verified, h.n, h.checked, h.last); err != nil {
+			return 0, 0, fmt.Errorf("ingest crawls: %w", err)
+		}
+	}
+	if err := tx.Commit(); err != nil {
+		return 0, 0, fmt.Errorf("ingest crawls: %w", err)
+	}
+	return kept, repeats, nil
+}
+
+func aggregate(recs []Record, verify Verify) (hits map[hitKey]*hit, kept int) {
+	hits = map[hitKey]*hit{}
 	for _, r := range recs {
 		name, _, _, ok := Lookup(r.UA)
 		known := r.Status == 0 || (r.Status >= 100 && r.Status <= 599)
@@ -59,10 +107,10 @@ func IngestBatch(db *sql.DB, site, id string, recs []Record, verify Verify) (n i
 			verified, checked = verify(name, r.IP)
 		}
 		k := hitKey{hour: r.TS - r.TS%3_600_000, bot: name, path: cleanPath(r.Path), status: r.Status / 100, verified: verified}
-		h := agg[k]
+		h := hits[k]
 		if h == nil {
 			h = &hit{}
-			agg[k] = h
+			hits[k] = h
 		}
 		h.n++
 		if checked {
@@ -71,44 +119,42 @@ func IngestBatch(db *sql.DB, site, id string, recs []Record, verify Verify) (n i
 		h.last = max(h.last, r.TS)
 		kept++
 	}
-	if len(agg) == 0 {
-		return 0, false, nil
+	return hits, kept
+}
+
+// progress records that b now goes up to the end of recs, and returns how many of recs were stored before.
+func progress(tx *sql.Tx, site string, b Batch, recs []Record) (repeats int, err error) {
+	now := time.Now()
+	if _, err := tx.Exec(`DELETE FROM crawl_batches WHERE ts<?`, now.AddDate(0, 0, -batchDays).UnixMilli()); err != nil {
+		return 0, err
 	}
-	ingestMu.Lock()
-	defer ingestMu.Unlock()
-	tx, err := db.Begin()
-	if err != nil {
-		return 0, false, fmt.Errorf("ingest crawls: %w", err)
+	n, sum := 0, []byte(nil)
+	err = tx.QueryRow(`SELECT n, sum FROM crawl_batches WHERE site_id=? AND id=?`, site, b.ID).Scan(&n, &sum)
+	if err != nil && !errors.Is(err, sql.ErrNoRows) {
+		return 0, err
 	}
-	defer func() { _ = tx.Rollback() }()
-	if id != "" {
-		now := time.Now()
-		if _, err := tx.Exec(`DELETE FROM crawl_batches WHERE ts<?`, now.AddDate(0, 0, -batchDays).UnixMilli()); err != nil {
-			return 0, false, fmt.Errorf("ingest crawls: %w", err)
-		}
-		res, err := tx.Exec(`INSERT OR IGNORE INTO crawl_batches(site_id, id, ts) VALUES(?,?,?)`, site, id, now.UnixMilli())
-		if err != nil {
-			return 0, false, fmt.Errorf("ingest crawls: %w", err)
-		}
-		if n, err := res.RowsAffected(); err != nil || n == 0 {
-			return 0, err == nil, err
-		}
+	repeats = min(max(n-b.From, 0), len(recs))
+	if b.From == 0 && n <= len(recs) && !bytes.Equal(digest(nil, recs[:n]), sum) {
+		n, sum, repeats = 0, nil, 0 // another log that starts with the same record
 	}
-	stmt, err := tx.Prepare(`INSERT INTO crawl_hits(site_id, hour, bot, path, status, verified, n, checked, last_ts) VALUES(?,?,?,?,?,?,?,?,?)
-		ON CONFLICT(site_id, hour, bot, path, status, verified) DO UPDATE SET n=n+excluded.n, checked=checked+excluded.checked, last_ts=max(last_ts, excluded.last_ts)`)
-	if err != nil {
-		return 0, false, fmt.Errorf("ingest crawls: %w", err)
+	if end := b.From + len(recs); end > n {
+		n, sum = end, digest(sum, recs[repeats:])
 	}
-	defer stmt.Close()
-	for k, h := range agg {
-		if _, err := stmt.Exec(site, k.hour, k.bot, k.path, k.status, k.verified, h.n, h.checked, h.last); err != nil {
-			return 0, false, fmt.Errorf("ingest crawls: %w", err)
-		}
+	_, err = tx.Exec(`INSERT INTO crawl_batches(site_id, id, ts, n, sum) VALUES(?,?,?,?,?)
+		ON CONFLICT(site_id, id) DO UPDATE SET ts=excluded.ts, n=excluded.n, sum=excluded.sum`, site, b.ID, now.UnixMilli(), n, sum)
+	return repeats, err
+}
+
+// digest extends sum, the digest of the records before recs, over recs.
+func digest(sum []byte, recs []Record) []byte {
+	h := sha256.New()
+	for _, r := range recs {
+		h.Reset()
+		h.Write(sum)
+		_ = json.NewEncoder(h).Encode(r) // a Record always encodes, and a hash takes every write
+		sum = h.Sum(nil)
 	}
-	if err := tx.Commit(); err != nil {
-		return 0, false, fmt.Errorf("ingest crawls: %w", err)
-	}
-	return kept, false, nil
+	return sum
 }
 
 // LastTS is the newest stored crawl request for site (unix ms), 0 when none.

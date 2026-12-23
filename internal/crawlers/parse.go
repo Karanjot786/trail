@@ -234,7 +234,7 @@ func isAsset(r Record) bool {
 type ScanOptions struct {
 	Format string        // "combined" (or "") or "caddy"
 	Since  int64         // unix ms: records at or before it are skipped
-	Batch  int           // most records per emit
+	Batch  int           // records per emit; after an emit cut short, the next one ends where it would have ended
 	Every  time.Duration // for a live log: emit what has arrived this often; 0 = only full batches
 	// Unreadable, if set, is called once while a live log runs and none of its lines could be read.
 	Unreadable func(error)
@@ -346,7 +346,7 @@ func Scan(ctx context.Context, r io.Reader, o ScanOptions, emit func([]Record) e
 				}
 				return st, err
 			}
-			if buf = append(buf, rec); len(buf) < o.Batch {
+			if buf = append(buf, rec); (st.Kept+len(buf))%o.Batch != 0 {
 				continue
 			}
 		case <-tick:

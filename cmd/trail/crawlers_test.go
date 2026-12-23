@@ -219,6 +219,121 @@ func TestRemoteImportCountsOnce(t *testing.T) {
 	}
 }
 
+// A log piped in counts every request once too, although a live flush can cut it anywhere, at another place in each
+// run, and although the log may have grown before the command is run again.
+func TestRemotePipeImportCountsOnce(t *testing.T) {
+	fastRetries(t)
+	const total = 12_000
+	log := bigLog(total)
+	line := len(log) / total
+	for name, c := range map[string]struct {
+		first, again []int // the lines after which the pipe pauses, so that a flush cuts there
+		storeIt      bool  // the failing request is stored before the error
+		grown        int   // lines added before the second run
+	}{
+		"cut in the first run":       {first: []int{1000, 5010, 7000}},
+		"cut in the second run":      {again: []int{1000, 5010, 7000}},
+		"cut at different places":    {first: []int{1000, 5010, 7000}, again: []int{4, 2000, 5004, 9000}},
+		"answer lost, cut elsewhere": {first: []int{1000, 5010, 7000}, again: []int{900, 6000}, storeIt: true},
+		"answer lost, longer log":    {first: []int{11_000}, storeIt: true, grown: 500},
+	} {
+		t.Run(name, func(t *testing.T) {
+			h, st := testRoutesWith(t, nil, nil)
+			tok := newToken(t, owner(t, h), "edge", "crawl", "s")
+			var failing atomic.Bool
+			var stored atomic.Int64
+			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				if r.ContentLength > 0 && failing.Load() {
+					if c.storeIt {
+						h.ServeHTTP(httptest.NewRecorder(), r)
+					}
+					http.Error(w, "bad gateway", http.StatusBadGateway)
+					return
+				}
+				h.ServeHTTP(w, r)
+				if r.ContentLength > 0 {
+					stored.Add(1)
+				}
+			}))
+			defer srv.Close()
+			run := func(log string, cuts []int, failAtEnd bool) error {
+				failing.Store(false)
+				w, done, _ := importLive(t, 10*time.Millisecond, "--since", "2026-11-01T00:00:00Z", "--url", srv.URL, "--token", tok.Token)
+				at := 0
+				for _, cut := range cuts {
+					before := stored.Load()
+					_, _ = io.WriteString(w, log[at:cut*line])
+					at = cut * line
+					eventually(t, "the lines before the pause are sent", func() bool { return stored.Load() > before })
+					time.Sleep(30 * time.Millisecond) // the reader is idle
+				}
+				failing.Store(failAtEnd)
+				go func() { // an import that has failed reads no more
+					_, _ = io.WriteString(w, log[at:])
+					_ = w.Close()
+				}()
+				select {
+				case err := <-done:
+					return err
+				case <-time.After(20 * time.Second):
+					t.Fatal("the import did not end")
+					return nil
+				}
+			}
+			if err := run(log, c.first, true); err == nil {
+				t.Fatal("the first run did not fail")
+			}
+			if err := run(bigLog(total+c.grown), c.again, false); err != nil {
+				t.Fatal(err)
+			}
+			if n := storedCrawls(t, st); n != total+c.grown {
+				t.Errorf("%d requests stored, want %d", n, total+c.grown)
+			}
+		})
+	}
+}
+
+// --since auto cannot tell which requests of the newest stored second are missing, so the error names the start
+// with which nothing is lost.
+func TestRemoteAutoImportNamesWhereToGoOn(t *testing.T) {
+	fastRetries(t)
+	h, st := testRoutesWith(t, nil, nil)
+	tok := newToken(t, owner(t, h), "edge", "crawl", "s")
+	posts := 0
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.ContentLength > 0 {
+			if posts++; posts > 1 {
+				http.Error(w, "bad gateway", http.StatusBadGateway)
+				return
+			}
+		}
+		h.ServeHTTP(w, r)
+	}))
+	defer srv.Close()
+	var log strings.Builder
+	const total = 6000
+	for i := range total { // 7 a second, so the first 5,000 end in the middle of one
+		ts := time.Date(2026, 11, 20, 4, 0, i/7, 0, time.UTC)
+		fmt.Fprintf(&log, `1.1.1.1 - - [%s] "GET /p HTTP/1.1" 200 1 "-" "GPTBot"`+"\n", ts.Format("02/Jan/2006:15:04:05 -0700"))
+	}
+	args := []string{"import", "--site", "s", "--url", srv.URL, "--token", tok.Token, "-"}
+	err := runCrawlers(args, strings.NewReader(log.String()), io.Discard)
+	if err == nil {
+		t.Fatal("no error")
+	}
+	m := regexp.MustCompile(`with (--since) (\S+) to go on`).FindStringSubmatch(err.Error())
+	if m == nil {
+		t.Fatalf("no start to go on from: %v", err)
+	}
+	posts = -100
+	if err := runCrawlers(append([]string{"import", m[1], m[2]}, args[1:]...), strings.NewReader(log.String()), io.Discard); err != nil {
+		t.Fatal(err)
+	}
+	if n := storedCrawls(t, st); n != total {
+		t.Errorf("%d requests stored, want %d", n, total)
+	}
+}
+
 // Trail 0.2.0 cannot say what it has stored, nor spot a batch it was sent twice.
 func TestRemoteImportToAnOlderTrail(t *testing.T) {
 	fastRetries(t)

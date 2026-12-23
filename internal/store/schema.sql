@@ -97,8 +97,10 @@ CREATE TABLE IF NOT EXISTS crawl_hits(site_id TEXT NOT NULL, hour INTEGER NOT NU
   status INTEGER NOT NULL, verified INTEGER NOT NULL DEFAULT 0, n INTEGER NOT NULL, last_ts INTEGER NOT NULL,
   PRIMARY KEY(site_id, hour, bot, path, status, verified)) WITHOUT ROWID;
 
--- Ids of the crawl batches stored in the last days, so a batch sent twice counts once (crawlers.IngestBatch).
-CREATE TABLE IF NOT EXISTS crawl_batches(site_id TEXT NOT NULL, id TEXT NOT NULL, ts INTEGER NOT NULL, PRIMARY KEY(site_id, id)) WITHOUT ROWID;
+-- The crawl batches of the last days: how many of the records of each are stored (n) and a digest of those, so that
+-- records sent twice count once (crawlers.IngestBatch).
+CREATE TABLE IF NOT EXISTS crawl_batches(site_id TEXT NOT NULL, id TEXT NOT NULL, ts INTEGER NOT NULL,
+  n INTEGER NOT NULL DEFAULT 0, sum BLOB, PRIMARY KEY(site_id, id)) WITHOUT ROWID;
 CREATE INDEX IF NOT EXISTS crawl_batches_ts ON crawl_batches(ts);
 
 -- Server settings generated on first start: the session-signing secret and, when TRAIL_PASSWORD

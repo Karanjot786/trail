@@ -58,35 +58,58 @@ func TestCrawlsEndpointLimits(t *testing.T) {
 	}
 }
 
-// A batch with an id counts once per site; newest tells an importer where to go on.
+// Records of a batch count once per site, also when they come again divided in another way; newest tells an importer
+// where to go on.
 func TestPostCrawlsBatchAndNewest(t *testing.T) {
 	h := setup(t)
-	post := func(site, id, query, body string) *httptest.ResponseRecorder {
+	post := func(site, id, from, query, body string) *httptest.ResponseRecorder {
 		r := httptest.NewRequest(http.MethodPost, "/api/crawls?site="+site+query, strings.NewReader(body))
 		r.Header.Set("Content-Type", "application/x-ndjson")
 		if id != "" {
 			r.Header.Set("X-Trail-Batch", id)
 		}
+		if from != "" {
+			r.Header.Set("X-Trail-Batch-From", from)
+		}
 		w := httptest.NewRecorder()
 		h.ServeHTTP(w, r)
 		return w
 	}
-	const id, line = "0123456789abcdef", `{"ts":1700000300000,"ua":"GPTBot/1.2","path":"/a","status":200}`
-	for i, c := range []struct{ site, id, query, body, want string }{
-		{"s", "", "&newest=1", "", `{"accepted":0,"kept":0,"newest":0}`},
-		{"s", id, "", line, `{"accepted":1,"kept":1}`},
-		{"s", id, "", line, `{"accepted":1,"kept":0,"repeat":true}`},
-		{"b", id, "", line, `{"accepted":1,"kept":1}`},
-		{"s", "f" + id, "", line, `{"accepted":1,"kept":1}`},
-		{"s", "", "", line, `{"accepted":1,"kept":1}`},
-		{"s", "", "&newest=1", "", `{"accepted":0,"kept":0,"newest":1700000300000}`},
+	lines := func(paths string) string {
+		var b strings.Builder
+		for _, p := range paths {
+			fmt.Fprintf(&b, `{"ts":1700000300000,"ua":"GPTBot/1.2","path":"/%c","status":200}`+"\n", p)
+		}
+		return b.String()
+	}
+	const id, id2, id3 = "0123456789abcdef", "f0123456789abcdef", "ff0123456789abcdef"
+	for i, c := range []struct{ site, id, from, query, body, want string }{
+		{"s", "", "", "&newest=1", "", `{"accepted":0,"kept":0,"newest":0}`},
+		{"s", id, "", "", lines("a"), `{"accepted":1,"kept":1}`},
+		{"s", id, "", "", lines("a"), `{"accepted":1,"kept":0,"repeats":1}`},
+		{"b", id, "", "", lines("a"), `{"accepted":1,"kept":1}`},
+		{"s", id2, "0", "", lines("abc"), `{"accepted":3,"kept":3}`},
+		{"s", id2, "3", "", lines("de"), `{"accepted":2,"kept":2}`},
+		{"s", id2, "3", "", lines("de"), `{"accepted":2,"kept":0,"repeats":2}`},
+		// Sent again from the start, cut elsewhere, and longer than before.
+		{"s", id2, "0", "", lines("ab"), `{"accepted":2,"kept":0,"repeats":2}`},
+		{"s", id2, "2", "", lines("cdef"), `{"accepted":4,"kept":1,"repeats":3}`},
+		{"s", id2, "0", "", lines("abcdefg"), `{"accepted":7,"kept":1,"repeats":6}`},
+		// Another log that starts with the same record is not taken for the first.
+		{"s", id3, "0", "", lines("abc"), `{"accepted":3,"kept":3}`},
+		{"s", id3, "0", "", lines("axbyc"), `{"accepted":5,"kept":5}`},
+		{"s", id3, "0", "", lines("axbyc"), `{"accepted":5,"kept":0,"repeats":5}`},
+		{"s", "", "", "", lines("a"), `{"accepted":1,"kept":1}`},
+		{"s", "", "", "&newest=1", "", `{"accepted":0,"kept":0,"newest":1700000300000}`},
 	} {
-		if w := post(c.site, c.id, c.query, c.body); w.Code != http.StatusAccepted || strings.TrimSpace(w.Body.String()) != c.want {
+		if w := post(c.site, c.id, c.from, c.query, c.body); w.Code != http.StatusAccepted || strings.TrimSpace(w.Body.String()) != c.want {
 			t.Errorf("%d: %d %s, want %s", i, w.Code, w.Body, c.want)
 		}
 	}
-	if w := post("s", "short", "", line); w.Code != http.StatusBadRequest {
-		t.Errorf("bad id: %d", w.Code)
+	for _, bad := range [][2]string{{"short", ""}, {id, "-1"}, {id, "x"}} {
+		if w := post("s", bad[0], bad[1], "", lines("a")); w.Code != http.StatusBadRequest {
+			t.Errorf("batch %q from %q: %d", bad[0], bad[1], w.Code)
+		}
 	}
 }
 
