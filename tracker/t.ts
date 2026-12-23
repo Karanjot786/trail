@@ -38,32 +38,23 @@ declare const MODE: string;
   // consent: _t_c "1" = granted (upgraded), "0" = denied (send nothing, store nothing else)
   // data-mode="private" on t.js: never read or write storage, same as t.p.js
   const st = MODE == 'full' && D.mode != 'private';
-  const c0 = st && ls('_t_c');
-  let stop = c0 === '0'; // ===: c0 can be false, and false == '0'
-  let full: any = st && !stop && (D.mode == 'full' || c0 == '1');
+  let stop: any = 0;
+  let full: any = st && D.mode == 'full';
 
   // identity (full mode only): cookie wins over localStorage; both are (re)written
   let a = '', U: string | undefined, S: any = {};
+  // v: the new anon id, '' for none. The session and the user id belong to the old one.
   const setA: (v: string) => void =
     MODE == 'full'
       ? (v) => {
           a = v;
           d.cookie = `_t_id=${v};Max-Age=${v ? 31536000 : 0};Path=/;SameSite=Lax`; // '' deletes
           ls('_t_id', v);
+          S = {};
+          U = undefined;
         }
       : (0 as any);
-  const up: () => void =
-    MODE == 'full'
-      ? () => {
-          full = 1;
-          setA(d.cookie.match(/(^|; )_t_id=([^;]+)/)?.[2] || ls('_t_id') || uuid());
-          U = ls('_t_u') || U;
-          try {
-            S = JSON.parse(ls('_t_s') || '{}');
-          } catch {}
-        }
-      : (0 as any);
-  if (MODE == 'full' && full) up();
+  const rot = MODE == 'full' ? (v: string) => (setA(v), ls('_t_s', ''), ls('_t_u', '')) : (0 as any);
 
   // session {id,last,start,src}: 30 min idle, 24 h cap, new utm/external referrer
   const sess = (src: string) => {
@@ -81,6 +72,45 @@ declare const MODE: string;
   let route: string | undefined;
   let q: any[] = [], F: any[] = [], tries = 0, rtm: any, K: any;
   const save = () => MODE == 'full' && full && ls('_t_q', F[0] ? JSON.stringify(F.slice(-50)) : '');
+  // denial: drop the queue and any armed retry, wipe everything, keep only _t_c = "0";
+  // data-mode="private" (st false) stops this page only and touches no storage
+  const deny = () => {
+    stop = 1;
+    q = F = [];
+    rtm = clearTimeout(rtm);
+    if (MODE == 'full' && st) {
+      full = 0;
+      rot('');
+      ls('_t_q', '');
+      ls('_t_c', '0');
+    }
+  };
+  // Full mode from here on, and before every send in it: the id is read again, because another
+  // tab may have rotated it (reset, or identify as someone else) and this one must follow.
+  const on =
+    MODE == 'full'
+      ? () => {
+          const v = d.cookie.match(/\b_t_id=([^;]+)/)?.[1] || ls('_t_id') || a || uuid();
+          if (v != a) {
+            setA(v);
+            try {
+              S = JSON.parse(ls('_t_s')) || S;
+            } catch {}
+          }
+          U = ls('_t_u') || U;
+          full = 1;
+        }
+      : (0 as any);
+  // The choice lives in storage, not in this page: a denial or a yes given in another tab, or
+  // while this page sat in the back/forward cache, counts here too. Every path that sends or
+  // stores asks first.
+  const off = () => {
+    if (MODE == 'full' && st && !stop) {
+      const c = ls('_t_c');
+      c == 0 ? deny() : (full || c == 1) && on(); // null (no choice made) equals neither
+    }
+    return stop;
+  };
   const fail = (evs: any[]) => {
     evs.map((e) => (e.rc = -~e.rc));
     F.push(...evs);
@@ -91,22 +121,22 @@ declare const MODE: string;
   // Not a JSON.stringify replacer: that would also rewrite a user prop named c inside d.
   const J = (e: any[]) => JSON.stringify(e.map((v: any) => ({ ...v, c: Date.now() - v.c })));
   // a string body is sent as text/plain, so no preflight
-  // stop: after consent(false) nothing goes out, not even a retry armed before it
+  // off: after consent(false) nothing goes out, not even a retry armed before it
   const post = (evs: any[]) =>
-    stop ||
+    off() ||
     fetch(api, { method: 'POST', keepalive: true, body: J(evs) })
       .then((r) => {
         if (/^5|408|429/.test(r.status as any)) throw 0;
         K = r.headers.get('x-trail-k') || K;
         save(); // keeps _t_q in step with F (full mode)
       })
-      .catch(() => stop || fail(evs)); // a failure landing after a denial is dropped
+      .catch(() => off() || fail(evs)); // a failure landing after a denial is dropped
   const flush = () => {
-    q[0] && (n.sendBeacon(api, J(q)) || fail(q));
+    off() || (q[0] && (n.sendBeacon(api, J(q)) || fail(q)));
     q = [];
   };
   const send = (t: string, x?: any, src = '') => {
-    if (stop) return;
+    if (off()) return;
     const ev = { c: Date.now(), s: site, t, a, ss: sess(src), uid: U, u: l.href, rt: route, env: D.env, w: +n.webdriver, m: full ? 'f' : 'p', k: K, ...x };
     if (t == 'pageview') post([ev]);
     else if (q.push(ev) > 49) flush();
@@ -151,34 +181,22 @@ declare const MODE: string;
   };
   const hide = () => (d.visibilityState == 'visible' ? (t0 = Date.now()) : leave());
 
-  const rot = MODE == 'full' ? () => (setA(uuid()), (S = {}), (U = undefined), ls('_t_u', '')) : (0 as any);
-  // upgrade to full mode: t.js default mode only, never over a denial
-  const grant = () => MODE == 'full' && st && !full && !stop && (ls('_t_c', '1'), up());
+  // upgrade to full mode: t.js default mode only; the callers check for a denial first
+  const grant = () => MODE == 'full' && st && !full && (ls('_t_c', '1'), on());
   // t.p.js: identify/reset do nothing, consent(false) stops this page only (it stores nothing)
   const api_: any = {
     track: (name: string, p?: any) => send('event', { n: name, d: p }),
     pageview: (o?: { route?: string }) => page(o?.route),
-    identify: (id: string) => {
+    identify: (id: any) => {
+      if (off()) return;
       grant();
       if (MODE != 'full' || !full) return; // private mode: the server takes no identify
-      if (U && U != id) rot();
-      ls('_t_u', (U = '' + id)); // string, or the server rejects the batch
+      U && U != id && rot(uuid());
+      ls('_t_u', (U = '' + id)); // a string, or the server rejects the batch
       send('identify');
     },
-    reset: () => MODE == 'full' && full && rot(),
-    consent: (g: boolean) => {
-      stop = !g;
-      if (g) grant();
-      else if (((q = F = []), (rtm = clearTimeout(rtm)), MODE == 'full' && st)) {
-        // denial: drop the queue and any armed retry, wipe everything, keep only _t_c = "0";
-        // data-mode="private" (st false) stops this page only and touches no storage
-        full = a = '';
-        U = undefined;
-        setA('');
-        for (const k of ['_t_id', '_t_s', '_t_u', '_t_q']) ls(k, '');
-        ls('_t_c', '0');
-      }
-    },
+    reset: () => MODE == 'full' && !off() && full && rot(uuid()),
+    consent: (g: boolean) => (g ? (off(), (stop = 0), grant()) : deny()),
   };
 
   w.__trail = send; // also the double-load guard; t.x.js reports through it
@@ -186,12 +204,12 @@ declare const MODE: string;
   // queue stub: calls made before load wait in window.trailq as [method, ...args]
   // (arrays or arguments objects: the stub printed in the docs up to v0.2.0 pushes the latter)
   w.trail = api_;
+  off(); // a stored denial stops here and wipes what is left; a stored yes loads the identity
   w.trailq?.map(([m, ...x]: any) => api_[m]?.(...x));
   // resend last page's failed events, after the queue so a queued consent(false) wins
   if (MODE == 'full' && full)
     try {
-      post([...JSON.parse(ls('_t_q'))]); // throws (null is not iterable) when there is none
-      ls('_t_q', '');
+      fail(JSON.parse(ls('_t_q'))); // throws (null is not iterable) when there is none
     } catch {}
 
   d.addEventListener('visibilitychange', hide); // document, not window: Safari doesn't bubble it to window

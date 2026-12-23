@@ -16,6 +16,7 @@ trail.reset();           // on logout
 - Sign in on a phone and a laptop, and both journeys join under one person.
 - If a different user signs in on the same device, the tracker starts a new anonymous id first, so the two people are never merged.
 - `reset` starts a fresh anonymous id and forgets the user id.
+- With several tabs open, each tab follows the id the browser holds now. After a sign-out and a new sign-in in one tab, the next event from another tab belongs to the new person, even if that tab was never reloaded.
 
 Use an id that means nothing outside your app, such as a database key. Avoid email addresses: the id is visible in the dashboard and the API.
 
@@ -29,7 +30,7 @@ Use an id that means nothing outside your app, such as a database key. Avoid ema
 | `data-mode="full"` | Identifies |
 | `data-mode="private"` and `t.p.js` | Nothing |
 
-If the visitor has said no with `consent(false)`, `identify` does nothing until they say yes.
+If the visitor has said no with `consent(false)`, `identify` does nothing until they say yes. That holds in every open tab, not only the one where they said no.
 
 ## Next
 

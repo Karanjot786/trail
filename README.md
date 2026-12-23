@@ -161,7 +161,7 @@ trail.consent(false);                            // visitor said no: wipe ids, s
 
 Calls made before the script loads are queued if you define `window.trail` as a function that pushes its arguments, as one array per call, to `window.trailq`: `window.trail = window.trail || function (...args) { (window.trailq = window.trailq || []).push(args); };`. Before the script has loaded, call it as `trail('track', 'signup_clicked')`.
 
-`identify` with a different user on the same device rotates the anonymous id first, so users are never merged by accident.
+`identify` with a different user on the same device rotates the anonymous id first, so users are never merged by accident. Every open tab follows the id the browser holds now.
 
 Script attributes:
 
@@ -229,7 +229,7 @@ The database is a single SQLite file. Take consistent snapshots with a cron job 
 - Private visitors are counted on the server as `HMAC-SHA256(daily key, site|IP|UA)`. The key is random, held only in memory and replaced at midnight in `TRAIL_TZ`.
 - The server never sets `_t_id`; the script writes it. Safari clears script-written storage after 7 days without a visit, so a Safari visitor who returns after more than a week can count as new, including on same-site installs.
 - IPv6 visitors are keyed by their /64 network in the private-mode hash and the rate limit.
-- `trail.consent(false)` deletes `_t_id`, `_t_s`, `_t_u` and the queue, stops sending, and remembers the choice in `localStorage._t_c`.
+- `trail.consent(false)` deletes `_t_id`, `_t_s`, `_t_u` and the queue, stops sending, and remembers the choice in `localStorage._t_c`. Other open tabs and pages restored by the Back button stop too.
 - Do Not Track and Global Privacy Control mean nothing is sent, unless the tag has `data-dnt="off"`.
 - The tracker stamps each event with its age (`c`, in ms) when it sends, so retried and delayed events keep their real time. The server accepts ages up to 7 days and rejects older events with `400`. The raw IP address is never written to disk. It is used in memory for geo, bot checks and the private-mode hash only. No third parties are involved.
 

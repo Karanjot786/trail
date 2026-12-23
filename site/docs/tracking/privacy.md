@@ -57,7 +57,7 @@ declineButton.onclick = () => trail.consent(false);
 ```
 
 - **`consent(true)`** upgrades the visitor to full mode and remembers it (`localStorage._t_c = "1"`), so later pages start in full mode. The journey starts from this moment.
-- **`consent(false)`** stops all sending on this page and on later ones. It deletes `_t_id` (cookie and localStorage), `_t_s`, `_t_u` and any queued events, and keeps only `localStorage._t_c = "0"` so the choice survives the next page load.
+- **`consent(false)`** stops all sending on this page, on later ones and in other open tabs, including a page the browser brings back with the Back button. It deletes `_t_id` (cookie and localStorage), `_t_s`, `_t_u` and any queued events, and keeps only `localStorage._t_c = "0"` so the choice survives the next page load. Another tab sees the choice when it next has something to send; it sends nothing and writes nothing after that.
 - Calling `consent(true)` after a denial clears it and resumes.
 
 With `data-mode="private"`, `consent(true)` never upgrades; `consent(false)` still stops sending and is remembered as above. `t.p.js` contains no storage code at all, so there `consent(false)` stops sending for the current page only.

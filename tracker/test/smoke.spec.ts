@@ -849,3 +849,154 @@ test.describe('queue stub from the docs (#34, #120)', () => {
     });
   }
 });
+
+test.describe('a denial reaches every open page (#37)', () => {
+  const state = (page: Page) => page.evaluate(() => ({ cookie: document.cookie, ls: { ...localStorage } }));
+  const deniedElsewhere = async (page: Page, url: string) => {
+    const other = await page.context().newPage();
+    await other.goto(url);
+    await other.evaluate(() => (window as any).trail.consent(false));
+    await other.close();
+  };
+
+  test('full mode: after consent(false) in another tab, this one sends and stores nothing', async ({ page }) => {
+    const c = await capture(page);
+    await page.goto('/full.html');
+    await expect.poll(() => c.of('pageview').length).toBe(1);
+    await deniedElsewhere(page, '/full.html');
+    const n = c.reqs.length;
+    await page.evaluate(() => history.pushState({}, '', '/two'));
+    await page.evaluate(() => history.pushState({}, '', '/three'));
+    await trail(page, 'identify', 'userA');
+    await trail(page, 'track', 'x');
+    await trail(page, 'reset');
+    await hide(page);
+    await page.evaluate(() => dispatchEvent(new PageTransitionEvent('pagehide')));
+    await page.waitForTimeout(300);
+    expect(c.reqs).toHaveLength(n);
+    const st = await state(page);
+    expect(st.ls).toEqual({ _t_c: '0' });
+    expect(st.cookie).not.toMatch(/_t_id=/);
+  });
+
+  test('default mode: identify() in another tab does not undo the denial', async ({ page }) => {
+    const c = await capture(page);
+    await page.goto('/default.html');
+    await expect.poll(() => c.of('pageview').length).toBe(1);
+    await deniedElsewhere(page, '/default.html');
+    const n = c.reqs.length;
+    await trail(page, 'identify', 'userA');
+    await page.evaluate(() => history.pushState({}, '', '/two'));
+    await hide(page);
+    await page.waitForTimeout(300);
+    expect(c.reqs).toHaveLength(n); // not even private-mode events
+    const st = await state(page);
+    expect(st.ls).toEqual({ _t_c: '0' });
+    expect(st.cookie).not.toMatch(/_t_id=/);
+    await page.reload();
+    await page.waitForTimeout(300);
+    expect(c.reqs).toHaveLength(n);
+  });
+
+  test('a failure that lands after a denial in another tab is not written to storage', async ({ page }) => {
+    let release!: () => void;
+    const held = new Promise<void>((r) => (release = r));
+    await page.route('**/_t/e', async (route) => {
+      await held;
+      await route.abort();
+    });
+    await page.goto('/full.html');
+    await deniedElsewhere(page, '/full.html');
+    release();
+    await page.waitForTimeout(300);
+    expect((await state(page)).ls).toEqual({ _t_c: '0' });
+  });
+
+  test('a page restored from the back/forward cache after the denial stays silent', async ({ page }) => {
+    const c = await capture(page);
+    await page.goto('/full.html');
+    await expect.poll(() => c.of('pageview').length).toBe(1);
+    await page.evaluate(() => dispatchEvent(new PageTransitionEvent('pagehide', { persisted: true })));
+    await expect.poll(() => c.of('engage').length).toBe(1);
+    await deniedElsewhere(page, '/full.html'); // the next page says no
+    const n = c.reqs.length;
+    await page.evaluate(() => dispatchEvent(new PageTransitionEvent('pageshow', { persisted: true }))); // Back
+    await page.evaluate(() => history.pushState({}, '', '/two'));
+    await hide(page);
+    await page.waitForTimeout(300);
+    expect(c.reqs).toHaveLength(n);
+    expect((await state(page)).ls).toEqual({ _t_c: '0' });
+  });
+
+  test('a load after a denial removes identifiers left behind', async ({ page }) => {
+    const c = await capture(page);
+    await page.goto('/nodev.html'); // same origin, tracker off: set the state up by hand
+    await page.evaluate(() => {
+      for (const [k, v] of Object.entries({ _t_c: '0', _t_id: 'left', _t_s: '{"id":"left"}', _t_u: 'userA', _t_q: '[]' })) localStorage.setItem(k, v);
+      document.cookie = '_t_id=left;Path=/';
+    });
+    await page.goto('/full.html');
+    await page.waitForTimeout(300);
+    expect(c.reqs).toHaveLength(0);
+    const st = await state(page);
+    expect(st.ls).toEqual({ _t_c: '0' });
+    expect(st.cookie).not.toMatch(/_t_id=/);
+  });
+
+  test('consent(true) in another tab upgrades this one too, under the same id', async ({ page }) => {
+    const c = await capture(page);
+    await page.goto('/default.html');
+    await expect.poll(() => c.of('pageview').length).toBe(1);
+    const other = await page.context().newPage();
+    await other.goto('/default.html');
+    await other.evaluate(() => (window as any).trail.consent(true));
+    const id = await other.evaluate(() => localStorage.getItem('_t_id'));
+    await other.close();
+    await page.evaluate(() => history.pushState({}, '', '/two'));
+    await expect.poll(() => c.of('pageview').length).toBe(2);
+    expect(c.of('pageview')[1]).toMatchObject({ m: 'f', a: id });
+  });
+});
+
+test.describe('two tabs, one identity (#36)', () => {
+  test('two tabs: the tab that missed an account switch follows the current id (#36)', async ({ page }) => {
+    const c = await capture(page); // this tab loads signed out and is never reloaded
+    await page.goto('/full.html');
+    await expect.poll(() => c.of('pageview').length).toBe(1);
+    const x = c.of('pageview')[0].a;
+    const tab1 = await page.context().newPage();
+    await tab1.goto('/full.html');
+    await tab1.evaluate(() => {
+      const t = (window as any).trail;
+      t.identify('userA'); // x now belongs to userA
+      t.reset();
+      t.identify('userB');
+    });
+    const y = await tab1.evaluate(() => localStorage.getItem('_t_id'));
+    expect(y).not.toBe(x);
+    await trail(page, 'identify', 'userB'); // the app in this tab sees the new login
+    await page.evaluate(() => history.pushState({}, '', '/b-private-page'));
+    await trail(page, 'track', 'Purchase', { amount: 99, currency: 'USD' });
+    await hide(page);
+    await expect.poll(() => c.of('event').length).toBe(1);
+    expect(c.of('identify')).toMatchObject([{ a: y, uid: 'userB' }]);
+    expect(c.of('pageview')[1]).toMatchObject({ a: y, uid: 'userB' });
+    expect(c.of('event')[0]).toMatchObject({ a: y, uid: 'userB', n: 'Purchase' });
+    expect(c.events.filter((e) => e.uid === 'userB' && e.a === x)).toEqual([]); // nothing of B's under A's id
+  });
+
+  test('two tabs: reset() in one tab ends the identity in the other (#36)', async ({ page }) => {
+    const c = await capture(page);
+    await page.goto('/full.html');
+    await trail(page, 'identify', 'userA');
+    const x = await page.evaluate(() => localStorage.getItem('_t_id'));
+    const tab1 = await page.context().newPage();
+    await tab1.goto('/full.html');
+    await tab1.evaluate(() => (window as any).trail.reset());
+    await page.evaluate(() => history.pushState({}, '', '/after-logout'));
+    await expect.poll(() => c.of('pageview').length).toBe(2);
+    const pv = c.of('pageview')[1];
+    expect(pv.a).not.toBe(x);
+    expect(pv.uid).toBeUndefined();
+  });
+});
