@@ -36,9 +36,67 @@ func sameDay(a, b time.Time) bool {
 	return ay == by && am == bm && ad == bd
 }
 
-// day returns local midnight of t's calendar day shifted by n days (DST safe).
+// maxBuckets bounds a bucket grid, whatever window a caller passes: one bucket per day of the
+// longest custom range.
+const maxBuckets = maxCustomDays + 1
+
+// dayStart is the first instant of the calendar day y-m-d in loc (d may be out of range, as in
+// time.Date): the earliest instant at which loc's clock shows that date or a later one. That is
+// local midnight, except where the zone has none that day: a clock that jumps from 00:00 to
+// 01:00 (America/Santiago, America/Havana, Atlantic/Azores) starts the day at 01:00, and a day
+// the zone skips whole (Pacific/Apia, 30 Dec 2011) starts with the next one. Where midnight
+// comes twice it is the first one. So for any instant x, the start of x's own date is never
+// after x, and the start of an existing day is always before the start of the next.
+//
+// time.Date cannot do this: for a midnight that does not exist it answers 23:00 of the day
+// before, so "the day after d" computed from it was d again and day loops never ended.
+func dayStart(y int, m time.Month, d int, loc *time.Location) time.Time {
+	// wall is the day's midnight read on a clock with no offset, in unix seconds. A clock at
+	// offset off shows it at the instant wall-off, and every instant from then on, until the
+	// offset changes, belongs to the day or a later one.
+	wall := time.Date(y, m, d, 0, 0, 0, 0, time.UTC).Unix()
+	offset := func(sec int64) int64 {
+		_, off := time.Unix(sec, 0).In(loc).Zone()
+		return int64(off)
+	}
+	// No offset in the zone database reaches 16 h, so the day begins between wall-reach and
+	// wall+reach. The offset is read at both ends and in the middle. Only offsets are asked of
+	// the zone: Time.ZoneBounds is not exact past a zone file's last listed change. The closest
+	// two changes of any zone are a week apart, so each half holds one change at most, and equal
+	// offsets at its ends mean it holds none (TestZoneDatabaseFitsDayStart checks both facts).
+	const reach = 26 * 3600
+	at := [3]int64{wall - reach, wall, wall + reach}
+	off := [3]int64{offset(at[0]), offset(at[1]), offset(at[2])}
+	if off[0] == off[1] && off[1] == off[2] {
+		return time.Unix(wall-off[0], 0).In(loc) // the usual day: one offset all around midnight
+	}
+	// The clock changes near this midnight. Take the stretches of one offset in order; the day
+	// starts in the first one whose clock reaches midnight before the stretch ends.
+	from := at[0]
+	for i := range 2 {
+		if off[i] == off[i+1] {
+			continue
+		}
+		// Bisect for the change: lo keeps the old offset, hi the new one. 17 steps.
+		lo, hi := at[i], at[i+1]
+		for hi-lo > 1 {
+			if mid := lo + (hi-lo)/2; offset(mid) == off[i] {
+				lo = mid
+			} else {
+				hi = mid
+			}
+		}
+		if first := max(from, wall-off[i]); first < hi {
+			return time.Unix(first, 0).In(loc)
+		}
+		from = hi // midnight is not reached before the change: go on with the next stretch
+	}
+	return time.Unix(max(from, wall-off[2]), 0).In(loc)
+}
+
+// dayAt returns the start of t's calendar day shifted by n days (see dayStart).
 func dayAt(t time.Time, n int) time.Time {
-	return time.Date(t.Year(), t.Month(), t.Day()+n, 0, 0, 0, 0, t.Location())
+	return dayStart(t.Year(), t.Month(), t.Day()+n, t.Location())
 }
 
 // clockOn returns day d at the wall-clock time of c.
@@ -47,23 +105,28 @@ func clockOn(d, c time.Time) time.Time {
 }
 
 func monthStart(t time.Time, n int) time.Time {
-	return time.Date(t.Year(), t.Month()+time.Month(n), 1, 0, 0, 0, 0, t.Location())
+	return dayStart(t.Year(), t.Month()+time.Month(n), 1, t.Location())
 }
 
-func monthLen(t time.Time) int { return monthStart(t, 1).AddDate(0, 0, -1).Day() }
+// monthLen is the number of days in t's month.
+func monthLen(t time.Time) int {
+	return time.Date(t.Year(), t.Month()+1, 0, 0, 0, 0, 0, time.UTC).Day()
+}
 
-// daysBetween counts calendar days from a to b inclusive (both local midnights).
+// daysBetween counts the calendar days from a's to b's inclusive, 0 when b's is the earlier one.
+// It is arithmetic on the two dates: it cannot loop, whatever the zone does.
 func daysBetween(a, b time.Time) int {
-	n := 0
-	for d := a; !d.After(b); d = dayAt(d, 1) {
-		n++
-	}
-	return n
+	utc := func(t time.Time) int64 { return time.Date(t.Year(), t.Month(), t.Day(), 0, 0, 0, 0, time.UTC).Unix() }
+	return int(max((utc(b)-utc(a))/86400+1, 0))
 }
 
+// parseDay reads YYYY-MM-DD as the start of that day in loc.
 func parseDay(s string, loc *time.Location) (time.Time, bool) {
-	t, err := time.ParseInLocation("2006-01-02", s, loc)
-	return t, err == nil
+	t, err := time.Parse("2006-01-02", s)
+	if err != nil {
+		return time.Time{}, false
+	}
+	return dayStart(t.Year(), t.Month(), t.Day(), loc), true
 }
 
 // endMs is the last millisecond of day d.
@@ -198,7 +261,8 @@ func ResolveWindow(rangeKey, cmp string, now time.Time, loc *time.Location, data
 	}
 	prevTo := endMs(pt)
 	if clip {
-		prevTo = clockOn(pt, now).UnixMilli()
+		// Never before the day begins: now's wall clock may not exist on a day that starts late.
+		prevTo = max(clockOn(pt, now).UnixMilli(), pt.UnixMilli())
 	}
 	if dataStart > 0 && prevTo < dayAt(time.UnixMilli(dataStart).In(loc), 0).UnixMilli() {
 		ds := DayLabel(time.UnixMilli(dataStart).In(loc))
@@ -324,25 +388,30 @@ func BucketStarts(w Window, loc *time.Location) []int64 {
 	return bucketStarts(w.From, w.To, w.Bucket, loc)
 }
 
+// bucketStarts is BucketStarts for any range. A day that the zone skips whole keeps its bucket (it
+// starts where the next day does and stays empty), so there is always one bucket per calendar
+// day. The grid is cut at maxBuckets.
 func bucketStarts(fromMs, toMs int64, bucket string, loc *time.Location) []int64 {
 	if loc == nil {
 		loc = time.UTC
 	}
-	from := dayAt(time.UnixMilli(fromMs).In(loc), 0)
-	last := dayAt(time.UnixMilli(toMs).In(loc), 0)
+	f := time.UnixMilli(fromMs).In(loc)
+	last := time.UnixMilli(toMs).In(loc)
 	out := []int64{}
 	if bucket == "hour" {
-		// Start on the local hour holding from (an exact window need not begin at midnight).
-		f := time.UnixMilli(fromMs).In(loc)
-		from = time.Date(f.Year(), f.Month(), f.Day(), f.Hour(), 0, 0, 0, loc)
+		// Start on the local hour holding from (an exact window need not begin at midnight), by
+		// arithmetic on the offset in force: time.Date may pick the other of two repeated hours.
+		const hourMs = int64(time.Hour / time.Millisecond)
+		_, off := f.Zone()
+		wall := fromMs + int64(off)*1000
 		end := dayAt(last, 1).UnixMilli()
-		for t := from.UnixMilli(); t < end; t += int64(time.Hour / time.Millisecond) {
+		for t := fromMs - ((wall%hourMs)+hourMs)%hourMs; t < end && len(out) < maxBuckets; t += hourMs {
 			out = append(out, t)
 		}
 		return out
 	}
-	for d := from; !d.After(last); d = dayAt(d, 1) {
-		out = append(out, d.UnixMilli())
+	for i, n := 0, min(daysBetween(f, last), maxBuckets); i < n; i++ {
+		out = append(out, dayAt(f, i).UnixMilli())
 	}
 	return out
 }

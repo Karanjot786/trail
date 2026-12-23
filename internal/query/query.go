@@ -384,8 +384,8 @@ func (b buckets) index(ms int64) (int, bool) {
 // of 48 h or less (starting at From's hour), otherwise days.
 func legacyBuckets(p Params, loc *time.Location) (buckets, string) {
 	bucket := "day"
-	trunc := func(t time.Time) time.Time { return time.Date(t.Year(), t.Month(), t.Day(), 0, 0, 0, 0, loc) }
-	next := func(t time.Time) time.Time { return t.AddDate(0, 0, 1) }
+	trunc := func(t time.Time) time.Time { return dayAt(t, 0) }
+	next := func(t time.Time) time.Time { return dayAt(t, 1) }
 	if p.To-p.From <= int64(48*time.Hour/time.Millisecond) {
 		bucket = "hour"
 		trunc = func(t time.Time) time.Time { return time.Date(t.Year(), t.Month(), t.Day(), t.Hour(), 0, 0, 0, loc) }

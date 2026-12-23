@@ -64,7 +64,7 @@ func crawlWindow(p Params) Params {
 		loc = time.UTC
 	}
 	end := time.UnixMilli(p.To).In(loc)
-	start := time.Date(end.Year(), end.Month(), end.Day()-6, 0, 0, 0, 0, loc)
+	start := dayAt(end, -6)
 	hadPrev := p.Win.PrevFrom != nil
 	w := p.Win
 	w.Key, w.Label, w.Bucket = "7d", "Last 7 days", "day"
@@ -72,7 +72,7 @@ func crawlWindow(p Params) Params {
 	w.PrevFrom, w.PrevTo = nil, nil
 	w.Basis = Basis{Text: "no comparison", Short: "no comparison", None: true}
 	if hadPrev {
-		pf := time.Date(start.Year(), start.Month(), start.Day()-7, 0, 0, 0, 0, loc).UnixMilli()
+		pf := dayAt(start, -7).UnixMilli()
 		pt := start.UnixMilli() - 1
 		w.PrevFrom, w.PrevTo = &pf, &pt
 		w.Basis = Basis{Text: "vs the previous 7 days", Short: "vs previous 7 days", Why: "a single day is widened to the last 7 days"}

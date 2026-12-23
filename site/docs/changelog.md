@@ -10,6 +10,7 @@ Subscribe with the [RSS feed](/changelog.xml).
 ## Unreleased {#unreleased}
 
 - A `Purchase` event sent without properties, for example `trail.track('Purchase')` or a button with `data-trail="Purchase"`, no longer makes the site list, Overview, Sessions, Acquisition and Campaigns answer `500`. Rows already stored are handled too; nothing needs repair. Such an event has no amount, so it is not counted as a purchase on any screen. It still shows under Events.
+- Reports no longer hang in time zones where daylight saving starts at midnight (`America/Santiago`, `America/Havana`, `Atlantic/Azores`, `Asia/Beirut` and others). A request whose range, or comparison range, held the day without a midnight never finished and kept a CPU core busy, from the dashboard with such a `TRAIL_TZ`, the API's `tz` parameter, MCP or a share link; with exact `from` and `to` it also used up memory. Such a day now starts at 01:00.
 - A `Purchase` with an absurd amount can no longer make reports fail. One purchase counts for at most 100,000,000,000 in either direction, and an amount that is not a number counts as 0.
 
 ## v0.2.0: bug-fix pass {#v0-2-0}

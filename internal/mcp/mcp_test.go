@@ -534,3 +534,27 @@ func TestMCPBadTZ(t *testing.T) {
 		t.Fatalf("alias rejected: %+v", res.Content)
 	}
 }
+
+// The MCP call of the bug report: a day that has no midnight in the caller's zone used to keep
+// the tool running for ever (#19).
+func TestMCPDayWithoutMidnightAnswers(t *testing.T) {
+	if _, err := time.LoadLocation("Atlantic/Azores"); err != nil {
+		t.Skip("no tzdata")
+	}
+	h, _ := setup(t)
+	done := make(chan toolResult, 2)
+	go func() {
+		done <- callTool(t, h, "get_breakdown", map[string]any{"site": "s", "dim": "path", "range": "d:2026-03-29", "tz": "Atlantic/Azores"})
+		done <- callTool(t, h, "get_series", map[string]any{"site": "s", "metric": "visitors", "range": "c:2026-09-01~2026-09-10", "tz": "America/Santiago"})
+	}()
+	for range 2 {
+		select {
+		case res := <-done:
+			if res.IsError {
+				t.Errorf("tool error: %+v", res.Content)
+			}
+		case <-time.After(20 * time.Second):
+			t.Fatal("no answer after 20 s")
+		}
+	}
+}
