@@ -161,6 +161,53 @@ func TestGoalFilterSessionScoped(t *testing.T) {
 	}
 }
 
+// Breakdown keys goal rows by name, so the dashboard, MCP and API callers filter by name; ids keep working.
+func TestGoalFilterByNameOrID(t *testing.T) {
+	other := pv("Z", "z1", "/pricing", t0)
+	other.SiteID = "other"
+	db := fixture(t,
+		pv("A", "s1", "/", t0), pv("A", "s1", "/pricing", t0+1000),
+		pv("B", "s2", "/", t0), pv("B", "s2", "/docs", t0+1000), pv("C", "s3", "/docs", t0),
+		other,
+	)
+	pricing := goalOf(t, db, "Pricing", "page", "/pricing")
+	// A goal named with the digits of another goal's id: the name wins.
+	docs := goalOf(t, db, strconv.FormatInt(pricing.ID, 10), "page", "/docs")
+	elsewhere, err := CreateGoal(db, "other", Goal{Name: "Elsewhere", Kind: "page", Match: "/pricing"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, c := range []struct {
+		filter   string
+		visitors int
+	}{
+		{"Pricing", 1},
+		{docs.Name, 2},
+		{strconv.FormatInt(docs.ID, 10), 2},
+		{"pricing", 0},
+		{"__deleted__", 0},
+		{"Elsewhere", 0},
+		{strconv.FormatInt(elsewhere.ID, 10), 0},
+	} {
+		p := around()
+		p.Filters = map[string]string{"goal": c.filter}
+		if s := mustStats(t, db, p); s.Visitors != c.visitors {
+			t.Errorf("goal=%q: %d visitors, want %d", c.filter, s.Visitors, c.visitors)
+		}
+	}
+	rows, err := Breakdown(db, around(), "goal", "", 10)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, r := range rows {
+		p := around()
+		p.Filters = map[string]string{"goal": r.Key}
+		if s := mustStats(t, db, p); s.Visitors != r.Visitors {
+			t.Errorf("row %q shows %d people, its own filter keeps %d", r.Key, r.Visitors, s.Visitors)
+		}
+	}
+}
+
 func TestDowHourFilter(t *testing.T) {
 	mon := at(2026, 11, 16, 9, 30) // Monday 09:30 IST
 	db := fixture(t, pv("A", "s1", "/", mon), pv("B", "s2", "/", mon+hour), pv("C", "s3", "/", mon+day))

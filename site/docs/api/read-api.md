@@ -26,7 +26,7 @@ curl -H "Authorization: Bearer $TOKEN" "$TRAIL/api/v1/stats?site=mysite&env=all"
 | `tz` | the server's `TRAIL_TZ` | IANA zone for day boundaries, such as `Europe/Berlin`. An unknown name is a `400` |
 | `f` | none | Filter as `dim:value`, repeatable: `f=country:IN&f=device:mobile` |
 
-Filter and breakdown dimensions: `path`, `route`, `host`, `referrer`, `utm_source`, `utm_medium`, `utm_campaign`, `country`, `device`, `browser`, `os`, `event`.
+Filter and breakdown dimensions: `path`, `route`, `host`, `referrer`, `utm_source`, `utm_medium`, `utm_campaign`, `country`, `device`, `browser`, `os`, `event`, `goal`. A goal filter takes the goal's name, as the `goal` breakdown returns it, or its id.
 
 A bad parameter returns `400` with a plain-text reason.
 

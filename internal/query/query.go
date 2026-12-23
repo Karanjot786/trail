@@ -222,10 +222,12 @@ func evWhere(p Params, skipPage bool) (string, []any, error) {
 			sb.WriteString(" AND e.session_id IN (SELECT session_id FROM events WHERE site_id=? AND type<>'pageview' AND type='event' AND name<>'' AND name=?)")
 			args = append(args, p.Site, v)
 		case dimGoal:
-			// A goal filter keeps whole sessions that hit the goal (any kind of goal).
-			sb.WriteString(" AND e.session_id IN (SELECT x.session_id FROM events x JOIN goals g ON g.id=? AND g.site_id=x.site_id" +
+			// A goal filter keeps whole sessions that hit the goal (any kind of goal). The value is the
+			// goal's name, as Breakdown keys goal rows, or its id; a name wins over an id with the same digits.
+			sb.WriteString(" AND e.session_id IN (SELECT x.session_id FROM events x JOIN goals g ON g.id=(SELECT id FROM goals" +
+				" WHERE site_id=? AND (name=? OR CAST(id AS TEXT)=?) ORDER BY name=? DESC LIMIT 1)" +
 				" WHERE x.site_id=? AND x.ts BETWEEN ? AND ? AND " + goalHitCond + ")")
-			args = append(args, v, p.Site, lo, p.To)
+			args = append(args, p.Site, v, v, v, p.Site, lo, p.To)
 		}
 	}
 	return sb.String(), args, nil

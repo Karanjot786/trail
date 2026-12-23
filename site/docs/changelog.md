@@ -10,6 +10,7 @@ Subscribe with the [RSS feed](/changelog.xml).
 ## Unreleased {#unreleased}
 
 - Editing a goal or a funnel works again; it always answered "unknown site".
+- Filtering by a goal works in the dashboard, share links, the API and MCP. The filter now takes the goal's name, which is what the dashboard sends; it only took the id, so everything read 0. Ids still work.
 
 ## v0.2.0: bug-fix pass {#v0-2-0}
 

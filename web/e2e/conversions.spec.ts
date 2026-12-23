@@ -70,6 +70,23 @@ chk(36, 'a goal has a Sources tab (converted, rate, revenue); goal filters never
   for (const t of await rates.allInnerTexts()) expect(t).not.toMatch(/\b100%/)
 })
 
+test('a goal row in the Overview Goals panel filters to the people who reached it, not to nobody (#202)', async ({ app }) => {
+  gate()
+  const { page, goto, api, kpi } = app
+  const rows = await api('breakdown', { dim: 'goal', range: '30d' })
+  expect(rows.length).toBeGreaterThan(0)
+  const top = rows[0]
+  await goto('/')
+  await page.getByRole('region', { name: 'Goals', exact: true }).getByText(top.key, { exact: true }).click()
+  await page.getByRole('dialog').getByRole('button', { name: 'Filter dashboard' }).click()
+  await expect(page).toHaveURL(/f=goal/)
+  const st = await api('stats', { range: '30d', f: `goal:${top.key}` })
+  expect(st.visitors).toBeGreaterThan(0)
+  expect(st.sessions).toBeGreaterThanOrEqual(st.visitors)
+  await expect(kpi('Visitors').locator('[data-kpi-value]')).toHaveText(st.visitors.toLocaleString('en-US'))
+  await expect(page.getByRole('main')).not.toContainText('No visits match these filters')
+})
+
 chk(53, 'funnel: one meaning for "left after step N"; the summary agrees with the biggest drop', async ({ page, goto, api }) => {
   const funnels = await api('funnels')
   expect(funnels.length).toBeGreaterThan(0)
