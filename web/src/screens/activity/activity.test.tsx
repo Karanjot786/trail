@@ -167,6 +167,26 @@ describe('a report that failed never reads as zero (#167)', () => {
   })
 })
 
+describe('Paths after a website switch (#183)', () => {
+  it("asks for the new website's own goal, not the one picked on the last", async () => {
+    A.goals.mockImplementation(async (id: string) => (id === 'docs' ? [{ id: 9, name: 'Docs signup', kind: 'event', match: 'Signup' }] : goals))
+    try {
+      visit('/activity/paths?site=demo')
+      render(<ActivityScreen />)
+      fireEvent.click(await screen.findByRole('radio', { name: goals[1].name }))
+      await flush()
+      expect(A.paths.mock.calls.at(-1)![1]).toBe(goals[1].id)
+      A.paths.mockClear()
+      act(() => navigate({ site: 'docs' }))
+      await screen.findByRole('heading', { name: 'Paths that lead to Docs signup' })
+      await flush()
+      expect(A.paths.mock.calls.map((c) => c[1])).toEqual([9])
+    } finally {
+      A.goals.mockImplementation(async () => state.goals)
+    }
+  })
+})
+
 describe('helpers', () => {
   it('builds the session path from entry, count and exit', () => {
     expect(pathSteps({ entry: '/', exit: '/pricing', pages: 5 })).toEqual(['/', '+3', '/pricing'])

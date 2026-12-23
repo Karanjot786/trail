@@ -19,7 +19,9 @@ export default function Paths() {
   const [picked, setPicked] = useState<number | null>(null)
   const list = goals.data ?? []
   const conv = stats.data?.conv?.goalId
-  const goalId = picked ?? (list.some((g) => g.id === conv) ? conv! : (list[0]?.id ?? null))
+  // A goal picked on another website is not in this one's list: fall back to this site's own goal.
+  const known = (id: number | null | undefined) => list.some((g) => g.id === id)
+  const goalId = known(picked) ? picked : known(conv) ? conv! : (list[0]?.id ?? null)
   const enabled = goalId != null
   const paths = useQuery<PathsReport>(`paths|${key}|${goalId}`, async (sig) => api.paths(q, goalId!, sig), { enabled, report: true })
   const detail = useQuery<GoalDetail>(`goal-detail|${key}|${goalId}`, async (sig) => api.goalDetail(q, goalId!, sig), { enabled, report: true })
