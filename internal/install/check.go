@@ -53,8 +53,14 @@ func Check(ctx context.Context, db *sql.DB, reg *sites.Registry, site sites.Site
 		tag := findTracker(string(page.Body))
 		out.Checks = append(out.Checks, item("page", "Your home page loads", "pass", CodeOK, fmt.Sprintf("https://%s/ answered %d.", site.Domain, page.Status), ""))
 		csp := cspCheck(page.Header.Values("Content-Security-Policy"), tag, site, trailHost)
-		if tag.Via == "" && csp.Status == "warn" && last != nil && time.Since(time.UnixMilli(*last)) < 24*time.Hour {
-			csp = item("csp", cspLabel, "pass", CodeOK, "Events arrive, so the Content-Security-Policy allows the way this site loads Trail.", "")
+		if tag.Via == "" && csp.Status == "warn" && last != nil {
+			// Events got through, so the policy allowed this site's way. A quiet site must not read
+			// "your Content Security Policy blocks Trail" (the dashboard's words for the code).
+			detail := "Events arrive, so the Content-Security-Policy allows the way this site loads Trail."
+			if time.Since(time.UnixMilli(*last)) >= 24*time.Hour {
+				detail = csp.Detail + " Events arrived before, so this is probably fine. If they stopped after you changed the policy, look here first."
+			}
+			csp = item("csp", cspLabel, "pass", CodeOK, detail, "")
 		}
 		out.Checks = append(out.Checks, scriptCheck(tag, site, trailHost, last != nil), csp)
 	}

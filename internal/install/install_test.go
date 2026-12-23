@@ -75,7 +75,7 @@ func TestCheckReasonCodes(t *testing.T) {
 		{"csp while receiving", fakeFetch{page: csp("script-src 'self'")}, []store.Event{ev("production", false, 0)}, false, "csp", CodeCSPBlocked, "receiving"},
 		{"csp unclear, no events", fakeFetch{page: cspOnly("default-src 'self'")}, nil, false, "csp", CodeCSPBlocked, "waiting"},
 		{"csp unclear, events arrive", fakeFetch{page: cspOnly("default-src 'self'")}, []store.Event{ev("production", false, 0)}, false, "csp", CodeOK, "receiving"},
-		{"csp unclear, last event is old", fakeFetch{page: cspOnly("default-src 'self'")}, []store.Event{old}, false, "csp", CodeCSPBlocked, "receiving"},
+		{"csp unclear, last event is old", fakeFetch{page: cspOnly("default-src 'self'")}, []store.Event{old}, false, "csp", CodeOK, "receiving"},
 		{"fetch failed while receiving", fakeFetch{err: errors.New("dial: no such host")}, []store.Event{ev("production", false, 0)}, false, "page", CodeFetchFailed, "receiving"},
 	} {
 		t.Run(c.name, func(t *testing.T) {
