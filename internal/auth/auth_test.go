@@ -213,3 +213,72 @@ func TestLoginLockHoldsUnderParallelBurst(t *testing.T) {
 		t.Fatalf("unexpected codes %v", counts)
 	}
 }
+
+// While strangers' failed logins wait out their delay, the owner's correct
+// password must be answered at once: nobody waits on anybody else's delay.
+func TestLoginFloodDoesNotBlockOwner(t *testing.T) {
+	a := newAuth()
+	const strangers = 60
+	waiting := make(chan struct{}, strangers)
+	release := make(chan struct{})
+	a.sleep = func(time.Duration) { waiting <- struct{}{}; <-release }
+	var wg sync.WaitGroup
+	for i := range strangers {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			loginFrom(a, badPW, "192.0.2."+strconv.Itoa(i+1))
+		}()
+	}
+	defer wg.Wait()
+	defer close(release)
+	<-waiting // at least one failed login is in its delay
+	done := make(chan int, 1)
+	go func() { done <- loginFrom(a, goodPW, "198.51.100.7").Code }()
+	select {
+	case code := <-done:
+		if code != http.StatusNoContent {
+			t.Fatalf("owner: %d, want 204", code)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("the owner's login waits behind strangers' failed logins")
+	}
+}
+
+// ip6 is host 1 of the given /48, /56 and /64 inside 2001:db8::/32.
+func ip6(site, sub56, sub64 int) string {
+	return "[2001:db8:" + strconv.FormatInt(int64(site), 16) + ":" + strconv.FormatInt(int64(sub56<<8|sub64), 16) + "::1]"
+}
+
+// One IPv6 customer holds 256 /64s (a /56) or 65,536 (a /48), so a limit per
+// /64 alone would allow that many times five guesses.
+func TestLoginIPv6WideNetworksAreLimited(t *testing.T) {
+	guesses := func(a *Auth, addr func(i int) string, n int) (checked int) {
+		for i := range n {
+			if loginFrom(a, badPW, addr(i)).Code == http.StatusUnauthorized {
+				checked++
+			}
+		}
+		return checked
+	}
+	a, now, _ := limitedAuth()
+	if n := guesses(a, func(i int) string { return ip6(1, 0, i) }, 256); n != fails56 {
+		t.Errorf("one /56 got %d guesses, want %d", n, fails56)
+	}
+	if w := loginFrom(a, goodPW, ip6(1, 0, 255)); w.Code != http.StatusTooManyRequests || w.Header().Get("Retry-After") == "" {
+		t.Errorf("full /56: %d, Retry-After %q", w.Code, w.Header().Get("Retry-After"))
+	}
+	if w := loginFrom(a, goodPW, ip6(1, 1, 0)); w.Code != http.StatusNoContent {
+		t.Errorf("a neighbouring /56 is locked: %d", w.Code)
+	}
+	if n := guesses(a, func(i int) string { return ip6(2, i%256, i/256) }, 1024); n != fails48 {
+		t.Errorf("one /48 got %d guesses, want %d", n, fails48)
+	}
+	if w := loginFrom(a, goodPW, ip6(3, 0, 0)); w.Code != http.StatusNoContent {
+		t.Errorf("another /48 is locked: %d", w.Code)
+	}
+	*now = now.Add(failWindow + time.Second)
+	if w := loginFrom(a, goodPW, ip6(1, 0, 255)); w.Code != http.StatusNoContent {
+		t.Errorf("after the window: %d", w.Code)
+	}
+}

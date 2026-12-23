@@ -7,6 +7,10 @@ description: What changed in each Trail release, newest first.
 
 Subscribe with the [RSS feed](/changelog.xml).
 
+## Unreleased {#unreleased}
+
+- Failed logins from many addresses can no longer keep you out of the dashboard. A correct password is answered at once, whatever strangers are doing. The lock after 5 wrong passwords in 15 minutes stays, and IPv6 networks now also have a limit of 20 per /56 and 80 per /48. See [Login lock](/operations/configuration#login-lock).
+
 ## v0.2.0: bug-fix pass {#v0-2-0}
 
 <time datetime="2026-11-24">2026-11-24</time>

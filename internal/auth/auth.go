@@ -14,8 +14,6 @@ import (
 	"strconv"
 	"strings"
 	"time"
-
-	"trail/internal/netx"
 )
 
 const (
@@ -68,32 +66,26 @@ func (a *Auth) Login(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "bad request", http.StatusBadRequest)
 		return
 	}
-	key := netx.Bucket(a.clientIP(r))
-	// One password check at a time, so parallel requests cannot multiply the
-	// rate. The lock is tested after taking the mutex, with a fresh clock, so a
-	// burst that queued while the client had no failures is still stopped.
-	a.lim.check.Lock()
+	got := sha256.Sum256([]byte(body.Password))
+	right := body.Password != "" && subtle.ConstantTimeCompare(got[:], a.pwHash[:]) == 1
+	ls := limits(a.clientIP(r))
 	now := a.now()
-	if retry, ok := a.lim.locked(key, now); !ok {
-		a.lim.check.Unlock()
+	ok, retry, full := a.lim.attempt(ls, right, now)
+	if !ok {
 		w.Header().Set("Retry-After", strconv.Itoa(int(math.Ceil(retry.Seconds()))))
 		http.Error(w, "too many failed logins", http.StatusTooManyRequests)
 		return
 	}
-	got := sha256.Sum256([]byte(body.Password))
-	if body.Password == "" || subtle.ConstantTimeCompare(got[:], a.pwHash[:]) != 1 {
-		a.lim.fail(key, now)
-		a.sleep(a.lim.delay(now))
-		_, ok := a.lim.locked(key, now)
-		a.lim.check.Unlock()
-		log.Printf("auth: failed login from %s", key)
-		if !ok {
-			log.Printf("auth: login locked for %s for %s", key, failWindow)
+	if !right {
+		log.Printf("auth: failed login from %s", ls[0].key)
+		if full != "" {
+			log.Printf("auth: login locked for %s for %s", full, failWindow)
 		}
+		// Only this request waits. No lock is held, so no other login does.
+		a.sleep(a.lim.delay(now))
 		http.Error(w, "unauthorized", http.StatusUnauthorized)
 		return
 	}
-	a.lim.check.Unlock()
 	exp := a.now().Add(ttl)
 	http.SetCookie(w, &http.Cookie{
 		Name:     cookieName,
