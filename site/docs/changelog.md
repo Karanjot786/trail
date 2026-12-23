@@ -21,6 +21,7 @@ Subscribe with the [RSS feed](/changelog.xml).
 - `init` on a project with both `app/` and `pages/` prints the step for `pages/_app` and exits with `2`. Before, visits to the `pages/` routes were silently not recorded.
 - `init` installs in the right directory: an app that the workspace does not list, or that only has an unrelated lockfile somewhere above it, is treated as its own project.
 - `withTrail(auth((req) => …))` and `withTrail(auth)` type-check with Auth.js v5, so a type error no longer stops the build in the file `init` edited.
+- The Next.js component no longer labels each Pages Router navigation with the route of the page being left. Pages are grouped by path there.
 
 ## v0.2.0: bug-fix pass {#v0-2-0}
 
