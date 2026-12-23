@@ -149,7 +149,9 @@ export default function DataTable<T>(props: DataTableProps<T>) {
         </label>
         <span className="flex-1" />
         <span data-testid="dt-count" className="text-small text-muted">
-          {searching ? (
+          {loading ? (
+            'Loading…'
+          ) : searching ? (
             'Searching…'
           ) : countText && !q ? (
             countText

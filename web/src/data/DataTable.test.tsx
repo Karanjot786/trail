@@ -147,6 +147,8 @@ describe('DataTable', () => {
     const { container } = setup({ loading: true, data: [] })
     expect(container.querySelectorAll('tbody tr[data-skeleton]')).toHaveLength(8)
     expect(screen.getByRole('table').getAttribute('aria-busy')).toBe('true')
+    // No number before there is one: "0 visitors" would be a false result (#167).
+    expect(screen.getByTestId('dt-count').textContent).toBe('Loading…')
   })
 
   it('error renders ErrorState with retry', () => {
