@@ -211,8 +211,10 @@ FROM (SELECT CASE WHEN type='outbound' THEN '` + outboundKey + `' ELSE name END 
 WHERE k!=''` + search + order
 	case dimGoal:
 		args = append(args, p.Site)
-		sqlText = cte + `SELECT k, count(DISTINCT person), 0, count(*), count(DISTINCT session_id), 0, '', ''
-FROM (SELECT g.name AS k, x.person, x.session_id FROM ev x JOIN goals g ON g.site_id=? WHERE ` + goalHitCond + `)
+		// Visitors are the converters, total the conversions (see pvPeople).
+		sqlText = cte + `SELECT k, count(DISTINCT CASE WHEN visitor THEN person END), 0, count(*), count(DISTINCT session_id), 0, '', ''
+FROM (SELECT g.name AS k, x.person, x.session_id, x.person IN (SELECT person FROM ev WHERE type='pageview') AS visitor
+  FROM ev x JOIN goals g ON g.site_id=? WHERE ` + goalHitCond + `)
 WHERE k!=''` + search + order
 	}
 	rows := []Row{}
@@ -308,9 +310,11 @@ func entryTopSources(db DB, cte string, args []any, rows []Row) error {
 }
 
 // firstTouchColumns credits conversions and revenue of the people in range to their first
-// touch: convRate = converters / people whose first touch is the row's key (nil without a goal
-// or without such people), revenueMinor = their purchases in range in the site's currency.
-// conv, when not nil and the site has a goal, receives every key's converting people (rows or not).
+// touch: convRate = converters / visitors whose first touch is the row's key (nil without a goal
+// or without such visitors; both are people with a pageview in the range, see pvPeople),
+// revenueMinor = the purchases in range, in the site's currency, of everyone with that first
+// touch, visitor of the range or not, as the Revenue screen credits them.
+// conv, when not nil and the site has a goal, receives every key's converters (rows or not).
 func firstTouchColumns(db DB, p Params, cte string, args []any, col string, rows []Row, conv map[string]int) error {
 	goal, err := convGoal(db, p.Site, p.Conv)
 	if err != nil {
@@ -327,10 +331,10 @@ func firstTouchColumns(db DB, p Params, cte string, args []any, col string, rows
 		convExpr = "max(CASE WHEN " + where + " THEN 1 ELSE 0 END)"
 	}
 	ft, ftArgs := FirstTouch(db, p, "SELECT DISTINCT person FROM ev", nil)
-	q := cte + ", " + ft + `, pp AS (SELECT person, ` + convExpr + ` AS conv,
+	q := cte + ", " + ft + `, pp AS (SELECT person, ` + convExpr + ` AS conv, max(type='pageview') AS visitor,
   ` + sumMinor(`CASE WHEN `+purchaseWhere+` AND `+currencyExpr+`=? THEN `+amountMinorExpr+` END`) + ` AS rev
   FROM ev GROUP BY person)
-SELECT ` + col + `, count(*), sum(pp.conv), ` + sumMinor("pp.rev") + ` FROM ft JOIN pp USING(person) GROUP BY 1`
+SELECT ` + col + `, sum(pp.visitor), sum(pp.conv AND pp.visitor), ` + sumMinor("pp.rev") + ` FROM ft JOIN pp USING(person) GROUP BY 1`
 	qargs := append(append(append(append([]any{}, args...), ftArgs...), gargs...), cur)
 	idx := map[string]int{}
 	for i, r := range rows {

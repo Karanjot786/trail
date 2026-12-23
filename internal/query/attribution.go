@@ -15,6 +15,13 @@ const goalHitCond = `((g.kind='event' AND x.type='event' AND x.name<>'' AND x.na
 
 // pvPeople limits a converter count to people with a pageview in the window, the same people the
 // rate denominators count, so a rate never exceeds 1.
+//
+// One rule for every goal number, on every screen:
+//   - conversions are hits: every row that matches the goal, whoever sent it;
+//   - converters (a goal's "visitors") are the people among them who are visitors of the window,
+//     that is, who have a pageview in it. Someone who converts in a tab opened before the window
+//     adds a conversion and no converter;
+//   - a rate is converters over visitors, both from the same people.
 const pvPeople = `person IN (SELECT person FROM ev WHERE type='pageview')`
 
 // goalWhere is the condition (over ev rows) for hits of g, with its arguments.
