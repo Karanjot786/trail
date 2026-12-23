@@ -115,9 +115,12 @@ type StatsResult struct {
 }
 
 // Point is one series bucket: start time (unix ms) and value; V is nil for buckets that have not happened yet.
+// N is how many sessions, visitors or purchases stand behind V, for the metrics that are a rate, an
+// average or money (V is 0 with N 0 when there was nothing to measure); counts leave it out.
 type Point struct {
 	T int64    `json:"t"`
 	V *float64 `json:"v"`
+	N *int     `json:"n,omitempty"`
 }
 
 // TopSource is one source inside a chart bucket.

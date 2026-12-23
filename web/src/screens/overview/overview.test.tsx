@@ -129,6 +129,34 @@ describe('main chart', () => {
     expect(new URLSearchParams(location.search).get('range')).toBe('d:2026-11-15')
   })
 
+  it('says "too little data" for a day with almost nothing behind it, and gives an empty day no rate (#472)', async () => {
+    api.series = vi.fn(async (_q: URLSearchParams, metric: string) => {
+      const s = series(metric)
+      if (metric !== 'bounce') return s
+      const n = [4, 0, 9, 9, 9, 9, 9]
+      const was = [0, 9, 3, 9, 9, 9, 9]
+      return { ...s, points: s.points.map((p, i) => ({ ...p, v: n[i] ? 0.5 : 0, n: n[i] })), prev: s.prev.map((p, i) => ({ ...p, v: was[i] ? 1 : 0, n: was[i] })) }
+    })
+    history.replaceState(null, '', '/?site=demo&range=7d&metric=bounce')
+    const r = render(<OverviewScreen />)
+    const fig = await r.findByRole('figure', { name: 'Bounce rate per day' })
+    const read = (i: number) => {
+      fireEvent.keyDown(fig, { key: 'Home' })
+      for (let k = 0; k < i; k++) fireEvent.keyDown(fig, { key: 'ArrowRight' })
+      return r.getByTestId('chart-card').querySelector('.tt-r.on')!.textContent
+    }
+    expect(read(0)).toMatch(/50%.*no earlier data/)
+    expect(read(1)).toMatch(/n\/a.*no data/)
+    expect(read(2)).toMatch(/50%.*too little data/)
+    expect(read(3)).toMatch(/50%.*50 pt/)
+    fireEvent.click(r.getByRole('button', { name: 'Show as a table' }))
+    const rows = within(r.getByRole('table', { name: 'Bounce rate by day' })).getAllByRole('row').slice(1)
+    expect(rows).toHaveLength(7)
+    expect(rows[0].textContent).toMatch(/no earlier data/)
+    expect(rows[1].textContent).toMatch(/n\/a.*no data/)
+    expect(rows[2].textContent).toMatch(/too little data/)
+  })
+
   it('names the chart and the dashed period in the readout and legend', async () => {
     const r = render(<OverviewScreen />)
     // The readout renders before every query has settled; wait for the content, not a fixed moment.

@@ -444,10 +444,12 @@ func Series(db *sql.DB, p Params, metric string, extras bool) (SeriesResult, err
 	return res, nil
 }
 
-// seriesPoints computes metric per bucket of b over p's rows; buckets after b.last are nil.
+// seriesPoints computes metric per bucket of b over p's rows; buckets after b.last are nil. The
+// points of duration, bounce, conversion and revenue carry their base N.
 func seriesPoints(db *sql.DB, p Params, metric string, b buckets, goal *Goal) ([]Point, error) {
 	n := len(b.starts)
 	vals := make([]float64, n)
+	var ns []int
 	cte, args, err := base(p)
 	if err != nil {
 		return nil, err
@@ -493,6 +495,9 @@ func seriesPoints(db *sql.DB, p Params, metric string, b buckets, goal *Goal) ([
 		err = perBucket(cte+`SELECT start, `+engagedExpr+`, dur FROM (`+sessionAgg+`)`, args,
 			func() []any { return []any{&eng, &dur} },
 			func(i int) { sessions[i]++; engaged[i] += eng; durs[i] += dur })
+		if metric != "sessions" {
+			ns = sessions
+		}
 		for i := range vals {
 			switch metric {
 			case "sessions":
@@ -522,20 +527,23 @@ func seriesPoints(db *sql.DB, p Params, metric string, b buckets, goal *Goal) ([
 		where, gargs := goalWhere(*goal)
 		var convSets []map[string]bool
 		convSets, err = distinct(cte+`SELECT ts, person FROM ev WHERE `+where, append(args, gargs...))
+		ns = make([]int, n)
 		for i := range vals {
-			if len(baseSets[i]) > 0 {
+			ns[i] = len(baseSets[i])
+			if ns[i] > 0 {
 				n := 0
 				for person := range convSets[i] {
 					if baseSets[i][person] {
 						n++
 					}
 				}
-				vals[i] = float64(n) / float64(len(baseSets[i]))
+				vals[i] = float64(n) / float64(ns[i])
 			}
 		}
 	case "revenue":
 		var amt int64
-		err = perBucket(cte+revenueRows, args, func() []any { return []any{&amt} }, func(i int) { vals[i] += float64(amt) })
+		ns = make([]int, n)
+		err = perBucket(cte+revenueRows, args, func() []any { return []any{&amt} }, func(i int) { vals[i] += float64(amt); ns[i]++ })
 	}
 	if err != nil {
 		return nil, fmt.Errorf("series %s: %w", metric, err)
@@ -545,6 +553,9 @@ func seriesPoints(db *sql.DB, p Params, metric string, b buckets, goal *Goal) ([
 		pts[i].T = b.starts[i]
 		if i <= b.last {
 			pts[i].V = &vals[i]
+			if ns != nil {
+				pts[i].N = &ns[i]
+			}
 		}
 	}
 	return pts, nil

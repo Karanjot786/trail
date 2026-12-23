@@ -40,7 +40,8 @@ export interface Stats extends Totals {
   conv: { goalId: number; name: string } | null
   agentSessions: number                 // AI agent sessions in range, whatever actor is
 }
-export interface Point { t: number; v: number | null }
+/** n: the sessions, visitors or purchases behind a rate, an average or money; left out for counts. */
+export interface Point { t: number; v: number | null; n?: number }
 export interface BucketExtra { t: number; topSources: { key: string; visitors: number }[]; conversions: number; revenueMinor: number }
 export interface Series { window: Window; metric: Metric; bucket: 'hour' | 'day'; points: Point[]; prev: Point[]; extras?: BucketExtra[] }
 export interface Note { id: number; site: string; ts: number; label: string; kind: 'deploy' | 'campaign' | 'press' | 'other' }

@@ -209,7 +209,8 @@ export const stats = {
 
 export const point = {
   "t": 1,
-  "v": 0.5
+  "v": 0.5,
+  "n": 1
 } satisfies Point
 
 export const bucketExtra = {
@@ -252,13 +253,15 @@ export const series = {
   "points": [
     {
       "t": 1,
-      "v": 0.5
+      "v": 0.5,
+      "n": 1
     }
   ],
   "prev": [
     {
       "t": 1,
-      "v": 0.5
+      "v": 0.5,
+      "n": 1
     }
   ],
   "extras": [
@@ -577,13 +580,15 @@ export const eventDetail = {
   "series": [
     {
       "t": 1,
-      "v": 0.5
+      "v": 0.5,
+      "n": 1
     }
   ],
   "prevSeries": [
     {
       "t": 1,
-      "v": 0.5
+      "v": 0.5,
+      "n": 1
     }
   ],
   "props": [
@@ -674,13 +679,15 @@ export const goalDetail = {
   "series": [
     {
       "t": 1,
-      "v": 0.5
+      "v": 0.5,
+      "n": 1
     }
   ],
   "prevSeries": [
     {
       "t": 1,
-      "v": 0.5
+      "v": 0.5,
+      "n": 1
     }
   ],
   "sources": [
@@ -864,13 +871,15 @@ export const revenue = {
   "series": [
     {
       "t": 1,
-      "v": 0.5
+      "v": 0.5,
+      "n": 1
     }
   ],
   "prevSeries": [
     {
       "t": 1,
-      "v": 0.5
+      "v": 0.5,
+      "n": 1
     }
   ],
   "purchases": [

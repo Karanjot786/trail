@@ -70,6 +70,8 @@ export function MainChart({ stats, metric, metrics, currency }: MainChartProps) 
   }
   const valueAt = (m: Metric, i: number) => seriesOf(m)?.points[i]?.v ?? null
   const prevAt = (m: Metric, i: number) => seriesOf(m)?.prev?.[i]?.v ?? null
+  /** What the earlier bucket is based on: compare() calls a change on almost nothing "too little data". */
+  const baseAt = (m: Metric, i: number) => seriesOf(m)?.prev?.[i]?.n
   const noteAt = (i: number) => (series ? notes.find((n: Note) => bucketIndex(series.points, n.ts) === i) : undefined)
   const goalsAt = (i: number) => (conv ? (series?.extras?.[i]?.conversions ?? 0) : 0)
   const goalText = (n: number) => `${fmtInt(n)} ${conv?.name.toLowerCase() ?? 'goal'}${n === 1 ? '' : 's'}`
@@ -84,7 +86,7 @@ export function MainChart({ stats, metric, metrics, currency }: MainChartProps) 
         value: fmtMetric(d, v, currency),
         color: m === metric ? d.color : undefined,
         prev: compareOn ? fmtMetric(d, prevAt(m, i), currency) : undefined,
-        delta: compareOn ? <StaticDelta cur={v} prev={prevAt(m, i)} kind={d.kind} goodWhen={d.goodWhen} basis={basis} /> : undefined,
+        delta: compareOn ? <StaticDelta cur={v} prev={prevAt(m, i)} kind={d.kind} goodWhen={d.goodWhen} basis={basis} n={baseAt(m, i)} /> : undefined,
       }
     })
     const ex = series?.extras?.[i]
@@ -120,7 +122,7 @@ export function MainChart({ stats, metric, metrics, currency }: MainChartProps) 
           when: whenLabel(reading),
           value: fmtMetric(def, valueAt(metric, reading), currency),
           unit: def.label.toLowerCase(),
-          delta: compareOn ? <StaticDelta cur={valueAt(metric, reading)} prev={prevAt(metric, reading)} kind={def.kind} goodWhen={def.goodWhen} basis={basis} /> : null,
+          delta: compareOn ? <StaticDelta cur={valueAt(metric, reading)} prev={prevAt(metric, reading)} kind={def.kind} goodWhen={def.goodWhen} basis={basis} n={baseAt(metric, reading)} /> : null,
           vs: compareOn ? `vs ${fmtMetric(def, prevAt(metric, reading), currency)} · ${prevLabel(reading)}` : '',
           tops: (series.extras?.[reading]?.topSources ?? []).slice(0, 3).map((r) => ({ key: r.key || 'Came directly', n: r.visitors })),
           note: noteAt(reading)?.label,
@@ -203,7 +205,7 @@ function ChartTable({ series, def, currency, compareOn, prevLabel, notes }: { se
         </thead>
         <tbody>
           {series.points.map((p, i) =>
-            p.v == null ? null : (
+            i > w.lastBucket ? null : (
               <tr key={p.t}>
                 <td>{bucketLabel(p.t, w)}</td>
                 <td className="r">{fmtMetric(def, p.v, currency)}</td>
@@ -212,7 +214,7 @@ function ChartTable({ series, def, currency, compareOn, prevLabel, notes }: { se
                     <td>{prevLabel(i)}</td>
                     <td className="r">{fmtMetric(def, series.prev[i]?.v ?? null, currency)}</td>
                     <td className="r">
-                      <DeltaPill cur={p.v} prev={series.prev[i]?.v ?? null} kind={def.kind} goodWhen={def.goodWhen} basis={w.basis} />
+                      <DeltaPill cur={p.v} prev={series.prev[i]?.v ?? null} kind={def.kind} goodWhen={def.goodWhen} basis={w.basis} n={series.prev[i]?.n} />
                     </td>
                   </>
                 )}
