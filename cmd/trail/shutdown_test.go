@@ -4,6 +4,7 @@ package main
 
 import (
 	"bytes"
+	"database/sql"
 	"fmt"
 	"net"
 	"net/http"
@@ -33,7 +34,8 @@ func TestServeProcess(t *testing.T) {
 
 // Some hosts kill a process 5 s after the stop signal. An open connection that
 // sends nothing must not use that time up: the events accepted just before the
-// signal are stored and the server exits cleanly.
+// signal are stored and the server exits cleanly. They are stored while it still
+// waits for that connection, so a kill during the wait loses nothing either.
 func TestShutdownKeepsTheLastEvents(t *testing.T) {
 	free, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
@@ -81,12 +83,34 @@ func TestShutdownKeepsTheLastEvents(t *testing.T) {
 	if err := cmd.Process.Signal(syscall.SIGTERM); err != nil {
 		t.Fatal(err)
 	}
+	stopped := time.Now()
+	other, err := sql.Open("sqlite", "file:"+db+"?mode=ro")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer other.Close()
+	stored := 0
+	for {
+		n := 0
+		err = other.QueryRow(`SELECT count(*) FROM events WHERE path='/last'`).Scan(&n)
+		if time.Since(stopped) >= shutdownWait { // from here on Close can have written it
+			break
+		}
+		if stored = n; stored > 0 {
+			break
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+	if stored != 1 {
+		t.Errorf("stored %d of 1 accepted event while the server waited for the open connection (last error: %v)", stored, err)
+	}
+	_ = other.Close()
 	select {
 	case err := <-exited:
 		if err != nil {
 			t.Errorf("exit: %v\n%s", err, logs.String())
 		}
-	case <-time.After(5 * time.Second):
+	case <-time.After(time.Until(stopped.Add(5 * time.Second))):
 		t.Error("still running 5 s after SIGTERM")
 		_ = cmd.Process.Kill()
 		<-exited
