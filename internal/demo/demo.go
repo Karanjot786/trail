@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"trail/internal/api"
+	"trail/internal/query"
 	"trail/internal/seed"
 	"trail/internal/sites"
 	"trail/internal/store"
@@ -145,18 +146,24 @@ func fill(st *store.Store, tz *time.Location, now time.Time) error {
 
 // schedule rebuilds the data at the next 00:05 in the demo's zone, then repeats.
 func (d *demo) schedule() {
-	t := d.now().In(d.tz)
-	at := time.Date(t.Year(), t.Month(), t.Day(), 0, 0, 0, 0, d.tz).Add(reseedAt)
-	if !at.After(t) {
-		at = time.Date(t.Year(), t.Month(), t.Day()+1, 0, 0, 0, 0, d.tz).Add(reseedAt)
-	}
+	t := d.now()
 	// ponytail: the timer chain lives for the process; add a Close if embedding needs it.
-	time.AfterFunc(at.Sub(t), func() {
+	time.AfterFunc(nextReseed(t.In(d.tz)).Sub(t), func() {
 		if err := d.reseed(); err != nil {
 			log.Printf("demo: reseed: %v", err) // keep serving the previous data
 		}
 		d.schedule()
 	})
+}
+
+// nextReseed is the first moment after t that is reseedAt into a day of t's zone: 00:05, or
+// 01:05 on a day that starts at 01:00.
+func nextReseed(t time.Time) time.Time {
+	at := query.DayAt(t, 0).Add(reseedAt)
+	if !at.After(t) {
+		at = query.DayAt(t, 1).Add(reseedAt)
+	}
+	return at
 }
 
 // ServeHTTP refuses anything but GET, allows only the listed routes, and

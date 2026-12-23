@@ -99,6 +99,10 @@ func dayAt(t time.Time, n int) time.Time {
 	return dayStart(t.Year(), t.Month(), t.Day()+n, t.Location())
 }
 
+// DayAt is dayAt for other packages: days that follow each other in any zone, which time.Date
+// does not give where a day has no midnight.
+func DayAt(t time.Time, n int) time.Time { return dayAt(t, n) }
+
 // clockOn returns day d at the wall-clock time of c.
 func clockOn(d, c time.Time) time.Time {
 	return time.Date(d.Year(), d.Month(), d.Day(), c.Hour(), c.Minute(), c.Second(), c.Nanosecond(), d.Location())
