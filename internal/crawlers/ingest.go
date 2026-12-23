@@ -123,6 +123,11 @@ func aggregate(recs []Record, verify Verify) (hits map[hitKey]*hit, kept int) {
 }
 
 // progress records that b now goes up to the end of recs, and returns how many of recs were stored before.
+//
+// Two logs that start with the same record have the same b.ID. The digest covers all that is stored of b, so it tells
+// them apart only when a request holds the batch from its start and at least that many records. A shorter request,
+// as a live log sends, counts as a repeat. A digest of each record would find that out too, but takes 20 KB or more
+// per batch, for a case that needs the same bot, address, path, status and second at the start of two logs.
 func progress(tx *sql.Tx, site string, b Batch, recs []Record) (repeats int, err error) {
 	now := time.Now()
 	if _, err := tx.Exec(`DELETE FROM crawl_batches WHERE ts<?`, now.AddDate(0, 0, -batchDays).UnixMilli()); err != nil {

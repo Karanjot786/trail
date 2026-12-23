@@ -241,8 +241,9 @@ func (s *shipper) ship(ctx context.Context, recs []crawlers.Record) error {
 	return nil
 }
 
-// newBatch names the batch that starts with r after the batch before it. The remote compares the records too, so
-// two logs that start alike are not taken for one.
+// newBatch names the batch that starts with r after the batch before it. So two logs of a site that start with the
+// same record share their batches. The remote compares the records to tell them apart, but it cannot always: see
+// progress in internal/crawlers.
 func (s *shipper) newBatch(r crawlers.Record) error {
 	b, err := json.Marshal(r)
 	if err != nil {
