@@ -131,12 +131,33 @@ aiCheck('the actor toggle: Overview KPIs follow the API and the URL holds actor=
   await expect(page.getByRole('tablist', { name: 'Metrics' }).getByRole('tab', { name: /^Sessions/ })).toContainText(all.sessions.toLocaleString('en-US'))
 })
 
-aiCheck('the MCP tools agree with the API on agent and crawler totals', async ({ page, api }) => {
-  const ag = await api('agents')
-  const res = await page.request.post('/mcp', {
-    headers: { Accept: 'application/json, text/event-stream' },
-    data: { jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'agents', arguments: { site: 'demo', range: '30d' } } },
-  })
-  test.skip(!res.ok(), `MCP not reachable with the cookie (${res.status()}); covered by Go MCP tests`)
-  expect(await res.text()).toContain(String(ag.sessions))
+test('the MCP tools agree with the API on agent and crawler totals', async ({ app }, info) => {
+  const { request } = app.page
+  // Token names are unique and all projects share one server.
+  const made = await request.post('/api/tokens', { data: { name: `mcp check ${info.project.name} ${info.retry}`, scope: 'read' } })
+  expect(made.status()).toBe(201)
+  const { id, token } = await made.json()
+  try {
+    const mcp = async (name: string) => {
+      const res = await request.post('/mcp', {
+        headers: { Accept: 'application/json, text/event-stream', Authorization: `Bearer ${token}` },
+        data: { jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name, arguments: { site: 'demo', range: '30d' } } },
+      })
+      expect(res.status(), name).toBe(200)
+      const { result } = await res.json()
+      expect(result.isError ?? false, name).toBe(false)
+      return result.structuredContent
+    }
+    // agent-ingest.spec sends a visit of its own, which can land between the two reads: compare again then.
+    await expect(async () => {
+      const agents = await app.api('agents', { range: '30d' })
+      const crawlers = await app.api('crawlers', { range: '30d' })
+      expect(agents.sessions).toBeGreaterThan(0)
+      expect(crawlers.total).toBeGreaterThan(0)
+      expect(await mcp('get_agents')).toMatchObject({ sessions: agents.sessions, verifiedSessions: agents.verifiedSessions })
+      expect(await mcp('get_crawlers')).toMatchObject({ total: crawlers.total })
+    }).toPass({ timeout: 10_000 })
+  } finally {
+    await request.delete(`/api/tokens/${id}`)
+  }
 })
