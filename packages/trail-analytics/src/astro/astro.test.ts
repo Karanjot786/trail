@@ -42,6 +42,20 @@ describe('astro integration', () => {
     expect(c.warn.some((w) => w.includes('Static Astro sites never run middleware at request time'))).toBe(true);
   });
 
+  it("trailingSlash 'always' posts to /t/e/, which is not redirected", () => {
+    expect(setup('server', { site: 'demo' }, { trailingSlash: 'always' }).scripts[0][1]).toContain('s.dataset.api="/t/e/"');
+    expect(setup('server', { site: 'demo' }, { trailingSlash: 'never' }).scripts[0][1]).toContain('s.dataset.api="/t/e"');
+    expect(setup('static', { site: 'demo', url: 'https://trail.example' }, { trailingSlash: 'always' }).scripts[0][1]).toContain('s.dataset.api="https://trail.example/_t/e"');
+  });
+
+  it('static output with an adapter adds the middleware for on-demand routes and keeps the direct script', () => {
+    const c = setup('static', { site: 'demo', url: 'https://trail.example' }, { adapter: { name: '@astrojs/node' } });
+    expect(c.mw).toEqual([{ entrypoint: 'trail-analytics/astro/middleware', order: 'pre' }]);
+    expect(c.scripts[0][1]).toContain('"https://trail.example/_t/t.js"');
+    expect(c.warn.join()).toContain('prerender = false');
+    expect(c.warn.join()).not.toContain('never run middleware');
+  });
+
   it('static output without a url warns about TRAIL_URL too', () => {
     const c = setup('static', { site: 'demo' });
     expect(c.warn).toHaveLength(2);
@@ -122,6 +136,42 @@ describe('astro middleware', () => {
     expect(h.get('x-trail-geo')).toBe('IN|KA|Bengaluru');
     expect(h.get('x-trail-geo-src')).toBe('cloudflare');
     expect(h.get('x-trail-proxy')).toMatch(/^v1;k=/);
+  });
+
+  // What createLocals() of @astrojs/cloudflare 13 to 15 passes (dist/utils/cf-helpers.js).
+  const cf13Locals = (cfContext: object) => {
+    const gone = (k: string) => ({ get: () => { throw new Error(`Astro.locals.runtime.${k} has been removed in Astro v6.`); } });
+    return Object.defineProperty({ cfContext }, 'runtime', { enumerable: false, value: Object.defineProperties({}, { env: gone('env'), cf: gone('cf'), caches: gone('caches'), ctx: gone('ctx') }) });
+  };
+
+  it('works when locals.runtime throws (@astrojs/cloudflare 13 and later)', async () => {
+    const pending: Promise<unknown>[] = [];
+    // waitUntil of a real ExecutionContext needs its own `this`
+    const cfContext = { waitUntil(this: unknown, p: Promise<unknown>) { if (this !== cfContext) throw new TypeError('Illegal invocation'); pending.push(p); } };
+    const page = await onRequest(ctx('/', 'Mozilla/5.0 Chrome/159', {}, cf13Locals(cfContext)) as any, async () => new Response('ok'));
+    expect(await page.text()).toBe('ok');
+    await onRequest(ctx('/', 'GPTBot/1.2', {}, cf13Locals(cfContext)) as any, async () => new Response('ok'));
+    expect(pending).toHaveLength(1);
+    const c = ctx('/t/e', 'Chrome', { method: 'POST', body: '[]', headers: { 'cf-connecting-ip': '49.36.1.2' } }, cf13Locals(cfContext));
+    Object.assign(c.request, { cf: { country: 'IN', regionCode: 'KA', city: 'Bengaluru' } });
+    expect((await onRequest(c as any, vi.fn())).status).toBe(202);
+    const h = new Headers(fetchMock.mock.calls.at(-1)![1].headers);
+    expect(h.get('x-trail-geo')).toBe('IN|KA|Bengaluru');
+    expect(h.get('x-trail-ip')).toBe('49.36.1.2');
+  });
+
+  it('uses clientAddress when no header names the visitor, and survives its throwing getter', async () => {
+    const post = () => ctx('/t/e', 'Chrome', { method: 'POST', body: '[]' });
+    await onRequest({ ...post(), clientAddress: '49.36.1.2' } as any, vi.fn());
+    expect(new Headers(fetchMock.mock.calls[0][1].headers).get('x-trail-ip')).toBe('49.36.1.2');
+    const c = Object.defineProperty(post(), 'clientAddress', { get: () => { throw new Error('ClientAddressNotAvailable'); } });
+    expect((await onRequest(c as any, vi.fn())).status).toBe(202);
+  });
+
+  it('does nothing while a page is prerendered', async () => {
+    const c = { ...ctx('/', 'GPTBot/1.2'), isPrerendered: true };
+    expect(await (await onRequest(c as any, async () => new Response('built'))).text()).toBe('built');
+    expect(fetchMock).not.toHaveBeenCalled();
   });
 
   it('leaves people alone', async () => {

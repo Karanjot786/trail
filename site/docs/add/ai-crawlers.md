@@ -86,14 +86,20 @@ Init prints a manual step instead of a change when:
 
   Keep, or add, a matcher that includes `/t/t.js`, `/t/t.x.js`, `/t/t.p.js` and `/t/e`.
 - **the app uses the Pages Router.** Render `<Analytics site="mysite" src="/t/t.js" api="/t/e" />` from `trail-analytics/react` in `pages/_app`.
-- **the layout has no `</body>`, or more than one**, uses both the names `Analytics` and `TrailAnalytics`, or the Astro config has no `defineConfig({`.
+- **the layout has no `</body>`, or more than one**, uses both the names `Analytics` and `TrailAnalytics`, or the Astro config's `integrations` is not a plain list (a variable, a spread).
 - **the env file is tracked by git.** Init will not write the token into it. Run `git rm --cached <file> && echo <file> >> .gitignore`, then rerun init, or set the three variables only in your host.
 
 If `app/t`, `src/app/t`, `pages/t` or `src/pages/t` exists, init warns that `/t/t.js` and `/t/e` are now served by Trail. Other `/t/...` paths still reach your routes.
 
 ### Static sites
 
-Static Astro output never runs code at request time. Init warns, crawlers are not captured, and the integration loads the script straight from `TRAIL_URL/_t/t.js` with no first-party path and no edge location. Use server output, or import your access logs (below). On a Node adapter, set `site` in `astro.config` so Astro's origin check accepts the `/t/e` beacons.
+Static Astro output never runs code at request time. Init warns, crawlers are not captured, and the integration loads the script straight from `TRAIL_URL/_t/t.js` with no first-party path and no edge location. Use server output, or import your access logs (below).
+
+Static output with an adapter and some on-demand pages (`export const prerender = false`) is in between. Crawlers are captured on the on-demand pages only, and the script still loads straight from your Trail server. To get the first-party path and edge location too, set `output: 'server'` and add `export const prerender = true` to the pages you build ahead of time.
+
+On a Node adapter, set `site` in `astro.config` so Astro's origin check accepts the `/t/e` beacons.
+
+On Cloudflare with `@astrojs/cloudflare` 13 or later (Astro 6), the integration reads `TRAIL_URL`, `TRAIL_SITE` and `TRAIL_CRAWL_TOKEN` from `process.env`. That needs the `nodejs_compat` flag and a compatibility date of 2025-04-01 or later; with an older date, add the `nodejs_compat_populate_process_env` flag.
 
 A Next.js static export (`output: 'export'`) has no proxy or middleware either, so the same limits apply.
 

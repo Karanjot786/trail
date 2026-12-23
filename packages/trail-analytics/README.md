@@ -157,7 +157,7 @@ export default withTrail(function proxy(req, event) {
 
 A matcher scoped to a few paths (for example `/docs/:path*`) still serves the script, but AI crawlers are only captured on matching pages. Init prints how to widen it. It also finds root layouts under `[locale]` and route groups, aliases Trail's tag as `TrailAnalytics` when `Analytics` is already taken (Vercel Analytics, your own component), and detects pnpm, yarn, bun and workspaces from `packageManager` and the lockfile. It writes the dependency into `package.json` and only runs an install when a lockfile exists.
 
-Next's proxy runs before the route, so crawler hits show status "n/a" there. Static Astro sites never run code at request time: crawlers are not captured (use server output), and the script loads straight from `TRAIL_URL`.
+Next's proxy runs before the route, so crawler hits show status "n/a" there. Static Astro sites never run code at request time: crawlers are not captured (use server output), and the script loads straight from `TRAIL_URL`. With an adapter and some pages set to `prerender = false`, crawlers are captured on those pages only.
 
 Other servers use `trail-analytics/crawl` (set the same three env vars):
 

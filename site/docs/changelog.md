@@ -13,6 +13,9 @@ Subscribe with the [RSS feed](/changelog.xml).
 - The first-party proxy finds the visitor's IP in more setups: `x-forwarded-for` entries with a port, `unknown` entries, and servers with no reverse proxy in front.
 - The Express adapter obeys `ipHeader` and `TRAIL_IP_HEADER`, and reads `x-forwarded-for` from a private proxy. Before, every visitor got the load balancer's address. Crawler reports now carry the same address as beacons.
 - A forwarded visit without a visitor IP is answered with `X-Trail-Proxy-Status: no-ip`, not `invalid`, so it no longer looks like a wrong token.
+- The Astro integration works with `@astrojs/cloudflare` 13 and later (Astro 6 and 7); before, every page of such a site failed.
+- Astro sites with `trailingSlash: 'always'` post to `/t/e/`, so the Node adapter no longer redirects and loses every visit.
+- Astro sites with static output, an adapter and on-demand pages report AI crawlers on those pages.
 
 ## v0.2.0: bug-fix pass {#v0-2-0}
 
