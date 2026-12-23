@@ -66,6 +66,10 @@ With `data-mode="private"`, `consent(true)` never upgrades; `consent(false)` sti
 Whether you need a banner at all depends on your site and where your visitors are, not only on Trail. In the default mode the tracker itself writes nothing to the browser before consent.
 :::
 
+## Addresses of other pages
+
+A page's referrer can carry secrets: a reset token, an OAuth code, an email address. Trail stores it without the query string and the `#fragment`, as `https://host/path`, in every mode. The page's own address is stored as its path, plus the `utm_` tags that campaign reports need. This applies to events received after the upgrade; rows stored by v0.2.0 and older keep what they had.
+
 ## Which file to load
 
 `t.js` holds all three modes. If you know you will never ask for consent and never want journeys across days, `t.p.js` is smaller and contains no storage code at all. See [Tracker cost](/tracking/cost) for the sizes.

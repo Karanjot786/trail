@@ -499,6 +499,17 @@ func realUID(uid string) bool {
 	return true
 }
 
+// cleanURL keeps scheme, host and path of an absolute URL and drops the rest: a query string
+// or a fragment can hold a reset token, an OAuth code or an email address, and no report
+// reads them. Anything that does not parse as such a URL is not stored at all.
+func cleanURL(raw string) string {
+	u, err := url.Parse(raw)
+	if err != nil || u.Host == "" {
+		return ""
+	}
+	return (&url.URL{Scheme: u.Scheme, Host: u.Host, Path: u.Path, RawPath: u.RawPath}).String()
+}
+
 // flatProps re-encodes d, rejecting more than 20 keys or non-scalar values.
 func flatProps(d map[string]json.RawMessage) (string, error) {
 	if len(d) == 0 {
@@ -609,7 +620,7 @@ func (h *handler) event(r *http.Request, p *payload, domain, props string, res e
 		SiteID: p.S, Type: p.T, AnonID: p.A, SessionID: p.SS, UserID: p.UID,
 		Host: host, Path: path, Route: route,
 		UTMSource: utm[0], UTMMedium: utm[1], UTMCampaign: utm[2], UTMTerm: utm[3], UTMContent: utm[4],
-		RefHost: enrich.RefHost(p.R, host), RefURL: p.R,
+		RefHost: enrich.RefHost(p.R, host), RefURL: cleanURL(p.R),
 		Name: p.N, Props: props,
 		Country: country, Region: region, City: city, GeoSrc: geoSrc,
 		Device: device, Browser: browser, OS: os,
