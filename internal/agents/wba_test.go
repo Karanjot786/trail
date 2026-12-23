@@ -352,3 +352,23 @@ func TestVerifyRefusesUncheckedComponents(t *testing.T) {
 		}
 	}
 }
+
+// RFC 9421 leaves a default port out of @authority, but some proxies add it to Host. Everything else about the
+// authority still has to match.
+func TestVerifyDefaultPortAuthority(t *testing.T) {
+	s := signWBA(wbaReq{origin: "https://chatgpt.com", authority: "shop.example"})
+	for authority, ok := range map[string]bool{
+		"shop.example": true, "shop.example:443": true, "Shop.Example:80": true,
+		"shop.example:8443": false, "shop.example:": false, "shop.example:443:443": false, "other.example:443": false,
+	} {
+		if _, err := Verify(s, authority, testKeySource(), testNow); (err == nil) != ok {
+			t.Errorf("signed for shop.example, received as %q: %v", authority, err)
+		}
+	}
+	// A signer that kept the port, or a trailing dot, still verifies for exactly that authority.
+	for _, authority := range []string{"shop.example:443", "shop.example."} {
+		if _, err := Verify(signWBA(wbaReq{origin: "https://chatgpt.com", authority: authority}), authority, testKeySource(), testNow); err != nil {
+			t.Errorf("signed for and received as %q: %v", authority, err)
+		}
+	}
+}

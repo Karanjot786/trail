@@ -160,13 +160,17 @@ func verifyMember(m sfMember, s Signed, sa signatureAgent, sigs []sfMember, auth
 	if err := checkCovered(m.list); err != nil {
 		return Agent{}, err
 	}
-	values := make([]string, 0, len(m.list))
-	for _, c := range m.list {
-		v, err := componentValue(c, authority, s, sa)
-		if err != nil {
-			return Agent{}, err
+	var bases []string
+	for _, auth := range authorities(authority) {
+		values := make([]string, 0, len(m.list))
+		for _, c := range m.list {
+			v, err := componentValue(c, auth, s, sa)
+			if err != nil {
+				return Agent{}, err
+			}
+			values = append(values, v)
 		}
-		values = append(values, v)
+		bases = append(bases, signatureBase(m.list, values, serializeInnerList(m.list, m.params)))
 	}
 
 	var sig []byte
@@ -182,11 +186,23 @@ func verifyMember(m sfMember, s Signed, sa signatureAgent, sigs []sfMember, auth
 	if !ok {
 		return Agent{}, ErrUnknownKey
 	}
-	base := signatureBase(m.list, values, serializeInnerList(m.list, m.params))
-	if !ed25519.Verify(pub, []byte(base), sig) {
-		return Agent{}, ErrBadSignature
+	for _, base := range bases {
+		if ed25519.Verify(pub, []byte(base), sig) {
+			return agent, nil
+		}
 	}
-	return agent, nil
+	return Agent{}, ErrBadSignature
+}
+
+// authorities is authority as received and, when it ends in a default port, without it: RFC 9421 §2.2.3 leaves that
+// port out of @authority, but a proxy may add it to Host.
+func authorities(authority string) []string {
+	for _, port := range []string{":443", ":80"} {
+		if host, ok := strings.CutSuffix(authority, port); ok && host != "" {
+			return []string{authority, host}
+		}
+	}
+	return []string{authority}
 }
 
 // checkParams validates the signature parameters and returns the keyid.
