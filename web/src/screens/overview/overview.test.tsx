@@ -197,6 +197,15 @@ describe('heatmap wrapper', () => {
     expect(new URLSearchParams(location.search).getAll('f')).toEqual(['dow:0', 'hour:3'])
   })
 
+  it('shows the average of a week, not the four-week total it gets (#469)', async () => {
+    m.heatmap = { ...m.heatmap, cells: m.heatmap.cells.map((row, d) => row.map((v, h) => (d === 0 && h === 20 ? 46 : v))), max: 46, peak: { dow: 0, hour: 20, value: 46 }, clear: true, busiest: null }
+    const r = render(<OverviewScreen />)
+    const grid = await r.findByRole('grid')
+    expect(within(grid).getByRole('gridcell', { name: 'Monday 20:00, 11.5 visitors on average, the busiest hour' }).title).toMatch(/11\.5 avg visitors/)
+    expect(within(grid).getByRole('gridcell', { name: 'Tuesday 02:00, 0.5 visitors on average' })).toBeTruthy()
+    expect(r.container.querySelector('.hm-legend')!.textContent).toMatch(/^011\.5/)
+  })
+
   it('shows the count so far when data is sparse', async () => {
     m.heatmap = { ...m.heatmap, status: 'sparse', total: 9 }
     const r = render(<OverviewScreen />)
