@@ -338,6 +338,48 @@ func TestRemoteAutoImportNamesWhereToGoOn(t *testing.T) {
 	}
 }
 
+// An import that starts while Trail is down or busy waits for it, also with --since auto, which first asks the remote
+// for its newest record. A refusal ends it at once.
+func TestRemoteAutoImportWaitsForTrail(t *testing.T) {
+	fastRetries(t)
+	h, st := testRoutesWith(t, nil, nil)
+	tok := newToken(t, owner(t, h), "edge", "crawl", "s")
+	var asked, failFirst int
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Query().Get("newest") == "1" {
+			if asked++; asked <= failFirst {
+				http.Error(w, "starting", http.StatusBadGateway)
+				return
+			}
+		}
+		h.ServeHTTP(w, r)
+	}))
+	defer srv.Close()
+	run := func(token string) (string, error) {
+		asked = 0
+		var out bytes.Buffer
+		err := runCrawlers([]string{"import", "--site", "s", "--url", srv.URL, "--token", token, "-"}, strings.NewReader(accessLog), &out)
+		return out.String(), err
+	}
+	failFirst = 1 << 30
+	if _, err := run(tok.Token); err == nil || !strings.Contains(err.Error(), "502") || asked < 2 {
+		t.Errorf("Trail stays down: %v after %d questions", err, asked)
+	}
+	shipGiveUp = 30 * time.Second
+	failFirst = 0
+	if _, err := run("wrong"); err == nil || asked != 1 {
+		t.Errorf("a wrong token: %v after %d questions", err, asked)
+	}
+	failFirst = 2
+	out, err := run(tok.Token)
+	if err != nil || asked != 3 || !strings.Contains(out, "trying again") {
+		t.Errorf("Trail comes back: %v after %d questions; %s", err, asked, out)
+	}
+	if n := storedCrawls(t, st); n != 2 {
+		t.Errorf("%d requests stored, want 2", n)
+	}
+}
+
 // A database another process holds for longer than the busy timeout does not end a local import.
 func TestLocalImportWaitsForTheDatabase(t *testing.T) {
 	oldWait := localRetryWait

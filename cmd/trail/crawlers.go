@@ -102,8 +102,8 @@ func runCrawlers(args []string, stdin io.Reader, out io.Writer) error {
 			return err
 		}
 		if *sinceFlag == "auto" {
-			ts, err := sh.newest(ctx)
-			if err != nil {
+			var ts *int64
+			if err := sh.retry(ctx, func() (err error) { ts, err = sh.newest(ctx); return err }); err != nil {
 				return err
 			}
 			if ts == nil {
@@ -272,35 +272,13 @@ func (s *shipper) encode(recs []crawlers.Record) (body []byte, n int, err error)
 	return body, n, nil
 }
 
-// postAgain posts body, again and again while the remote is down or busy. After a failure that may have come once
-// the batch was stored, it first makes sure that the remote spots repeats.
-func (s *shipper) postAgain(ctx context.Context, body []byte) (repeats int, err error) {
+// retry runs try, again and again while it fails because the remote is down or busy.
+func (s *shipper) retry(ctx context.Context, try func() error) error {
 	giveUp := time.Now().Add(shipGiveUp)
-	unsure := false
 	for wait := shipRetryWait; ; wait = min(2*wait, 30*time.Second) {
-		var ans crawlAnswer
-		var err error
-		if unsure && !s.dedupes {
-			var newest *int64
-			newest, err = s.newest(ctx)
-			if err == nil && newest == nil {
-				upTo := "nothing is stored for sure"
-				if s.last > 0 {
-					upTo = "stored for sure up to " + time.UnixMilli(s.last).UTC().Format(time.RFC3339) + ", go on from there with --since"
-				}
-				return 0, fmt.Errorf("ship crawls: a request failed, and the remote Trail is too old to say whether it was stored: %s", upTo)
-			}
-		}
-		if err == nil {
-			ans, err = s.post(ctx, s.endpoint, body)
-		}
-		var tmp temporaryError
-		if err == nil || !errors.As(err, &tmp) {
-			return ans.Repeats, err
-		}
-		unsure = unsure || tmp.unsure
-		if ctx.Err() != nil || time.Now().Add(wait).After(giveUp) {
-			return 0, fmt.Errorf("%w; run the same command again%s to go on, what is stored is not counted twice", err, s.again)
+		err := try()
+		if !errors.As(err, new(temporaryError)) || ctx.Err() != nil || time.Now().Add(wait).After(giveUp) {
+			return err
 		}
 		fmt.Fprintf(s.out, "trail: %v; trying again in %v\n", err, wait)
 		select {
@@ -308,6 +286,38 @@ func (s *shipper) postAgain(ctx context.Context, body []byte) (repeats int, err 
 		case <-ctx.Done(): // one last try
 		}
 	}
+}
+
+// postAgain posts body, again and again while the remote is down or busy. After a failure that may have come once
+// the batch was stored, it first makes sure that the remote spots repeats.
+func (s *shipper) postAgain(ctx context.Context, body []byte) (repeats int, err error) {
+	unsure := false
+	var tmp temporaryError
+	err = s.retry(ctx, func() error {
+		if unsure && !s.dedupes {
+			newest, err := s.newest(ctx)
+			if err != nil {
+				return err
+			}
+			if newest == nil {
+				upTo := "nothing is stored for sure"
+				if s.last > 0 {
+					upTo = "stored for sure up to " + time.UnixMilli(s.last).UTC().Format(time.RFC3339) + ", go on from there with --since"
+				}
+				return fmt.Errorf("ship crawls: a request failed, and the remote Trail is too old to say whether it was stored: %s", upTo)
+			}
+		}
+		ans, err := s.post(ctx, s.endpoint, body)
+		repeats = ans.Repeats
+		if errors.As(err, &tmp) {
+			unsure = unsure || tmp.unsure
+		}
+		return err
+	})
+	if errors.As(err, &tmp) {
+		err = fmt.Errorf("%w; run the same command again%s to go on, what is stored is not counted twice", err, s.again)
+	}
+	return repeats, err
 }
 
 // newest asks the remote for the time of its newest crawler request (0 = none). It is nil when the remote is too
