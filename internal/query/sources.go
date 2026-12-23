@@ -2,7 +2,6 @@ package query
 
 import (
 	"database/sql"
-	"errors"
 	"fmt"
 	"strconv"
 	"strings"
@@ -305,29 +304,16 @@ func entryTopSources(db DB, cte string, args []any, rows []Row) error {
 	return nil
 }
 
-// mainCurrency is the most common purchase currency among p's rows ("" without purchases).
-func mainCurrency(db DB, cte string, args []any) (string, error) {
-	var cur string
-	err := db.QueryRow(cte+`SELECT `+currencyExpr+` FROM ev WHERE `+purchaseWhere+` GROUP BY 1 ORDER BY count(*) DESC, 1 LIMIT 1`, args...).Scan(&cur)
-	if errors.Is(err, sql.ErrNoRows) {
-		return "", nil
-	}
-	if err != nil {
-		return "", fmt.Errorf("currency: %w", err)
-	}
-	return cur, nil
-}
-
 // firstTouchColumns credits conversions and revenue of the people in range to their first
 // touch: convRate = converters / people whose first touch is the row's key (nil without a goal
-// or without such people), revenueMinor = their purchases in range in the main currency.
+// or without such people), revenueMinor = their purchases in range in the site's currency.
 // conv, when not nil and the site has a goal, receives every key's converting people (rows or not).
 func firstTouchColumns(db DB, p Params, cte string, args []any, col string, rows []Row, conv map[string]int) error {
 	goal, err := convGoal(db, p.Site, p.Conv)
 	if err != nil {
 		return err
 	}
-	cur, err := mainCurrency(db, cte, args)
+	cur, err := SiteCurrency(db, p.Site)
 	if err != nil {
 		return err
 	}

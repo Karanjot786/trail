@@ -145,7 +145,8 @@ export const totals = {
   "baseVisitors": 1,
   "revenueMinor": 1,
   "purchases": 1,
-  "eventPeople": 1
+  "eventPeople": 1,
+  "otherCurrencyPurchases": 1
 } satisfies Totals
 
 export const stats = {
@@ -161,6 +162,7 @@ export const stats = {
   "revenueMinor": 1,
   "purchases": 1,
   "eventPeople": 1,
+  "otherCurrencyPurchases": 1,
   "window": {
     "key": "x",
     "label": "x",
@@ -195,7 +197,8 @@ export const stats = {
     "baseVisitors": 1,
     "revenueMinor": 1,
     "purchases": 1,
-    "eventPeople": 1
+    "eventPeople": 1,
+    "otherCurrencyPurchases": 1
   },
   "online": 1,
   "botRequests": 1,
@@ -203,7 +206,8 @@ export const stats = {
     "goalId": 1,
     "name": "x"
   },
-  "agentSessions": 1
+  "agentSessions": 1,
+  "currency": "x"
 } satisfies Stats
 
 export const point = {
@@ -272,7 +276,8 @@ export const series = {
       "conversions": 1,
       "revenueMinor": 1
     }
-  ]
+  ],
+  "currency": "x"
 } satisfies Series
 
 export const row = {
@@ -697,7 +702,8 @@ export const goalDetail = {
     "first": 1,
     "second": 1,
     "later": 1
-  }
+  },
+  "currency": "x"
 } satisfies GoalDetail
 
 export const pathRow = {

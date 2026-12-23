@@ -210,3 +210,87 @@ func TestAIVisibilityRoute(t *testing.T) {
 		t.Fatalf("%+v", r)
 	}
 }
+
+// A site that sells in two currencies gets one currency on every route, named in the payload: the
+// one most of its purchases use (#21). The site list, stats, the chart and goal detail agree.
+func TestMoneyIsInTheSiteCurrency(t *testing.T) {
+	st, err := store.Open(filepath.Join(t.TempDir(), "m.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = st.Close() })
+	now := time.Now()
+	buy := func(anon string, amount int, cur string, ago time.Duration) {
+		ts := now.Add(-ago).UnixMilli()
+		st.Enqueue(store.Event{SiteID: "s", Type: "pageview", AnonID: anon, SessionID: anon + "1", Path: "/", TS: ts, Env: "production"})
+		st.Enqueue(store.Event{SiteID: "s", Type: "event", Name: "Purchase", AnonID: anon, SessionID: anon + "1", Path: "/", TS: ts + 1000,
+			Props: fmt.Sprintf(`{"amount":%d,"currency":%q}`, amount, cur), Env: "production"})
+	}
+	for i := range 3 {
+		buy(fmt.Sprintf("old%d", i), 30, "USD", time.Duration(100+i)*24*time.Hour) // long before the range
+	}
+	buy("e1", 900, "EUR", 3*time.Hour)
+	buy("e2", 900, "EUR", 2*time.Hour)
+	buy("u1", 20, "USD", time.Hour)
+	if err := st.Flush(); err != nil {
+		t.Fatal(err)
+	}
+	reg, _ := sites.Open(st.DB())
+	if _, err := reg.Add(sites.Site{ID: "s", Domain: "example.com"}); err != nil {
+		t.Fatal(err)
+	}
+	g, err := query.CreateGoal(st.DB(), "s", query.Goal{Name: "Bought", Kind: "event", Match: "Purchase"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	h := New(st.DB(), reg, time.UTC)
+	into := func(url string, v any) {
+		t.Helper()
+		w := get(h, url)
+		if w.Code != http.StatusOK {
+			t.Fatalf("%s: %d %s", url, w.Code, w.Body)
+		}
+		if err := json.Unmarshal(w.Body.Bytes(), v); err != nil {
+			t.Fatalf("%s: %v", url, err)
+		}
+	}
+	var list []query.Site
+	into("/api/sites", &list)
+	if len(list) != 1 || list[0].Features.Currency != "USD" {
+		t.Fatalf("sites %+v, want currency USD", list)
+	}
+	var stats query.StatsResult
+	into("/api/stats?site=s&range=7d", &stats)
+	if stats.Currency != "USD" || stats.RevenueMinor != 2000 || stats.Purchases != 1 || stats.OtherCurrencyPurchases != 2 {
+		t.Errorf("stats: %s %d in %d purchases, %d in other currencies; want USD 2000 in 1, 2 others",
+			stats.Currency, stats.RevenueMinor, stats.Purchases, stats.OtherCurrencyPurchases)
+	}
+	var series query.SeriesResult
+	into("/api/series?site=s&range=7d&metric=revenue", &series)
+	sum := 0.0
+	for _, p := range series.Points {
+		if p.V != nil {
+			sum += *p.V
+		}
+	}
+	if series.Currency != "USD" || sum != 2000 {
+		t.Errorf("series: %s %v, want USD 2000", series.Currency, sum)
+	}
+	var sess []query.SessionRow
+	into("/api/sessions?site=s&range=7d", &sess)
+	for _, s := range sess {
+		if want := map[string]int64{"u11": 2000}[s.SessionID]; s.RevenueMinor != want {
+			t.Errorf("session %s revenue %d, want %d", s.SessionID, s.RevenueMinor, want)
+		}
+	}
+	var detail query.GoalDetailResult
+	into(fmt.Sprintf("/api/goals/%d/detail?site=s&range=7d", g.ID), &detail)
+	if detail.Currency != "USD" {
+		t.Errorf("goal detail currency %q, want USD", detail.Currency)
+	}
+	var rev query.RevenueResult
+	into("/api/revenue?site=s&range=7d", &rev)
+	if rev.Currency != "USD" || rev.Cur.NetMinor != 2000 || rev.OtherCurrencyPurchases != 2 {
+		t.Errorf("revenue: %s %d, %d others; want USD 2000, 2 others", rev.Currency, rev.Cur.NetMinor, rev.OtherCurrencyPurchases)
+	}
+}

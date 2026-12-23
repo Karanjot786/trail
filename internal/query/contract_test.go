@@ -48,12 +48,12 @@ func sorted(s ...string) []string {
 
 // TestContractJSONNames pins zero values' JSON key sets to the §0.5 TypeScript fields.
 func TestContractJSONNames(t *testing.T) {
-	totals := []string{"visitors", "pageviews", "sessions", "durationMs", "bounce", "conversions", "convVisitors", "convRate", "baseVisitors", "revenueMinor", "purchases", "eventPeople"}
+	totals := []string{"visitors", "pageviews", "sessions", "durationMs", "bounce", "conversions", "convVisitors", "convRate", "baseVisitors", "revenueMinor", "purchases", "eventPeople", "otherCurrencyPurchases"}
 	cases := []struct {
 		v    any
 		want []string
 	}{
-		{query.StatsResult{}, sorted(append([]string{"window", "prev", "online", "botRequests", "conv", "agentSessions"}, totals...)...)},
+		{query.StatsResult{}, sorted(append([]string{"window", "prev", "online", "botRequests", "conv", "agentSessions", "currency"}, totals...)...)},
 		{query.SeriesResult{}, sorted("window", "metric", "bucket", "points", "prev")},
 		{query.Row{}, sorted("key", "visitors", "pageviews", "total")},
 		{query.ChangeItem{Kind: "day"}, sorted("kind", "day", "cur", "prev", "added", "source", "basis")},

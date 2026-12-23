@@ -11,6 +11,7 @@
   "revenueMinor": 3800,
   "purchases": 2,
   "eventPeople": 115,
+  "otherCurrencyPurchases": 0,
   "window": {
     "key": "30d",
     "label": "Last 30 days",
@@ -45,7 +46,8 @@
     "baseVisitors": 212,
     "revenueMinor": 5700,
     "purchases": 3,
-    "eventPeople": 107
+    "eventPeople": 107,
+    "otherCurrencyPurchases": 0
   },
   "online": 6,
   "botRequests": 6662,
@@ -53,5 +55,6 @@
     "goalId": 1,
     "name": "Signup"
   },
-  "agentSessions": 9
+  "agentSessions": 9,
+  "currency": "USD"
 }

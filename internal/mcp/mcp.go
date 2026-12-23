@@ -62,6 +62,8 @@ func WithReportGate(g *query.Gate) Option { return func(s *server) { s.gate = g 
 
 const (
 	rangeDoc = "today, yesterday, wtd, mtd, lastmonth, 7d, 30d (default), 90d, 12mo, d:YYYY-MM-DD, c:YYYY-MM-DD~YYYY-MM-DD; also 24h or {from,to} in unix ms"
+	// moneyDoc says what a money number is in. A site has one currency (query.SiteCurrency).
+	moneyDoc = "Money is in minor units (cents) of the site's one currency, named in currency: the currency most of its purchases use. Purchases in other currencies are counted in otherCurrencyPurchases and never added in."
 	dimDoc   = "one of path, route, host, entry, exit, referrer, source, channel, ai_source, utm_source, utm_medium, utm_campaign, utm_term, utm_content, country, region, city, device, browser, os, event, goal, dow, hour"
 )
 
@@ -151,13 +153,13 @@ func New(db *sql.DB, reg *sites.Registry, tz *time.Location, opts ...Option) htt
 		func(ctx context.Context, _ *sdk.CallToolRequest, _ struct{}) (*sdk.CallToolResult, any, error) {
 			return nil, s.list(ctx), nil
 		})
-	report(srv, s, "get_stats", "Headline numbers for a range (visitors, page views, sessions, duration, bounce, conversions, revenue) with the previous period and visitors online now.",
+	report(srv, s, "get_stats", "Headline numbers for a range (visitors, page views, sessions, duration, bounce, conversions, revenue) with the previous period and visitors online now. "+moneyDoc,
 		func(db query.DB, p query.Params, _ Scope) (any, error) { return query.Stats(db, p) })
 	report(srv, s, "get_series", "Time series of one metric, bucketed by hour or day, with the previous period.",
 		func(db query.DB, p query.Params, in seriesIn) (any, error) {
 			return query.Series(db, p, in.Metric, false)
 		})
-	report(srv, s, "get_breakdown", "Top values of one dimension (pages, sources, channels, countries, devices, events...) by visitors.",
+	report(srv, s, "get_breakdown", "Top values of one dimension (pages, sources, channels, countries, devices, events...) by visitors. A revenueMinor column is in the site's currency: get_stats names it.",
 		func(db query.DB, p query.Params, in breakdownIn) (any, error) {
 			return query.Breakdown(db, p, in.Dim, "", clamp(in.Limit))
 		})
@@ -167,7 +169,7 @@ func New(db *sql.DB, reg *sites.Registry, tz *time.Location, opts ...Option) htt
 			rows, _, err := query.Visitors(db, p, in.Q)
 			return rows, err
 		})
-	report(srv, s, "get_sessions", "Sessions with duration, pages, entry and exit, source, goals and revenue.",
+	report(srv, s, "get_sessions", "Sessions with duration, pages, entry and exit, source, goals and revenue (revenueMinor, in the site's currency: get_stats names it).",
 		func(db query.DB, p query.Params, in sessionsIn) (any, error) {
 			p.Limit = clamp(in.Limit)
 			rows, _, err := query.Sessions(db, p, in.Person)
@@ -205,7 +207,7 @@ func New(db *sql.DB, reg *sites.Registry, tz *time.Location, opts ...Option) htt
 			paths, err := query.PathsToGoal(db, p, in.ID)
 			return goalOut{Detail: d, Paths: paths}, err
 		})
-	report(srv, s, "get_campaigns", "UTM campaigns with visitors, sessions, bounce, conversion and revenue.",
+	report(srv, s, "get_campaigns", "UTM campaigns with visitors, sessions, bounce, conversion and revenue (revenueMinor, in the site's currency: get_stats names it).",
 		func(db query.DB, p query.Params, _ Scope) (any, error) { return query.Campaigns(db, p) })
 	report(srv, s, "get_ai_referrals", "AI assistants (ChatGPT, Perplexity, Claude...) that sent visitors.",
 		func(db query.DB, p query.Params, _ Scope) (any, error) { return query.AIReferrals(db, p) })
@@ -235,7 +237,7 @@ func New(db *sql.DB, reg *sites.Registry, tz *time.Location, opts ...Option) htt
 			rows, _, err := query.FunnelDropoff(db, p, in.ID, in.Step)
 			return rows, err
 		})
-	report(srv, s, "get_revenue", "Revenue reported by the site (Purchase events): net, purchases, buyers, average order, series and latest purchases.",
+	report(srv, s, "get_revenue", "Revenue reported by the site (Purchase events): net, purchases, buyers, average order, series and latest purchases, in the site's currency (currency). Purchases in other currencies are counted in otherCurrencyPurchases and not added.",
 		func(db query.DB, p query.Params, _ Scope) (any, error) { return query.Revenue(db, p) })
 	report(srv, s, "get_heatmap", "Visitors by weekday and hour over the last four weeks, with the busiest hours.",
 		func(db query.DB, p query.Params, _ Scope) (any, error) { return query.Heatmap(db, p) })

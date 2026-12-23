@@ -173,7 +173,7 @@ func goalCredit(db DB, p Params, g Goal, res GoalDetailResult) (GoalDetailResult
 			if list, err = loadPurchases(db, p); err != nil {
 				return err
 			}
-			currency, err = siteCurrency(db, p, list)
+			currency, err = SiteCurrency(db, p.Site)
 			return err
 		},
 	)
@@ -184,6 +184,7 @@ func goalCredit(db DB, p Params, g Goal, res GoalDetailResult) (GoalDetailResult
 	for _, h := range hits {
 		converters[h.person] = true
 	}
+	res.Currency = currency
 	res.Cur = GoalStats{Conversions: nHits, Visitors: len(hits)}
 	if len(persons) > 0 {
 		res.Cur.Rate = float64(len(hits)) / float64(len(persons))

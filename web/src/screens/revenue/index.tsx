@@ -179,7 +179,7 @@ export default function RevenueScreen() {
       {d.otherCurrencyPurchases > 0 && (
         <Method>
           {fmtInt(d.otherCurrencyPurchases)} {d.otherCurrencyPurchases === 1 ? 'purchase' : 'purchases'} in other currencies {d.otherCurrencyPurchases === 1 ? 'is' : 'are'} not
-          counted here. Trail adds up one currency per website: the most common one in this range ({cur}).
+          counted here. Trail adds up one currency per website: the one most of its purchases use ({cur}).
         </Method>
       )}
       {w && (

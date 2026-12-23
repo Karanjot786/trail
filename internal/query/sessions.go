@@ -185,7 +185,7 @@ var sessionSorts = map[string]string{"start": "sx.start", "duration": "sx.dur", 
 // Sessions lists sessions in range (sort start (default, newest first), duration or pages,
 // "-" for descending) with p.Limit/p.Offset, and the total. person, when set, keeps one
 // person's sessions. Goals are the ids of the goals hit in the session; revenue is the
-// session's purchases in the range's main currency.
+// session's purchases in the site's currency.
 func Sessions(db DB, p Params, person string) ([]SessionRow, int, error) {
 	order, err := sortSpec(p.Sort, "-start", sessionSorts)
 	if err != nil {
@@ -253,9 +253,9 @@ WHERE x.session_id`+in+` AND `+goalHitCond+` GROUP BY 1, 2 ORDER BY 1, 2`,
 	if err != nil {
 		return nil, 0, fmt.Errorf("session goals: %w", err)
 	}
-	cur, err := mainCurrency(db, cte, args)
-	if err != nil || cur == "" {
-		return out, total, err
+	cur, err := SiteCurrency(db, p.Site)
+	if err != nil {
+		return nil, 0, err
 	}
 	err = forRows(db, cte+`SELECT session_id, `+sumMinor(amountMinorExpr)+` FROM ev WHERE `+purchaseWhere+` AND `+currencyExpr+`=?
   AND session_id`+in+` GROUP BY 1`, append(append(append([]any{}, args...), cur), ids...), func(r *sql.Rows) error {

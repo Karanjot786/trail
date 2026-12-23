@@ -107,7 +107,7 @@ func firstTouchCTE(p Params, name, cols, sel, persons string, args []any) (strin
 }
 
 // SiteFeatures reports which optional screens a site has data for: revenue when it ever sent a
-// Purchase, crawlers when any crawler request was ingested, and its most common purchase currency.
+// Purchase, crawlers when any crawler request was ingested, and the site's currency (SiteCurrency).
 func SiteFeatures(db DB, site string) (Features, error) {
 	f := Features{Currency: "USD"}
 	err := db.QueryRow(`SELECT EXISTS(SELECT 1 FROM events WHERE site_id=? AND `+purchaseWhere+`),
@@ -118,9 +118,28 @@ func SiteFeatures(db DB, site string) (Features, error) {
 	if !f.Revenue {
 		return f, nil
 	}
-	if err := db.QueryRow(`SELECT `+currencyExpr+` FROM events WHERE site_id=? AND `+purchaseWhere+`
-  GROUP BY 1 ORDER BY count(*) DESC, 1 LIMIT 1`, site).Scan(&f.Currency); err != nil {
-		return f, fmt.Errorf("site currency: %w", err)
+	if f.Currency, err = SiteCurrency(db, site); err != nil {
+		return f, err
 	}
 	return f, nil
+}
+
+// SiteCurrency is the one currency a site's money is reported in: the currency most of its
+// purchases use (people's purchases, over all time and in every environment; a tie goes to the
+// first code in the alphabet), and USD while it has none. Every report adds up the purchases in
+// this currency only and counts the others apart, so an amount never mixes currencies and means
+// the same in every range, filter and comparison period. It is the currency in /api/sites.
+//
+// The rows come from events_site_name_ts, so the cost follows the site's purchases, not its events.
+func SiteCurrency(db DB, site string) (string, error) {
+	var cur string
+	err := db.QueryRow(`SELECT `+currencyExpr+` FROM events WHERE site_id=? AND `+peopleOnly("events")+` AND `+purchaseWhere+`
+  GROUP BY 1 ORDER BY count(*) DESC, 1 LIMIT 1`, site).Scan(&cur)
+	switch {
+	case errors.Is(err, sql.ErrNoRows):
+		return "USD", nil
+	case err != nil:
+		return "", fmt.Errorf("site currency: %w", err)
+	}
+	return cur, nil
 }

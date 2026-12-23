@@ -70,11 +70,11 @@ func Changes(db DB, p Params) (ChangesResult, error) {
 		if err != nil {
 			return res, err
 		}
-		ct, err := totals(db, p, goal)
+		ct, err := totals(db, p, goal, "") // only the rates are read: no currency, no money
 		if err != nil {
 			return res, err
 		}
-		pt, err := totals(db, pp, goal)
+		pt, err := totals(db, pp, goal, "")
 		if err != nil {
 			return res, err
 		}

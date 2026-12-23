@@ -43,7 +43,7 @@ FROM ss WHERE `+utmAny+` GROUP BY 1, 2, 3, 4, 5 ORDER BY 6 DESC, 7 DESC, 3, 1, 2
 	if err != nil {
 		return nil, err
 	}
-	cur, err := mainCurrency(db, cte, args)
+	cur, err := SiteCurrency(db, p.Site)
 	if err != nil {
 		return nil, err
 	}

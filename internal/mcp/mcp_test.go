@@ -709,3 +709,36 @@ func TestMCPToolsWaitTheirTurn(t *testing.T) {
 		t.Errorf("get_stats after the turn was given back: %+v", res.Content)
 	}
 }
+
+// get_stats names the currency of its revenue and counts the purchases it left out, and a revenue
+// series names it too (#21): a reader of the tool result must not guess what the number is in.
+func TestMCPMoneyNamesItsCurrency(t *testing.T) {
+	h, db := setup(t)
+	ts := fixedNow.UnixMilli()
+	for i, c := range []string{"USD", "USD", "USD", "EUR"} {
+		when := ts - 100*24*3600_000 // long before the range
+		if i >= 2 {
+			when = ts - 3600_000
+		}
+		if _, err := db.Exec(`INSERT INTO events(site_id, ts, type, name, anon_id, session_id, path, props, env)
+VALUES('s', ?, 'event', 'Purchase', 'A', 'A1', '/', ?, 'production')`, when, `{"amount":10,"currency":"`+c+`"}`); err != nil {
+			t.Fatal(err)
+		}
+	}
+	var st query.StatsResult
+	res := callTool(t, h, "get_stats", map[string]any{"site": "s", "range": "7d"})
+	if err := json.Unmarshal(res.StructuredContent, &st); err != nil || res.IsError {
+		t.Fatalf("get_stats: %v %+v", err, res.Content)
+	}
+	if st.Currency != "USD" || st.RevenueMinor != 1000 || st.Purchases != 1 || st.OtherCurrencyPurchases != 1 {
+		t.Errorf("get_stats: %s %d in %d purchases, %d others; want USD 1000 in 1, 1 other", st.Currency, st.RevenueMinor, st.Purchases, st.OtherCurrencyPurchases)
+	}
+	var se query.SeriesResult
+	res = callTool(t, h, "get_series", map[string]any{"site": "s", "range": "7d", "metric": "revenue"})
+	if err := json.Unmarshal(res.StructuredContent, &se); err != nil || res.IsError {
+		t.Fatalf("get_series: %v %+v", err, res.Content)
+	}
+	if se.Currency != "USD" {
+		t.Errorf("get_series currency %q, want USD", se.Currency)
+	}
+}

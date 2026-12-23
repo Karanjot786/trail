@@ -239,11 +239,14 @@ func Stats(db DB, p Params) (StatsResult, error) {
 	if err != nil {
 		return r, err
 	}
-	if r.Totals, err = totals(db, p, goal); err != nil {
+	if r.Currency, err = SiteCurrency(db, p.Site); err != nil {
+		return r, err
+	}
+	if r.Totals, err = totals(db, p, goal, r.Currency); err != nil {
 		return r, err
 	}
 	if pp, ok := prevParams(p); ok {
-		pt, err := totals(db, pp, goal)
+		pt, err := totals(db, pp, goal, r.Currency)
 		if err != nil {
 			return r, err
 		}
@@ -308,7 +311,9 @@ func activeNow(db DB, p Params) (int, error) {
 	return n, nil
 }
 
-func totals(db DB, p Params, goal *Goal) (Totals, error) {
+// totals are p's headline numbers. Money is the purchases in currency (the site's, SiteCurrency);
+// purchases in any other currency are only counted.
+func totals(db DB, p Params, goal *Goal, currency string) (Totals, error) {
 	var t Totals
 	cte, args, err := base(p)
 	if err != nil {
@@ -328,9 +333,8 @@ func totals(db DB, p Params, goal *Goal) (Totals, error) {
 	t.Bounce = bounce(t.Sessions, engaged)
 	t.DurationMs = int64(math.Round(dur))
 	if err := db.QueryRow(cte+`, pc AS (SELECT `+currencyExpr+` AS cur, `+amountMinorExpr+` AS amt FROM ev WHERE `+purchaseWhere+`)
-SELECT `+sumMinor("amt")+`, count(*) FROM pc
-WHERE cur=(SELECT cur FROM pc GROUP BY cur ORDER BY count(*) DESC, cur LIMIT 1)`, args...).
-		Scan(&t.RevenueMinor, &t.Purchases); err != nil {
+SELECT `+sumMinor("CASE WHEN cur=? THEN amt END")+`, coalesce(sum(cur=?),0), coalesce(sum(cur<>?),0) FROM pc`, append(args, currency, currency, currency)...).
+		Scan(&t.RevenueMinor, &t.Purchases, &t.OtherCurrencyPurchases); err != nil {
 		return t, fmt.Errorf("revenue: %w", err)
 	}
 	t.BaseVisitors = t.Visitors
@@ -416,6 +420,11 @@ func Series(db DB, p Params, metric string, extras bool) (SeriesResult, error) {
 	if err != nil {
 		return res, err
 	}
+	if metric == "revenue" || extras { // the only series that carry money
+		if res.Currency, err = SiteCurrency(db, p.Site); err != nil {
+			return res, err
+		}
+	}
 	var cur buckets
 	if p.Win.Key == "" {
 		cur, res.Bucket = legacyBuckets(p, loc)
@@ -423,18 +432,18 @@ func Series(db DB, p Params, metric string, extras bool) (SeriesResult, error) {
 		res.Bucket = p.Win.Bucket
 		cur = buckets{starts: BucketStarts(p.Win, loc), last: p.Win.LastBucket}
 	}
-	if res.Points, err = seriesPoints(db, p, metric, cur, goal); err != nil {
+	if res.Points, err = seriesPoints(db, p, metric, cur, goal, res.Currency); err != nil {
 		return res, err
 	}
 	if pp, ok := p.Prev(); ok {
 		pb := buckets{starts: bucketStarts(pp.From, pp.To, res.Bucket, loc)}
 		pb.last, _ = pb.index(pp.To)
-		if res.Prev, err = seriesPoints(db, pp, metric, pb, goal); err != nil {
+		if res.Prev, err = seriesPoints(db, pp, metric, pb, goal, res.Currency); err != nil {
 			return res, err
 		}
 	}
 	if extras {
-		if res.Extras, err = seriesExtras(db, p, cur, goal); err != nil {
+		if res.Extras, err = seriesExtras(db, p, cur, goal, res.Currency); err != nil {
 			return res, err
 		}
 	}
@@ -442,7 +451,8 @@ func Series(db DB, p Params, metric string, extras bool) (SeriesResult, error) {
 }
 
 // seriesPoints computes metric per bucket of b over p's rows; buckets after b.last are nil.
-func seriesPoints(db DB, p Params, metric string, b buckets, goal *Goal) ([]Point, error) {
+// Revenue is the purchases in currency.
+func seriesPoints(db DB, p Params, metric string, b buckets, goal *Goal, currency string) ([]Point, error) {
 	n := len(b.starts)
 	vals := make([]float64, n)
 	cte, args, err := base(p)
@@ -532,7 +542,7 @@ func seriesPoints(db DB, p Params, metric string, b buckets, goal *Goal) ([]Poin
 		}
 	case "revenue":
 		var amt int64
-		err = perBucket(cte+revenueRows, args, func() []any { return []any{&amt} }, func(i int) { vals[i] += float64(amt) })
+		err = perBucket(cte+revenueRows, append(args, currency), func() []any { return []any{&amt} }, func(i int) { vals[i] += float64(amt) })
 	}
 	if err != nil {
 		return nil, fmt.Errorf("series %s: %w", metric, err)
@@ -547,13 +557,14 @@ func seriesPoints(db DB, p Params, metric string, b buckets, goal *Goal) ([]Poin
 	return pts, nil
 }
 
-// revenueRows lists (ts, amount in minor units) of the purchases in ev that are in the
-// period's main currency (the most common one); it follows base()'s CTE.
+// revenueRows lists (ts, amount in minor units) of the purchases in ev that are in one currency,
+// its last argument; it follows base()'s CTE.
 const revenueRows = `, pc AS (SELECT ts, ` + currencyExpr + ` AS cur, ` + amountMinorExpr + ` AS amt FROM ev WHERE ` + purchaseWhere + `)
-SELECT ts, amt FROM pc WHERE cur=(SELECT cur FROM pc GROUP BY cur ORDER BY count(*) DESC, cur LIMIT 1)`
+SELECT ts, amt FROM pc WHERE cur=?`
 
-// seriesExtras fills each bucket's top 3 sources by visitors, goal conversions and revenue.
-func seriesExtras(db DB, p Params, b buckets, goal *Goal) ([]BucketExtra, error) {
+// seriesExtras fills each bucket's top 3 sources by visitors, goal conversions and revenue (the
+// purchases in currency).
+func seriesExtras(db DB, p Params, b buckets, goal *Goal, currency string) ([]BucketExtra, error) {
 	n := len(b.starts)
 	out := make([]BucketExtra, n)
 	src := make([]map[string]map[string]bool, n)
@@ -606,7 +617,7 @@ func seriesExtras(db DB, p Params, b buckets, goal *Goal) ([]BucketExtra, error)
 			return nil, fmt.Errorf("series conversions: %w", err)
 		}
 	}
-	err = forRows(db, cte+revenueRows, args, func(r *sql.Rows) error {
+	err = forRows(db, cte+revenueRows, append(append([]any{}, args...), currency), func(r *sql.Rows) error {
 		var ts, amt int64
 		if err := r.Scan(&ts, &amt); err != nil {
 			return err

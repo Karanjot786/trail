@@ -91,9 +91,11 @@ type Totals struct {
 	ConvVisitors int     `json:"convVisitors"`
 	ConvRate     float64 `json:"convRate"`
 	BaseVisitors int     `json:"baseVisitors"`
-	RevenueMinor int64   `json:"revenueMinor"`
-	Purchases    int     `json:"purchases"`
-	EventPeople  int     `json:"eventPeople"` // people who sent at least one custom or outbound event
+	RevenueMinor int64   `json:"revenueMinor"` // the purchases in the site's currency (StatsResult.Currency)
+	Purchases    int     `json:"purchases"`    // how many purchases RevenueMinor adds up
+	EventPeople  int     `json:"eventPeople"`  // people who sent at least one custom or outbound event
+	// OtherCurrencyPurchases counts the purchases in any other currency; they are in no amount.
+	OtherCurrencyPurchases int `json:"otherCurrencyPurchases"`
 }
 
 // ConvRef names the goal behind the conversion columns.
@@ -112,6 +114,8 @@ type StatsResult struct {
 	Conv        *ConvRef `json:"conv"`
 	// AgentSessions counts AI agent sessions in the window, whatever the actor parameter says.
 	AgentSessions int `json:"agentSessions"`
+	// Currency is the site's currency (SiteCurrency): the ISO code of RevenueMinor here and in Prev.
+	Currency string `json:"currency"`
 }
 
 // Point is one series bucket: start time (unix ms) and value; V is nil for buckets that have not happened yet.
@@ -142,6 +146,8 @@ type SeriesResult struct {
 	Points []Point       `json:"points"`
 	Prev   []Point       `json:"prev"`
 	Extras []BucketExtra `json:"extras,omitempty"`
+	// Currency is the site's currency, set when the series carries money (metric revenue, or extras).
+	Currency string `json:"currency,omitempty"`
 }
 
 // Row is one breakdown row. Total is filled only for dim=event. Optional columns are set per dim.
@@ -462,6 +468,7 @@ type GoalDetailResult struct {
 	Sources    []FirstTouchRow `json:"sources"`
 	Landings   []FirstTouchRow `json:"landings"`
 	ByVisit    VisitSplit      `json:"byVisit"`
+	Currency   string          `json:"currency"` // the site's currency: the ISO code of every revenueMinor
 }
 
 // PathRow is one common path to a goal.

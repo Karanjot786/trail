@@ -31,18 +31,23 @@ export interface SiteSummary { id: string; domain: string; visitors: number; pre
 export interface Totals {
   visitors: number; pageviews: number; sessions: number; durationMs: number; bounce: number
   conversions: number; convVisitors: number; convRate: number; baseVisitors: number
-  revenueMinor: number; purchases: number
+  revenueMinor: number; purchases: number // the purchases in the site's currency (Stats.currency)
   eventPeople: number                   // people who sent at least one custom or outbound event
+  otherCurrencyPurchases?: number       // purchases in any other currency: counted, in no amount
 }
 export interface Stats extends Totals {
   window: Window; prev: Totals | null; online: number
   botRequests: number | null            // null when crawler ingest is not set up
   conv: { goalId: number; name: string } | null
   agentSessions: number                 // AI agent sessions in range, whatever actor is
+  currency?: string                     // the site's currency (Features.currency): the ISO code of revenueMinor
 }
 export interface Point { t: number; v: number | null }
 export interface BucketExtra { t: number; topSources: { key: string; visitors: number }[]; conversions: number; revenueMinor: number }
-export interface Series { window: Window; metric: Metric; bucket: 'hour' | 'day'; points: Point[]; prev: Point[]; extras?: BucketExtra[] }
+export interface Series {
+  window: Window; metric: Metric; bucket: 'hour' | 'day'; points: Point[]; prev: Point[]; extras?: BucketExtra[]
+  currency?: string                     // the site's currency, when the series carries money (revenue, extras)
+}
 export interface Note { id: number; site: string; ts: number; label: string; kind: 'deploy' | 'campaign' | 'press' | 'other' }
 
 export interface Row {
@@ -107,6 +112,7 @@ export interface FirstTouchRow { key: string; converted: number; share: number; 
 export interface GoalDetail {
   goal: Goal; cur: GoalStats; prev: GoalStats | null; series: Point[]; prevSeries: Point[]
   sources: FirstTouchRow[]; landings: FirstTouchRow[]; byVisit: { first: number; second: number; later: number }
+  currency?: string                     // the site's currency: the ISO code of every revenueMinor
 }
 export interface PathRow { steps: string[]; people: number; share: number }
 export interface PathsReport { goal: Goal; converters: number; rows: PathRow[] }

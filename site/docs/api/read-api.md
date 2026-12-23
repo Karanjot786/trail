@@ -46,6 +46,8 @@ A bad parameter returns `400` with a plain-text reason. A report that takes long
 | `POST /api/v1/goals` | JSON `{site, name, kind, match}`; write token | `201` with the goal |
 | `DELETE /api/v1/goals/{id}?site=` | write token | `204` |
 
+Money: every `revenueMinor`, `netMinor`, `aovMinor` and `amountMinor` is in minor units (cents) of the site's one currency, the currency most of its purchases use. `stats`, `revenue` and `goals/{id}/detail` name it in `currency`, `series` does when it carries money, and `sites` has it under `features.currency`. Purchases in any other currency are never added in: `stats` and `revenue` count them in `otherCurrencyPurchases`. See [One currency per site](/dashboard/revenue#currency).
+
 The site routes are in the next section.
 
 ## Sites

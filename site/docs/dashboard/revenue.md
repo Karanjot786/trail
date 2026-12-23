@@ -13,7 +13,17 @@ trail.track('Purchase', { amount: 19, currency: 'USD' })
 
 `amount` is a number in the currency's main unit (19 or 19.99), and `currency` is optional and defaults to `USD`. A `Purchase` sent with no properties at all has no amount and is not counted as a purchase; it still shows under Events. An amount that is not a number counts as 0, and one purchase counts for at most 100,000,000,000 in either direction.
 
-The numbers are labelled "reported by your site": Trail adds up what your page sends, and does not talk to a payment provider. A site uses one currency; purchases in another currency are counted separately and not added in.
+The numbers are labelled "reported by your site": Trail adds up what your page sends, and does not talk to a payment provider.
+
+## One currency per site {#currency}
+
+A site's money is shown in one currency: the one most of its `Purchase` events use, counted over the site's whole history. Every screen uses that currency (Overview, the chart, Acquisition, Sessions, goals and Revenue) for every range, every filter and the comparison period, so two amounts can always be compared.
+
+Purchases in any other currency are never added in and never converted. The Revenue screen says how many it left out for the range you are looking at. The API and MCP name the currency next to the amount (`currency`) and count the purchases left out (`otherCurrencyPurchases`).
+
+- If you sell in several currencies, convert the amount on your page and send one currency.
+- If you change the currency you send, the site keeps the old one until most of its purchases use the new one. From then on the old purchases are the ones left out.
+- Up to v0.2.0 each report chose the most common currency of its own range and filters, so two ranges, or a range and its comparison period, could show different currencies under one sign.
 
 Each purchase is credited to the visitor's first source, so Revenue, [Acquisition](/dashboard/acquisition) and goals agree row for row. The chart is daily bars, and a day with no purchases reads "No purchases".
 
