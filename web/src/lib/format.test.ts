@@ -11,7 +11,15 @@ describe('format', () => {
   it('fmtMoney', () => {
     expect(fmtMoney(1900, 'USD')).toBe('$19')
     expect(fmtMoney(1950, 'USD')).toBe('$19.50')
-    expect(fmtMoney(500, 'JPY')).toBe('¥500')
+  })
+  // The server sends amount × 100 for every currency (#20).
+  it('fmtMoney in currencies without two decimals', () => {
+    expect(fmtMoney(50_000, 'JPY')).toBe('¥500')
+    expect(fmtMoney(120_000_000, 'KRW')).toBe('₩1,200,000')
+    expect(fmtMoney(5_000_000, 'IDR').replace(/\s/g, ' ')).toBe('IDR 50,000')
+    expect(fmtMoney(513, 'KWD').replace(/\s/g, ' ')).toBe('KWD 5.13')
+    expect(fmtMoney(500, 'KWD').replace(/\s/g, ' ')).toBe('KWD 5')
+    expect(fmtMoney(1950, 'not a code')).toBe('$19.50')
   })
   it('fmtPct', () => expect(fmtPct(0.4567)).toBe('46%'))
   it('fmtInt', () => expect(fmtInt(12345)).toBe('12,345'))

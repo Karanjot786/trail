@@ -28,6 +28,8 @@ curl -H "Authorization: Bearer $TOKEN" "$TRAIL/api/v1/stats?site=mysite&env=all"
 
 Filter and breakdown dimensions: `path`, `route`, `host`, `referrer`, `utm_source`, `utm_medium`, `utm_campaign`, `country`, `device`, `browser`, `os`, `event`, `goal`. A goal filter takes the goal's name, as the `goal` breakdown returns it, or its id.
 
+Money fields end in `Minor` and are hundredths of the currency's main unit, in every currency: `1950` is $19.50 and `50000` is ¥500.
+
 A bad parameter returns `400` with a plain-text reason.
 
 ## Routes

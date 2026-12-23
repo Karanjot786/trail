@@ -21,6 +21,7 @@ Subscribe with the [RSS feed](/changelog.xml).
 - A share link that does not exist says so, and one that cannot reach the server says that and tries again. Both showed a white page.
 - A tab left open across a Trail upgrade reloads itself once when it needs a file of the old version, instead of going white. A missing file under `/assets/` is now a `404`, not the dashboard page.
 - One broken report no longer takes the whole page with it, and an answer that did not come from Trail (a sign-in page, a captive portal) counts as an error.
+- Revenue in a currency without two decimals is right: yen, won, rupiah and others were shown 100 times too high, and dinars 10 times too low. Stored purchases were always correct. In the API, every `...Minor` field is hundredths of the main unit in every currency, so ¥500 is `50000`.
 
 ## v0.2.0: bug-fix pass {#v0-2-0}
 
