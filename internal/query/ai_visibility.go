@@ -32,7 +32,7 @@ type crawlAgg struct {
 	pages                    map[string]*AIPageRow
 }
 
-func crawlSteps(db *sql.DB, p Params) (crawlAgg, error) {
+func crawlSteps(db DB, p Params) (crawlAgg, error) {
 	a := crawlAgg{provCrawled: map[string]int{}, provFetched: map[string]int{}, pages: map[string]*AIPageRow{}}
 	err := forRows(db, `SELECT bot, path, verified, sum(n), max(last_ts) FROM crawl_hits
 WHERE site_id=? AND hour BETWEEN ? AND ? GROUP BY bot, path, verified`, []any{p.Site, p.From, p.To}, func(r *sql.Rows) error {
@@ -84,7 +84,7 @@ type aiVisits struct {
 	pageVisits, pageConversions map[string]int
 }
 
-func aiVisitSteps(db *sql.DB, p Params, hasGoal bool) (aiVisits, error) {
+func aiVisitSteps(db DB, p Params, hasGoal bool) (aiVisits, error) {
 	v := aiVisits{provVisited: map[string]int{}, provConverted: map[string]int{},
 		pageVisits: map[string]int{}, pageConversions: map[string]int{}}
 	cte, args, err := base(p)
@@ -132,7 +132,7 @@ func aiVisitSteps(db *sql.DB, p Params, hasGoal bool) (aiVisits, error) {
 // (sessions from AI assistants, as AIReferrals) and converted (people whose first touch was an AI
 // assistant and who hit the goal, the numerator behind AIReferral.ConvRate). Providers and pages
 // join the crawler and referral sides; verifiedShare is measured among crawlers that publish IPs.
-func AIVisibility(db *sql.DB, p Params) (AIVisibilityResult, error) {
+func AIVisibility(db DB, p Params) (AIVisibilityResult, error) {
 	res := AIVisibilityResult{Steps: []AIFunnelStep{}, Providers: []AIProviderRow{}, Pages: []AIPageRow{}}
 	if err := needSite(p); err != nil {
 		return res, err

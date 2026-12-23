@@ -1,12 +1,16 @@
 package mcp
 
 import (
+	"context"
 	"database/sql"
 	"encoding/json"
+	"log"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -557,4 +561,85 @@ func TestMCPDayWithoutMidnightAnswers(t *testing.T) {
 			t.Fatal("no answer after 20 s")
 		}
 	}
+}
+
+// A tool call whose client goes away while the tool runs stops instead of computing the report
+// (#254). The SDK gives tools a context that outlives the HTTP request, so the test looks at what
+// the tool does after the request ends: the clock hook, which every report tool calls first,
+// cancels the request, gives the cancellation a moment to arrive and takes the events table
+// away. A tool that reads on fails with "no such table" in the log; a tool that stops with its
+// caller reads nothing.
+func TestMCPToolsStopWhenTheClientHasGone(t *testing.T) {
+	call := func(h http.Handler, ctx context.Context, name string, args map[string]any) string {
+		body, _ := json.Marshal(map[string]any{"jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": map[string]any{"name": name, "arguments": args}})
+		r := httptest.NewRequest(http.MethodPost, "/mcp", strings.NewReader(string(body))).WithContext(ctx)
+		r.Header.Set("Content-Type", "application/json")
+		r.Header.Set("Accept", "application/json, text/event-stream")
+		w := httptest.NewRecorder()
+		h.ServeHTTP(w, r)
+		return w.Body.String()
+	}
+	for name, args := range map[string]map[string]any{
+		"get_stats":     {"site": "s"},
+		"get_series":    {"site": "s", "metric": "visitors"},
+		"get_breakdown": {"site": "s", "dim": "source"},
+		"get_sessions":  {"site": "s"},
+		"list_visitors": {"site": "s"},
+		"get_revenue":   {"site": "s"},
+		"what_changed":  {"site": "s", "range": "7d"},
+	} {
+		h, db := setup(t)
+		if body := call(h, context.Background(), name, args); !strings.Contains(body, `"structuredContent"`) {
+			t.Errorf("%s: %s", name, body)
+		}
+		var logs syncBuffer
+		log.SetOutput(&logs)
+		ctx, cancel := context.WithCancel(context.Background())
+		ran := make(chan struct{})
+		now = func() time.Time {
+			cancel()
+			time.Sleep(200 * time.Millisecond)
+			if _, err := db.Exec(`ALTER TABLE events RENAME TO events_gone`); err != nil {
+				t.Error(err)
+			}
+			close(ran)
+			return fixedNow
+		}
+		body := call(h, ctx, name, args)
+		select {
+		case <-ran:
+		case <-time.After(10 * time.Second):
+			t.Fatalf("%s: the tool did not start", name)
+		}
+		// The handler waits for the tool, so the log is complete; the short wait is only a margin.
+		for i := 0; i < 20 && !strings.Contains(logs.String(), "no such table"); i++ {
+			time.Sleep(5 * time.Millisecond)
+		}
+		log.SetOutput(os.Stderr)
+		now = func() time.Time { return fixedNow }
+		if strings.Contains(body, `"structuredContent"`) {
+			t.Errorf("%s answered a client that had gone: %.200s", name, body)
+		}
+		if logs.String() != "" {
+			t.Errorf("%s went on reading after its client had gone:\n%s", name, logs.String())
+		}
+	}
+}
+
+// syncBuffer is a log sink that a test and a tool still running in the background can share.
+type syncBuffer struct {
+	mu sync.Mutex
+	b  strings.Builder
+}
+
+func (s *syncBuffer) Write(p []byte) (int, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.b.Write(p)
+}
+
+func (s *syncBuffer) String() string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.b.String()
 }

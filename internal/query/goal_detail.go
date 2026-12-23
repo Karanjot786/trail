@@ -13,7 +13,7 @@ const (
 )
 
 // getGoal loads goal id of site, or ErrNotFound.
-func getGoal(db *sql.DB, site string, id int64) (Goal, error) {
+func getGoal(db DB, site string, id int64) (Goal, error) {
 	var g Goal
 	err := db.QueryRow(`SELECT id, name, kind, match FROM goals WHERE site_id=? AND id=?`, site, id).
 		Scan(&g.ID, &g.Name, &g.Kind, &g.Match)
@@ -27,7 +27,7 @@ func getGoal(db *sql.DB, site string, id int64) (Goal, error) {
 }
 
 // goalStats counts hits, converters and the converter rate over every visitor in q's window.
-func goalStats(db *sql.DB, q Params, g Goal) (GoalStats, error) {
+func goalStats(db DB, q Params, g Goal) (GoalStats, error) {
 	var s GoalStats
 	cte, args, err := base(q)
 	if err != nil {
@@ -53,7 +53,7 @@ type convHit struct {
 }
 
 // firstHits returns each converter's first hit in p's window, in hit order, and the number of hits.
-func firstHits(db *sql.DB, p Params, g Goal) ([]convHit, int, error) {
+func firstHits(db DB, p Params, g Goal) ([]convHit, int, error) {
 	cte, args, err := base(p)
 	if err != nil {
 		return nil, 0, err
@@ -82,7 +82,7 @@ func firstHits(db *sql.DB, p Params, g Goal) ([]convHit, int, error) {
 
 // GoalDetail returns one goal's numbers for the window and the comparison window, its converter
 // series, first-touch sources and landing pages, and which visit converted. Unknown ids wrap ErrNotFound.
-func GoalDetail(db *sql.DB, p Params, id int64) (GoalDetailResult, error) {
+func GoalDetail(db DB, p Params, id int64) (GoalDetailResult, error) {
 	res := GoalDetailResult{Series: []Point{}, PrevSeries: []Point{}, Sources: []FirstTouchRow{}, Landings: []FirstTouchRow{}}
 	if err := needSite(p); err != nil {
 		return res, err
@@ -136,7 +136,7 @@ func GoalDetail(db *sql.DB, p Params, id int64) (GoalDetailResult, error) {
 
 // goalCredit fills the current numbers, first-touch sources and landings, and the visit split.
 // It leaves Prev, Series and PrevSeries alone (GoalDetail fills them concurrently).
-func goalCredit(db *sql.DB, p Params, g Goal, res GoalDetailResult) (GoalDetailResult, error) {
+func goalCredit(db DB, p Params, g Goal, res GoalDetailResult) (GoalDetailResult, error) {
 	var (
 		hits     []convHit
 		nHits    int

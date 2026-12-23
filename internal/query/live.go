@@ -12,7 +12,7 @@ const liveStreamCap = 50
 // Live returns the five minutes of activity ending at p.Now: people active, pageviews and
 // custom events (the stream, newest first, capped at 50 with the full count), and the
 // countries, landing sources and current pages of the active people.
-func Live(db *sql.DB, p Params) (LiveResult, error) {
+func Live(db DB, p Params) (LiveResult, error) {
 	now := p.now().UnixMilli()
 	res := LiveResult{AsOf: now, Countries: []KeyCount{}, Sources: []KeyCount{}, Pages: []KeyCount{}, Stream: []LiveEvent{}}
 	lp := p

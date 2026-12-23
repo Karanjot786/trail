@@ -175,7 +175,12 @@ func (s *server) known(id string) bool {
 	return ok
 }
 
-// fail maps err to 400, 403, 404, 409, 410 or 500.
+// q is the database for one report request: every statement stops when r's context ends, so a
+// report does not go on working for a client that has gone away.
+func (s *server) q(r *http.Request) query.DB { return query.Bound(r.Context(), s.db) }
+
+// fail maps err to 400, 403, 404, 409, 410 or 500. A report stopped because its client went away
+// gets no answer and no log line: there is nobody to read the one and nothing wrong for the other.
 func (s *server) fail(w http.ResponseWriter, r *http.Request, err error) {
 	switch {
 	case errors.Is(err, errSiteScope):
@@ -193,6 +198,8 @@ func (s *server) fail(w http.ResponseWriter, r *http.Request, err error) {
 		http.Error(w, err.Error(), http.StatusConflict)
 	case errors.Is(err, query.ErrNotImplemented):
 		http.Error(w, "not implemented yet", http.StatusNotImplemented)
+	case query.Stopped(err) && r.Context().Err() != nil:
+		http.Error(w, "the request was cancelled", http.StatusServiceUnavailable)
 	default:
 		log.Printf("api %s: %v", r.URL.Path, err)
 		http.Error(w, "internal error", http.StatusInternalServerError)

@@ -17,7 +17,7 @@ const (
 // (they would empty the other cells). Under 150 visitor-hours the status is "sparse". The
 // peak is "clear" when it is at least 1.2 times the runner-up; otherwise busiest names the
 // best 3 to 6-hour band of the weekday or weekend averages.
-func Heatmap(db *sql.DB, p Params) (HeatmapResult, error) {
+func Heatmap(db DB, p Params) (HeatmapResult, error) {
 	loc := p.TZ
 	if loc == nil {
 		loc = time.UTC

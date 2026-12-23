@@ -301,7 +301,7 @@ func ResolveWindow(rangeKey, cmp string, now time.Time, loc *time.Location, data
 
 // DataStart is the site's first event (unix ms), 0 when it has none. min(ts) on the
 // events_site_ts prefix is O(log n).
-func DataStart(db *sql.DB, site string) (int64, error) {
+func DataStart(db DB, site string) (int64, error) {
 	var ts sql.NullInt64
 	if err := db.QueryRow(`SELECT min(ts) FROM events WHERE site_id=?`, site).Scan(&ts); err != nil {
 		return 0, err

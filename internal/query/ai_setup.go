@@ -11,7 +11,7 @@ const setupWindow = 24 * time.Hour
 // AISetupFor is the status behind the Unlock AI crawlers card at now: whether crawler requests
 // are arriving (receiving: a hit in the last 24 h; quiet: only older hits; none: never) and the
 // AI agent sessions that started in the last 24 h. Lists is left empty for the handler to fill.
-func AISetupFor(db *sql.DB, site string, now time.Time) (AISetup, error) {
+func AISetupFor(db DB, site string, now time.Time) (AISetup, error) {
 	res := AISetup{Crawls: AISetupCrawls{State: "none"}, Lists: []AIList{}}
 	end := now.UnixMilli()
 	since := now.Add(-setupWindow).UnixMilli()
@@ -49,7 +49,7 @@ FROM crawl_hits WHERE site_id=?`, since, end, site).Scan(&last, &res.Crawls.Last
 
 // GeoStatusFor is the location source that answered most of site's events in the 24 h before
 // now (an empty source reads as db), with its share; nil when there were no events.
-func GeoStatusFor(db *sql.DB, site string, now time.Time) (*GeoStatus, error) {
+func GeoStatusFor(db DB, site string, now time.Time) (*GeoStatus, error) {
 	var best string
 	var bestN, total int
 	err := forRows(db, `SELECT geo_src, count(*) FROM events WHERE site_id=? AND ts BETWEEN ? AND ? GROUP BY geo_src ORDER BY 2 DESC, 1`,

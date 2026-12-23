@@ -15,7 +15,7 @@ const (
 
 // PathsToGoal returns the most common paths converters took inside their converting visit:
 // [source, up to 4 pages before the hit (repeats collapsed), goal name], ranked by people.
-func PathsToGoal(db *sql.DB, p Params, goal int64) (PathsReport, error) {
+func PathsToGoal(db DB, p Params, goal int64) (PathsReport, error) {
 	res := PathsReport{Rows: []PathRow{}}
 	if err := needSite(p); err != nil {
 		return res, err

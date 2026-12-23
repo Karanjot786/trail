@@ -22,7 +22,7 @@ var funnelWindows = map[int64]bool{
 }
 
 // ListFunnels returns site's funnels, oldest first. Never nil.
-func ListFunnels(db *sql.DB, site string) ([]Funnel, error) {
+func ListFunnels(db DB, site string) ([]Funnel, error) {
 	out := []Funnel{}
 	err := forRows(db, `SELECT id, name, window_ms, steps, created FROM funnels WHERE site_id=? ORDER BY id`, []any{site},
 		func(r *sql.Rows) error {
@@ -39,7 +39,7 @@ func ListFunnels(db *sql.DB, site string) ([]Funnel, error) {
 }
 
 // GetFunnel returns one of site's funnels, or ErrNotFound.
-func GetFunnel(db *sql.DB, site string, id int64) (Funnel, error) {
+func GetFunnel(db DB, site string, id int64) (Funnel, error) {
 	f, err := scanFunnel(db.QueryRow(`SELECT id, name, window_ms, steps, created FROM funnels WHERE site_id=? AND id=?`, site, id))
 	if errors.Is(err, sql.ErrNoRows) {
 		return f, ErrNotFound
@@ -98,7 +98,7 @@ func validFunnel(f Funnel) (Funnel, error) {
 }
 
 // CreateFunnel validates and stores f for site.
-func CreateFunnel(db *sql.DB, site string, f Funnel) (Funnel, error) {
+func CreateFunnel(db DB, site string, f Funnel) (Funnel, error) {
 	f, err := validFunnel(f)
 	if err != nil {
 		return f, err
@@ -124,7 +124,7 @@ func CreateFunnel(db *sql.DB, site string, f Funnel) (Funnel, error) {
 }
 
 // UpdateFunnel replaces the name, window and steps of site's funnel f.ID.
-func UpdateFunnel(db *sql.DB, site string, f Funnel) (Funnel, error) {
+func UpdateFunnel(db DB, site string, f Funnel) (Funnel, error) {
 	f, err := validFunnel(f)
 	if err != nil {
 		return f, err
@@ -142,7 +142,7 @@ func UpdateFunnel(db *sql.DB, site string, f Funnel) (Funnel, error) {
 }
 
 // DeleteFunnel removes one of site's funnels.
-func DeleteFunnel(db *sql.DB, site string, id int64) error {
+func DeleteFunnel(db DB, site string, id int64) error {
 	res, err := db.Exec(`DELETE FROM funnels WHERE id=? AND site_id=?`, id, site)
 	if err != nil {
 		return fmt.Errorf("delete funnel: %w", err)

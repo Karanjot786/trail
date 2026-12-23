@@ -34,7 +34,7 @@ func stepMatches(s FunnelStep, typ, path, name string) bool {
 
 // funnelRuns walks every person's matching rows in time order. A person enters at their first step-1
 // match in the window; each later step must follow in order within WindowMs of that entry.
-func funnelRuns(db *sql.DB, p Params, f Funnel) ([]funnelRun, error) {
+func funnelRuns(db DB, p Params, f Funnel) ([]funnelRun, error) {
 	runs := []funnelRun{}
 	if len(f.Steps) == 0 {
 		return runs, nil
@@ -88,7 +88,7 @@ func funnelRuns(db *sql.DB, p Params, f Funnel) ([]funnelRun, error) {
 // FunnelReport runs funnel id over the window: people reaching each step, people who left after it,
 // conversion from the start and from the previous step, the median time from the previous step and
 // the biggest drop (ties go to the earlier step).
-func FunnelReport(db *sql.DB, p Params, id int64) (FunnelReportResult, error) {
+func FunnelReport(db DB, p Params, id int64) (FunnelReportResult, error) {
 	res := FunnelReportResult{Window: p.Win, Steps: []FunnelStepResult{}}
 	if err := needSite(p); err != nil {
 		return res, err
@@ -149,7 +149,7 @@ func FunnelReport(db *sql.DB, p Params, id int64) (FunnelReportResult, error) {
 
 // FunnelDropoff lists the people who reached step (1-based) and never the next one, newest last
 // visit first, paged by p.Limit and p.Offset, with the total count. A step outside 1…len wraps ErrBadRequest.
-func FunnelDropoff(db *sql.DB, p Params, id int64, step int) ([]DropoffPerson, int, error) {
+func FunnelDropoff(db DB, p Params, id int64, step int) ([]DropoffPerson, int, error) {
 	out := []DropoffPerson{}
 	if err := needSite(p); err != nil {
 		return out, 0, err

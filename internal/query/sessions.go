@@ -80,7 +80,7 @@ var visitorSorts = map[string]string{"last": "last", "visits": "visits", "pages"
 // Visitors lists people seen in range (sort last (default, newest first), visits, pages or
 // duration, "-" for descending) with p.Limit/p.Offset, and the total number of people.
 // q matches the person id (user id or anon id) by case-insensitive substring.
-func Visitors(db *sql.DB, p Params, q string) ([]Person, int, error) {
+func Visitors(db DB, p Params, q string) ([]Person, int, error) {
 	order, err := sortSpec(p.Sort, "-last", visitorSorts)
 	if err != nil {
 		return nil, 0, err
@@ -141,7 +141,7 @@ ORDER BY ` + order + `, px.person LIMIT ? OFFSET ?`
 
 // addVisitsTotal sets VisitsAll on each person: every non-bot session ever, counted the way Journey
 // lists them (same identity resolution, no range, env or filters), so a row and its journey agree.
-func addVisitsTotal(db *sql.DB, site string, people []Person) error {
+func addVisitsTotal(db DB, site string, people []Person) error {
 	if len(people) == 0 {
 		return nil
 	}
@@ -186,7 +186,7 @@ var sessionSorts = map[string]string{"start": "sx.start", "duration": "sx.dur", 
 // "-" for descending) with p.Limit/p.Offset, and the total. person, when set, keeps one
 // person's sessions. Goals are the ids of the goals hit in the session; revenue is the
 // session's purchases in the range's main currency.
-func Sessions(db *sql.DB, p Params, person string) ([]SessionRow, int, error) {
+func Sessions(db DB, p Params, person string) ([]SessionRow, int, error) {
 	order, err := sortSpec(p.Sort, "-start", sessionSorts)
 	if err != nil {
 		return nil, 0, err
@@ -300,7 +300,7 @@ ORDER BY e.ts, e.id`
 // Journey returns every session of person on site (a person's or an AI agent's, never other bots), oldest first, numbered from the
 // person's first visit ever. person is a user id or an anon id, resolved through identity_map
 // as in base. Each session lists the goals among goals it hit (first hit of each).
-func Journey(db *sql.DB, site, person string, goals []Goal) ([]JourneySession, error) {
+func Journey(db DB, site, person string, goals []Goal) ([]JourneySession, error) {
 	out := []JourneySession{}
 	bySession := map[string]int{}
 	lastPV := map[string]int{} // session → index of its latest pageview step
@@ -364,7 +364,7 @@ func Journey(db *sql.DB, site, person string, goals []Goal) ([]JourneySession, e
 // filters (the same rows base(p) keeps). The window is the span of js itself, so the scan
 // stays bounded by one person's history. Agents are not excluded: a journey is one actor's
 // history (journeyCond), so the actor is not narrowed again here.
-func KeepSessions(db *sql.DB, p Params, js []JourneySession) ([]JourneySession, error) {
+func KeepSessions(db DB, p Params, js []JourneySession) ([]JourneySession, error) {
 	if len(js) == 0 {
 		return js, nil
 	}

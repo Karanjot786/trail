@@ -49,7 +49,7 @@ type DeliveryResult struct {
 }
 
 // ListGoals returns the site's goals, oldest first. Never nil.
-func ListGoals(db *sql.DB, site string) ([]Goal, error) {
+func ListGoals(db DB, site string) ([]Goal, error) {
 	out := []Goal{}
 	err := forRows(db, `SELECT id, name, kind, match FROM goals WHERE site_id=? ORDER BY id`, []any{site}, func(r *sql.Rows) error {
 		var g Goal
@@ -66,7 +66,7 @@ func ListGoals(db *sql.DB, site string) ([]Goal, error) {
 }
 
 // CreateGoal validates and stores g for site. Validation failures wrap ErrBadGoal.
-func CreateGoal(db *sql.DB, site string, g Goal) (Goal, error) {
+func CreateGoal(db DB, site string, g Goal) (Goal, error) {
 	g, err := validGoal(g)
 	if err != nil {
 		return g, err
@@ -108,7 +108,7 @@ func validGoal(g Goal) (Goal, error) {
 }
 
 // UpdateGoal replaces the name, kind and match of site's goal g.ID, or returns ErrGoalNotFound.
-func UpdateGoal(db *sql.DB, site string, g Goal) (Goal, error) {
+func UpdateGoal(db DB, site string, g Goal) (Goal, error) {
 	g, err := validGoal(g)
 	if err != nil {
 		return g, err
@@ -127,7 +127,7 @@ func UpdateGoal(db *sql.DB, site string, g Goal) (Goal, error) {
 }
 
 // DeleteGoal removes a goal of site, or returns ErrGoalNotFound.
-func DeleteGoal(db *sql.DB, site string, id int64) error {
+func DeleteGoal(db DB, site string, id int64) error {
 	res, err := db.Exec(`DELETE FROM goals WHERE id=? AND site_id=?`, id, site)
 	if err != nil {
 		return fmt.Errorf("delete goal: %w", err)
@@ -140,7 +140,7 @@ func DeleteGoal(db *sql.DB, site string, id int64) error {
 
 // GoalReport returns every goal of p.Site with conversions, visitors and rate for
 // the range and the previous equal-length range. It reuses the dashboard filters.
-func GoalReport(db *sql.DB, p Params) ([]GoalRow, error) {
+func GoalReport(db DB, p Params) ([]GoalRow, error) {
 	goals, err := ListGoals(db, p.Site)
 	if err != nil {
 		return nil, err
@@ -171,7 +171,7 @@ func GoalReport(db *sql.DB, p Params) ([]GoalRow, error) {
 }
 
 // allVisitors counts distinct visitors in range (the rate denominator).
-func allVisitors(db *sql.DB, p Params) (int, error) {
+func allVisitors(db DB, p Params) (int, error) {
 	cte, args, err := base(p)
 	if err != nil {
 		return 0, err
@@ -183,7 +183,7 @@ func allVisitors(db *sql.DB, p Params) (int, error) {
 	return total, nil
 }
 
-func goalNumbers(db *sql.DB, p Params, g Goal, total int) (GoalPrev, error) {
+func goalNumbers(db DB, p Params, g Goal, total int) (GoalPrev, error) {
 	var n GoalPrev
 	cte, args, err := base(p)
 	if err != nil {
@@ -211,7 +211,7 @@ func goalNumbers(db *sql.DB, p Params, g Goal, total int) (GoalPrev, error) {
 }
 
 // Delivery counts non-bot events in range and those that arrived on a retry.
-func Delivery(db *sql.DB, p Params) (DeliveryResult, error) {
+func Delivery(db DB, p Params) (DeliveryResult, error) {
 	var d DeliveryResult
 	cte, args, err := base(p)
 	if err != nil {

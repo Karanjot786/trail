@@ -233,7 +233,7 @@ func evWhere(p Params, skipPage bool) (string, []any, error) {
 
 // Stats returns every headline number for the window and its comparison period, plus
 // visitors online in the five minutes before p.Now.
-func Stats(db *sql.DB, p Params) (StatsResult, error) {
+func Stats(db DB, p Params) (StatsResult, error) {
 	r := StatsResult{Window: p.Win}
 	goal, err := convGoal(db, p.Site, p.Conv)
 	if err != nil {
@@ -263,7 +263,7 @@ func Stats(db *sql.DB, p Params) (StatsResult, error) {
 
 // agentSessions counts the AI agent sessions in p's window, whatever p.Actor says: env applies,
 // filters do not (the KPI note says how many sessions the people numbers leave out).
-func agentSessions(db *sql.DB, p Params) (int, error) {
+func agentSessions(db DB, p Params) (int, error) {
 	q := `SELECT count(DISTINCT session_id) FROM events WHERE site_id=? AND agent<>'' AND ts BETWEEN ? AND ?`
 	args := []any{p.Site, p.From, p.To}
 	if p.Env != "" && p.Env != "all" {
@@ -286,11 +286,11 @@ func (p Params) now() time.Time {
 }
 
 // online counts people seen in the five minutes before p.Now.
-func online(db *sql.DB, p Params) (int, error) { return activeNow(db, p) }
+func online(db DB, p Params) (int, error) { return activeNow(db, p) }
 
 // activeNow counts the people seen in the five minutes before p.Now, in p's env and
 // filters. Live reads the same rows, so the two numbers agree. Actor is ignored (people only).
-func activeNow(db *sql.DB, p Params) (int, error) {
+func activeNow(db DB, p Params) (int, error) {
 	nowMs := p.now().UnixMilli()
 	lp := p
 	lp.Actor = ""
@@ -308,7 +308,7 @@ func activeNow(db *sql.DB, p Params) (int, error) {
 	return n, nil
 }
 
-func totals(db *sql.DB, p Params, goal *Goal) (Totals, error) {
+func totals(db DB, p Params, goal *Goal) (Totals, error) {
 	var t Totals
 	cte, args, err := base(p)
 	if err != nil {
@@ -403,7 +403,7 @@ func legacyBuckets(p Params, loc *time.Location) (buckets, string) {
 // in p.TZ), and Prev for the same bucket offsets of the comparison window. Buckets that have
 // not begun are nil. With extras, Extras[i] holds bucket i's top 3 sources, goal conversions
 // and revenue. Requests without a resolved window (Win.Key == "") use the v2 grid.
-func Series(db *sql.DB, p Params, metric string, extras bool) (SeriesResult, error) {
+func Series(db DB, p Params, metric string, extras bool) (SeriesResult, error) {
 	if !seriesMetrics[metric] {
 		return SeriesResult{}, fmt.Errorf("metric %q: %w", metric, ErrBadMetric)
 	}
@@ -442,7 +442,7 @@ func Series(db *sql.DB, p Params, metric string, extras bool) (SeriesResult, err
 }
 
 // seriesPoints computes metric per bucket of b over p's rows; buckets after b.last are nil.
-func seriesPoints(db *sql.DB, p Params, metric string, b buckets, goal *Goal) ([]Point, error) {
+func seriesPoints(db DB, p Params, metric string, b buckets, goal *Goal) ([]Point, error) {
 	n := len(b.starts)
 	vals := make([]float64, n)
 	cte, args, err := base(p)
@@ -553,7 +553,7 @@ const revenueRows = `, pc AS (SELECT ts, ` + currencyExpr + ` AS cur, ` + amount
 SELECT ts, amt FROM pc WHERE cur=(SELECT cur FROM pc GROUP BY cur ORDER BY count(*) DESC, cur LIMIT 1)`
 
 // seriesExtras fills each bucket's top 3 sources by visitors, goal conversions and revenue.
-func seriesExtras(db *sql.DB, p Params, b buckets, goal *Goal) ([]BucketExtra, error) {
+func seriesExtras(db DB, p Params, b buckets, goal *Goal) ([]BucketExtra, error) {
 	n := len(b.starts)
 	out := make([]BucketExtra, n)
 	src := make([]map[string]map[string]bool, n)
@@ -632,7 +632,7 @@ func clampLimit(n int) int {
 	return n
 }
 
-func forRows(db *sql.DB, q string, args []any, fn func(*sql.Rows) error) error {
+func forRows(db DB, q string, args []any, fn func(*sql.Rows) error) error {
 	rows, err := db.Query(q, args...)
 	if err != nil {
 		return err
@@ -646,7 +646,7 @@ func forRows(db *sql.DB, q string, args []any, fn func(*sql.Rows) error) error {
 	return rows.Err()
 }
 
-func scanTS(db *sql.DB, q string, args []any, fn func(int64)) error {
+func scanTS(db DB, q string, args []any, fn func(int64)) error {
 	return forRows(db, q, args, func(r *sql.Rows) error {
 		var ts int64
 		if err := r.Scan(&ts); err != nil {

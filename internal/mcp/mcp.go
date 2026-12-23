@@ -124,23 +124,25 @@ func New(db *sql.DB, reg *sites.Registry, tz *time.Location) http.Handler {
 			return nil, s.list(ctx), nil
 		})
 	report(srv, s, "get_stats", "Headline numbers for a range (visitors, page views, sessions, duration, bounce, conversions, revenue) with the previous period and visitors online now.",
-		func(p query.Params, _ Scope) (any, error) { return query.Stats(s.db, p) })
+		func(db query.DB, p query.Params, _ Scope) (any, error) { return query.Stats(db, p) })
 	report(srv, s, "get_series", "Time series of one metric, bucketed by hour or day, with the previous period.",
-		func(p query.Params, in seriesIn) (any, error) { return query.Series(s.db, p, in.Metric, false) })
+		func(db query.DB, p query.Params, in seriesIn) (any, error) {
+			return query.Series(db, p, in.Metric, false)
+		})
 	report(srv, s, "get_breakdown", "Top values of one dimension (pages, sources, channels, countries, devices, events...) by visitors.",
-		func(p query.Params, in breakdownIn) (any, error) {
-			return query.Breakdown(s.db, p, in.Dim, "", clamp(in.Limit))
+		func(db query.DB, p query.Params, in breakdownIn) (any, error) {
+			return query.Breakdown(db, p, in.Dim, "", clamp(in.Limit))
 		})
 	report(srv, s, "list_visitors", "Visitors (people) with first and last seen, visits, location, device and source.",
-		func(p query.Params, in visitorsIn) (any, error) {
+		func(db query.DB, p query.Params, in visitorsIn) (any, error) {
 			p.Limit = clamp(in.Limit)
-			rows, _, err := query.Visitors(s.db, p, in.Q)
+			rows, _, err := query.Visitors(db, p, in.Q)
 			return rows, err
 		})
 	report(srv, s, "get_sessions", "Sessions with duration, pages, entry and exit, source, goals and revenue.",
-		func(p query.Params, in sessionsIn) (any, error) {
+		func(db query.DB, p query.Params, in sessionsIn) (any, error) {
 			p.Limit = clamp(in.Limit)
-			rows, _, err := query.Sessions(s.db, p, in.Person)
+			rows, _, err := query.Sessions(db, p, in.Person)
 			return rows, err
 		})
 	sdk.AddTool(srv, &sdk.Tool{Name: "get_journey", Description: "One person's sessions and every step in them, newest first.", Annotations: ro},
@@ -151,68 +153,75 @@ func New(db *sql.DB, reg *sites.Registry, tz *time.Location) http.Handler {
 			if in.Person == "" {
 				return nil, nil, errors.New("person is required")
 			}
-			goals, err := query.ListGoals(s.db, in.Site)
+			ctx, done := callCtx(ctx)
+			defer done()
+			db := query.Bound(ctx, s.db)
+			goals, err := query.ListGoals(db, in.Site)
 			if err != nil {
 				return wrap[any](nil, err)
 			}
-			return wrap(query.Journey(s.db, in.Site, in.Person, goals))
+			return wrap(query.Journey(db, in.Site, in.Person, goals))
 		})
 	report(srv, s, "goal_report", "Conversions, converting visitors and conversion rate for each goal, with the previous period.",
-		func(p query.Params, _ Scope) (any, error) { return query.GoalReport(s.db, p) })
+		func(db query.DB, p query.Params, _ Scope) (any, error) { return query.GoalReport(db, p) })
 	report(srv, s, "get_goal", "One goal in detail: numbers, series, first-touch sources and landing pages, and the paths converters took.",
-		func(p query.Params, in idIn) (any, error) {
-			d, err := query.GoalDetail(s.db, p, in.ID)
+		func(db query.DB, p query.Params, in idIn) (any, error) {
+			d, err := query.GoalDetail(db, p, in.ID)
 			if err != nil {
 				return nil, err
 			}
-			paths, err := query.PathsToGoal(s.db, p, in.ID)
+			paths, err := query.PathsToGoal(db, p, in.ID)
 			return goalOut{Detail: d, Paths: paths}, err
 		})
 	report(srv, s, "get_campaigns", "UTM campaigns with visitors, sessions, bounce, conversion and revenue.",
-		func(p query.Params, _ Scope) (any, error) { return query.Campaigns(s.db, p) })
+		func(db query.DB, p query.Params, _ Scope) (any, error) { return query.Campaigns(db, p) })
 	report(srv, s, "get_ai_referrals", "AI assistants (ChatGPT, Perplexity, Claude...) that sent visitors.",
-		func(p query.Params, _ Scope) (any, error) { return query.AIReferrals(s.db, p) })
+		func(db query.DB, p query.Params, _ Scope) (any, error) { return query.AIReferrals(db, p) })
 	report(srv, s, "list_events", "Custom and outbound events with counts, people and their properties.",
-		func(p query.Params, _ Scope) (any, error) { return query.EventCatalogue(s.db, p) })
+		func(db query.DB, p query.Params, _ Scope) (any, error) { return query.EventCatalogue(db, p) })
 	report(srv, s, "get_event", "One event in detail: counts, series, property values and the latest occurrences.",
-		func(p query.Params, in eventIn) (any, error) {
+		func(db query.DB, p query.Params, in eventIn) (any, error) {
 			if in.Name == "" {
 				return nil, errors.New("name is required")
 			}
-			return query.EventDetail(s.db, p, in.Name)
+			return query.EventDetail(db, p, in.Name)
 		})
 	sdk.AddTool(srv, &sdk.Tool{Name: "list_funnels", Description: "The site's funnel definitions.", Annotations: ro},
 		func(ctx context.Context, _ *sdk.CallToolRequest, in siteIn) (*sdk.CallToolResult, any, error) {
 			if err := s.site(ctx, in.Site); err != nil {
 				return nil, nil, err
 			}
-			return wrap(query.ListFunnels(s.db, in.Site))
+			ctx, done := callCtx(ctx)
+			defer done()
+			return wrap(query.ListFunnels(query.Bound(ctx, s.db), in.Site))
 		})
 	report(srv, s, "get_funnel", "Run a funnel: people reaching each step, conversion from start and from the previous step, and the biggest drop.",
-		func(p query.Params, in idIn) (any, error) { return query.FunnelReport(s.db, p, in.ID) })
+		func(db query.DB, p query.Params, in idIn) (any, error) { return query.FunnelReport(db, p, in.ID) })
 	report(srv, s, "get_funnel_dropoff", "People who reached a funnel step and did not reach the next one.",
-		func(p query.Params, in dropoffIn) (any, error) {
-			rows, _, err := query.FunnelDropoff(s.db, p, in.ID, in.Step)
+		func(db query.DB, p query.Params, in dropoffIn) (any, error) {
+			rows, _, err := query.FunnelDropoff(db, p, in.ID, in.Step)
 			return rows, err
 		})
 	report(srv, s, "get_revenue", "Revenue reported by the site (Purchase events): net, purchases, buyers, average order, series and latest purchases.",
-		func(p query.Params, _ Scope) (any, error) { return query.Revenue(s.db, p) })
+		func(db query.DB, p query.Params, _ Scope) (any, error) { return query.Revenue(db, p) })
 	report(srv, s, "get_heatmap", "Visitors by weekday and hour over the last four weeks, with the busiest hours.",
-		func(p query.Params, _ Scope) (any, error) { return query.Heatmap(s.db, p) })
+		func(db query.DB, p query.Params, _ Scope) (any, error) { return query.Heatmap(db, p) })
 	report(srv, s, "get_live", "What is happening right now: active visitors, countries, sources, pages and the latest events.",
-		func(p query.Params, _ Scope) (any, error) { return query.Live(s.db, p) })
+		func(db query.DB, p query.Params, _ Scope) (any, error) { return query.Live(db, p) })
 	report(srv, s, "what_changed", "The few biggest changes against the comparison period (busy days, sources gained or lost, rate changes). A good first call after list_sites.",
-		func(p query.Params, _ Scope) (any, error) { return query.Changes(s.db, p) })
+		func(db query.DB, p query.Params, _ Scope) (any, error) { return query.Changes(db, p) })
 	report(srv, s, "get_crawlers", "AI crawler requests from server logs, by category, provider, crawler and page. "+
 		"Includes the verified share where crawlers publish IP lists.",
-		func(p query.Params, _ Scope) (any, error) { return query.Crawlers(s.db, p) })
+		func(db query.DB, p query.Params, _ Scope) (any, error) { return query.Crawlers(db, p) })
 	report(srv, s, "get_ai_visibility", "The AI visibility funnel: crawled, fetched for an answer, cited (no public source), "+
 		"visited from AI assistants and converted, by provider and page.",
-		func(p query.Params, _ Scope) (any, error) { return query.AIVisibility(s.db, p) })
+		func(db query.DB, p query.Params, _ Scope) (any, error) { return query.AIVisibility(db, p) })
 	report(srv, s, "get_agents", "AI browsing agents that ran the site's script: sessions, verified or claimed, pages and latest sessions.",
-		func(p query.Params, _ Scope) (any, error) { return query.Agents(s.db, p) })
+		func(db query.DB, p query.Params, _ Scope) (any, error) { return query.Agents(db, p) })
 	report(srv, s, "list_notes", "Chart notes (deploys, campaigns, press) in the range.",
-		func(p query.Params, _ Scope) (any, error) { return meta.ListNotes(s.db, p.Site, p.From, p.To) })
+		func(_ query.DB, p query.Params, _ Scope) (any, error) {
+			return meta.ListNotes(s.db, p.Site, p.From, p.To)
+		})
 
 	sdk.AddTool(srv, &sdk.Tool{Name: "add_note", Description: "Add a chart note (a deploy, campaign or press mention). Needs a notes or write token.",
 		Annotations: &sdk.ToolAnnotations{ReadOnlyHint: false}},
@@ -243,7 +252,7 @@ func New(db *sql.DB, reg *sites.Registry, tz *time.Location) http.Handler {
 		if r.Method == http.MethodPost && !strings.Contains(r.Header.Get("Accept"), "text/event-stream") {
 			r.Header.Set("Accept", "application/json, text/event-stream")
 		}
-		h.ServeHTTP(w, r)
+		h.ServeHTTP(w, r.WithContext(context.WithValue(r.Context(), httpCtxKey{}, r.Context())))
 	})
 }
 
@@ -253,17 +262,51 @@ type scoped interface{ scope() Scope }
 func (s Scope) scope() Scope { return s }
 
 // report registers a read-only report tool: it resolves the Scope into
-// Params, then runs fn.
-func report[In scoped](srv *sdk.Server, s *server, name, desc string, fn func(query.Params, In) (any, error)) {
+// Params, then runs fn. fn's database stops its statements when the call's
+// context ends, so a tool does not go on working for a client that has gone.
+func report[In scoped](srv *sdk.Server, s *server, name, desc string, fn func(query.DB, query.Params, In) (any, error)) {
 	sdk.AddTool(srv, &sdk.Tool{Name: name, Description: desc, Annotations: &sdk.ToolAnnotations{ReadOnlyHint: true}},
 		func(ctx context.Context, _ *sdk.CallToolRequest, in In) (*sdk.CallToolResult, any, error) {
+			ctx, done := callCtx(ctx)
+			defer done()
 			p, err := s.params(ctx, in.scope())
 			if err != nil {
 				return nil, nil, err
 			}
-			return wrap(fn(p, in))
+			return wrap(stopped(ctx, fn)(query.Bound(ctx, s.db), p, in))
 		})
 }
+
+// httpCtxKey carries the HTTP request's context to the tools.
+type httpCtxKey struct{}
+
+// callCtx is a tool call's context, ended as well when the HTTP request that carries the call
+// ends. The SDK hands tools a context detached from the request (a session could be resumed);
+// this endpoint is stateless and answers in the response body, so once the request is gone the
+// answer has nowhere to go and the report should stop.
+func callCtx(ctx context.Context) (context.Context, context.CancelFunc) {
+	ctx, cancel := context.WithCancel(ctx)
+	if req, ok := ctx.Value(httpCtxKey{}).(context.Context); ok {
+		stop := context.AfterFunc(req, cancel)
+		return ctx, func() { stop(); cancel() }
+	}
+	return ctx, cancel
+}
+
+// stopped wraps a report so that one cut short because its caller went away answers a plain
+// error, with no "query failed" line in the log: nothing failed.
+func stopped[In any](ctx context.Context, fn func(query.DB, query.Params, In) (any, error)) func(query.DB, query.Params, In) (any, error) {
+	return func(db query.DB, p query.Params, in In) (any, error) {
+		v, err := fn(db, p, in)
+		if err != nil && query.Stopped(err) && ctx.Err() != nil {
+			return nil, errStopped
+		}
+		return v, err
+	}
+}
+
+// errStopped answers a tool call whose context ended while the report ran.
+var errStopped = fmt.Errorf("%w: the call was cancelled before the report finished", query.ErrBadRequest)
 
 func clamp(n int) int {
 	if n <= 0 {
@@ -381,9 +424,11 @@ func (s *server) params(ctx context.Context, in Scope) (query.Params, error) {
 	default:
 		return p, errors.New("bad range: want a range key or {from,to}")
 	}
-	dataStart, err := query.DataStart(s.db, in.Site)
+	dataStart, err := query.DataStart(query.Bound(ctx, s.db), in.Site)
 	if err != nil {
-		log.Printf("mcp: data start: %v", err) // same fallback as the API: no clamp
+		if !query.Stopped(err) {
+			log.Printf("mcp: data start: %v", err) // same fallback as the API: no clamp
+		}
 		dataStart = 0
 	}
 	var win query.Window

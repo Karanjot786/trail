@@ -31,7 +31,7 @@ func crawlerInfo(bot string) (provider, category string) {
 }
 
 // crawlConfigured reports whether the site has ever received crawler data.
-func crawlConfigured(db *sql.DB, site string) (bool, error) {
+func crawlConfigured(db DB, site string) (bool, error) {
 	var ok bool
 	if err := db.QueryRow(`SELECT EXISTS(SELECT 1 FROM crawl_hits WHERE site_id=?)`, site).Scan(&ok); err != nil {
 		return false, fmt.Errorf("crawlers configured: %w", err)
@@ -40,7 +40,7 @@ func crawlConfigured(db *sql.DB, site string) (bool, error) {
 }
 
 // CrawlTotal returns the crawler requests whose hour falls in [from, to], and whether crawler ingest is set up.
-func CrawlTotal(db *sql.DB, site string, from, to int64) (int, bool, error) {
+func CrawlTotal(db DB, site string, from, to int64) (int, bool, error) {
 	ok, err := crawlConfigured(db, site)
 	if err != nil || !ok {
 		return 0, ok, err
@@ -88,7 +88,7 @@ func crawlWindow(p Params) Params {
 
 // Crawlers returns the AI crawler report: requests by category, provider and crawler (with the
 // comparison window's numbers), a per-bucket series by category and the top 50 pages.
-func Crawlers(db *sql.DB, p Params) (CrawlersResult, error) {
+func Crawlers(db DB, p Params) (CrawlersResult, error) {
 	res := CrawlersResult{Categories: []CrawlCategoryRow{}, Providers: []CrawlProvider{}, Series: []CrawlPoint{}, Pages: []CrawlPage{}}
 	if err := needSite(p); err != nil {
 		return res, err
@@ -215,7 +215,7 @@ func Crawlers(db *sql.DB, p Params) (CrawlersResult, error) {
 }
 
 // crawlPages ranks paths by crawler requests, naming each path's busiest crawler.
-func crawlPages(db *sql.DB, p Params, total int) ([]CrawlPage, error) {
+func crawlPages(db DB, p Params, total int) ([]CrawlPage, error) {
 	type agg struct {
 		page   CrawlPage
 		topBot int

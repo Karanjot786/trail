@@ -44,7 +44,7 @@ func (t touch) key(dim string) string {
 // sessionTouches returns every session ever (same env, no bots) of the listed persons, oldest first.
 // Source and channel are named only on each person's first session (the first touch; the rule CASE is
 // costly), later sessions carry them empty. Only the persons' own anon ids are scanned (events_site_anon_ts).
-func sessionTouches(db *sql.DB, p Params, persons []string) (map[string][]touch, error) {
+func sessionTouches(db DB, p Params, persons []string) (map[string][]touch, error) {
 	out := map[string][]touch{}
 	if len(persons) == 0 {
 		return out, nil
@@ -105,7 +105,7 @@ type sale struct {
 }
 
 // loadPurchases returns the purchases in p's window (every currency), newest first.
-func loadPurchases(db *sql.DB, p Params) ([]sale, error) {
+func loadPurchases(db DB, p Params) ([]sale, error) {
 	cte, args, err := base(p)
 	if err != nil {
 		return nil, err
@@ -128,7 +128,7 @@ FROM ev WHERE `+purchaseWhere+` ORDER BY ts DESC, id DESC`, args, func(r *sql.Ro
 }
 
 // siteCurrency is the most common purchase currency in the window, else ever, else USD.
-func siteCurrency(db *sql.DB, p Params, inRange []sale) (string, error) {
+func siteCurrency(db DB, p Params, inRange []sale) (string, error) {
 	n := map[string]int{}
 	for _, b := range inRange {
 		n[b.currency]++
@@ -175,7 +175,7 @@ func money(list []sale, currency string) (m Money, other int) {
 
 // Revenue returns the window's revenue as reported by the site's Purchase events, in the site currency:
 // totals for the window and the comparison window, the series and the 100 latest purchases.
-func Revenue(db *sql.DB, p Params) (RevenueResult, error) {
+func Revenue(db DB, p Params) (RevenueResult, error) {
 	res := RevenueResult{Currency: "USD", Series: []Point{}, PrevSeries: []Point{}, Purchases: []Purchase{}}
 	if p.Site == "" {
 		return res, nil // no site, nothing to report
@@ -259,7 +259,7 @@ func visitsBefore(sessions []touch, session string, ts int64) int {
 
 // RevenueBreakdown credits the window's revenue (site currency) to each buyer's first touch by dim:
 // source, channel, campaign, entry, country or device.
-func RevenueBreakdown(db *sql.DB, p Params, dim string) ([]RevenueRow, error) {
+func RevenueBreakdown(db DB, p Params, dim string) ([]RevenueRow, error) {
 	if !revenueDims[dim] {
 		return nil, fmt.Errorf("revenue dim %q: %w", dim, ErrBadDim)
 	}
@@ -306,7 +306,7 @@ type credited struct {
 
 // creditRevenue credits purchases in currency to their buyer's first touch, per dim and key.
 // only, when set, restricts the buyers; known, when set, already holds the buyers' sessions. total is the credited net.
-func creditRevenue(db *sql.DB, p Params, list []sale, currency string, only map[string]bool,
+func creditRevenue(db DB, p Params, list []sale, currency string, only map[string]bool,
 	known map[string][]touch) (map[string]map[string]*credited, int64, error) {
 	persons := []string{}
 	seen := map[string]bool{}

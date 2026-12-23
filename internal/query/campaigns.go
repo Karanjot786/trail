@@ -11,7 +11,7 @@ type utmKey struct{ source, medium, campaign, term, content string }
 // Campaigns lists the UTM campaigns of landing pageviews in range, grouped by all five UTM
 // tags, with visitors, sessions and bounce (traffic) and the conversion rate and revenue of
 // the people whose first touch was that campaign.
-func Campaigns(db *sql.DB, p Params) ([]Campaign, error) {
+func Campaigns(db DB, p Params) ([]Campaign, error) {
 	cte, args, err := base(p)
 	if err != nil {
 		return nil, err
@@ -90,7 +90,7 @@ SELECT ` + utmCols + `, count(*), sum(pp.conv), ` + sumMinor("pp.rev") + ` FROM 
 
 // AIReferrals lists the AI assistants that sent visitors in range, with their most common
 // landing page and the first-touch conversion rate and revenue (as the ai_source breakdown).
-func AIReferrals(db *sql.DB, p Params) ([]AIReferral, error) {
+func AIReferrals(db DB, p Params) ([]AIReferral, error) {
 	out, _, err := aiFirstTouch(db, p, true)
 	return out, err
 }
@@ -98,7 +98,7 @@ func AIReferrals(db *sql.DB, p Params) ([]AIReferral, error) {
 // aiFirstTouch is the one definition of AI referrals: the AIReferrals rows, plus each AI source's
 // converting people (the numerator of its ConvRate; empty when the site has no goal). The AI
 // visibility funnel's visited and converted steps read the same numbers. entries fills TopEntry.
-func aiFirstTouch(db *sql.DB, p Params, entries bool) ([]AIReferral, map[string]int, error) {
+func aiFirstTouch(db DB, p Params, entries bool) ([]AIReferral, map[string]int, error) {
 	conv := map[string]int{}
 	rows, err := breakdown(db, p, "ai_source", "", clampLimit(p.Limit), conv)
 	if err != nil {

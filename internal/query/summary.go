@@ -11,7 +11,7 @@ const sparkDays = 7
 
 // SitesSummary returns one All websites row per site: visitors in the window and the
 // comparison window, people online now, and a 7-point spark of daily visitors ending today.
-func SitesSummary(db *sql.DB, p Params, sites []string) ([]SiteSummary, error) {
+func SitesSummary(db DB, p Params, sites []string) ([]SiteSummary, error) {
 	loc := p.TZ
 	if loc == nil {
 		loc = time.UTC

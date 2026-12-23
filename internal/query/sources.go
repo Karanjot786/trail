@@ -162,13 +162,13 @@ func sessRows() string {
 // case-insensitive substring. Rows carry sessions and bounce; the dims in ftCols also carry
 // the conversion rate and revenue credited by first touch; entry adds entries and the top
 // source, exit adds exits, views and exit rate, city adds country and region.
-func Breakdown(db *sql.DB, p Params, dim, q string, limit int) ([]Row, error) {
+func Breakdown(db DB, p Params, dim, q string, limit int) ([]Row, error) {
 	return breakdown(db, p, dim, q, limit, nil)
 }
 
 // breakdown is Breakdown; conv, when not nil, receives each first-touch key's converting people
 // (the numerator of its ConvRate).
-func breakdown(db *sql.DB, p Params, dim, q string, limit int, conv map[string]int) ([]Row, error) {
+func breakdown(db DB, p Params, dim, q string, limit int, conv map[string]int) ([]Row, error) {
 	d, ok := dims[dim]
 	if !ok {
 		return nil, fmt.Errorf("dim %q: %w", dim, ErrBadDim)
@@ -254,7 +254,7 @@ WHERE k!=''` + search + order
 }
 
 // exitRows lists the last pageview paths of sessions with exits, views and exit rate.
-func exitRows(db *sql.DB, cte string, args []any, search string, tail []any) ([]Row, error) {
+func exitRows(db DB, cte string, args []any, search string, tail []any) ([]Row, error) {
 	sqlText := cte + `SELECT k, v.visitors, v.views, x.exits FROM
   (SELECT exitp AS k, count(*) AS exits FROM (SELECT session_id, max(ts), path AS exitp FROM ev WHERE type='pageview' GROUP BY session_id) GROUP BY exitp) x
   JOIN (SELECT path, count(DISTINCT person) AS visitors, count(*) AS views FROM ev WHERE type='pageview' GROUP BY path) v ON v.path=x.k
@@ -281,7 +281,7 @@ WHERE k!=''` + search + ` ORDER BY 4 DESC, 2 DESC, 1 LIMIT ?`
 }
 
 // entryTopSources sets each entry row's most common landing source (ties: by name).
-func entryTopSources(db *sql.DB, cte string, args []any, rows []Row) error {
+func entryTopSources(db DB, cte string, args []any, rows []Row) error {
 	idx := map[string]int{}
 	for i, r := range rows {
 		idx[r.Key] = i
@@ -306,7 +306,7 @@ func entryTopSources(db *sql.DB, cte string, args []any, rows []Row) error {
 }
 
 // mainCurrency is the most common purchase currency among p's rows ("" without purchases).
-func mainCurrency(db *sql.DB, cte string, args []any) (string, error) {
+func mainCurrency(db DB, cte string, args []any) (string, error) {
 	var cur string
 	err := db.QueryRow(cte+`SELECT `+currencyExpr+` FROM ev WHERE `+purchaseWhere+` GROUP BY 1 ORDER BY count(*) DESC, 1 LIMIT 1`, args...).Scan(&cur)
 	if errors.Is(err, sql.ErrNoRows) {
@@ -322,7 +322,7 @@ func mainCurrency(db *sql.DB, cte string, args []any) (string, error) {
 // touch: convRate = converters / people whose first touch is the row's key (nil without a goal
 // or without such people), revenueMinor = their purchases in range in the main currency.
 // conv, when not nil and the site has a goal, receives every key's converting people (rows or not).
-func firstTouchColumns(db *sql.DB, p Params, cte string, args []any, col string, rows []Row, conv map[string]int) error {
+func firstTouchColumns(db DB, p Params, cte string, args []any, col string, rows []Row, conv map[string]int) error {
 	goal, err := convGoal(db, p.Site, p.Conv)
 	if err != nil {
 		return err

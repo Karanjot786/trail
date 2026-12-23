@@ -54,7 +54,7 @@ func nowMs(p Params) int64 {
 
 // bucketValues runs q, whose rows are (ts, key, v), and returns one point per bucket of p's window.
 // It sums v, or counts distinct keys when distinct is set. Buckets that start after now are nil.
-func bucketValues(db *sql.DB, p Params, q string, args []any, distinct bool) ([]Point, error) {
+func bucketValues(db DB, p Params, q string, args []any, distinct bool) ([]Point, error) {
 	starts := bucketStarts(p.From, p.To, bucketKind(p), p.TZ)
 	vals := make([]float64, len(starts))
 	seen := make([]map[string]bool, len(starts))
@@ -138,7 +138,7 @@ type propAgg struct {
 
 // EventCatalogue lists the custom events in range plus one "Outbound link" row, by count.
 // Each row carries up to 20 property keys with their distinct count and 3 most common values.
-func EventCatalogue(db *sql.DB, p Params) ([]EventRow, error) {
+func EventCatalogue(db DB, p Params) ([]EventRow, error) {
 	if err := needSite(p); err != nil {
 		return nil, err
 	}
@@ -280,7 +280,7 @@ func eventWhere(name string) (string, []any) {
 
 // EventDetail returns one event's counts (and the comparison period's), its series, a breakdown of
 // every property (up to 50 values per key) and its 15 latest occurrences. An unknown name gives zeros.
-func EventDetail(db *sql.DB, p Params, name string) (EventDetailResult, error) {
+func EventDetail(db DB, p Params, name string) (EventDetailResult, error) {
 	res := EventDetailResult{Name: name, Series: []Point{}, PrevSeries: []Point{}, Props: []EventPropRows{}, Latest: []EventLatest{}}
 	if err := needSite(p); err != nil {
 		return res, err
@@ -349,7 +349,7 @@ func EventDetail(db *sql.DB, p Params, name string) (EventDetailResult, error) {
 }
 
 // eventPropRows breaks the event down by every property value: count and distinct people.
-func eventPropRows(db *sql.DB, cte string, args []any, name, where string, wargs []any) ([]EventPropRows, error) {
+func eventPropRows(db DB, cte string, args []any, name, where string, wargs []any) ([]EventPropRows, error) {
 	type val struct {
 		v             string
 		count, people int

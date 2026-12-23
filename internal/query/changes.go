@@ -23,7 +23,7 @@ const (
 //   - rate: bounce rate and conversion rate when they moved by at least 1 point.
 //
 // Items are ranked by visitors added, then by the size of the change, and capped at 4.
-func Changes(db *sql.DB, p Params) (ChangesResult, error) {
+func Changes(db DB, p Params) (ChangesResult, error) {
 	res := ChangesResult{Items: []ChangeItem{}}
 	type ranked struct {
 		item         ChangeItem
@@ -123,7 +123,7 @@ func unionKeys(a, b map[string]int) []string {
 }
 
 // sourceVisitors counts distinct people per landing source.
-func sourceVisitors(db *sql.DB, p Params) (map[string]int, error) {
+func sourceVisitors(db DB, p Params) (map[string]int, error) {
 	cte, args, err := base(p)
 	if err != nil {
 		return nil, err
@@ -145,7 +145,7 @@ func sourceVisitors(db *sql.DB, p Params) (map[string]int, error) {
 }
 
 // dayChange finds the completed day of the window that added the most visitors over the day before.
-func dayChange(db *sql.DB, p Params, loc *time.Location) (ChangeItem, bool, error) {
+func dayChange(db DB, p Params, loc *time.Location) (ChangeItem, bool, error) {
 	dp := p
 	dp.From = dayAt(time.UnixMilli(p.From).In(loc), -1).UnixMilli()
 	cte, args, err := base(dp)

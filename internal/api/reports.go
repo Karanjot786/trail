@@ -17,13 +17,13 @@ type list struct {
 
 // reportRoutes wires the v3 report routes of plan §0.4 to their query functions.
 func (s *server) reportRoutes(mux *http.ServeMux) {
-	mux.HandleFunc("GET /api/stats", s.handleWindow(func(p query.Params, _ *http.Request) (any, error) {
-		st, err := query.Stats(s.db, p)
+	mux.HandleFunc("GET /api/stats", s.handleWindow(func(p query.Params, r *http.Request) (any, error) {
+		st, err := query.Stats(s.q(r), p)
 		if err != nil {
 			return nil, err
 		}
 		if p.Site != "all" {
-			n, configured, err := query.CrawlTotal(s.db, p.Site, p.From, p.To)
+			n, configured, err := query.CrawlTotal(s.q(r), p.Site, p.From, p.To)
 			switch {
 			case errors.Is(err, query.ErrNotImplemented):
 			case err != nil:
@@ -35,30 +35,30 @@ func (s *server) reportRoutes(mux *http.ServeMux) {
 		return st, nil
 	}))
 	mux.HandleFunc("GET /api/series", s.handleWindow(func(p query.Params, r *http.Request) (any, error) {
-		return query.Series(s.db, p, r.URL.Query().Get("metric"), r.URL.Query().Get("extras") == "1")
+		return query.Series(s.q(r), p, r.URL.Query().Get("metric"), r.URL.Query().Get("extras") == "1")
 	}))
 	mux.HandleFunc("GET /api/breakdown", s.handleWindow(func(p query.Params, r *http.Request) (any, error) {
 		q := r.URL.Query()
-		return query.Breakdown(s.db, p, q.Get("dim"), q.Get("q"), p.Limit)
+		return query.Breakdown(s.q(r), p, q.Get("dim"), q.Get("q"), p.Limit)
 	}))
 	mux.HandleFunc("GET /api/sites/summary", s.handleAll(func(p query.Params, r *http.Request) (any, error) {
-		return query.SitesSummary(s.db, p, s.visibleSiteIDs(r))
+		return query.SitesSummary(s.q(r), p, s.visibleSiteIDs(r))
 	}))
-	mux.HandleFunc("GET /api/changes", s.handle(func(p query.Params, _ *http.Request) (any, error) {
-		return query.Changes(s.db, p)
+	mux.HandleFunc("GET /api/changes", s.handle(func(p query.Params, r *http.Request) (any, error) {
+		return query.Changes(s.q(r), p)
 	}))
-	mux.HandleFunc("GET /api/heatmap", s.handle(func(p query.Params, _ *http.Request) (any, error) {
-		return query.Heatmap(s.db, p)
+	mux.HandleFunc("GET /api/heatmap", s.handle(func(p query.Params, r *http.Request) (any, error) {
+		return query.Heatmap(s.q(r), p)
 	}))
-	mux.HandleFunc("GET /api/live", s.handle(func(p query.Params, _ *http.Request) (any, error) {
-		return query.Live(s.db, p)
+	mux.HandleFunc("GET /api/live", s.handle(func(p query.Params, r *http.Request) (any, error) {
+		return query.Live(s.q(r), p)
 	}))
 	mux.HandleFunc("GET /api/visitors", s.handle(func(p query.Params, r *http.Request) (any, error) {
-		rows, total, err := query.Visitors(s.db, p, r.URL.Query().Get("q"))
+		rows, total, err := query.Visitors(s.q(r), p, r.URL.Query().Get("q"))
 		return list{rows, total}, err
 	}))
 	mux.HandleFunc("GET /api/sessions", s.handle(func(p query.Params, r *http.Request) (any, error) {
-		rows, total, err := query.Sessions(s.db, p, r.URL.Query().Get("person"))
+		rows, total, err := query.Sessions(s.q(r), p, r.URL.Query().Get("person"))
 		return list{rows, total}, err
 	}))
 	mux.HandleFunc("GET /api/journey", s.handle(func(p query.Params, r *http.Request) (any, error) {
@@ -66,60 +66,60 @@ func (s *server) reportRoutes(mux *http.ServeMux) {
 		if person == "" {
 			return nil, errBadRequest
 		}
-		goals, err := query.ListGoals(s.db, p.Site)
+		goals, err := query.ListGoals(s.q(r), p.Site)
 		if err != nil {
 			return nil, err
 		}
-		js, err := query.Journey(s.db, p.Site, person, goals)
+		js, err := query.Journey(s.q(r), p.Site, person, goals)
 		if err != nil {
 			return nil, err
 		}
 		// A share link's viewer sees only the sessions inside the link's env and filters;
 		// the dashboard keeps the person's whole history.
 		if inShare(r.Context()) && (len(p.Filters) > 0 || p.Env != "all") {
-			return query.KeepSessions(s.db, p, js)
+			return query.KeepSessions(s.q(r), p, js)
 		}
 		return js, nil
 	}))
-	mux.HandleFunc("GET /api/campaigns", s.handle(func(p query.Params, _ *http.Request) (any, error) {
-		return query.Campaigns(s.db, p)
+	mux.HandleFunc("GET /api/campaigns", s.handle(func(p query.Params, r *http.Request) (any, error) {
+		return query.Campaigns(s.q(r), p)
 	}))
-	mux.HandleFunc("GET /api/ai-referrals", s.handle(func(p query.Params, _ *http.Request) (any, error) {
-		return query.AIReferrals(s.db, p)
+	mux.HandleFunc("GET /api/ai-referrals", s.handle(func(p query.Params, r *http.Request) (any, error) {
+		return query.AIReferrals(s.q(r), p)
 	}))
-	mux.HandleFunc("GET /api/events", s.handle(func(p query.Params, _ *http.Request) (any, error) {
-		return query.EventCatalogue(s.db, p)
+	mux.HandleFunc("GET /api/events", s.handle(func(p query.Params, r *http.Request) (any, error) {
+		return query.EventCatalogue(s.q(r), p)
 	}))
 	mux.HandleFunc("GET /api/events/detail", s.handle(func(p query.Params, r *http.Request) (any, error) {
 		name := r.URL.Query().Get("name")
 		if name == "" {
 			return nil, errBadRequest
 		}
-		return query.EventDetail(s.db, p, name)
+		return query.EventDetail(s.q(r), p, name)
 	}))
-	mux.HandleFunc("GET /api/goals/report", s.handle(func(p query.Params, _ *http.Request) (any, error) {
-		return query.GoalReport(s.db, p)
+	mux.HandleFunc("GET /api/goals/report", s.handle(func(p query.Params, r *http.Request) (any, error) {
+		return query.GoalReport(s.q(r), p)
 	}))
 	mux.HandleFunc("GET /api/goals/{id}/detail", s.handle(func(p query.Params, r *http.Request) (any, error) {
 		id, err := pathID(r)
 		if err != nil {
 			return nil, err
 		}
-		return query.GoalDetail(s.db, p, id)
+		return query.GoalDetail(s.q(r), p, id)
 	}))
 	mux.HandleFunc("GET /api/paths", s.handle(func(p query.Params, r *http.Request) (any, error) {
 		id, err := strconv.ParseInt(r.URL.Query().Get("goal"), 10, 64)
 		if err != nil {
 			return nil, errBadRequest
 		}
-		return query.PathsToGoal(s.db, p, id)
+		return query.PathsToGoal(s.q(r), p, id)
 	}))
 	mux.HandleFunc("GET /api/funnels/{id}/report", s.handle(func(p query.Params, r *http.Request) (any, error) {
 		id, err := s.funnelID(p, r)
 		if err != nil {
 			return nil, err
 		}
-		return query.FunnelReport(s.db, p, id)
+		return query.FunnelReport(s.q(r), p, id)
 	}))
 	mux.HandleFunc("GET /api/funnels/{id}/dropoff", s.handle(func(p query.Params, r *http.Request) (any, error) {
 		id, err := s.funnelID(p, r)
@@ -130,27 +130,27 @@ func (s *server) reportRoutes(mux *http.ServeMux) {
 		if err != nil || step < 0 {
 			return nil, errBadRequest
 		}
-		rows, total, err := query.FunnelDropoff(s.db, p, id, step)
+		rows, total, err := query.FunnelDropoff(s.q(r), p, id, step)
 		return list{rows, total}, err
 	}))
-	mux.HandleFunc("GET /api/revenue", s.handle(func(p query.Params, _ *http.Request) (any, error) {
-		return query.Revenue(s.db, p)
+	mux.HandleFunc("GET /api/revenue", s.handle(func(p query.Params, r *http.Request) (any, error) {
+		return query.Revenue(s.q(r), p)
 	}))
 	mux.HandleFunc("GET /api/revenue/breakdown", s.handle(func(p query.Params, r *http.Request) (any, error) {
-		return query.RevenueBreakdown(s.db, p, r.URL.Query().Get("dim"))
+		return query.RevenueBreakdown(s.q(r), p, r.URL.Query().Get("dim"))
 	}))
-	mux.HandleFunc("GET /api/crawlers", s.handle(func(p query.Params, _ *http.Request) (any, error) {
-		return query.Crawlers(s.db, p)
+	mux.HandleFunc("GET /api/crawlers", s.handle(func(p query.Params, r *http.Request) (any, error) {
+		return query.Crawlers(s.q(r), p)
 	}))
-	mux.HandleFunc("GET /api/delivery", s.handle(func(p query.Params, _ *http.Request) (any, error) {
-		return query.Delivery(s.db, p)
+	mux.HandleFunc("GET /api/delivery", s.handle(func(p query.Params, r *http.Request) (any, error) {
+		return query.Delivery(s.q(r), p)
 	}))
 	// AI agents plan §0.5.
-	mux.HandleFunc("GET /api/ai-visibility", s.handle(func(p query.Params, _ *http.Request) (any, error) {
-		return query.AIVisibility(s.db, p)
+	mux.HandleFunc("GET /api/ai-visibility", s.handle(func(p query.Params, r *http.Request) (any, error) {
+		return query.AIVisibility(s.q(r), p)
 	}))
-	mux.HandleFunc("GET /api/agents", s.handle(func(p query.Params, _ *http.Request) (any, error) {
-		return query.Agents(s.db, p)
+	mux.HandleFunc("GET /api/agents", s.handle(func(p query.Params, r *http.Request) (any, error) {
+		return query.Agents(s.q(r), p)
 	}))
 	mux.HandleFunc("GET /api/ai-setup", s.aiSetup)
 }
@@ -161,7 +161,7 @@ func (s *server) funnelID(p query.Params, r *http.Request) (int64, error) {
 	if err != nil {
 		return 0, err
 	}
-	if _, err := query.GetFunnel(s.db, p.Site, id); err != nil {
+	if _, err := query.GetFunnel(s.q(r), p.Site, id); err != nil {
 		return 0, err
 	}
 	return id, nil

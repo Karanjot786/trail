@@ -38,7 +38,7 @@ type agentSess struct {
 
 // agentScan reads every AI agent event of p's window (env applies, filters do not, as
 // Stats.AgentSessions) and returns its sessions in start order, plus each path's pageviews by agent.
-func agentScan(db *sql.DB, p Params, goals []Goal) ([]*agentSess, map[string]map[string]int, map[string]map[string]bool, error) {
+func agentScan(db DB, p Params, goals []Goal) ([]*agentSess, map[string]map[string]int, map[string]map[string]bool, error) {
 	q := `SELECT session_id, anon_id, agent, agent_via, ts, type, path, name, dwell_ms FROM events
 WHERE site_id=? AND agent<>'' AND ts BETWEEN ? AND ?`
 	args := []any{p.Site, p.From, p.To}
@@ -95,7 +95,7 @@ WHERE site_id=? AND agent<>'' AND ts BETWEEN ? AND ?`
 // Agents is the AI agents report: sessions of AI browsing agents that ran the site's script,
 // verified (ip, relay or sig) or claimed (UA only), per bucket, per agent, per page, and the
 // newest 50 sessions. Conversions are agent sessions that hit the conversion goal.
-func Agents(db *sql.DB, p Params) (AgentsResult, error) {
+func Agents(db DB, p Params) (AgentsResult, error) {
 	res := AgentsResult{Window: p.Win, Series: []AgentPoint{}, Agents: []AgentRow{}, Pages: []AgentPage{}, Latest: []AgentSession{}}
 	if err := needSite(p); err != nil {
 		return res, err

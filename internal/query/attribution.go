@@ -30,7 +30,7 @@ func goalWhere(g Goal) (string, []any) {
 }
 
 // convGoal returns goal id of site, or the site's first goal when id is 0 or unknown; nil without goals.
-func convGoal(db *sql.DB, site string, id int64) (*Goal, error) {
+func convGoal(db DB, site string, id int64) (*Goal, error) {
 	var g Goal
 	err := db.QueryRow(`SELECT id, name, kind, match FROM goals WHERE site_id=? ORDER BY id=? DESC, id LIMIT 1`, site, id).
 		Scan(&g.ID, &g.Name, &g.Kind, &g.Match)
@@ -77,7 +77,7 @@ func withoutGoalFilter(p Params) (Params, bool) {
 // bots excluded). persons is a SQL subquery returning a column named person, and args are its
 // arguments. Append ", "+cte after base()'s CTE (it reads base's idm) and outArgs after base's args.
 // Only the persons in the subquery are scanned, through events_site_anon_ts.
-func FirstTouch(db *sql.DB, p Params, persons string, args []any) (cte string, outArgs []any) {
+func FirstTouch(db DB, p Params, persons string, args []any) (cte string, outArgs []any) {
 	_ = db // the fragment is pure SQL; db is kept for the contract signature
 	return firstTouchCTE(p, "ft", `source, channel, campaign, entry, country, device`,
 		sourceNameExpr+` AS source, `+channelExpr+` AS channel, f.utm_campaign AS campaign, f.path AS entry,
@@ -108,7 +108,7 @@ func firstTouchCTE(p Params, name, cols, sel, persons string, args []any) (strin
 
 // SiteFeatures reports which optional screens a site has data for: revenue when it ever sent a
 // Purchase, crawlers when any crawler request was ingested, and its most common purchase currency.
-func SiteFeatures(db *sql.DB, site string) (Features, error) {
+func SiteFeatures(db DB, site string) (Features, error) {
 	f := Features{Currency: "USD"}
 	err := db.QueryRow(`SELECT EXISTS(SELECT 1 FROM events WHERE site_id=? AND `+purchaseWhere+`),
   EXISTS(SELECT 1 FROM crawl_hits WHERE site_id=?)`, site, site).Scan(&f.Revenue, &f.Crawlers)
