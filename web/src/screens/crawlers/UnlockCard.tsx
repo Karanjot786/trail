@@ -11,6 +11,7 @@ import { useUrlState } from '../../state/useUrlState'
 import { announce } from '../../shell/announce'
 import { Button } from '../../ui/button'
 import { CodeBlock } from '../../ui/code'
+import { copyText } from '../../ui/copy'
 import { StatusDot } from '../../ui/small'
 import { toast } from '../../ui/toast'
 import { ago } from './util'
@@ -89,12 +90,11 @@ export function UnlockCard({ site, domain, setup }: { site: string; domain: stri
     try {
       const t = await mint(tokenName(domain), site)
       setToken(t)
-      const text = initCommand(origin, site, t.token)
-      try {
-        await navigator.clipboard.writeText(text)
+      if (await copyText(initCommand(origin, site, t.token))) {
         toast('Command copied', { tone: 'good' })
         announce('Crawl token created. The command with the token is copied.')
-      } catch {
+      } else {
+        toast('Token created, but not copied: copy the command here')
         announce('Crawl token created. Copy the command below.')
       }
     } catch (e) {
