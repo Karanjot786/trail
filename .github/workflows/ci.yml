@@ -30,9 +30,10 @@ jobs:
         with: { go-version-file: go.mod }
       - run: go vet ./...
       - run: go test -race ./...
-      # Signature header parsers are fuzzed briefly on every run (plan T-3).
-      - run: go test ./internal/agents -run '^$' -fuzz FuzzParseSignatureInput -fuzztime 10s
-      - run: go test ./internal/agents -run '^$' -fuzz FuzzParseDictionary -fuzztime 10s
+      # Signature header parsers are fuzzed briefly on every run (plan T-3). A number of
+      # inputs, not a time: at the end of a time limit Go can fail with "context deadline exceeded".
+      - run: go test ./internal/agents -run '^$' -fuzz FuzzParseSignatureInput -fuzztime 200000x
+      - run: go test ./internal/agents -run '^$' -fuzz FuzzParseDictionary -fuzztime 200000x
 
   vulncheck:
     # Fails when Trail can reach a known vulnerability in Go or a module. The
