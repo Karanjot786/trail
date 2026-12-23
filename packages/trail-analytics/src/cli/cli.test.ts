@@ -553,6 +553,51 @@ describe('init', () => {
       expect(read(d, 'app/layout.tsx')).toContain('src="/t/t.js" api="/t/e/"');
     });
 
+    describe('next.config shapes', () => {
+      const withNext = async (config: string, file = 'next.config.mjs') => {
+        const d = fixture('next16-app');
+        writeFileSync(join(d, file), config);
+        const r = await run(d, ['--yes', '--no-install']);
+        return { ...r, layout: read(d, 'app/layout.tsx'), hook: existsSync(join(d, 'proxy.ts')) };
+      };
+      it.each([
+        ['an arrow function', "export default (phase) => ({ basePath: '/docs' });\n"],
+        ['an async function with a body', "export default async function config() {\n  const c = { basePath: '/docs' };\n  return c;\n}\n"],
+        ['shorthand', "const basePath = '/docs';\nexport default { basePath };\n"],
+        ['a local const', "export default () => {\n  const basePath = '/docs';\n  return { basePath };\n};\n"],
+        ['a named value', "const bp = '/docs';\nexport default { basePath: bp };\n"],
+        ['a spread', "const base = { basePath: '/docs' };\nexport default { ...base, reactStrictMode: true };\n"],
+        ['a mutation', "const c = {};\nc.basePath = '/docs';\nexport default c;\n"],
+        ['both phases', "export default (phase) => {\n  if (phase === 'x') return { basePath: '/docs', distDir: 'a' };\n  return { basePath: '/docs' };\n};\n"],
+      ])('reads basePath from %s', async (_n, config) => {
+        const r = await withNext(config);
+        expect(r.layout).toContain('src="/docs/t/t.js" api="/docs/t/e"');
+        expect(r.text()).not.toContain('Init could not read');
+      });
+
+      it('reads a static export from a function', async () => {
+        const r = await withNext("export default () => ({ output: 'export' });\n");
+        expect(r.hook).toBe(false);
+        expect(r.layout).toContain('src="https://trail.example.com/_t/t.js"');
+      });
+
+      it.each([
+        ['process.env', 'export default { basePath: process.env.BASE_PATH };\n', 'basePath'],
+        ['an imported spread', "import base from './base.mjs';\nexport default { ...base };\n", 'output and basePath'],
+        ['an imported config inside a plugin', "import cfg from './c.mjs';\nimport { withX } from 'x';\nexport default withX(cfg, { silent: true });\n", 'output and basePath'],
+        ['one phase only', "export default (phase) => {\n  if (phase === 'x') return { output: 'export' };\n  return {};\n};\n", 'output'],
+        ['a mutation in an if', "const c = {};\nif (process.env.X) c.output = 'export';\nexport default c;\n", 'output'],
+        ['a syntax error', 'export default {\n', 'output and basePath'],
+      ])('warns that the tag paths need a check with %s', async (_n, config, keys) => {
+        const r = await withNext(config);
+        expect(r.text()).toContain(`Warning: Init could not read ${keys} from next.config.mjs`);
+      });
+
+      it('stays quiet for a config with nothing to miss', async () => {
+        for (const c of ['export default {};\n', "export default { output: process.env.CI ? 'standalone' : undefined };\n", "const withX = (c) => c;\nexport default withX([], { images: {} });\n"]) expect((await withNext(c)).text()).not.toContain('Init could not read');
+      });
+    });
+
     it('i18n (Pages Router) keeps the tag at /t/e', async () => {
       const d = fixture('next15-pages');
       writeFileSync(join(d, 'next.config.js'), "module.exports = { i18n: { locales: ['en', 'de'], defaultLocale: 'en' } };\n");

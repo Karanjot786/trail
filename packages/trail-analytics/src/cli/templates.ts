@@ -90,5 +90,13 @@ and set TRAIL_URL, TRAIL_SITE and TRAIL_CRAWL_TOKEN in the server environment. T
 export const STATIC_EXPORT_WARNING =
   'Static export: no proxy runs, so AI crawlers are not captured and the script loads from your Trail server directly.';
 
+/** next.config sets something init could not read, so the tag paths may be wrong: say which values change them. */
+export const unreadConfig = (file: string, keys: string[], tag: { src: string; api: string }, direct: string) =>
+  [
+    `Init could not read ${keys.join(' and ')} from ${file} (a computed, spread or imported value), so check the tag it wrote: src="${tag.src}" api="${tag.api}".`,
+    ...(keys.includes('basePath') ? ['If the site has a basePath, put it in front of both paths, e.g. src="/docs/t/t.js" api="/docs/t/e".'] : []),
+    ...(keys.includes('output') ? [`If output is 'export', no proxy runs: use src="${direct}/t.js" api="${direct}/e".`] : []),
+  ].join(' ');
+
 export const UNKNOWN_NEXT_WARNING =
   'Could not tell the Next.js version; wrote middleware.ts (works on 15 and 16). On 16 you may rename it to proxy.ts.';

@@ -91,6 +91,7 @@ function planNext(fs: PlanFs, p: Project, o: PlanOptions, out: Plan) {
   const tp: TagPaths = staticExport
     ? { src: `${o.url}/_t/t.js`, api: `${o.url}/_t/e` }
     : { src: `${base}/t/t.js`, api: `${base}/t/e${cfg.trailingSlash ? '/' : ''}` };
+  if (cfg.unknown.length) out.warnings.push(T.unreadConfig(cfg.file!, cfg.unknown, tp, `${o.url}/_t`));
   if (staticExport) {
     out.warnings.push(T.STATIC_EXPORT_WARNING);
   } else if (p.hookFile) {

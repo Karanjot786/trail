@@ -17,6 +17,7 @@ Subscribe with the [RSS feed](/changelog.xml).
 - Astro sites with `trailingSlash: 'always'` post to `/t/e/`, so the Node adapter no longer redirects and loses every visit.
 - Astro sites with static output, an adapter and on-demand pages report AI crawlers on those pages.
 - `init` reads `astro.config` as code, not as text: a commented-out or nested `integrations` no longer gets the edit, and a config it cannot edit safely is left alone with a printed step and exit code 2.
+- `init` finds `basePath` and `output: 'export'` in a `next.config` that is a function, uses shorthand or a spread, or is changed after it is declared. When a value cannot be read, it says so and shows how the tag paths must change.
 
 ## v0.2.0: bug-fix pass {#v0-2-0}
 
