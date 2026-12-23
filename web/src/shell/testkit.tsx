@@ -29,6 +29,7 @@ export const mockState = {
 export function apiMock() {
   return {
     sites: vi.fn(async () => mockState.sites),
+    logout: vi.fn(async () => undefined),
     stats: vi.fn(async () => stats()),
     views: vi.fn(async () => mockState.views),
     createView: vi.fn(async (v: { name: string; site: string | null; state: string }) => {

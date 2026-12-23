@@ -459,6 +459,7 @@ func routes(st *store.Store, geo *enrich.Geo, reg *sites.Registry, tz *time.Loca
 	mux.Handle("/_t/e", ingest.New(st, geo, reg, ingestOpts...))
 	mux.Handle("/_t/", ingest.TrackerFiles())
 	mux.HandleFunc("POST /api/login", a.Login)
+	mux.Handle("POST /api/logout", a.Require(http.HandlerFunc(a.Logout)))
 	mux.Handle("/api/", a.Require(apiH))
 	cfg.Geo = geo.Info()
 	if cfg.EnvSites == nil {

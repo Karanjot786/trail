@@ -11,6 +11,7 @@ Subscribe with the [RSS feed](/changelog.xml).
 
 - Editing a goal or a funnel works again; it always answered "unknown site".
 - Filtering by a goal works in the dashboard, share links, the API and MCP. The filter now takes the goal's name, which is what the dashboard sends; it only took the id, so everything read 0. Ids still work.
+- **Log out**, at the bottom of the sidebar and in the command palette, ends the session on this browser (`POST /api/logout`).
 
 ## v0.2.0: bug-fix pass {#v0-2-0}
 

@@ -15,7 +15,7 @@ Open your Trail server's address, for example `http://localhost:8080` or `https:
 
 - The eye button shows the password, so you can check it for typos.
 - A wrong password says so. If the dashboard can't reach the server, it says that instead, so you know to check that Trail is running.
-- You stay signed in for 30 days on that browser.
+- You stay signed in for 30 days on that browser. **Log out**, next to Settings at the bottom of the sidebar, ends the session on that browser only. If you lost a device that was signed in, change the password: that signs every browser out.
 
 ### Where is my password?
 

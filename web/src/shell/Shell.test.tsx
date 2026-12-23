@@ -57,6 +57,25 @@ describe('Shell', () => {
     expect(current().site).toBe('demo')
   })
 
+  it('Log out ends the session, shows the login screen and leaves no visitor in the URL (#64)', async () => {
+    visit('/activity/visitors?site=demo&f=country:IN')
+    render(<App />)
+    fireEvent.click(await screen.findByRole('button', { name: 'Log out' }))
+    expect(await screen.findByRole('heading', { name: 'Sign in to Trail' })).toBeTruthy()
+    expect(api.logout).toHaveBeenCalledTimes(1)
+    expect(screen.queryByRole('navigation', { name: 'Main' })).toBeNull()
+    expect(location.pathname + location.search).toBe('/?site=demo')
+  })
+
+  it('stays signed in and says so when the server cannot be reached to log out', async () => {
+    vi.mocked(api.logout).mockRejectedValueOnce(new TypeError('Failed to fetch'))
+    visit('/?site=demo')
+    render(<App />)
+    fireEvent.click(await screen.findByRole('button', { name: 'Log out' }))
+    expect(await screen.findByText(/You are still signed in/)).toBeTruthy()
+    expect(screen.getByRole('navigation', { name: 'Main' })).toBeTruthy()
+  })
+
   it('share mode hides Share, the switcher menu, Settings and Views; chips have no remove', async () => {
     mockState.shareMeta = { site: site('demo'), state: 'f=country:IN', hideRevenue: false, expires: null }
     visit('/share/shr_abc/?site=demo&f=country:IN')
@@ -65,6 +84,7 @@ describe('Shell', () => {
     await screen.findByRole('navigation', { name: 'Main' })
     expect(screen.queryByRole('button', { name: 'Share link' })).toBeNull()
     expect(screen.queryByRole('link', { name: 'Settings' })).toBeNull()
+    expect(screen.queryByRole('button', { name: 'Log out' })).toBeNull()
     expect(screen.queryByRole('region', { name: 'Views' })).toBeNull()
     expect(screen.queryByRole('button', { name: /Switch site/ })).toBeNull()
     const bar = screen.getByRole('region', { name: 'Filters' })

@@ -3,7 +3,7 @@
 import { useDeferredValue, useEffect, useMemo, useRef, useState, type ComponentType, type ReactNode } from 'react'
 import { Dialog as DP } from 'radix-ui'
 import {
-  Bookmark, Building2, Calendar, Contrast, FileText, Filter, Globe, Hash, Keyboard, Link2, MapPin, PanelLeft, Plus,
+  Bookmark, Building2, Calendar, Contrast, FileText, Filter, Globe, Hash, Keyboard, Link2, LogOut, MapPin, PanelLeft, Plus,
   Search, Smartphone, X, Zap,
 } from 'lucide-react'
 import { api } from '../api/client'
@@ -25,6 +25,8 @@ import { toggleRail } from './Header'
 import { clearFilters } from './FilterBar'
 import { openSaveView, useViews, viewHref } from './SavedViews'
 import { announce } from './announce'
+import { logOut } from './logout'
+import { useDataMode } from './useDataMode'
 
 type Icon = ComponentType<{ size?: number; 'aria-hidden'?: boolean }>
 interface Item {
@@ -86,6 +88,8 @@ function Palette({ scope, instant, close }: { scope: '' | 'filter'; instant: boo
   const [sel, setSel] = useState(0)
   const listRef = useRef<HTMLDivElement>(null)
   const share = s.prefix.startsWith('/share/')
+  const { mode } = useDataMode()
+  const signedIn = !share && s.prefix !== '/demo' && mode !== 'fixtures'
   const aq = apiQuery(s)
   const qs = aq.toString()
   const canBreak = reportSite(s)
@@ -125,6 +129,7 @@ function Palette({ scope, instant, close }: { scope: '' | 'filter'; instant: boo
       add('Actions', { icon: PanelLeft, label: 'Collapse or expand the sidebar', kw: 'sidebar rail', end: <Kbd>[</Kbd>, run: () => toggleRail(false) })
       if (!share && s.filters.length) add('Actions', { icon: X, label: 'Clear all filters', kw: 'reset filters', end: <Kbd>Shift X</Kbd>, run: clearFilters })
       add('Actions', { icon: Keyboard, label: 'Keyboard shortcuts', kw: 'help keys', end: <Kbd>?</Kbd>, run: () => setUi({ shortcuts: { instant: false } }) })
+      if (signedIn) add('Actions', { icon: LogOut, label: 'Log out', kw: 'sign out session', run: () => void logOut() })
     }
     if (!share)
       FILTER_DIMS.forEach(({ dim, label, icon }, i) => {

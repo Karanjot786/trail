@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/http"
+	"net/http/cookiejar"
 	"net/http/httptest"
 	"path/filepath"
 	"strings"
@@ -236,6 +237,48 @@ func TestV1TokenCannotLogin(t *testing.T) {
 		if w.Code < 400 || w.Header().Get("Set-Cookie") != "" {
 			t.Errorf("%s: %d cookie %q", path, w.Code, w.Header().Get("Set-Cookie"))
 		}
+	}
+}
+
+// A browser that logs out has no session left; a request without one (another website, SameSite=Strict) changes nothing.
+func TestLogoutEndsTheSession(t *testing.T) {
+	srv := httptest.NewServer(testRoutes(t))
+	defer srv.Close()
+	jar, err := cookiejar.New(nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	c := &http.Client{Jar: jar}
+	do := func(c *http.Client, method, path, body string) *http.Response {
+		t.Helper()
+		req, err := http.NewRequest(method, srv.URL+path, strings.NewReader(body))
+		if err != nil {
+			t.Fatal(err)
+		}
+		res, err := c.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		_ = res.Body.Close()
+		return res
+	}
+	if res := do(http.DefaultClient, "POST", "/api/logout", ""); res.StatusCode != 401 || len(res.Cookies()) != 0 {
+		t.Fatalf("logout without a session: %d, cookies %v", res.StatusCode, res.Cookies())
+	}
+	if res := do(c, "POST", "/api/login", `{"password":"pw"}`); res.StatusCode != 204 {
+		t.Fatalf("login: %d", res.StatusCode)
+	}
+	if res := do(c, "GET", "/api/sites", ""); res.StatusCode != 200 {
+		t.Fatalf("sites while logged in: %d", res.StatusCode)
+	}
+	if res := do(c, "GET", "/api/logout", ""); res.StatusCode == 204 {
+		t.Fatal("GET /api/logout signs out")
+	}
+	if res := do(c, "POST", "/api/logout", ""); res.StatusCode != 204 {
+		t.Fatalf("logout: %d", res.StatusCode)
+	}
+	if res := do(c, "GET", "/api/sites", ""); res.StatusCode != 401 {
+		t.Fatalf("sites after logout: %d, want 401", res.StatusCode)
 	}
 }
 
