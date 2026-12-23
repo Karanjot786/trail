@@ -282,3 +282,54 @@ func TestLoginIPv6WideNetworksAreLimited(t *testing.T) {
 		t.Errorf("after the window: %d", w.Code)
 	}
 }
+
+// A page the owner visits can make the owner's browser post here, but only
+// without a JSON content type. Those must not count against the owner.
+func TestLoginFromAnotherSiteIsNotCounted(t *testing.T) {
+	for name, hdr := range map[string]map[string]string{
+		"no-cors fetch":            {"Origin": "https://evil.example", "Content-Type": "text/plain;charset=UTF-8", "Sec-Fetch-Site": "cross-site"},
+		"form":                     {"Origin": "https://evil.example", "Content-Type": "application/x-www-form-urlencoded", "Sec-Fetch-Site": "cross-site"},
+		"no type":                  {"Origin": "https://evil.example", "Sec-Fetch-Site": "cross-site"},
+		"no referrer":              {"Origin": "null", "Content-Type": "text/plain", "Sec-Fetch-Site": "cross-site"},
+		"plain HTTP, no Sec-Fetch": {"Origin": "http://evil.example", "Content-Type": "text/plain"},
+		"sibling subdomain":        {"Origin": "https://blog.example.com", "Content-Type": "text/plain", "Sec-Fetch-Site": "same-site"},
+		"CORS opened by a proxy":   {"Origin": "https://evil.example", "Content-Type": "application/json", "Sec-Fetch-Site": "cross-site"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			a, _, _ := limitedAuth()
+			send := func(body string, hdr map[string]string) int {
+				r := httptest.NewRequest(http.MethodPost, "/api/login", strings.NewReader(body))
+				r.RemoteAddr = "203.0.113.9:1234"
+				for k, v := range hdr {
+					r.Header.Set(k, v)
+				}
+				w := httptest.NewRecorder()
+				a.Login(w, r)
+				return w.Code
+			}
+			for range clientFails + 1 {
+				if c := send(badPW, hdr); c != http.StatusForbidden {
+					t.Fatalf("cross-site login: %d, want 403", c)
+				}
+			}
+			// The dashboard, on HTTPS and on plain HTTP (no Sec-Fetch-Site there).
+			for _, site := range []string{"same-origin", ""} {
+				own := map[string]string{"Origin": "https://stats.example.com", "Content-Type": "application/json"}
+				if site != "" {
+					own["Sec-Fetch-Site"] = site
+				}
+				if c := send(goodPW, own); c != http.StatusNoContent {
+					t.Fatalf("owner after it (Sec-Fetch-Site %q): %d, want 204", site, c)
+				}
+			}
+		})
+	}
+	// A script that logs in with `curl -d` keeps working.
+	a, _, _ := limitedAuth()
+	r := httptest.NewRequest(http.MethodPost, "/api/login", strings.NewReader(goodPW))
+	r.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	w := httptest.NewRecorder()
+	if a.Login(w, r); w.Code != http.StatusNoContent {
+		t.Fatalf("curl -d: %d, want 204", w.Code)
+	}
+}

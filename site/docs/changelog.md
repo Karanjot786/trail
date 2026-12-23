@@ -10,6 +10,7 @@ Subscribe with the [RSS feed](/changelog.xml).
 ## Unreleased {#unreleased}
 
 - Failed logins from many addresses can no longer keep you out of the dashboard. A correct password is answered at once, whatever strangers are doing. The lock after 5 wrong passwords in 15 minutes stays, and IPv6 networks now also have a limit of 20 per /56 and 80 per /48. See [Login lock](/operations/configuration#login-lock).
+- Another website open in your browser can no longer use up your login attempts. `POST /api/login` from a browser must come from Trail's own page and carry `Content-Type: application/json`, or it gets `403`. Scripts such as `curl` are not affected.
 
 ## v0.2.0: bug-fix pass {#v0-2-0}
 
