@@ -4,11 +4,14 @@ import type { Workspace } from './workspace';
 
 export type Host = 'cloudflare' | 'vercel' | 'netlify' | 'aws' | 'unknown';
 
+export const CLOUDFLARE_FILES = ['wrangler.toml', 'wrangler.json', 'wrangler.jsonc', 'cloudflare.config.ts'];
+export const CLOUDFLARE_DEPS = ['@opennextjs/cloudflare', '@astrojs/cloudflare'];
+
 /** The hosting platform, from config files and dependencies. First match wins. */
 export function detectHost(cwd: string, ws: Workspace, deps: Record<string, string>): Host {
   const dirs = cwd === ws.root ? [cwd] : [cwd, ws.root];
   const has = (...names: string[]) => dirs.some((d) => names.some((n) => existsSync(join(d, n))));
-  if (has('wrangler.toml', 'wrangler.json', 'wrangler.jsonc') || deps['@opennextjs/cloudflare']) return 'cloudflare';
+  if (has(...CLOUDFLARE_FILES) || CLOUDFLARE_DEPS.some((d) => deps[d])) return 'cloudflare';
   if (has('.vercel/project.json', 'vercel.json')) return 'vercel';
   if (has('netlify.toml') || deps['@netlify/plugin-nextjs']) return 'netlify';
   if (has('sst.config.ts', 'serverless.yml', 'amplify.yml', 'open-next.config.ts') || deps.sst || deps['@opennextjs/aws']) return 'aws';
@@ -34,6 +37,7 @@ export function envSteps(host: Host, o: { url: string; site: string; envFile: st
         `printf %s ${q(o.url)} | npx wrangler secret put TRAIL_URL`,
         `printf %s ${q(o.site)} | npx wrangler secret put TRAIL_SITE`,
         `printf %s ${tok} | npx wrangler secret put TRAIL_CRAWL_TOKEN`,
+        'Without a wrangler file (a project with cloudflare.config.ts), add --name <your Worker> to each command.',
         'For local preview put the same lines in .dev.vars (gitignored).',
       ].join('\n');
     case 'netlify':

@@ -22,6 +22,7 @@ Subscribe with the [RSS feed](/changelog.xml).
 - `init` finds `basePath` and `output: 'export'` in a `next.config` that is a function, uses shorthand or a spread, or is changed after it is declared. When a value cannot be read, it says so and shows how the tag paths must change, and a later run keeps the paths you corrected.
 - `init` on a project with both `app/` and `pages/` prints the step for `pages/_app` and exits with `2`. Before, visits to the `pages/` routes were silently not recorded. The step goes away once `pages/_app` renders the tag, also in projects with `pages/` only.
 - `init` installs in the right directory: an app that the workspace does not list, or that only has an unrelated lockfile somewhere above it, is treated as its own project.
+- `init` recognises Cloudflare by `cloudflare.config.ts` and by the `@astrojs/cloudflare` adapter too: it prints the Cloudflare steps and adds `.dev.vars` to `.gitignore`.
 - `withTrail(auth((req) => …))` and `withTrail(auth)` type-check with Auth.js v5, so a type error no longer stops the build in the file `init` edited.
 - The Next.js component no longer labels each Pages Router navigation with the route of the page being left. Pages are grouped by path there.
 - The install check recognises the Next.js component with its props in any order and with only `site` set, as the docs show it. It also reports a wrong site id in those forms.

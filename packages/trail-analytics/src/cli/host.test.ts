@@ -29,6 +29,9 @@ describe('detectHost', () => {
     expect(detectHost(d, ws(d), {})).toBe('cloudflare');
     const e = tmp();
     expect(detectHost(e, ws(e), { '@opennextjs/cloudflare': '1' })).toBe('cloudflare');
+    expect(detectHost(e, ws(e), { '@astrojs/cloudflare': '15' })).toBe('cloudflare');
+    const f = tmp({ 'cloudflare.config.ts': '' }); // replaces the wrangler file from @astrojs/cloudflare 15 on
+    expect(detectHost(f, ws(f), {})).toBe('cloudflare');
   });
   it('vercel from .vercel/project.json or vercel.json', () => {
     const d = tmp({ '.vercel/project.json': '{}' });
@@ -75,6 +78,7 @@ describe('envSteps', () => {
         "printf %s 'https://trail.example.com' | npx wrangler secret put TRAIL_URL",
         "printf %s 'shop' | npx wrangler secret put TRAIL_SITE",
         `printf %s ${TOKEN_FROM_FILE} | npx wrangler secret put TRAIL_CRAWL_TOKEN`,
+        'Without a wrangler file (a project with cloudflare.config.ts), add --name <your Worker> to each command.',
         'For local preview put the same lines in .dev.vars (gitignored).',
       ].join('\n'),
     );

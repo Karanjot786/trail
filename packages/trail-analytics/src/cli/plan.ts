@@ -5,6 +5,7 @@ import type { Project } from './detect';
 import type { Change } from './diff';
 import { editAstroConfig, readAstroConfig } from './astroconfig';
 import { wrapHook } from './hook';
+import { CLOUDFLARE_DEPS, CLOUDFLARE_FILES } from './host';
 import { editLayout, findRootLayouts, handScriptLines, hasOwnSrc, loadsTrail } from './layout';
 import { readNextConfig } from './nextconfig';
 import * as T from './templates';
@@ -173,8 +174,6 @@ export function readEnvValue(text: string | null, key: string): string | undefin
   return undefined;
 }
 
-const WRANGLER = ['wrangler.toml', 'wrangler.json', 'wrangler.jsonc'];
-
 function planEnv(fs: PlanFs, p: Project, o: PlanOptions, out: Plan) {
   const file = envFileFor(p);
   const before = fs.read(file);
@@ -199,7 +198,8 @@ function planEnv(fs: PlanFs, p: Project, o: PlanOptions, out: Plan) {
     if (after !== (before ?? '') || before === null) out.changes.push({ path: file, before, after });
   }
   const names = tracked ? [] : [file];
-  if (WRANGLER.some((w) => fs.read(w) !== null)) names.push('.dev.vars');
+  const pkg = fs.read('package.json') ?? '';
+  if (firstExisting(fs, CLOUDFLARE_FILES) || CLOUDFLARE_DEPS.some((d) => pkg.includes(`"${d}"`))) names.push('.dev.vars');
   const gi = fs.read('.gitignore');
   const ge = eolOf(gi);
   const todo = names.filter((n) => !fs.gitIgnored(n) && !ignoredByText(gi, n));

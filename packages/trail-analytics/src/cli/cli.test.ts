@@ -544,6 +544,13 @@ describe('init', () => {
       expect((await run(d, ['--yes', '--no-install'])).code).toBe(0);
       const gi = read(d, '.gitignore');
       expect(gi).toContain('.dev.vars');
+      for (const [name, dep] of [['next16-app', '@opennextjs/cloudflare'], ['astro-ssr', '@astrojs/cloudflare']]) {
+        const c = fixture(name);
+        const pkg = JSON.parse(read(c, 'package.json'));
+        writeFileSync(join(c, 'package.json'), JSON.stringify({ ...pkg, dependencies: { ...pkg.dependencies, [dep]: '^15.0.0' } }));
+        expect((await run(c, ['--yes', '--no-install'])).text()).toContain('npx wrangler secret put TRAIL_URL');
+        expect(read(c, '.gitignore')).toContain('.dev.vars');
+      }
       const plain = fixture('next16-app');
       await run(plain, ['--yes', '--no-install']);
       expect(read(plain, '.gitignore')).not.toContain('.dev.vars');
