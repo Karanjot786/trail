@@ -22,6 +22,7 @@ var (
 	// flightRef is the client component reference right before a props object:
 	// ["$","$L12",null,{ and flightMod its module row: 12:I[id,[chunks],"Analytics"].
 	flightRef = regexp.MustCompile(`\\?"\$L([0-9a-f]+)\\?",(?:null|\\?"[^"\\]*\\?"),$`)
+	flightMod = regexp.MustCompile(`(?:^|[^0-9a-f])([0-9a-f]+):I\[[^\]]*\],\\?"Analytics\\?"`)
 
 	// Astro's integration injects an inline loader that sets these properties.
 	jsStr    = `("(?:[^"\\]|\\.)*")`
@@ -57,20 +58,55 @@ func unquote(re *regexp.Regexp, s string) string {
 var trailProps = map[string]bool{"site": true, "src": true, "api": true, "env": true, "dev": true, "route": true, "vitals": true,
 	"rage": true, "forms": true, "errors": true, "mode": true, "dnt": true}
 
-// nextTag reads the component's props at m, the position of a "site" key, in
-// any order, and fills the defaults the component applies (inject in
-// packages/trail-analytics/src/index.ts).
-func nextTag(html string, m []int) (trackerTag, bool) {
-	from := strings.LastIndexAny(html[:m[0]], "{}")
-	n := strings.IndexAny(html[m[1]:], "{}")
-	if from < 0 || html[from] != '{' || n < 0 || html[m[1]+n] != '}' {
-		return trackerTag{}, false
-	}
-	obj := html[from : m[1]+n+1]
-	if html[m[0]] == '\\' { // inside a JavaScript string
-		if json.Unmarshal([]byte(`"`+obj+`"`), &obj) != nil {
-			return trackerTag{}, false
+// nextTags looks for the component's props in the flight data. The page belongs
+// to the tracked site and can be hostile, so the work grows with its length
+// only: the text is walked once, and an object with many "site" keys is read once.
+func nextTags(html string) (trackerTag, bool) {
+	var analytics map[string]bool // ids of the modules exported as Analytics, read when first needed
+	isAnalytics := func(before string) bool {
+		m := flightRef.FindStringSubmatch(before[max(0, len(before)-200):])
+		if m == nil {
+			return false
 		}
+		if analytics == nil {
+			analytics = map[string]bool{}
+			for _, mod := range flightMod.FindAllStringSubmatch(html, -1) {
+				analytics[mod[1]] = true
+			}
+		}
+		return analytics[m[1]]
+	}
+	seen, prev, next, done := 0, -1, 0, -1 // prev and next are the braces around the key, -1 for none
+	for _, m := range siteProp.FindAllStringIndex(html, -1) {
+		if i := strings.LastIndexAny(html[seen:m[0]], "{}"); i >= 0 {
+			prev = seen + i
+		}
+		seen = m[0]
+		if next < m[1] {
+			i := strings.IndexAny(html[m[1]:], "{}")
+			if i < 0 {
+				break
+			}
+			next = m[1] + i
+		}
+		if prev < 0 || prev == done || html[prev] != '{' || html[next] != '}' {
+			continue
+		}
+		done = prev
+		if t, ok := nextTag(html[prev:next+1], html[m[0]] == '\\', func() bool { return isAnalytics(html[:prev]) }); ok {
+			return t, true
+		}
+	}
+	return trackerTag{}, false
+}
+
+// nextTag reads a props object with a site, its keys in any order, and fills
+// the defaults the component applies (inject in
+// packages/trail-analytics/src/index.ts). escaped is whether the object sits
+// inside a JavaScript string.
+func nextTag(obj string, escaped bool, isAnalytics func() bool) (trackerTag, bool) {
+	if escaped && json.Unmarshal([]byte(`"`+obj+`"`), &obj) != nil {
+		return trackerTag{}, false
 	}
 	var p map[string]any
 	if json.Unmarshal([]byte(obj), &p) != nil {
@@ -92,7 +128,7 @@ func nextTag(html string, m []int) (trackerTag, bool) {
 	if t.Src == "" {
 		// Nothing here names a Trail file: another component could take a site
 		// prop too, so ask which component this is.
-		if !isAnalytics(html, html[:from]) {
+		if !isAnalytics() {
 			return trackerTag{}, false
 		}
 		t.Src = "/_t/t.js"
@@ -106,17 +142,6 @@ func nextTag(html string, m []int) (trackerTag, bool) {
 	return t, trackerJS.MatchString(t.Src)
 }
 
-// isAnalytics reports whether the component whose props start right after
-// before is exported as Analytics.
-func isAnalytics(html, before string) bool {
-	m := flightRef.FindStringSubmatch(before[max(0, len(before)-200):])
-	if m == nil {
-		return false
-	}
-	mod := regexp.MustCompile(`(?:^|[^0-9a-f])` + m[1] + `:I\[[^\]]*\],\\?"Analytics\\?"`)
-	return mod.MatchString(html)
-}
-
 // findTracker looks for the tracker the way installs ship it: a plain script
 // tag, the Next.js component's props in the RSC payload, or Astro's inline loader.
 func findTracker(html string) trackerTag {
@@ -126,10 +151,8 @@ func findTracker(html string) trackerTag {
 			return trackerTag{Src: a["src"], API: a["data-api"], Site: a["data-site"], Nonce: a["nonce"], Via: "tag"}
 		}
 	}
-	for _, m := range siteProp.FindAllStringIndex(html, -1) {
-		if t, ok := nextTag(html, m); ok {
-			return t
-		}
+	if t, ok := nextTags(html); ok {
+		return t
 	}
 	if src := unquote(astroSrc, html); trackerJS.MatchString(src) {
 		return trackerTag{Src: src, Site: unquote(astroSit, html), API: unquote(astroAPI, html), Via: "astro"}

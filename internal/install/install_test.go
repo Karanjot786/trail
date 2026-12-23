@@ -329,6 +329,41 @@ func TestFindTrackerNextProps(t *testing.T) {
 	}
 }
 
+// The page belongs to the tracked site: reading it must stay cheap whatever it
+// holds. Each of these took minutes when every "site" key scanned the page again.
+func TestFindTrackerHostilePage(t *testing.T) {
+	const module = `12:I[1,[],"Analytics"]`
+	fill := func(s string) string { return strings.Repeat(s, fetchMaxBody/len(s)) }
+	for name, page := range map[string]string{
+		"another component's site prop": fill(`["$","$L12",null,{"site":"x"}]`),
+		"escaped":                       fill(`[\"$\",\"$L12\",null,{\"site\":\"x\"}]`),
+		"with a module row":             module + fill(`["$","$L13",null,{"site":"x"}]`),
+		"no brace":                      fill(`"site":"`),
+		"open brace only":               `{` + fill(`"site":"`),
+		"closing brace only":            fill(`"site":"`) + `}`,
+		"one object, many keys":         `{` + fill(`"site":"x",`) + `"a":1}`,
+		"module rows":                   fill(`1:I[1,[],"Analytics"]`) + `["$","$L2",null,{"site":"x"}]`,
+		"open module rows":              fill(`1:I[`) + `["$","$L1",null,{"site":"x"}]`,
+		"long id":                       fill(`a`) + `["$","$L1",null,{"site":"x"}]`,
+	} {
+		t.Run(name, func(t *testing.T) {
+			start := time.Now()
+			if got := findTracker(page); got.Via != "" {
+				t.Errorf("found %+v", got)
+			}
+			// Well under 1 s here; the slack is for a loaded machine and -race.
+			if d := time.Since(start); d > 10*time.Second {
+				t.Errorf("took %v", d)
+			}
+		})
+	}
+	// The tracker is still found behind thousands of look-alikes.
+	page := fill(`["$","$L13",null,{"site":"x"}]`) + module + `["$","$L12",null,{"site":"shop"}]`
+	if got := findTracker(page); got.Site != "shop" || got.Src != "/_t/t.js" {
+		t.Errorf("got %+v", got)
+	}
+}
+
 func TestFindTrackerVia(t *testing.T) {
 	next, _ := os.ReadFile("testdata/next-rsc.html")
 	astro, _ := os.ReadFile("testdata/astro-inline.html")
@@ -496,6 +531,20 @@ func TestRobotsBlocked(t *testing.T) {
 	}
 	if got := robotsBlocked("", bots); len(got) != 0 {
 		t.Errorf("empty: %v", got)
+	}
+}
+
+// Like the page, robots.txt is the site's own text: the work must not grow with
+// agents times rules.
+func TestRobotsBlockedHostileFile(t *testing.T) {
+	half := fetchMaxBody / 2
+	txt := strings.Repeat("user-agent:*\n", half/13) + strings.Repeat("allow:/\n", half/8) + "disallow:/*\n"
+	start := time.Now()
+	if got := robotsBlocked(txt, []string{"GPTBot"}); len(got) != 1 {
+		t.Errorf("blocked %v", got)
+	}
+	if d := time.Since(start); d > 5*time.Second {
+		t.Errorf("took %v", d)
 	}
 }
 

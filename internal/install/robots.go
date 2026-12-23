@@ -15,9 +15,19 @@ const robotsLabel = "AI crawlers may read your site"
 // group; the longest rule that applies wins, Allow on a tie.
 func robotsBlocked(txt string, bots []string) []string {
 	type rules struct{ disallow, allow int } // length of the longest rule that applies to "/"
-	groups := map[string]*rules{}
-	var cur []string
+	groups := map[string]rules{}
+	var cur []string // the agents of the group being read, and g its rules
+	var g rules
 	inRules := false
+	endGroup := func() { // once per group, so a file with many agents and many rules stays cheap
+		for _, a := range cur {
+			if inRules {
+				old := groups[a]
+				groups[a] = rules{max(old.disallow, g.disallow), max(old.allow, g.allow)}
+			}
+		}
+		cur, g, inRules = nil, rules{}, false
+	}
 	for line := range strings.SplitSeq(txt, "\n") {
 		if i := strings.IndexByte(line, '#'); i >= 0 {
 			line = line[:i]
@@ -30,32 +40,25 @@ func robotsBlocked(txt string, bots []string) []string {
 		switch k {
 		case "user-agent":
 			if inRules {
-				cur, inRules = nil, false
+				endGroup()
 			}
 			cur = append(cur, strings.ToLower(v))
-		case "disallow", "allow":
+		case "disallow":
 			inRules = true
-			for _, a := range cur {
-				g := groups[a]
-				if g == nil {
-					g = &rules{}
-					groups[a] = g
-				}
-				if k == "disallow" {
-					g.disallow = max(g.disallow, rootRule(v))
-				} else {
-					g.allow = max(g.allow, rootRule(v))
-				}
-			}
+			g.disallow = max(g.disallow, rootRule(v))
+		case "allow":
+			inRules = true
+			g.allow = max(g.allow, rootRule(v))
 		}
 	}
+	endGroup()
 	var out []string
 	for _, b := range bots {
 		g, ok := groups[strings.ToLower(b)]
 		if !ok {
 			g = groups["*"]
 		}
-		if g != nil && g.disallow > g.allow {
+		if g.disallow > g.allow {
 			out = append(out, b)
 		}
 	}
