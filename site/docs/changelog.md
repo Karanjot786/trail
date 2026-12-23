@@ -23,6 +23,7 @@ Subscribe with the [RSS feed](/changelog.xml).
 - `withTrail(auth((req) => …))` and `withTrail(auth)` type-check with Auth.js v5, so a type error no longer stops the build in the file `init` edited.
 - The Next.js component no longer labels each Pages Router navigation with the route of the page being left. Pages are grouped by path there.
 - The install check recognises the Next.js component with its props in any order and with only `site` set, as the docs show it. It also reports a wrong site id in those forms.
+- The install check no longer says the security policy allows Trail when it cannot see how the page loads it and the policy allows only one of the ways. It warns and names what each way needs.
 
 ## v0.2.0: bug-fix pass {#v0-2-0}
 

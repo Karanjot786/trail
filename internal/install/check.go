@@ -52,7 +52,11 @@ func Check(ctx context.Context, db *sql.DB, reg *sites.Registry, site sites.Site
 	default:
 		tag := findTracker(string(page.Body))
 		out.Checks = append(out.Checks, item("page", "Your home page loads", "pass", CodeOK, fmt.Sprintf("https://%s/ answered %d.", site.Domain, page.Status), ""))
-		out.Checks = append(out.Checks, scriptCheck(tag, site, trailHost, last != nil), cspCheck(page.Header.Values("Content-Security-Policy"), tag, site, trailHost))
+		csp := cspCheck(page.Header.Values("Content-Security-Policy"), tag, site, trailHost)
+		if tag.Via == "" && csp.Status == "warn" && last != nil && time.Since(time.UnixMilli(*last)) < 24*time.Hour {
+			csp = item("csp", cspLabel, "pass", CodeOK, "Events arrive, so the Content-Security-Policy allows the way this site loads Trail.", "")
+		}
+		out.Checks = append(out.Checks, scriptCheck(tag, site, trailHost, last != nil), csp)
 	}
 
 	if n := reg.Rejected24h(site.ID); n > 0 {

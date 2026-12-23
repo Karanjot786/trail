@@ -42,6 +42,13 @@ func TestCheckReasonCodes(t *testing.T) {
 		pg.Header.Set("Content-Security-Policy", p)
 		return pg
 	}
+	cspOnly := func(p string) Page { // a client-rendered page: the scan sees no script
+		pg := html("")
+		pg.Header.Set("Content-Security-Policy", p)
+		return pg
+	}
+	old := ev("production", false, 0)
+	old.TS = now - 3*24*3600*1000
 	for _, c := range []struct {
 		name   string
 		fetch  fakeFetch
@@ -66,6 +73,9 @@ func TestCheckReasonCodes(t *testing.T) {
 		{"ok", fakeFetch{page: html(goodTag)}, []store.Event{ev("production", false, 0)}, false, "first_event", CodeOK, "receiving"},
 		{"origin while receiving", fakeFetch{page: html(goodTag)}, []store.Event{ev("production", false, 0)}, true, "origin", CodeOriginNotAllowed, "receiving"},
 		{"csp while receiving", fakeFetch{page: csp("script-src 'self'")}, []store.Event{ev("production", false, 0)}, false, "csp", CodeCSPBlocked, "receiving"},
+		{"csp unclear, no events", fakeFetch{page: cspOnly("default-src 'self'")}, nil, false, "csp", CodeCSPBlocked, "waiting"},
+		{"csp unclear, events arrive", fakeFetch{page: cspOnly("default-src 'self'")}, []store.Event{ev("production", false, 0)}, false, "csp", CodeOK, "receiving"},
+		{"csp unclear, last event is old", fakeFetch{page: cspOnly("default-src 'self'")}, []store.Event{old}, false, "csp", CodeCSPBlocked, "receiving"},
 		{"fetch failed while receiving", fakeFetch{err: errors.New("dial: no such host")}, []store.Event{ev("production", false, 0)}, false, "page", CodeFetchFailed, "receiving"},
 	} {
 		t.Run(c.name, func(t *testing.T) {
@@ -361,7 +371,13 @@ func TestCSPCheck(t *testing.T) {
 		{"strict-dynamic, next component", []string{"script-src 'nonce-a' 'strict-dynamic'; connect-src 'self'"}, nextExcerpt, "pass"},
 		{"strict-dynamic, plain tag no nonce", []string{"script-src 'nonce-a' 'strict-dynamic'; connect-src *"}, goodTag, "fail"},
 		{"strict-dynamic, plain tag with nonce", []string{"script-src 'nonce-a' 'strict-dynamic'; connect-src *"}, strings.Replace(goodTag, "<script ", `<script nonce="a" `, 1), "pass"},
-		{"nothing found, self allowed", []string{"script-src 'self'; connect-src 'self'"}, ``, "pass"},
+		// #428: the scan does not know which way an unseen install loads, so one allowed way is not a pass.
+		{"nothing found, self allowed", []string{"script-src 'self'; connect-src 'self'"}, ``, "warn"},
+		{"nothing found, trail host allowed", []string{"script-src https://trail.example.net; connect-src https://trail.example.net"}, ``, "warn"},
+		{"nothing found, script from both, events to trail only", []string{"script-src 'self' https://trail.example.net; connect-src https://trail.example.net"}, ``, "warn"},
+		{"nothing found, both allowed", []string{"default-src 'self' https://trail.example.net"}, ``, "pass"},
+		{"nothing found, script from one, events to the other", []string{"script-src 'self'; connect-src https://trail.example.net"}, ``, "fail"},
+		{"next documented tag, events to trail only", []string{"script-src 'self' https://trail.example.net; connect-src https://trail.example.net"}, flight("Analytics", `{"site":"s"}`), "fail"},
 		{"nothing found, blocked", []string{"script-src https://cdn.other.com; connect-src 'none'"}, ``, "fail"},
 		{"no header", nil, goodTag, "pass"},
 		{"comma joined policies", []string{"script-src *, connect-src 'self'"}, goodTag, "fail"},
@@ -371,7 +387,7 @@ func TestCSPCheck(t *testing.T) {
 			if got.Status != c.want {
 				t.Fatalf("got %s (%s)", got.Status, got.Detail)
 			}
-			if c.want == "fail" && (got.Code != CodeCSPBlocked || got.Fix == "") {
+			if c.want != "pass" && (got.Code != CodeCSPBlocked || got.Fix == "") {
 				t.Errorf("code %s fix %q", got.Code, got.Fix)
 			}
 		})
