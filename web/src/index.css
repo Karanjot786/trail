@@ -286,11 +286,18 @@ b, strong { font-weight: 600; }
 .collapsed .foot-row { flex-direction: column; align-items: flex-start; }
 
 /* header + sticky filter bar */
-.top { position: sticky; top: 0; z-index: var(--z-sticky); background: var(--glass); backdrop-filter: blur(14px) saturate(160%); -webkit-backdrop-filter: blur(14px) saturate(160%); }
+.top { container: top / inline-size; position: sticky; top: 0; z-index: var(--z-sticky); background: var(--glass); backdrop-filter: blur(14px) saturate(160%); -webkit-backdrop-filter: blur(14px) saturate(160%); }
 @media (prefers-reduced-transparency: reduce) { .top { background: var(--bg); backdrop-filter: none; } }
 .top-in { display: flex; align-items: center; gap: 12px; height: var(--layout-header-product); max-width: 1280px; margin: 0 auto; padding: 0 24px; }
 .top h1 { font: 600 17px/1.25 var(--font-sans); letter-spacing: -.01em; white-space: nowrap; }
 .top .ctrls { display: flex; align-items: center; gap: 8px; }
+/* No room: Share link becomes its icon, then the comparison shortens (its tooltip has it all). Nothing may leave the header, which cannot be scrolled. */
+@container top (max-width: 800px) { .top .ctrls .lbl-share { display: none; } }
+@media (min-width: 641px) {
+  .top .ctrls, .top .ctrls .cmp-btn, .top .ctrls > span:has(> .cmp-btn) { min-width: 0; }
+  .top .ctrls .range-btn { flex: none; }
+  .top .ctrls .cmp-btn .lbl-hide { overflow: hidden; text-overflow: ellipsis; }
+}
 .top .title-extra { display: flex; gap: 8px; align-items: center; }
 .live-pill { display: inline-flex; align-items: center; gap: 7px; height: 28px; padding: 0 10px; border-radius: var(--radius-pill); border: 1px solid var(--border-strong); color: var(--fg); font-size: 12px; font-weight: 500; text-decoration: none; }
 .live-pill b { font-weight: 500; font-variant-numeric: tabular-nums; }

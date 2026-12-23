@@ -32,3 +32,15 @@ test('the KPI strip shows every digit of large amounts at every width (#203)', a
     }
   }
 })
+
+test('the header controls stay inside the header (#205)', async ({ app }) => {
+  await app.goto('/conversions/goals?site=docs&range=mtd')
+  for (const width of [390, 641, 683, 720, 768, 961, 1024, 1440]) {
+    await app.page.setViewportSize({ width, height: 800 })
+    const share = await app.page.getByRole('button', { name: 'Share link' }).boundingBox()
+    const range = await app.page.locator('.range-btn').boundingBox()
+    expect(share!.x + share!.width, `at ${width}px`).toBeLessThanOrEqual(width - 11)
+    expect(range!.x + range!.width, `at ${width}px`).toBeLessThan(share!.x)
+    expect(await app.page.locator('.range-btn').evaluate((e) => e.scrollWidth <= e.clientWidth), `range label at ${width}px`).toBe(true)
+  }
+})
