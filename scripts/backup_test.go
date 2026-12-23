@@ -68,7 +68,7 @@ func TestDocumentedBackupAndRestore(t *testing.T) {
 					t.Fatal(err)
 				}
 			}
-			run := func(script string) error {
+			run := func(script string) (string, error) {
 				if home == "host" {
 					script = strings.NewReplacer("/var/lib/trail/", root+"/host/", "/backups", backups).Replace(script)
 				}
@@ -76,7 +76,7 @@ func TestDocumentedBackupAndRestore(t *testing.T) {
 				cmd.Env = append(os.Environ(), "ROOT="+root, "PATH="+bin+":"+os.Getenv("PATH"))
 				out, err := cmd.CombinedOutput()
 				t.Logf("%s%v", out, err)
-				return err
+				return string(out), err
 			}
 			files := func() []string {
 				m, _ := filepath.Glob(filepath.Join(backups, "*.db"))
@@ -84,7 +84,7 @@ func TestDocumentedBackupAndRestore(t *testing.T) {
 			}
 
 			// Trail is not installed this way: an error, and no file that looks like a backup.
-			if err := run(backup); err == nil || len(files()) != 0 {
+			if _, err := run(backup); err == nil || len(files()) != 0 {
 				t.Fatalf("backup of nothing: err %v, files %v", err, files())
 			}
 
@@ -103,7 +103,7 @@ func TestDocumentedBackupAndRestore(t *testing.T) {
 				}
 			}
 			visit()
-			if err := run(backup); err != nil { // Trail still runs; the event is in the -wal file
+			if _, err := run(backup); err != nil { // Trail still runs; the event is in the -wal file
 				t.Fatal(err)
 			}
 			got := files()
@@ -117,10 +117,20 @@ func TestDocumentedBackupAndRestore(t *testing.T) {
 			if err := os.Rename(got[0], filepath.Join(backups, named)); err != nil {
 				t.Fatal(err)
 			}
+			check := docBlock(t, page, "In a container", 1)
+			if home == "host" {
+				check = docBlock(t, page, "On the server", 1)
+				if !strings.HasPrefix(check, "sudo ") {
+					t.Error("the check runs without sudo: SQLite cannot write next to root's backup")
+				}
+			}
+			if out, err := run(check); err != nil || strings.TrimSpace(out) != "1" {
+				t.Errorf("the documented check prints %q (%v), want 1", out, err)
+			}
 			if err := os.WriteFile(db+"-wal", []byte("left over from the old database"), 0o644); err != nil {
 				t.Fatal(err)
 			}
-			if err := run(restore); err != nil {
+			if _, err := run(restore); err != nil {
 				t.Fatal(err)
 			}
 			if _, err := os.Stat(db + "-wal"); err == nil {

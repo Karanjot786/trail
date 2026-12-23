@@ -34,9 +34,20 @@ The Docker image has no shell and no `sqlite3`, so the first two run them in a t
 
 Look at the result once: the file should be about the size of `trail.db`, and this prints how many events it holds:
 
-```sh
-sqlite3 /backups/trail-2026-11-24.db "SELECT count(*) FROM events"
+::: code-group
+
+```sh [In a container]
+docker run --rm -v /backups:/backups alpine sh -c \
+  'apk add -q sqlite && sqlite3 /backups/trail-2026-11-24.db "SELECT count(*) FROM events"'
 ```
+
+```sh [On the server]
+sudo sqlite3 /backups/trail-2026-11-24.db "SELECT count(*) FROM events"
+```
+
+:::
+
+Without `sudo` the check fails with `attempt to write a readonly database`, even though the backup is fine: the file belongs to root, and SQLite needs to write next to it.
 
 To back up every night, put the command in root's crontab (`sudo crontab -e`) on one line. Inside a crontab `%` must be written as `\%`:
 
