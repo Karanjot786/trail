@@ -116,7 +116,8 @@
 @media (hover: hover) and (pointer: fine) { .jr:hover { background: var(--hover); } }
 .jr-t { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
 .jr-n { display: flex; gap: 8px; align-items: baseline; font-size: var(--text-small); }
-.jr-n .subtle { font-size: 12px; }
+.jr-n b { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.jr-n .subtle { flex: none; font-size: 12px; }
 .jr-empty { margin: 8px 6px; font-size: var(--text-small); }
 .trail { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; min-width: 0; font-size: 12px; }
 .trail-s { display: inline-flex; align-items: center; gap: 6px; min-width: 0; }

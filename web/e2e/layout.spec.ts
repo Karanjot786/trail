@@ -33,6 +33,15 @@ test('the KPI strip shows every digit of large amounts at every width (#203)', a
   }
 })
 
+test('a tile of Revenue shows every digit on a phone (#203)', async ({ app }) => {
+  await patch(app.page, '**/api/revenue?*', (r) => ({ ...r, currency: 'JPY', cur: { ...r.cur, netMinor: 1_234_555_000 } }))
+  await app.page.setViewportSize({ width: 390, height: 844 })
+  await app.goto('/revenue?site=demo')
+  const v = app.page.locator('.stat-strip .v').first()
+  await expect(v).toHaveText('¥12,345,550')
+  expect(await v.evaluate((e) => e.scrollWidth - e.clientWidth)).toBeLessThanOrEqual(0)
+})
+
 test('the header controls stay inside the header (#205)', async ({ app }) => {
   await app.goto('/conversions/goals?site=docs&range=mtd')
   for (const width of [390, 641, 683, 720, 768, 961, 1024, 1440]) {

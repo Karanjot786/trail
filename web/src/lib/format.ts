@@ -51,6 +51,14 @@ export function fmtMoney(minor: number, currency: string): string {
   return moneyFmt(cur, m % 100 !== 0).format(m / 100)
 }
 
+/** About how wide a value is, in em of its own font size (measured for the big numbers, with a little room). A tile
+ * shrinks its number to fit instead of cutting digits off: font-size: min(…, 100cqi / var(--em)). */
+export function valueEm(text: string): number {
+  let w = 0.1
+  for (const c of text) w += /[.,:\s]/.test(c) ? 0.3 : /[A-Z%₩]/.test(c) ? 0.8 : 0.62
+  return Math.round(w * 100) / 100
+}
+
 const dayFmts = new Map<string, Intl.DateTimeFormat>()
 function dtf(tz: string, opts: Intl.DateTimeFormatOptions, tag: string): Intl.DateTimeFormat {
   const key = `${tag}|${tz}`

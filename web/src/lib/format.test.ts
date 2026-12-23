@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { fmtDay, fmtDur, fmtInt, fmtMoney, fmtPct, fmtRange } from './format'
+import { fmtDay, fmtDur, fmtInt, fmtMoney, fmtPct, fmtRange, valueEm } from './format'
 
 describe('format', () => {
   it('fmtDur', () => {
@@ -20,6 +20,10 @@ describe('format', () => {
     expect(fmtMoney(513, 'KWD').replace(/\s/g, ' ')).toBe('KWD 5.13')
     expect(fmtMoney(500, 'KWD').replace(/\s/g, ' ')).toBe('KWD 5')
     expect(fmtMoney(1950, 'not a code')).toBe('$19.50')
+  })
+  it('valueEm grows with the text and gives capitals more room than digits', () => {
+    expect(valueEm('$19')).toBeLessThan(valueEm('$1,234.50'))
+    expect(valueEm('CHF 19')).toBeGreaterThan(valueEm('123 19'))
   })
   it('fmtPct', () => expect(fmtPct(0.4567)).toBe('46%'))
   it('fmtInt', () => expect(fmtInt(12345)).toBe('12,345'))

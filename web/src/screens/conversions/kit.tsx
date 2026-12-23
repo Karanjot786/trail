@@ -5,6 +5,7 @@ import type { CSSProperties, ReactNode } from 'react'
 import { ChevronLeft } from 'lucide-react'
 import { useQuery, type QueryResult } from '../../api/useQuery'
 import { bar } from '../../lib/bar'
+import { valueEm } from '../../lib/format'
 import { apiQuery, reportSite, type UrlState } from '../../state/url'
 import { useUrlState, type Patch } from '../../state/useUrlState'
 import { RouteLink } from '../../shell/RouteLink'
@@ -68,7 +69,9 @@ export function Stat({ k, v, s, hint }: { k: ReactNode; v: ReactNode; s?: ReactN
         {k}
         {hint}
       </span>
-      <span className="v">{v}</span>
+      <span className="v" style={typeof v === 'string' ? ({ ['--em' as string]: valueEm(v) } as CSSProperties) : undefined}>
+        {v}
+      </span>
       {s != null && <span className="s">{s}</span>}
     </div>
   )

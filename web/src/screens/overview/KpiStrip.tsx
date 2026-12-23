@@ -5,6 +5,7 @@ import { useRef, type KeyboardEvent } from 'react'
 import type { Basis, Metric, Stats } from '../../api/types'
 import { Sparkline } from '../../charts/Sparkline'
 import { compare, deltaLabel } from '../../lib/compare'
+import { valueEm } from '../../lib/format'
 import { navigate, useUrlState } from '../../state/useUrlState'
 import { setActor } from '../../shell/FilterBar'
 import { ArrowDown, ArrowUp } from 'lucide-react'
@@ -33,13 +34,6 @@ export function kpiName(def: MetricDef, stats: Stats, basis: Basis, compareOn: b
   const d = compare(v, pv, def.kind, def.goodWhen, def.n?.(stats.prev))
   const l = deltaLabel(d, basis)
   return `${def.label} ${text} ${l.pill} vs ${fmtMetric(def, pv, currency)}, ${l.sr}`
-}
-
-/** About how wide a value is, in em of its own font size (measured for .kpi .val, with a little room). */
-export function valueEm(text: string): number {
-  let w = 0.1
-  for (const c of text) w += /[.,:\s]/.test(c) ? 0.3 : /[A-Z%₩]/.test(c) ? 0.8 : 0.62
-  return Math.round(w * 100) / 100
 }
 
 export function KpiStrip({ stats, metrics, active, currency, compareOn }: KpiStripProps) {
