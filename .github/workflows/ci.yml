@@ -24,7 +24,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - uses: actions/setup-go@v5
+      - uses: actions/setup-go@v6
         with: { go-version-file: go.mod }
       - run: go vet ./...
       - run: go test -race ./...
@@ -32,11 +32,21 @@ jobs:
       - run: go test ./internal/agents -run '^$' -fuzz FuzzParseSignatureInput -fuzztime 10s
       - run: go test ./internal/agents -run '^$' -fuzz FuzzParseDictionary -fuzztime 10s
 
+  vulncheck:
+    # Fails when Trail can reach a known vulnerability in Go or a module. The
+    # nightly run catches new ones; the fix is usually a newer toolchain line in go.mod.
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v6 # reads the toolchain line of go.mod
+        with: { go-version-file: go.mod }
+      - run: go run golang.org/x/vuln/cmd/govulncheck@v1.11.0 ./...
+
   go-perf:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - uses: actions/setup-go@v5
+      - uses: actions/setup-go@v6
         with: { go-version-file: go.mod }
       - run: go test ./internal/query -run Perf -count=1 -v # no -race: it measures time
 
@@ -72,7 +82,7 @@ jobs:
     defaults: { run: { working-directory: web } }
     steps:
       - uses: actions/checkout@v4
-      - uses: actions/setup-go@v5
+      - uses: actions/setup-go@v6
         with: { go-version-file: go.mod }
       - uses: pnpm/action-setup@v4
         with: { version: 9 }
@@ -92,7 +102,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - uses: actions/setup-go@v5
+      - uses: actions/setup-go@v6
         with: { go-version-file: go.mod }
       - uses: pnpm/action-setup@v4
         with: { version: 9 }

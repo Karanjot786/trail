@@ -2,6 +2,9 @@ module trail
 
 go 1.26.0
 
+// The Go release that builds Trail. Keep the Dockerfile on the same one.
+toolchain go1.27.5
+
 require (
 	github.com/mileusna/useragent v1.3.5
 	github.com/modelcontextprotocol/go-sdk v1.8.0
