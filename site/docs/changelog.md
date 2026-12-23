@@ -15,6 +15,7 @@ Subscribe with the [RSS feed](/changelog.xml).
 - Public demo: most visitors and sessions in the tables failed to open with "Could not load this". The demo now records a journey for every person it lists.
 - Public site: the landing page said the server binary is 14 MB. The released one is 25 MB.
 - Public site: the landing page said the MCP endpoint has 7 tools. It has 25; the seven named are a selection.
+- Docs: the tokens page now says that token management, share links and the raw export are dashboard only. A `write` token gets `403` there.
 
 ## v0.2.0: bug-fix pass {#v0-2-0}
 
