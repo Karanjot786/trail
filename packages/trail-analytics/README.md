@@ -197,6 +197,8 @@ Trail ignores localhost and automated browsers, so a local run records nothing. 
 npx trail-analytics verify --url https://your-site.example.com
 ```
 
-It loads the page, finds the Trail script (in the HTML, or in the Next payload for the component), fetches the tracker, posts one `trail_verify` event (stored as a bot with `env` `verify`, so it stays out of production reports) and reads `/robots.txt`. It reports what is wrong: a missing `TRAIL_URL`, a blocked origin, a rejected token, an IP read from the wrong header, or a robots.txt that disallows AI crawlers. Flags: `--site` and `--api` override what it finds, `--json` prints JSON. It exits 1 when a check fails.
+It loads the page, finds the Trail script (in the HTML, in the Next payload for the component, or in an inline loader such as the Astro integration's), fetches the tracker, posts one `trail_verify` event (stored as a bot with `env` `verify`, so it stays out of production reports) and reads `/robots.txt`. It reports what is wrong: a missing `TRAIL_URL`, a blocked origin, a rejected token, an IP read from the wrong header, or a robots.txt that disallows AI crawlers. Flags: `--site` and `--api` override what it finds, `--json` prints JSON. It exits 1 when a check fails.
+
+A component in client code (`trail-analytics/react`, or `pages/_app`) adds the tag in the browser, where `verify` cannot see it. When the page's JavaScript contains the package, that is a warning; pass `--site mysite` to test the event too, and `--api https://trail.example.com/_t/e` when events do not go to `/t/e` or `/_t/e`.
 
 MIT

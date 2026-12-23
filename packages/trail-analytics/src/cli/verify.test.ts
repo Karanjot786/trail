@@ -58,6 +58,91 @@ describe('verify', () => {
     expect(c.detail).toContain('no Trail script found');
   });
 
+  // #85, #427: every form a correct install ships in.
+  describe('finds what each install ships', () => {
+    /** The page a Next.js build serves for a component with these props (taken from Next 16.3.2), split into two chunks. */
+    const flight = (props: object, name = 'Analytics') => {
+      const rows = `4:I[60544,["/_next/static/chunks/a.js","/_next/static/chunks/b.js"],"${name}"]\n0:{"f":[["$","body",null,{"children":[["$","$L2",null,{}],["$","$L4",null,${JSON.stringify(props)}]]}]]}\n`;
+      const at = rows.indexOf('"$L4"') + 20;
+      const push = (t: string) => `<script>self.__next_f.push([1,${JSON.stringify(t)}])</script>`;
+      return `<!DOCTYPE html><html><body>${push(rows.slice(0, at))}${push(rows.slice(at))}</body></html>`;
+    };
+    const run = async (html: string, routes: Record<string, Route> = {}, o: { site?: string; api?: string } = {}) => {
+      const m = mock({ ...routes, '/robots.txt': { status: 404 }, '/': { body: html } });
+      const cs = await verify({ url: PAGE, ...o }, m.f);
+      const post = m.calls.find((c) => c.init?.method === 'POST');
+      return { cs, post: post?.url, sent: post && JSON.parse(String(post.init!.body))[0].s };
+    };
+    const OK = { status: 204 };
+
+    it.each<[string, object, string, string]>([
+      ['only site, as the docs show', { site: 'plumb' }, '/_t/t.js', '/_t/e'],
+      ['private mode', { site: 'plumb', mode: 'private' }, '/_t/t.p.js', '/_t/e'],
+      ['mode before src', { site: 'plumb', mode: 'private', src: '/t/t.p.js', api: '/t/e' }, '/t/t.p.js', '/t/e'],
+      ['src before site', { src: '/t/t.js', api: '/t/e', site: 'plumb' }, '/t/t.js', '/t/e'],
+      ['the full build', { site: 'plumb', src: '/t/t.x.js', forms: true, api: '/t/e' }, '/t/t.x.js', '/t/e'],
+      ['props passed as undefined', { site: 'plumb', src: '$undefined', env: '$undefined' }, '/_t/t.js', '/_t/e'],
+    ])('Next.js component: %s', async (_n, props, js, e) => {
+      const r = await run(flight(props), { [js]: JS, [e]: OK });
+      expect(r.cs.filter((c) => c.ok !== true)).toEqual([]);
+      expect(r.post).toBe('https://shop.example.com' + e);
+      expect(r.sent).toBe('plumb');
+    });
+
+    it("does not take another component's site prop for Trail", async () => {
+      for (const html of [flight({ site: 'x' }, 'Banner'), flight({ site: 'x', theme: 'dark' }), `<script src="https://cdn.example.org/client.js" data-site="X"></script>`]) {
+        expect(by((await run(html, { '/t/t.js': JS })).cs, 'script').ok).toBe(false);
+      }
+    });
+
+    const loader = (site: string, src: string, api: string) =>
+      `<script>(function(){if(document.querySelector('script[data-trail]'))return;var s=document.createElement('script');s.defer=true;s.src=${JSON.stringify(src)};s.setAttribute('data-trail','');s.dataset.site=${JSON.stringify(site)};s.dataset.api=${JSON.stringify(api)};document.head.appendChild(s)})();</script>`;
+    it('Astro loader, first-party and straight from Trail', async () => {
+      const own = await run(loader('blog', '/t/t.js', '/t/e/'), { '/t/t.js': JS, '/t/e/': OK });
+      expect(own.cs.every((c) => c.ok === true)).toBe(true);
+      expect(own.post).toBe('https://shop.example.com/t/e/');
+      expect(own.sent).toBe('blog');
+      const direct = await run(loader('blog', 'https://trail.example.net/_t/t.js', 'https://trail.example.net/_t/e'), { 'trail.example.net/_t/t.js': JS, 'trail.example.net/_t/e': OK });
+      expect(direct.cs.every((c) => c.ok === true)).toBe(true);
+      expect(direct.post).toBe('https://trail.example.net/_t/e');
+    });
+    it('a hand-written loader that uses setAttribute', async () => {
+      const r = await run(`<script>(function(){var s=d.createElement("script");s.defer=true;s.src="/_t/t.js";s.setAttribute("data-site","skills");s.setAttribute("data-api","/_t/e");d.head.appendChild(s)})();</script>`, { '/_t/t.js': JS, '/_t/e': OK });
+      expect(r.cs.every((c) => c.ok === true)).toBe(true);
+      expect(r.sent).toBe('skills');
+    });
+    it('Astro loader built without TRAIL_SITE', async () => {
+      const c = by((await run(loader('', '/t/t.js', '/t/e'), { '/t/t.js': JS })).cs, 'script');
+      expect(c.ok).toBe(false);
+      expect(c.detail).toContain('no site id');
+    });
+
+    const PAGES = `<html><head><link rel="preload" as="script" href="/_next/static/chunks/x.js"/></head><body><script id="__NEXT_DATA__" type="application/json">{}</script><script src="/_next/static/chunks/pages/_app-1.js" defer=""></script></body></html>`;
+    const SDK = { body: 'const M="data-trail-sdk";' };
+    it('a component in client code (Pages Router, React) is a warning, not a failure', async () => {
+      const r = await run(PAGES, { '/pages/_app-1.js': SDK, '/_t/t.js': JS });
+      expect(by(r.cs, 'script')).toMatchObject({ ok: 'warn' });
+      expect(by(r.cs, 'tracker')).toMatchObject({ ok: true, detail: 'https://shop.example.com/_t/t.js served' });
+      expect(by(r.cs, 'event')).toMatchObject({ ok: 'warn', detail: expect.stringContaining('--site') });
+      expect(r.post).toBeUndefined();
+      const direct = await run(PAGES, { '/pages/_app-1.js': SDK }); // tracker straight from Trail: the address is not known
+      expect(direct.cs.some((c) => c.ok === false)).toBe(false);
+    });
+    it('without the SDK in the page scripts it still fails', async () => {
+      const c = by((await run(PAGES, { '/pages/_app-1.js': { body: '1' }, '/t/t.js': JS })).cs, 'script');
+      expect(c.ok).toBe(false);
+      expect(c.detail).toContain('--site');
+    });
+    it('--site finds the default /_t/ path and --api names another one', async () => {
+      const r = await run(PAGES, { '/_t/t.js': JS, '/_t/e': OK }, { site: 'plumb' });
+      expect(r.cs.some((c) => c.ok === false)).toBe(false);
+      expect(r.post).toBe('https://shop.example.com/_t/e');
+      const d = await run(PAGES, { 'trail.example.net/_t/t.js': JS, 'trail.example.net/_t/e': OK }, { site: 'plumb', api: 'https://trail.example.net/_t/e' });
+      expect(by(d.cs, 'tracker')).toMatchObject({ ok: true, detail: 'https://trail.example.net/_t/t.js served' });
+      expect(d.cs.some((c) => c.ok === false)).toBe(false);
+    });
+  });
+
   it('posts a w:1 env:verify event to the api with origin and referer', async () => {
     const m = mock(base());
     await verify({ url: PAGE }, m.f);

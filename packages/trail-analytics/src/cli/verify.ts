@@ -4,23 +4,107 @@ const CHROME = 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.
 const HEADERS = { 'user-agent': CHROME, accept: 'text/html' };
 const AI_BOTS = ['gptbot', 'claudebot', 'perplexitybot', 'google-extended'];
 
-const FLIGHT = /"site":"([^"]+)","src":"([^"]+t(?:\.p)?\.js)"(?:,"api":"([^"]+)")?/;
-const FLIGHT_ESC = /\\"site\\":\\"([^"\\]+)\\",\\"src\\":\\"([^"\\]+t(?:\.p)?\.js)\\"(?:,\\"api\\":\\"([^"\\]+)\\")?/;
+/** The tracker builds, at whatever folder the site serves them from. */
+const TRACKER = /(?:^|\/)t(?:\.[a-z]+)?\.js(?:[?#]|$)/;
+/** The props of <Analytics>. A payload object with any other key belongs to another component. */
+const PROPS = new Set(['site', 'src', 'api', 'env', 'dev', 'route', 'vitals', 'rage', 'forms', 'errors', 'mode', 'dnt']);
+
+interface Found { site: string; src: string; api?: string; how: string }
 
 const attr = (tag: string, name: string) => new RegExp(`\\s${name}\\s*=\\s*(?:"([^"]*)"|'([^']*)'|([^\\s>]+))`, 'i').exec(tag)?.slice(1).find((x) => x !== undefined);
 
-function findScript(html: string): { site?: string; src: string; api?: string; how: string } | undefined {
+/** The Next.js component's props: any order, and the component's own defaults for what is left out. */
+function findFlight(html: string): Found | undefined {
+  const parts: string[] = [];
+  for (const m of html.matchAll(/self\.__next_f\.push\(\[1,("[^"\\]*(?:\\.[^"\\]*)*")\]\)/g)) {
+    try {
+      parts.push(JSON.parse(m[1]) as string);
+    } catch {
+      /* not a payload chunk */
+    }
+  }
+  for (const text of [parts.join(''), html]) {
+    for (const m of text.matchAll(/"site":"/g)) {
+      const from = Math.max(text.lastIndexOf('{', m.index), text.lastIndexOf('}', m.index));
+      const end = text.slice(m.index).search(/[{}]/) + m.index;
+      if (text[from] !== '{' || end < m.index || text[end] !== '}') continue;
+      let p: Record<string, unknown>;
+      try {
+        p = JSON.parse(text.slice(from, end + 1)) as Record<string, unknown>;
+      } catch {
+        continue;
+      }
+      if (Object.keys(p).some((k) => !PROPS.has(k))) continue;
+      const str = (k: string) => (typeof p[k] === 'string' && p[k] !== '$undefined' ? (p[k] as string) : '');
+      let src = str('src');
+      if (!src) {
+        // Another component could take a site prop too, so ask which component this is.
+        const ref = /"\$L([0-9a-f]+)",(?:null|"[^"]*"),$/.exec(text.slice(Math.max(0, from - 200), from))?.[1];
+        if (!ref || !new RegExp(`(?:^|[^0-9a-f])${ref}:I\\[[^\\]]*\\],"Analytics"`).test(text)) continue;
+        src = str('mode') === 'private' ? '/_t/t.p.js' : '/_t/t.js';
+      }
+      if (TRACKER.test(src)) return { site: str('site'), src, api: str('api') || undefined, how: 'added in the browser by <Analytics> (not in view-source; that is expected)' };
+    }
+  }
+  return undefined;
+}
+
+/** An inline loader, such as the one the Astro integration puts in the head: `s.src="…"` with the data attributes set in the same script. */
+function findLoader(html: string): Found | undefined {
+  const str = '("(?:[^"\\\\]|\\\\.)*")';
+  const read = (re: string): string | undefined => {
+    const m = new RegExp(re + str).exec(html);
+    return m ? (JSON.parse(m[1]) as string) : undefined;
+  };
+  const data = (name: string) => read(`\\bs\\.dataset\\.${name}=`) ?? read(`\\bs\\.setAttribute\\("data-${name}",`);
+  try {
+    const src = read('\\bs\\.src=');
+    const site = data('site');
+    if (src && TRACKER.test(src) && site !== undefined) return { site, src, api: data('api'), how: 'added in the browser by an inline loader' };
+  } catch {
+    /* some other script's text */
+  }
+  return undefined;
+}
+
+function findScript(html: string): Found | undefined {
   for (const m of html.matchAll(/<script\b[^>]*>/gi)) {
     const src = attr(m[0], 'src');
-    if (src && /t(?:\.p)?\.js(?:[?#]|$)/.test(src) && attr(m[0], 'data-site')) return { site: attr(m[0], 'data-site'), src, api: attr(m[0], 'data-api'), how: 'server-rendered tag' };
+    const site = attr(m[0], 'data-site');
+    if (src && site && TRACKER.test(src)) return { site, src, api: attr(m[0], 'data-api'), how: 'server-rendered tag' };
   }
-  const f = FLIGHT.exec(html) ?? FLIGHT_ESC.exec(html);
-  if (f) return { site: f[1], src: f[2], api: f[3], how: 'added in the browser by <Analytics> (not in view-source; that is expected)' };
-  return undefined;
+  return findFlight(html) ?? findLoader(html);
 }
 
 /** `/t/t.js` gives `/t/e`; `https://x/_t/t.p.js` gives `https://x/_t/e`. */
 const apiFromSrc = (src: string) => src.replace(/[^/]*$/, 'e');
+/** The other way: `/_t/e` gives `/_t/t.js`. */
+const srcFromApi = (api: string) => api.replace(/[^/]*\/?$/, 't.js');
+
+/** Whether a script the page loads contains the SDK (inject marks its tag with data-trail-sdk). */
+async function sdkInBundle(f: typeof fetch, html: string, pageUrl: string): Promise<boolean> {
+  const urls = new Set<string>();
+  for (const m of html.matchAll(/<(script|link)\b[^>]*>/gi)) {
+    const u = m[1].toLowerCase() === 'script' ? attr(m[0], 'src') : /preload/i.test(attr(m[0], 'rel') ?? '') ? attr(m[0], 'href') : undefined;
+    if (!u || !/\.m?js(?:[?#]|$)/.test(u)) continue;
+    try {
+      urls.add(new URL(u.replace(/&amp;/g, '&'), pageUrl).href);
+    } catch {
+      /* not a URL */
+    }
+  }
+  const hits = await Promise.all(
+    [...urls].slice(0, 60).map(async (u) => {
+      try {
+        const r = await f(u, { headers: HEADERS });
+        return r.ok && (await r.text()).includes('data-trail-sdk');
+      } catch {
+        return false;
+      }
+    }),
+  );
+  return hits.includes(true);
+}
 
 function robotsBlocking(txt: string): string[] {
   const hit = new Set<string>();
@@ -82,25 +166,59 @@ export async function verify(o: { url: string; site?: string; api?: string }, f:
 
   const found = findScript(html);
   const site = o.site ?? found?.site;
-  if (!found && !o.site) {
-    push('script', false, 'no Trail script found in the page or its component payload; is <Analytics> in the root layout?');
+  const abs = (u: string) => new URL(u, pageUrl).href;
+
+  const tracker = async (src: string): Promise<[boolean, string]> => {
+    try {
+      const r = await f(src, { headers: HEADERS });
+      if (r.headers.get('x-trail-error') === 'no-url') return [false, 'TRAIL_URL is not set on the server (see init\'s environment steps)'];
+      if (r.status !== 200) return [false, `${src} answered ${r.status}`];
+      if (!/javascript/i.test(r.headers.get('content-type') ?? '')) return [false, `${src} is not JavaScript (${r.headers.get('content-type') ?? 'no content type'})`];
+      return [true, `${src} served`];
+    } catch {
+      return [false, `cannot fetch ${src}`];
+    }
+  };
+
+  let srcRaw = found?.src;
+  let served: [boolean, string] | undefined;
+  if (!srcRaw) {
+    // The page does not say where the tracker is: try the paths that init and the components use.
+    for (const guess of o.api ? [srcFromApi(o.api)] : ['/t/t.js', '/_t/t.js']) {
+      const r = await tracker(abs(guess));
+      if (served && !r[0]) continue;
+      srcRaw = guess;
+      served = r;
+      if (r[0]) break;
+    }
+  }
+  const src = abs(srcRaw!);
+  served ??= await tracker(src);
+  const api = abs(o.api ?? found?.api ?? apiFromSrc(srcRaw!));
+
+  if (found && !site) {
+    push('script', false, `${found.how} has no site id; set it in the tag (Astro: TRAIL_SITE where the site is built, or trail({ site }))`);
     await robots(f, pageUrl, push);
     return checks;
   }
-  const srcRaw = found?.src ?? '/t/t.js';
-  const src = new URL(srcRaw, pageUrl).href;
-  const api = new URL(o.api ?? found?.api ?? apiFromSrc(srcRaw), pageUrl).href;
-  push('script', true, `${found ? found.how : 'from --site'}: site ${site}, src ${src}, api ${api}`);
-
-  try {
-    const r = await f(src, { headers: HEADERS });
-    if (r.headers.get('x-trail-error') === 'no-url') push('tracker', false, 'TRAIL_URL is not set on the server (see init\'s environment steps)');
-    else if (r.status !== 200) push('tracker', false, `${src} answered ${r.status}`);
-    else if (!/javascript/i.test(r.headers.get('content-type') ?? '')) push('tracker', false, `${src} is not JavaScript (${r.headers.get('content-type') ?? 'no content type'})`);
-    else push('tracker', true, `${src} served`);
-  } catch {
-    push('tracker', false, `cannot fetch ${src}`);
-  }
+  if (!found) {
+    const bundled = await sdkInBundle(f, html, pageUrl);
+    const unseen = `the tag is not in the page HTML${bundled ? ', but trail-analytics is in its JavaScript, which adds the tag in the browser' : ''}`;
+    if (!site) {
+      if (bundled) {
+        push('script', 'warn', `${unseen}, where this check cannot look`);
+        if (served[0]) push('tracker', ...served);
+        else push('tracker', 'warn', 'not at /t/t.js or /_t/t.js; if it loads from another address, pass --api <event URL>');
+        push('event', 'warn', 'not tested: pass --site <id> to send a test event');
+      } else {
+        push('script', false, 'no Trail script found in the page, its component payload or its JavaScript; is <Analytics> in the root layout (Pages Router: pages/_app)? If your code adds it later in the browser, pass --site <id>, and --api <event URL> when events do not go to /t/e or /_t/e');
+      }
+      await robots(f, pageUrl, push);
+      return checks;
+    }
+    push('script', 'warn', `${unseen}. Checking with --site: site ${site}, src ${src}, api ${api}`);
+  } else push('script', true, `${found.how}: site ${site}, src ${src}, api ${api}`);
+  push('tracker', ...served);
 
   const origin = new URL(pageUrl).origin;
   const id = Array.from({ length: 12 }, () => 'abcdefghijklmnopqrstuvwxyz0123456789'[Math.floor(Math.random() * 36)]).join('');
