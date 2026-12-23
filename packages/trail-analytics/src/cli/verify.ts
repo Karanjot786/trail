@@ -28,6 +28,8 @@ function findFlight(html: string): Found | undefined {
     }
   }
   for (const text of [parts.join(''), html]) {
+    // The modules exported as Analytics, read once: a page can hold thousands of other components with a site prop.
+    const analytics = new Set(Array.from(text.matchAll(/(?:^|[^0-9a-f])([0-9a-f]+):I\[[^\]]*\],"Analytics"/g), (m) => m[1]));
     for (const m of text.matchAll(/"site":"/g)) {
       const from = Math.max(text.lastIndexOf('{', m.index), text.lastIndexOf('}', m.index));
       const end = text.slice(m.index).search(/[{}]/) + m.index;
@@ -44,7 +46,7 @@ function findFlight(html: string): Found | undefined {
       if (!src) {
         // Another component could take a site prop too, so ask which component this is.
         const ref = /"\$L([0-9a-f]+)",(?:null|"[^"]*"),$/.exec(text.slice(Math.max(0, from - 200), from))?.[1];
-        if (!ref || !new RegExp(`(?:^|[^0-9a-f])${ref}:I\\[[^\\]]*\\],"Analytics"`).test(text)) continue;
+        if (!ref || !analytics.has(ref)) continue;
         src = str('mode') === 'private' ? '/_t/t.p.js' : '/_t/t.js';
       }
       if (TRACKER.test(src)) return { site: str('site'), src, api: str('api') || undefined, how: 'added in the browser by <Analytics> (not in view-source; that is expected)' };
