@@ -30,7 +30,8 @@
       "/revenue/breakdown",
       "/crawlers",
       "/ai-visibility",
-      "/agents"
+      "/agents",
+      "/notes"
     ],
     "perDetail": [
       "/journey",

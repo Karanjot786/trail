@@ -7,6 +7,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -91,6 +92,39 @@ func TestRecordCoversPlan(t *testing.T) {
 	raw, _ = os.ReadFile(filepath.Join(out, idx.Keys["/visitors?"+base]+".json"))
 	if err := json.Unmarshal(raw, &env); err != nil || env.Status != 200 || env.Headers["x-total-count"] == "" {
 		t.Fatalf("visitors envelope: %v %+v", err, env.Headers)
+	}
+}
+
+// Every range and filter the demo records has its notes too: one route that falls back to 30 days puts
+// "showing the last 30 days" over an exact report (#328).
+func TestRecordNotesForEveryCombo(t *testing.T) {
+	p := smallPlan(t)
+	full, err := LoadPlan("../../testdata/fixtures/plan.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Contains(full.Routes.PerCombo, "/notes") {
+		t.Fatal("/notes is not recorded per combo")
+	}
+	p.Combos, p.Ranges = full.Combos, []string{"7d", "30d"}
+	p.Routes.PerCombo = []string{"/stats", "/notes"}
+	man, err := record(context.Background(), sharedDemo(t), p, t.TempDir(), recNow, ist)
+	if err != nil {
+		t.Fatal(err)
+	}
+	n := 0
+	for key := range man.Keys {
+		q, ok := strings.CutPrefix(key, "/stats?")
+		if !ok {
+			continue
+		}
+		n++
+		if man.Keys["/notes?"+q] == "" {
+			t.Errorf("no notes for %s", q)
+		}
+	}
+	if n < 9 {
+		t.Fatalf("only %d combos", n)
 	}
 }
 
