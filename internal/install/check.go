@@ -201,5 +201,5 @@ func proxyCheck(badSig int) CheckItem {
 	}
 	return item("proxy", label, "warn", CodeProxyBadSignature,
 		fmt.Sprintf("%d forwarded requests in the last 24 hours had a signature this server could not verify. Every visitor behind them looks like your proxy.", badSig),
-		"Set TRAIL_SITE and TRAIL_CRAWL_TOKEN on your host to a token that exists under Settings → Tokens, then redeploy.")
+		"Set TRAIL_SITE and TRAIL_CRAWL_TOKEN on your host to a token that exists under Settings → Tokens, then redeploy. If the token is right, your host may not pass the visitor's IP: `npx trail-analytics verify` tells which.")
 }

@@ -201,6 +201,55 @@ describe('adapters', () => {
     expect(JSON.parse(crawlCalls()[0][1].body)).toMatchObject({ status: 301, path: '/page' });
   });
 
+  // One Express request through the adapter: the address signed for a beacon, or sent with a crawler line.
+  const expressIp = async (path: string, headers: Record<string, string>, extra: Record<string, unknown>, o: object = {}) => {
+    vi.spyOn(console, 'warn').mockImplementation(() => {});
+    fetchMock.mockClear();
+    const beacon = path === '/t/e';
+    const req: any = { method: beacon ? 'POST' : 'GET', originalUrl: path, url: path, protocol: 'https', body: beacon ? '[]' : undefined, headers: { host: 'example.com', 'user-agent': beacon ? CHROME : GPT, ...headers }, ...extra };
+    const sent: Record<string, string> = {};
+    await new Promise<void>((ok) => {
+      const res: any = { statusCode: 200, setHeader: (k: string, v: string) => (sent[k] = v), on: (_e: string, fn: () => void) => (fn(), ok()), end: () => ok() };
+      express({ ...opts, ...o })(req, res, () => {});
+    });
+    const init = fetchMock.mock.calls[0][1];
+    return beacon ? { ip: new Headers(init.headers).get('x-trail-ip'), via: sent['x-trail-ip-via'] } : { ip: JSON.parse(init.body).ip };
+  };
+
+  it('express uses ipHeader, TRAIL_IP_HEADER and x-forwarded-for for beacons, not the socket address', async () => {
+    const lb = { socket: { remoteAddress: '::ffff:10.0.0.9' } };
+    const cf = { 'cloudfront-viewer-address': '49.36.1.2:5000', 'x-forwarded-for': '9.9.9.9' };
+    expect(await expressIp('/t/e', cf, lb, { ipHeader: 'cloudfront-viewer-address' })).toEqual({ ip: '49.36.1.2', via: 'header' });
+    vi.stubEnv('TRAIL_IP_HEADER', 'cloudfront-viewer-address');
+    expect(await expressIp('/t/e', cf, lb)).toEqual({ ip: '49.36.1.2', via: 'header' });
+    vi.unstubAllEnvs();
+    expect(await expressIp('/t/e', { 'x-forwarded-for': '49.36.1.2' }, lb)).toEqual({ ip: '49.36.1.2', via: 'xff' });
+    expect(await expressIp('/t/e', { 'x-forwarded-for': '6.6.6.6' }, { ip: '49.36.1.2' })).toEqual({ ip: '49.36.1.2', via: 'socket-xff' });
+  });
+
+  it('express sends the same address with a crawler line as with a beacon', async () => {
+    for (const [headers, extra, o] of [
+      [{ 'cloudfront-viewer-address': '49.36.1.2:5000', 'x-forwarded-for': '10.9.9.9' }, { socket: { remoteAddress: '10.0.0.9' } }, { ipHeader: 'cloudfront-viewer-address' }],
+      [{}, { socket: { remoteAddress: '::ffff:49.36.1.2' } }, {}],
+      [{ 'x-forwarded-for': '6.6.6.6' }, { ip: '49.36.1.2' }, {}],
+    ] as [Record<string, string>, Record<string, unknown>, object][]) {
+      expect((await expressIp('/page', headers, extra, o)).ip).toBe('49.36.1.2');
+      expect((await expressIp('/t/e', headers, extra, o)).ip).toBe('49.36.1.2');
+    }
+  });
+
+  it('hono on Node falls back to the socket address', async () => {
+    const c: any = { env: { incoming: { socket: { remoteAddress: '49.36.1.2' } } }, req: { raw: rq('/x', GPT) }, res: new Response('') };
+    await hono(opts)(c, async () => {});
+    expect(JSON.parse(crawlCalls()[0][1].body).ip).toBe('49.36.1.2');
+  });
+
+  it('withTrail reads TRAIL_IP_HEADER from the Workers env for crawler lines', async () => {
+    const h = withTrail(async (_r: Request, _e: unknown, _c: unknown) => new Response('ok'), opts);
+    await h(rq('/', GPT, { headers: { 'x-forwarded-for': '10.9.9.9', 'x-viewer': '49.36.1.2:5000' } }), { TRAIL_IP_HEADER: 'x-viewer' }, { waitUntil: vi.fn() });
+    expect(JSON.parse(crawlCalls()[0][1].body).ip).toBe('49.36.1.2');
+  });
+
   it('express skips people', () => {
     const mw = express(opts);
     const req: any = { method: 'GET', originalUrl: '/', url: '/', headers: { host: 'example.com', 'user-agent': CHROME } };

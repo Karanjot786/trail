@@ -1,5 +1,5 @@
 import { AGENT_TOKENS, CRAWLER_TOKENS } from './ua.gen';
-import { clientAddr } from './ip';
+import { clientAddr, type AddrOptions } from './ip';
 import type { CrawlLine } from './types';
 
 const esc = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
@@ -21,16 +21,11 @@ export function shouldReport(req: Request): boolean {
   return true;
 }
 
-/** The trusted client IP (see clientAddr). */
-export function clientIp(req: Request): string {
-  return clientAddr(req).ip;
-}
-
-/** One NDJSON crawl line (§0.7). `status` 0 = unknown. Query strings are never sent. */
-export function toLine(req: Request, status = 0): CrawlLine {
+/** One NDJSON crawl line (§0.7). `status` 0 = unknown. Query strings are never sent. The address follows the same rules as a beacon's. */
+export function toLine(req: Request, status = 0, addr: AddrOptions = {}): CrawlLine {
   const h = req.headers;
   const line: CrawlLine = { ts: Date.now(), ua: (h.get('user-agent') ?? '').slice(0, CAP), path: path(req), status };
-  const ip = clientIp(req);
+  const { ip } = clientAddr(req, addr);
   const extra = { ip: ip || undefined, host: cap(h.get('host') ?? new URL(req.url).host), sa: cap(h.get('signature-agent')), si: cap(h.get('signature-input')), sig: cap(h.get('signature')) };
   for (const [k, v] of Object.entries(extra)) if (v !== undefined) (line as unknown as Record<string, string>)[k] = v;
   return line;

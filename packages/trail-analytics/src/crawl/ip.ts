@@ -2,7 +2,8 @@ import { env, warnOnce } from './env';
 import { CLOUDFLARE_PREFIXES } from './cloudflare.gen';
 
 export interface EdgeGeo { country?: string; region?: string; city?: string; source: 'vercel' | 'cloudflare' | 'netlify' }
-export type IpVia = 'vercel' | 'netlify' | 'cloudflare' | 'header' | 'xff' | 'none';
+/** `socket`: the connection's own address. `socket-xff`: the same, although an x-forwarded-for from an unknown proxy was present. `private`: only a private address was found. */
+export type IpVia = 'vercel' | 'netlify' | 'cloudflare' | 'header' | 'xff' | 'option' | 'socket' | 'socket-xff' | 'private' | 'none';
 export interface ClientAddr { ip: string; via: IpVia; geo?: EdgeGeo }
 
 const dec = (v: string | null) => {
@@ -41,6 +42,8 @@ function parseIp(raw: string): Uint8Array | null {
   const v4 = (t: string): number[] | null => {
     const m = /^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/.exec(t);
     if (!m) return null;
+    // Trail refuses a leading zero (octal or decimal?), so it is not an address here either.
+    if (m.slice(1).some((x) => x.length > 1 && x[0] === '0')) return null;
     const o = m.slice(1).map(Number);
     return o.every((n) => n <= 255) ? o : null;
   };
@@ -107,14 +110,30 @@ export function isCloudflareIp(ip: string): boolean {
   });
 }
 
-const first = (v: string | null | undefined) => (v ?? '').split(',')[0].trim();
-
-/** Strips a :port from IPv4 or a bracketed IPv6 (cloudfront-viewer-address). Bare IPv6 is left alone. */
+/** Strips a :port from IPv4, a bracketed IPv6, or an IPv6 written in full (cloudfront-viewer-address). Bare IPv6 is left alone. */
 function stripPort(v: string): string {
   const br = /^\[([^\]]+)\](?::\d+)?$/.exec(v);
   if (br) return br[1];
-  if (/^\d{1,3}(\.\d{1,3}){3}:\d+$/.test(v)) return v.slice(0, v.lastIndexOf(':'));
+  if (/^\d{1,3}(\.\d{1,3}){3}:\d+$/.test(v) || /^([0-9a-f]{1,4}:){8}\d+$/i.test(v)) return v.slice(0, v.lastIndexOf(':'));
   return v;
+}
+
+/** One forwarded entry as a bare address, '' when it is not one (`unknown`, a host name). IPv4-mapped IPv6 becomes IPv4. */
+function bareIp(v: string | null | undefined): string {
+  const s = stripPort((v ?? '').trim());
+  const b = parseIp(s);
+  if (!b) return '';
+  return b.length === 4 ? b.join('.') : s;
+}
+
+const list = (v: string | null) => (v ?? '').split(',').map(bareIp).filter(Boolean);
+
+/** Loopback, link-local, private and carrier-grade NAT ranges: a peer there is a proxy or load balancer, not a visitor. */
+function isPrivateIp(ip: string): boolean {
+  const b = parseIp(ip);
+  if (!b) return false;
+  if (b.length === 4) return b[0] === 10 || b[0] === 127 || b[0] === 0 || (b[0] === 172 && b[1] >> 4 === 1) || (b[0] === 192 && b[1] === 168) || (b[0] === 169 && b[1] === 254) || (b[0] === 100 && b[1] >> 6 === 1);
+  return (b[0] & 0xfe) === 0xfc || (b[0] === 0xfe && b[1] >> 6 === 2) || (b.slice(0, 15).every((x) => x === 0) && b[15] <= 1);
 }
 
 const cfGeo = (h: Headers): EdgeGeo | undefined => {
@@ -123,27 +142,47 @@ const cfGeo = (h: Headers): EdgeGeo | undefined => {
   return { country: c, region: h.get('cf-region-code')?.trim() ?? '', city: dec(h.get('cf-ipcity')), source: 'cloudflare' };
 };
 
-const cap = (s: string) => s.slice(0, 64);
+export interface AddrOptions {
+  ipHeader?: string;
+  env?: Record<string, unknown>;
+  /**
+   * The address the server itself resolved (Express `req.ip`). A public one is the visitor, or a proxy nobody vouched
+   * for, so forwarded headers from it are not believed.
+   */
+  peer?: string;
+  /** The socket address, used only when no header names the visitor. */
+  socket?: string;
+}
 
 /**
- * The trusted client address and edge geo. Order: explicit header (TRAIL_IP_HEADER), Cloudflare Worker,
- * Vercel / Netlify peer header (with cf-connecting-ip only when that peer is Cloudflare), then unknown platform.
+ * The trusted client address and edge geo. Order: explicit header (TRAIL_IP_HEADER), Cloudflare Worker, a public
+ * `peer`, Vercel / Netlify peer header (with cf-connecting-ip only when that peer is Cloudflare), then unknown
+ * platform. Every value is a bare address Trail can parse, or ''.
  */
-export function clientAddr(req: Request, o: { ipHeader?: string; env?: Record<string, unknown> } = {}): ClientAddr {
+export function clientAddr(req: Request, o: AddrOptions = {}): ClientAddr {
   const h = req.headers;
   const ipHeader = o.ipHeader ?? env('TRAIL_IP_HEADER', o.env);
   if (ipHeader) {
-    const v = stripPort(first(h.get(ipHeader)));
-    if (v) return { ip: cap(v), via: 'header', geo: edgeGeo(req) };
+    const v = list(h.get(ipHeader))[0];
+    if (v) return { ip: v, via: 'header', geo: edgeGeo(req) };
   }
-  const cfc = h.get('cf-connecting-ip')?.trim() ?? '';
-  if ((req as { cf?: unknown }).cf && cfc) return { ip: cap(cfc), via: 'cloudflare', geo: edgeGeo(req) };
-  const xff = (h.get('x-forwarded-for') ?? '').split(',').map((x) => x.trim()).filter(Boolean);
+  const cfc = bareIp(h.get('cf-connecting-ip'));
+  if ((req as { cf?: unknown }).cf && cfc) return { ip: cfc, via: 'cloudflare', geo: edgeGeo(req) };
+  const xff = list(h.get('x-forwarded-for'));
+  const peer = bareIp(o.peer);
+  if (peer && !isPrivateIp(peer)) {
+    if (cfc && isCloudflareIp(peer)) return { ip: cfc, via: 'cloudflare', geo: cfGeo(h) };
+    if (xff.length && !xff.includes(peer)) {
+      warnOnce('ip', 'trail-analytics: x-forwarded-for came from a public address and is not trusted. Behind a load balancer or CDN, set TRAIL_IP_HEADER (README, Client IP).');
+      return { ip: peer, via: 'socket-xff', geo: edgeGeo(req) };
+    }
+    return { ip: peer, via: 'socket', geo: edgeGeo(req) };
+  }
   const platform = (peerHeader: string, via: 'vercel' | 'netlify'): ClientAddr | undefined => {
-    const peer = h.get(peerHeader)?.trim() ?? '';
-    if (!peer) return undefined;
-    if (isCloudflareIp(peer) && cfc) return { ip: cap(cfc), via: 'cloudflare', geo: cfGeo(h) };
-    return { ip: cap(peer), via, geo: edgeGeo(req) };
+    const edge = bareIp(h.get(peerHeader));
+    if (!edge) return undefined;
+    if (isCloudflareIp(edge) && cfc) return { ip: cfc, via: 'cloudflare', geo: cfGeo(h) };
+    return { ip: edge, via, geo: edgeGeo(req) };
   };
   if (h.has('x-vercel-ip-country') || h.has('x-vercel-id')) {
     const r = platform('x-real-ip', 'vercel');
@@ -153,12 +192,14 @@ export function clientAddr(req: Request, o: { ipHeader?: string; env?: Record<st
     const r = platform('x-nf-client-connection-ip', 'netlify');
     if (r) return r;
   }
-  if (cfc && xff.some(isCloudflareIp)) return { ip: cap(cfc), via: 'cloudflare', geo: cfGeo(h) };
+  if (cfc && xff.some(isCloudflareIp)) return { ip: cfc, via: 'cloudflare', geo: cfGeo(h) };
   if (xff.length) {
     warnOnce('ip', 'trail-analytics: no platform IP header; client IPs can be spoofed. Set TRAIL_IP_HEADER (README, Client IP).');
-    return { ip: cap(xff[0]), via: 'xff', geo: edgeGeo(req) };
+    return { ip: xff[0], via: 'xff', geo: edgeGeo(req) };
   }
-  const real = h.get('x-real-ip')?.trim();
-  if (real) return { ip: cap(real), via: 'xff', geo: edgeGeo(req) };
+  const real = bareIp(h.get('x-real-ip'));
+  if (real) return { ip: real, via: 'xff', geo: edgeGeo(req) };
+  const own = peer || bareIp(o.socket);
+  if (own) return { ip: own, via: isPrivateIp(own) ? 'private' : 'socket', geo: edgeGeo(req) };
   return { ip: '', via: 'none', geo: edgeGeo(req) };
 }

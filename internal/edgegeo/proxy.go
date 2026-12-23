@@ -172,6 +172,17 @@ func VerifyProxy(r *http.Request, site string, body []byte, keys Keys, now time.
 	return res, true
 }
 
+// NoClientIP reports whether a refused forward carries a well-formed signature
+// but no address Trail can read: the site's host does not pass the visitor's
+// IP on. The token is not the problem, so the sender is told apart.
+func NoClientIP(r *http.Request) bool {
+	if _, ok := parseProxyHeader(r.Header.Get("X-Trail-Proxy")); !ok {
+		return false
+	}
+	_, err := netip.ParseAddr(r.Header.Get("X-Trail-IP"))
+	return err != nil
+}
+
 // fromLatin1 reads each byte of s as one ISO 8859-1 character.
 func fromLatin1(s string) string {
 	rs := make([]rune, len(s))

@@ -1,10 +1,11 @@
 import { resolve } from './env';
 import { toLine } from './filter';
+import type { AddrOptions } from './ip';
 import type { TrailCrawlOptions, WaitUntil } from './types';
 
 let warned = false;
 
-export type ReportOptions = TrailCrawlOptions & { status?: number; waitUntil?: WaitUntil; env?: Record<string, unknown> };
+export type ReportOptions = TrailCrawlOptions & AddrOptions & { status?: number; waitUntil?: WaitUntil };
 
 /** Sends one crawl line to Trail. Never throws, never needs awaiting. */
 export function report(req: Request, opts: ReportOptions = {}): void {
@@ -20,7 +21,7 @@ export function report(req: Request, opts: ReportOptions = {}): void {
     const init: RequestInit = {
       method: 'POST',
       headers: { authorization: `Bearer ${token}`, 'content-type': 'application/x-ndjson' },
-      body: JSON.stringify(toLine(req, opts.status ?? 0)) + '\n',
+      body: JSON.stringify(toLine(req, opts.status ?? 0, opts)) + '\n',
     };
     if (typeof AbortSignal !== 'undefined' && AbortSignal.timeout) init.signal = AbortSignal.timeout(3000);
     if (!opts.waitUntil) init.keepalive = true;

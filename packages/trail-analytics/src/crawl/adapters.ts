@@ -26,7 +26,9 @@ export function hono(opts: TrailCrawlOptions = {}) {
   return async (c: any, next: () => Promise<void>): Promise<Response | void> => {
     const req: Request = c.req.raw;
     const e: Env | undefined = c.env && typeof c.env === 'object' ? c.env : undefined;
-    if (isTrailPath(req)) return forward(req, { ...opts, env: e });
+    // @hono/node-server puts the Node request in the env.
+    const socket: string | undefined = c.env?.incoming?.socket?.remoteAddress;
+    if (isTrailPath(req)) return forward(req, { ...opts, env: e, socket });
     await next();
     if (!shouldReport(req)) return;
     let waitUntil: ((p: Promise<unknown>) => void) | undefined;
@@ -36,7 +38,7 @@ export function hono(opts: TrailCrawlOptions = {}) {
     } catch {
       /* Node has no execution context */
     }
-    report(req, { ...opts, env: e, status: c.res?.status ?? 0, waitUntil });
+    report(req, { ...opts, env: e, socket, status: c.res?.status ?? 0, waitUntil });
   };
 }
 
@@ -75,17 +77,18 @@ export function express(opts: TrailCrawlOptions = {}) {
     } catch {
       return next();
     }
+    const peer: string | undefined = req.ip ?? req.socket?.remoteAddress;
     if (isTrailPath(r)) {
       (async () => {
         const body = req.method === 'POST' ? await readBody(req) : undefined;
-        const out = await forward(toRequest(req, body), { ...opts, ip: req.ip ?? req.socket?.remoteAddress });
+        const out = await forward(toRequest(req, body), { ...opts, peer });
         res.statusCode = out.status;
         out.headers.forEach((v, k) => res.setHeader(k, v));
         res.end(new Uint8Array(await out.arrayBuffer()));
       })().catch(next);
       return;
     }
-    if (shouldReport(r)) res.on('finish', () => report(r, { ...opts, status: res.statusCode }));
+    if (shouldReport(r)) res.on('finish', () => report(r, { ...opts, peer, status: res.statusCode }));
     next();
   };
 }

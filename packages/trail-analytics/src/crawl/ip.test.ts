@@ -24,6 +24,11 @@ describe('clientAddr', () => {
     ['netlify plain', { 'x-nf-client-connection-ip': '49.36.1.2' }, { ip: '49.36.1.2', via: 'netlify' }],
     ['x-real-ip only', { 'x-real-ip': '7.7.7.7' }, { ip: '7.7.7.7', via: 'xff' }],
     ['nothing', {}, { ip: '', via: 'none' }],
+    ['xff entry with a port', { 'x-forwarded-for': '49.36.1.2:51000, 10.0.0.1' }, { ip: '49.36.1.2', via: 'xff' }],
+    ['xff with an unknown first entry', { 'x-forwarded-for': 'unknown, 49.36.1.2' }, { ip: '49.36.1.2', via: 'xff' }],
+    ['xff with nothing usable', { 'x-forwarded-for': 'unknown, _hidden, 049.1.1.1' }, { ip: '', via: 'none' }],
+    ['x-real-ip with a port', { 'x-real-ip': '[2405:201::1]:443' }, { ip: '2405:201::1', via: 'xff' }],
+    ['cloudflare hop with a port', { 'x-forwarded-for': '49.36.1.2:1, 172.70.1.1:2', 'cf-connecting-ip': '49.36.1.2', 'cf-ipcountry': 'IN' }, { ip: '49.36.1.2', via: 'cloudflare', geo: { country: 'IN' } }],
   ];
   it.each(cases)('%s', (_n, headers, want) => {
     vi.spyOn(console, 'warn').mockImplementation(() => {});
@@ -39,6 +44,42 @@ describe('clientAddr', () => {
     expect(clientAddr(rq({ 'cloudfront-viewer-address': '[2405:201::1]:443' }), { ipHeader: 'cloudfront-viewer-address' }).ip).toBe('2405:201::1');
     expect(clientAddr(rq({ 'x-my-ip': '2405:201::1' }), { ipHeader: 'x-my-ip' }).ip).toBe('2405:201::1');
     expect(clientAddr(rq({ 'x-my-ip': '8.8.8.8, 1.1.1.1' }), { env: { TRAIL_IP_HEADER: 'x-my-ip' } }).ip).toBe('8.8.8.8');
+  });
+
+  it('TRAIL_IP_HEADER strips the port of an IPv6 address written in full, and skips a value that is no address', () => {
+    expect(clientAddr(rq({ 'x-a': '2001:db8:85a3:0:0:8a2e:370:7334:46532' }), { ipHeader: 'x-a' }).ip).toBe('2001:db8:85a3:0:0:8a2e:370:7334');
+    expect(clientAddr(rq({ 'x-a': 'unknown', 'x-real-ip': '7.7.7.7' }), { ipHeader: 'x-a' })).toMatchObject({ ip: '7.7.7.7', via: 'xff' });
+  });
+
+  describe('with the address the server saw', () => {
+    const at = (headers: Record<string, string>, o: Parameters<typeof clientAddr>[1]) => {
+      vi.spyOn(console, 'warn').mockImplementation(() => {});
+      const { ip, via } = clientAddr(rq(headers), o);
+      return [ip, via];
+    };
+    it('ipHeader comes before the peer', () => {
+      expect(at({ 'cloudfront-viewer-address': '49.36.1.2:5000' }, { ipHeader: 'cloudfront-viewer-address', peer: '10.0.0.9' })).toEqual(['49.36.1.2', 'header']);
+      expect(at({ 'cloudfront-viewer-address': '49.36.1.2:5000' }, { env: { TRAIL_IP_HEADER: 'cloudfront-viewer-address' }, peer: '130.176.1.1' })).toEqual(['49.36.1.2', 'header']);
+    });
+    it('a private peer is a proxy: its headers count', () => {
+      for (const peer of ['127.0.0.1', '::1', '::ffff:10.1.2.3', '172.16.0.4', '100.64.0.2', 'fd00::1']) expect(at({ 'x-forwarded-for': '49.36.1.2' }, { peer }), peer).toEqual(['49.36.1.2', 'xff']);
+      expect(at({ 'x-vercel-id': 'a', 'x-real-ip': '49.36.1.2' }, { peer: '127.0.0.1' })).toEqual(['49.36.1.2', 'vercel']);
+    });
+    it('a public peer is the visitor: forwarded headers can be forged', () => {
+      expect(at({}, { peer: '::ffff:49.36.1.2' })).toEqual(['49.36.1.2', 'socket']);
+      expect(at({ 'x-forwarded-for': '6.6.6.6' }, { peer: '49.36.1.2' })).toEqual(['49.36.1.2', 'socket-xff']);
+      expect(at({ 'x-vercel-id': 'a', 'x-real-ip': '6.6.6.6' }, { peer: '49.36.1.2' })).toEqual(['49.36.1.2', 'socket']);
+      // Express with 'trust proxy' already took the address out of x-forwarded-for
+      expect(at({ 'x-forwarded-for': '49.36.1.2, 10.0.0.1' }, { peer: '49.36.1.2' })).toEqual(['49.36.1.2', 'socket']);
+    });
+    it('a Cloudflare peer vouches for cf-connecting-ip', () => {
+      expect(at({ 'cf-connecting-ip': '49.36.1.2', 'x-forwarded-for': '49.36.1.2' }, { peer: '172.70.1.1' })).toEqual(['49.36.1.2', 'cloudflare']);
+    });
+    it('falls back to a private peer or the socket when no header names the visitor', () => {
+      expect(at({}, { peer: '127.0.0.1' })).toEqual(['127.0.0.1', 'private']);
+      expect(at({}, { socket: '49.36.1.2' })).toEqual(['49.36.1.2', 'socket']);
+      expect(at({ 'x-forwarded-for': '8.8.4.4' }, { socket: '49.36.1.2' })).toEqual(['8.8.4.4', 'xff']);
+    });
   });
 
   it('Cloudflare Worker req.cf wins', () => {

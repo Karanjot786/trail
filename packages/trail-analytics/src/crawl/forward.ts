@@ -1,12 +1,13 @@
 import { resolve, warnOnce } from './env';
 import { trailPath } from './filter';
-import { clientAddr, type EdgeGeo } from './ip';
+import { clientAddr, type AddrOptions, type EdgeGeo } from './ip';
 import type { TrailCrawlOptions } from './types';
 
 export type { EdgeGeo } from './ip';
 export { edgeGeo } from './ip';
 
-export type ForwardOptions = TrailCrawlOptions & { geo?: EdgeGeo; ip?: string; env?: Record<string, unknown> };
+/** `ip` overrides every rule for the client address; `peer` and `socket` are what the server saw (see AddrOptions). */
+export type ForwardOptions = TrailCrawlOptions & AddrOptions & { geo?: EdgeGeo; ip?: string };
 
 const hex = (b: ArrayBuffer) => Array.from(new Uint8Array(b), (x) => x.toString(16).padStart(2, '0')).join('');
 const enc = (s: string) => new TextEncoder().encode(s);
@@ -90,7 +91,7 @@ export async function forward(req: Request, opts: ForwardOptions = {}): Promise<
       const v = h.get(k);
       if (v) headers.set(k, v.slice(0, 4096));
     }
-    const addr = clientAddr(req, { ipHeader: opts.ipHeader, env: opts.env });
+    const addr = clientAddr(req, opts);
     const g = opts.geo ?? addr.geo;
     const f: SignedFields = {
       site,
@@ -119,7 +120,7 @@ export async function forward(req: Request, opts: ForwardOptions = {}): Promise<
       const v = up.headers.get(k);
       if (v) out.set(k, v);
     }
-    out.set('x-trail-ip-via', opts.ip ? 'header' : addr.via);
+    out.set('x-trail-ip-via', opts.ip ? 'option' : addr.via);
     out.set('x-trail-geo-src', f.geoSrc);
     return new Response(null, { status: up.status, headers: out });
   } catch (e) {

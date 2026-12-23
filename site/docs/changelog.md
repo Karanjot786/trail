@@ -7,9 +7,12 @@ description: What changed in each Trail release, newest first.
 
 Subscribe with the [RSS feed](/changelog.xml).
 
-## Unreleased
+## Unreleased {#unreleased}
 
 - Visits from cities with accented or non-Latin names, such as São Paulo, Łódź or 東京, keep their IP and location through the first-party proxy. With `trail-analytics` 0.3.0 on Vercel some of them were lost. The new package works with a v0.2.0 server, and the new server also reads what older packages send.
+- The first-party proxy finds the visitor's IP in more setups: `x-forwarded-for` entries with a port, `unknown` entries, and servers with no reverse proxy in front.
+- The Express adapter obeys `ipHeader` and `TRAIL_IP_HEADER`, and reads `x-forwarded-for` from a private proxy. Before, every visitor got the load balancer's address. Crawler reports now carry the same address as beacons.
+- A forwarded visit without a visitor IP is answered with `X-Trail-Proxy-Status: no-ip`, not `invalid`, so it no longer looks like a wrong token.
 
 ## v0.2.0: bug-fix pass {#v0-2-0}
 
