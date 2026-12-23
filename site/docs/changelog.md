@@ -14,6 +14,7 @@ Subscribe with the [RSS feed](/changelog.xml).
 - On Fly.io, Trail now sees each visitor's address instead of the app's own. Before, everyone shared one login lock and one rate limit, countries were wrong, and private-mode visitors with the same browser were merged. Past visits are not corrected. If you listed the app's address in `TRAIL_TRUSTED_PROXIES` as a workaround, you can remove it.
 - Event fields have [size limits](/operations/configuration#size-limits), so one client can no longer store huge names or properties. Long paths, referrers, names, UTM tags and text properties are shortened. User ids over 256 bytes are not stored, and events with more than 8 KB of properties are skipped. Stored data is not changed.
 - Release binaries and the Docker image are built with Go 1.27.5. The v0.2.0 binaries were built with Go 1.26.0, which has known security fixes missing. On a Mac, the binary now needs macOS 13 or newer.
+- **Check your backups if you use Docker Compose.** The command on the Backups page named the wrong volume for Compose and saved an empty file without an error. The [new commands](/operations/backups) work for each kind of install and fail loudly. The restore steps now also give the file back to Trail's own user.
 
 ## v0.2.0: bug-fix pass {#v0-2-0}
 

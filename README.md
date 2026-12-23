@@ -210,13 +210,13 @@ Settings → Config shows which database is in use and its month. The built-in f
 
 ## Backups
 
-The database is a single SQLite file. Take consistent snapshots with a cron job on the host:
+The database is a single SQLite file. With the install script it is `/var/lib/trail/trail.db`; take a consistent snapshot every night from root's crontab (`%` must be escaped as `\%` there):
 
 ```sh
-0 3 * * * sqlite3 /data/trail.db ".backup /backups/trail-$(date +\%F).db"
+0 3 * * * test -s /var/lib/trail/trail.db && sqlite3 /var/lib/trail/trail.db ".backup /backups/trail-$(date +\%F).db"
 ```
 
-(`%` must be escaped as `\%` inside crontab.) On Fly, use `fly ssh console` or volume snapshots.
+With Docker or Compose the file is in a volume, so the command is different. That one, and how to restore, are in [SELF_HOSTING.md](SELF_HOSTING.md#backups). On Fly, use volume snapshots.
 
 ## Privacy modes
 
