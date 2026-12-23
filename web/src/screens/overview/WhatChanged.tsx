@@ -114,6 +114,21 @@ export function WhatChanged({ goalName, window: w }: { goalName?: string | null;
   const r = useQuery<Changes>(`changes|${key}`, async (sig) => api.changes(q, sig), { enabled: !!s.site && s.site !== 'all', report: true })
   const [method, setMethod] = useState(false)
   const items = (r.data?.items ?? []).slice(0, 4)
+  if (r.error && !r.data)
+    return (
+      <section className="wc" aria-labelledby="wc-h">
+        <h2 id="wc-h">
+          <Sparkles size={14} aria-hidden="true" />
+          What changed
+        </h2>
+        <span className="wc-s" role="alert">
+          Could not load this. Trail tries again by itself.
+        </span>
+        <button type="button" className="wc-m" onClick={r.refetch}>
+          Try again
+        </button>
+      </section>
+    )
   if (!items.length) return null
   const act = (it: ChangeItem) => {
     if (it.kind === 'day') {

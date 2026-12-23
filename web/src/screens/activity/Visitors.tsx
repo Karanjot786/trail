@@ -104,7 +104,7 @@ export default function Visitors() {
 
   return (
     <>
-      <Banner count={total} filtered={s.filters.length > 0} loading={res.loading && !res.data} noun="visitors" />
+      <Banner count={res.data ? total : null} filtered={s.filters.length > 0} loading={res.loading && !res.data} noun="visitors" />
       <LazyTable<Person>
         columns={columns}
         data={rows}

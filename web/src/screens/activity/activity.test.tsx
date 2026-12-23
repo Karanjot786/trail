@@ -140,6 +140,33 @@ describe('Activity', () => {
   })
 })
 
+describe('a report that failed never reads as zero (#167)', () => {
+  it('Events: the tiles show a dash', async () => {
+    A.events.mockRejectedValueOnce(new Error('500'))
+    visit('/activity/events?site=demo')
+    render(<ActivityScreen />)
+    await screen.findByRole('alert')
+    const tile = (label: string) => screen.getByText(label).parentElement!.querySelector('.v')!.textContent
+    expect(['Events tracked', 'Occurrences', 'Goals among them'].map(tile)).toEqual(['–', '–', '–'])
+  })
+
+  it('Visitors: no "0 visitors" banner above the error', async () => {
+    A.visitors.mockRejectedValueOnce(new Error('500'))
+    visit('/activity/visitors?site=demo')
+    render(<ActivityScreen />)
+    await screen.findByRole('alert')
+    expect(screen.queryByTestId('activity-banner')).toBeNull()
+  })
+
+  it('Paths: a dash, not "0 people reached"', async () => {
+    A.paths.mockRejectedValueOnce(new Error('500'))
+    visit('/activity/paths?site=demo')
+    render(<ActivityScreen />)
+    await screen.findByRole('alert')
+    expect(document.querySelector('.paths-top')!.textContent).toContain('– people reached Signup')
+  })
+})
+
 describe('helpers', () => {
   it('builds the session path from entry, count and exit', () => {
     expect(pathSteps({ entry: '/', exit: '/pricing', pages: 5 })).toEqual(['/', '+3', '/pricing'])

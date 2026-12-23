@@ -8,7 +8,7 @@ import { fmtInt } from '../../lib/format'
 import { valueLabel } from '../../shell/labels'
 import { linkTo, navigate, useUrlState } from '../../state/useUrlState'
 import { Avatar } from '../../ui/avatar'
-import { Skeleton } from '../../ui/states'
+import { ErrorState, Skeleton } from '../../ui/states'
 import { useApiQuery } from './useOverviewData'
 
 export function ago(ms: number, now = Date.now()): string {
@@ -60,7 +60,9 @@ export function RecentJourneys({ totalVisitors }: { totalVisitors: number }) {
           <ArrowRight size={14} aria-hidden="true" />
         </a>
       </div>
-      {r.loading && !r.data ? (
+      {r.error && !r.data ? (
+        <ErrorState onRetry={r.refetch} />
+      ) : !r.data ? (
         <div aria-busy="true">
           <Skeleton height={200} />
         </div>

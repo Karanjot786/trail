@@ -14,7 +14,7 @@ import { fmtDay, fmtInt, fmtPct, fmtShortDay } from '../../lib/format'
 import { rangeLabel } from '../../shell/labels'
 import { navigate, useUrlState } from '../../state/useUrlState'
 import { DeltaPill } from '../../ui/delta-pill'
-import { Skeleton } from '../../ui/states'
+import { ErrorState, Skeleton } from '../../ui/states'
 import { StaticDelta } from './KpiStrip'
 import { chartKind, dayIso, fmtMetric, metricDefs, type MetricDef } from './metrics'
 import { Readout } from './Readout'
@@ -150,7 +150,9 @@ export function MainChart({ stats, metric, metrics, currency }: MainChartProps) 
         table={table}
         onTable={() => setTable(!table)}
       />
-      {!series ? (
+      {main.error && !series ? (
+        <ErrorState onRetry={main.refetch} />
+      ) : !series ? (
         <div aria-busy="true">
           <Skeleton height={300} />
         </div>

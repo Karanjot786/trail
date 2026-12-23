@@ -66,7 +66,7 @@ export default function Sessions() {
 
   return (
     <>
-      <Banner count={total} filtered={s.filters.length > 0} loading={res.loading && !res.data} noun="sessions" of="sessions" />
+      <Banner count={res.data ? total : null} filtered={s.filters.length > 0} loading={res.loading && !res.data} noun="sessions" of="sessions" />
       <LazyTable<SessionRow>
         columns={columns}
         data={rows}

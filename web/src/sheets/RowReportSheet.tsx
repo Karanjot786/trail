@@ -119,6 +119,8 @@ function RowReport({ dim, rowKey }: { dim: Dim; rowKey: string }) {
             kind="count"
             ariaLabel={`Visitors per ${series.data.window.bucket}`}
           />
+        ) : series.error ? (
+          <ErrorState onRetry={series.refetch} />
         ) : (
           <Skeleton height={180} />
         )}
@@ -144,10 +146,12 @@ function RowReport({ dim, rowKey }: { dim: Dim; rowKey: string }) {
               </li>
             ))}
           </ul>
-        ) : people.loading ? (
-          <Skeleton height={80} />
-        ) : (
+        ) : people.data ? (
           <p className="muted">Nobody in this range.</p>
+        ) : people.error ? (
+          <ErrorState onRetry={people.refetch} />
+        ) : (
+          <Skeleton height={80} />
         )}
       </section>
     </div>
@@ -167,6 +171,8 @@ function Related({ dim, label, q, qkey }: { dim: Dim; label: string; q: URLSearc
         ) : (
           <p className="muted">Nothing in this range.</p>
         )
+      ) : r.error ? (
+        <ErrorState onRetry={r.refetch} />
       ) : (
         <Skeleton height={120} />
       )}

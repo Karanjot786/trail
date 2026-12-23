@@ -50,7 +50,7 @@ export default function Paths() {
   const max = rows.reduce((m, r) => Math.max(m, r.people), 0)
   const bv = detail.data?.byVisit
   const bvTotal = bv ? bv.first + bv.second + bv.later : 0
-  const converters = paths.data?.converters ?? 0
+  const converters = paths.data?.converters
 
   return (
     <>
@@ -63,7 +63,7 @@ export default function Paths() {
           items={list.map((g) => ({ value: String(g.id), label: g.name }))}
         />
         <span className="muted" style={{ fontSize: 'var(--text-small)' }}>
-          {fmtInt(converters)} {converters === 1 ? 'person' : 'people'} reached {goal.name} {w ? inWindow(w) : ''}.
+          {converters == null ? '–' : fmtInt(converters)} {converters === 1 ? 'person' : 'people'} reached {goal.name} {w ? inWindow(w) : ''}.
         </span>
       </div>
       <StatStrip

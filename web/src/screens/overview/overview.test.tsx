@@ -240,6 +240,36 @@ describe('the reports follow the totals', () => {
   })
 })
 
+describe('a report that failed says so (#167, #168)', () => {
+  const fail = (...names: string[]) => names.forEach((n) => (api[n] = vi.fn(async () => Promise.reject(new Error('500')))))
+
+  it('Recent journeys, the chart and What changed show an error, never an empty or loading state', async () => {
+    fail('sessions', 'series', 'changes')
+    const r = render(<OverviewScreen />)
+    const journeys = within(await r.findByRole('region', { name: /Recent journeys/ }))
+    await journeys.findByRole('alert')
+    expect(journeys.queryByText(/No visits/)).toBeNull()
+    const chart = document.querySelector<HTMLElement>('.chart-card')!
+    expect(chart.querySelector('[role=alert]')).not.toBeNull()
+    expect(chart.querySelector('[aria-busy]')).toBeNull()
+    const changed = within(r.getByRole('region', { name: 'What changed' }))
+    changed.getByRole('alert')
+    api.changes = vi.fn(async () => m.changes)
+    fireEvent.click(changed.getByRole('button', { name: 'Try again' }))
+    await r.findAllByText(/19 visitors/)
+  })
+
+  it('every part of the row report shows an error, never "Nobody" or an endless skeleton', async () => {
+    fail('series', 'visitors', 'breakdown')
+    history.replaceState(null, '', '/?site=demo&range=7d&dr=source|Google')
+    const r = render(<RowReportSheet />)
+    const sheet = within(await r.findByRole('dialog', { name: /Google/ }))
+    await waitFor(() => expect(sheet.getAllByRole('alert')).toHaveLength(4)) // trend, two breakdowns, visitors
+    expect(sheet.queryByText(/Nobody/)).toBeNull()
+    expect(document.querySelectorAll('.sheet .sk')).toHaveLength(0)
+  })
+})
+
 describe('report sheets', () => {
   it('the rep= sheet lists every row (at least 10)', async () => {
     history.replaceState(null, '', '/?site=demo&range=7d&rep=sources:sources')

@@ -268,8 +268,14 @@ export function GoalDetail({ id, share }: { id: number; share: boolean }) {
                     </li>
                   ))}
                 </ol>
+              ) : paths.data ? (
+                <EmptyState title="No paths yet" body={`Nobody reached ${goal.name} ${inWindow({ key: s.range })}.`} />
+              ) : paths.error ? (
+                <ErrorState onRetry={paths.refetch} />
               ) : (
-                <EmptyState title={paths.data ? 'No paths yet' : 'Loading paths…'} body={paths.data ? `Nobody reached ${goal.name} ${inWindow({ key: s.range })}.` : undefined} />
+                <div aria-busy="true" style={{ padding: 12 }}>
+                  <Skeleton height={120} />
+                </div>
               )}
             </section>
           </>

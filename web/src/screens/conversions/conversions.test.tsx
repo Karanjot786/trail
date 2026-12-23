@@ -73,7 +73,7 @@ vi.mock('../../api/client', async (orig) => {
 })
 
 import Conversions from './index'
-import { HttpError } from '../../api/client'
+import { api, HttpError } from '../../api/client'
 import { startRouter } from '../../shell/router'
 import { invalidate } from '../../api/useQuery'
 import { GOAL_MSG } from '../../lib/goals'
@@ -115,6 +115,16 @@ describe('Goals', () => {
     expect(screen.getByText(/50 of 50 converters are listed/)).toBeTruthy()
     expect(within(table).getByText(/fewer than 20 visitors/)).toBeTruthy()
     expect(table.querySelector<HTMLElement>('[data-bar]')!.style.transform).toBe('scaleX(1)')
+  })
+
+  it('paths that failed to load show an error with a retry, not "Loading paths…" for good (#168)', async () => {
+    vi.mocked(api.paths).mockRejectedValueOnce(new HttpError(500, 'boom'))
+    visit('/conversions/goals/1?site=demo')
+    render(<Conversions />)
+    const paths = within(await screen.findByRole('region', { name: 'Paths that lead here' }))
+    await paths.findByRole('alert')
+    fireEvent.click(paths.getByRole('button', { name: 'Try again' }))
+    expect(await paths.findByText('/pricing')).toBeTruthy()
   })
 
   it('an unknown goal id shows a calm stale state with a way back', async () => {

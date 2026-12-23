@@ -14,6 +14,7 @@ Subscribe with the [RSS feed](/changelog.xml).
 - **Log out**, at the bottom of the sidebar and in the command palette, ends the session on this browser (`POST /api/logout`).
 - Every report on the screen now refreshes with the totals. Before, only the Overview totals did, so the lists and the chart fell behind under "Updated 7s ago". When nothing new happened, only the totals are asked for.
 - A report that failed is tried again by itself until the server answers. Before, it stayed broken until you pressed Try again.
+- A report that failed to load says so everywhere. Recent journeys, What changed, the chart, the row report, a goal's paths and the Events tiles used to show zeros, "Nobody in this range" or a loading state without end.
 
 ## v0.2.0: bug-fix pass {#v0-2-0}
 
