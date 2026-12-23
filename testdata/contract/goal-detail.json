@@ -466,5 +466,6 @@
     "second": 18,
     "later": 11
   },
-  "currency": "USD"
+  "currency": "USD",
+  "privateConverters": 0
 }

@@ -96,6 +96,9 @@ type Totals struct {
 	EventPeople  int     `json:"eventPeople"`  // people who sent at least one custom or outbound event
 	// OtherCurrencyPurchases counts the purchases in any other currency; they are in no amount.
 	OtherCurrencyPurchases int `json:"otherCurrencyPurchases"`
+	// PrivateVisitors is how many of Visitors were counted without a cookie. Each is one person on
+	// one day, so over a range of several days this part of Visitors adds up the days.
+	PrivateVisitors int `json:"privateVisitors"`
 }
 
 // ConvRef names the goal behind the conversion columns.
@@ -469,6 +472,9 @@ type GoalDetailResult struct {
 	Landings   []FirstTouchRow `json:"landings"`
 	ByVisit    VisitSplit      `json:"byVisit"`
 	Currency   string          `json:"currency"` // the site's currency: the ISO code of every revenueMinor
+	// PrivateConverters is how many of Cur.Visitors were counted without a cookie: their first visit
+	// is the first of the same day, and the visit number counts that day's visits only.
+	PrivateConverters int `json:"privateConverters"`
 }
 
 // PathRow is one common path to a goal.
@@ -524,6 +530,9 @@ type FunnelReportResult struct {
 	Started     int                `json:"started"`
 	Steps       []FunnelStepResult `json:"steps"`
 	BiggestDrop *FunnelDrop        `json:"biggestDrop"`
+	// PrivateStarted is how many of Started were counted without a cookie: they can reach a later
+	// step only on the day they started, whatever the funnel's window.
+	PrivateStarted int `json:"privateStarted"`
 }
 
 // DropoffPerson is one person who left a funnel after a step.
@@ -563,6 +572,9 @@ type RevenueResult struct {
 	Series                 []Point    `json:"series"`
 	PrevSeries             []Point    `json:"prevSeries"`
 	Purchases              []Purchase `json:"purchases"`
+	// PrivatePurchases is how many of Cur.Purchases were made by visitors counted without a cookie:
+	// they are credited to the first source of the same day, not of the buyer's first visit ever.
+	PrivatePurchases int `json:"privatePurchases"`
 }
 
 // RevenueRow is one first-touch revenue breakdown row.

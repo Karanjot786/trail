@@ -34,6 +34,7 @@ export interface Totals {
   revenueMinor: number; purchases: number // the purchases in the site's currency (Stats.currency)
   eventPeople: number                   // people who sent at least one custom or outbound event
   otherCurrencyPurchases?: number       // purchases in any other currency: counted, in no amount
+  privateVisitors?: number              // how many of visitors were counted without a cookie: one person on one day each
 }
 export interface Stats extends Totals {
   window: Window; prev: Totals | null; online: number
@@ -113,6 +114,7 @@ export interface GoalDetail {
   goal: Goal; cur: GoalStats; prev: GoalStats | null; series: Point[]; prevSeries: Point[]
   sources: FirstTouchRow[]; landings: FirstTouchRow[]; byVisit: { first: number; second: number; later: number }
   currency?: string                     // the site's currency: the ISO code of every revenueMinor
+  privateConverters?: number            // how many of cur.visitors were counted without a cookie
 }
 export interface PathRow { steps: string[]; people: number; share: number }
 export interface PathsReport { goal: Goal; converters: number; rows: PathRow[] }
@@ -120,12 +122,18 @@ export interface PathsReport { goal: Goal; converters: number; rows: PathRow[] }
 export interface FunnelStep { kind: 'page' | 'event'; match: string; label: string }
 export interface Funnel { id: number; name: string; windowMs: number; steps: FunnelStep[]; created: number }
 export interface FunnelStepResult { label: string; reached: number; leftAfter: number; fromStart: number; fromPrev: number; medianMsFromPrev: number | null }
-export interface FunnelReport { funnel: Funnel; window: Window; started: number; steps: FunnelStepResult[]; biggestDrop: { after: number; people: number } | null }
+export interface FunnelReport {
+  funnel: Funnel; window: Window; started: number; steps: FunnelStepResult[]; biggestDrop: { after: number; people: number } | null
+  privateStarted?: number               // how many of started were counted without a cookie: followed for one day only
+}
 export interface DropoffPerson { person: string; label: string; lastVisit: number; exitPage: string; source: string }
 
 export interface Money { netMinor: number; purchases: number; buyers: number; aovMinor: number }
 export interface Purchase { ts: number; person: string; label: string; sessionId: string; amountMinor: number; plan: string; visitsBefore: number }
-export interface Revenue { currency: string; otherCurrencyPurchases: number; cur: Money; prev: Money | null; series: Point[]; prevSeries: Point[]; purchases: Purchase[] }
+export interface Revenue {
+  currency: string; otherCurrencyPurchases: number; cur: Money; prev: Money | null; series: Point[]; prevSeries: Point[]; purchases: Purchase[]
+  privatePurchases?: number             // how many of cur.purchases were made by visitors counted without a cookie
+}
 export interface RevenueRow { key: string; revenueMinor: number; purchases: number; buyers: number; share: number }
 
 export type CrawlCategory = 'training' | 'indexing' | 'fetch' | 'general'

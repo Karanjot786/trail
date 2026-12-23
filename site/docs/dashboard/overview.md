@@ -37,11 +37,13 @@ The whole state of the screen, including the open sheet, is in the address, so a
 
 | Number | Definition |
 |---|---|
-| Visitors | Distinct people with at least one non-bot pageview in the range. Someone whose only activity in the range is an event, for example from a tab opened before it began, is not a visitor of that range. The chart, the heatmap and What changed count the same way. A person is the id from `identify` if there is one, otherwise the anonymous id. Not reset daily |
+| Visitors | Distinct people with at least one non-bot pageview in the range. Someone whose only activity in the range is an event, for example from a tab opened before it began, is not a visitor of that range. The chart, the heatmap and What changed count the same way. A person is the id from `identify` if there is one, otherwise the anonymous id. A person with a cookie (full mode, after consent, after `identify`) is counted once however many days they come. A private visitor, counted without a cookie, is a new visitor each day: over several days that part of the number adds up the daily visitors |
 | Page Views | Pageview events in the range, including single-page-app navigations |
 | Bounce Rate | `1 - engaged sessions / sessions`. A session is engaged after 10 s of visible time, 2 or more pageviews, or any custom event or identify |
 
 Each shows the change against the comparison period. Click one to chart it.
+
+When a range of more than one day holds visitors counted without a cookie, a line above the numbers says how many: "900 of 1,200 visitors were counted without a cookie. Each is one person on one day, so someone who came on three days counts three times." On the default mode this is everyone who has not accepted your consent banner. Rates that divide by visitors, such as the goal rate and a source's conversion rate, are lower by the same factor. [What private counting cannot do](/tracking/privacy#limits) has the whole list.
 
 A **session** ends after 30 minutes without activity, and lasts at most 24 hours. A new outside referrer or new UTM tags start a new session. Sessions do not split at midnight.
 

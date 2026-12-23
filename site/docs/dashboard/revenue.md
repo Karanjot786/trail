@@ -25,6 +25,8 @@ Purchases in any other currency are never added in and never converted. The Reve
 - If you change the currency you send, the site keeps the old one until most of its purchases use the new one. From then on the old purchases are the ones left out.
 - Up to v0.2.0 each report chose the most common currency of its own range and filters, so two ranges, or a range and its comparison period, could show different currencies under one sign.
 
-Each purchase is credited to the visitor's first source, so Revenue, [Acquisition](/dashboard/acquisition) and goals agree row for row. The chart is daily bars, and a day with no purchases reads "No purchases".
+Each purchase is credited to the visitor's first source, so Revenue, [Acquisition](/dashboard/acquisition) and goals agree row for row.
+
+For a buyer counted without a cookie (private mode, and the default mode before consent) the first source is the first one of the same day: Trail knows such a visitor for one day only. A buyer who first came from a search and returned on a later day to buy is credited to that later day's source, often Direct. The screen says how many of the range's purchases this applies to. See [what private counting cannot do](/tracking/privacy#limits). The chart is daily bars, and a day with no purchases reads "No purchases".
 
 To hide it from a [shared link](/dashboard/navigating#share-a-read-only-link), turn on **Hide revenue** when you create the link.

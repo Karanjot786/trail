@@ -153,7 +153,8 @@ func New(db *sql.DB, reg *sites.Registry, tz *time.Location, opts ...Option) htt
 		func(ctx context.Context, _ *sdk.CallToolRequest, _ struct{}) (*sdk.CallToolResult, any, error) {
 			return nil, s.list(ctx), nil
 		})
-	report(srv, s, "get_stats", "Headline numbers for a range (visitors, page views, sessions, duration, bounce, conversions, revenue) with the previous period and visitors online now. "+moneyDoc,
+	report(srv, s, "get_stats", "Headline numbers for a range (visitors, page views, sessions, duration, bounce, conversions, revenue) with the previous period and visitors online now. "+
+		"privateVisitors is how many of visitors were counted without a cookie: each is one person on one day, so over several days that part of visitors adds up daily visitors and a returning person counts once per day. "+moneyDoc,
 		func(db query.DB, p query.Params, _ Scope) (any, error) { return query.Stats(db, p) })
 	report(srv, s, "get_series", "Time series of one metric, bucketed by hour or day, with the previous period.",
 		func(db query.DB, p query.Params, in seriesIn) (any, error) {
@@ -163,7 +164,7 @@ func New(db *sql.DB, reg *sites.Registry, tz *time.Location, opts ...Option) htt
 		func(db query.DB, p query.Params, in breakdownIn) (any, error) {
 			return query.Breakdown(db, p, in.Dim, "", clamp(in.Limit))
 		})
-	report(srv, s, "list_visitors", "Visitors (people) with first and last seen, visits, location, device and source.",
+	report(srv, s, "list_visitors", "Visitors (people) with first and last seen, visits, location, device and source. A person whose id starts with p_ was counted without a cookie: that id is one person on one day, and the same person is another id the next day.",
 		func(db query.DB, p query.Params, in visitorsIn) (any, error) {
 			p.Limit = clamp(in.Limit)
 			rows, _, err := query.Visitors(db, p, in.Q)
@@ -198,7 +199,8 @@ func New(db *sql.DB, reg *sites.Registry, tz *time.Location, opts ...Option) htt
 		})
 	report(srv, s, "goal_report", "Conversions, converting visitors and conversion rate for each goal, with the previous period.",
 		func(db query.DB, p query.Params, _ Scope) (any, error) { return query.GoalReport(db, p) })
-	report(srv, s, "get_goal", "One goal in detail: numbers, series, first-touch sources and landing pages, and the paths converters took.",
+	report(srv, s, "get_goal", "One goal in detail: numbers, series, first-touch sources and landing pages, and the paths converters took. "+
+		"privateConverters is how many converters were counted without a cookie: for them first touch is the first visit of the same day, not ever.",
 		func(db query.DB, p query.Params, in idIn) (any, error) {
 			d, err := query.GoalDetail(db, p, in.ID)
 			if err != nil {
@@ -230,14 +232,16 @@ func New(db *sql.DB, reg *sites.Registry, tz *time.Location, opts ...Option) htt
 			fs, err := query.ListFunnels(query.Bound(ctx, s.db), in.Site)
 			return wrap(fs, stopErr(ctx, s.timeout, err))
 		})
-	report(srv, s, "get_funnel", "Run a funnel: people reaching each step, conversion from start and from the previous step, and the biggest drop.",
+	report(srv, s, "get_funnel", "Run a funnel: people reaching each step, conversion from start and from the previous step, and the biggest drop. "+
+		"privateStarted is how many starters were counted without a cookie: they can reach a later step only on the day they started, whatever the funnel's window.",
 		func(db query.DB, p query.Params, in idIn) (any, error) { return query.FunnelReport(db, p, in.ID) })
 	report(srv, s, "get_funnel_dropoff", "People who reached a funnel step and did not reach the next one.",
 		func(db query.DB, p query.Params, in dropoffIn) (any, error) {
 			rows, _, err := query.FunnelDropoff(db, p, in.ID, in.Step)
 			return rows, err
 		})
-	report(srv, s, "get_revenue", "Revenue reported by the site (Purchase events): net, purchases, buyers, average order, series and latest purchases, in the site's currency (currency). Purchases in other currencies are counted in otherCurrencyPurchases and not added.",
+	report(srv, s, "get_revenue", "Revenue reported by the site (Purchase events): net, purchases, buyers, average order, series and latest purchases, in the site's currency (currency). Purchases in other currencies are counted in otherCurrencyPurchases and not added. "+
+		"Revenue is credited to the buyer's first source; privatePurchases is how many purchases were made by visitors counted without a cookie, which are credited to the first source of the same day (often Direct).",
 		func(db query.DB, p query.Params, _ Scope) (any, error) { return query.Revenue(db, p) })
 	report(srv, s, "get_heatmap", "Visitors by weekday and hour over the last four weeks, with the busiest hours.",
 		func(db query.DB, p query.Params, _ Scope) (any, error) { return query.Heatmap(db, p) })

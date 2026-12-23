@@ -146,7 +146,8 @@ export const totals = {
   "revenueMinor": 1,
   "purchases": 1,
   "eventPeople": 1,
-  "otherCurrencyPurchases": 1
+  "otherCurrencyPurchases": 1,
+  "privateVisitors": 1
 } satisfies Totals
 
 export const stats = {
@@ -163,6 +164,7 @@ export const stats = {
   "purchases": 1,
   "eventPeople": 1,
   "otherCurrencyPurchases": 1,
+  "privateVisitors": 1,
   "window": {
     "key": "x",
     "label": "x",
@@ -198,7 +200,8 @@ export const stats = {
     "revenueMinor": 1,
     "purchases": 1,
     "eventPeople": 1,
-    "otherCurrencyPurchases": 1
+    "otherCurrencyPurchases": 1,
+    "privateVisitors": 1
   },
   "online": 1,
   "botRequests": 1,
@@ -703,7 +706,8 @@ export const goalDetail = {
     "second": 1,
     "later": 1
   },
-  "currency": "x"
+  "currency": "x",
+  "privateConverters": 1
 } satisfies GoalDetail
 
 export const pathRow = {
@@ -812,7 +816,8 @@ export const funnelReport = {
   "biggestDrop": {
     "after": 1,
     "people": 1
-  }
+  },
+  "privateStarted": 1
 } satisfies FunnelReport
 
 export const dropoffPerson = {
@@ -877,7 +882,8 @@ export const revenue = {
       "plan": "x",
       "visitsBefore": 1
     }
-  ]
+  ],
+  "privatePurchases": 1
 } satisfies Revenue
 
 export const revenueRow = {

@@ -12,6 +12,7 @@
   "purchases": 2,
   "eventPeople": 115,
   "otherCurrencyPurchases": 0,
+  "privateVisitors": 0,
   "window": {
     "key": "30d",
     "label": "Last 30 days",
@@ -47,7 +48,8 @@
     "revenueMinor": 5700,
     "purchases": 3,
     "eventPeople": 107,
-    "otherCurrencyPurchases": 0
+    "otherCurrencyPurchases": 0,
+    "privateVisitors": 0
   },
   "online": 6,
   "botRequests": 6662,

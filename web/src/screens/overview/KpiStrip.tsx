@@ -54,6 +54,7 @@ export function KpiStrip({ stats, metrics, active, currency, compareOn }: KpiStr
   return (
     <>
       <AgentNote n={stats.agentSessions ?? 0} />
+      <PrivateNote stats={stats} />
       <div ref={ref} className="kpis" role="tablist" aria-label="Metrics" data-n={metrics.length} onKeyDown={onKey}>
         {metrics.map((m) => (
           <KpiTile key={m} def={defs[m]} stats={stats} basis={basis} on={m === active} currency={currency} compareOn={compareOn} />
@@ -75,6 +76,21 @@ export function AgentNote({ n }: { n: number }) {
       <button type="button" className="cursor-pointer underline decoration-dotted underline-offset-[3px] hover:text-fg pointer-coarse:min-h-11" onClick={() => setActor(!all)}>
         {all ? 'Leave them out' : 'Count them as visitors'}
       </button>
+    </p>
+  )
+}
+
+/**
+ * A visitor counted without a cookie is known for one day only, so over several days the Visitors
+ * number adds up their days. Say how many of the visitors that is when the range has more than one day.
+ */
+export function PrivateNote({ stats }: { stats: Pick<Stats, 'visitors' | 'privateVisitors' | 'window'> }) {
+  const n = stats.privateVisitors ?? 0
+  if (!(n > 0) || stats.window.bucket !== 'day') return null
+  return (
+    <p className="kpi-note m-0 mb-2 text-right text-caption text-muted" data-testid="private-note">
+      {n.toLocaleString('en-US')} of {stats.visitors.toLocaleString('en-US')} visitors were counted without a cookie. Each is one person on one day, so someone who came on three days
+      counts three times.
     </p>
   )
 }

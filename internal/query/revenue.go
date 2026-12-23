@@ -165,6 +165,11 @@ func Revenue(db DB, p Params) (RevenueResult, error) {
 		return res, err
 	}
 	res.Cur, res.OtherCurrencyPurchases = money(list, res.Currency)
+	for _, b := range list {
+		if b.currency == res.Currency && privateID(b.person, b.identified) {
+			res.PrivatePurchases++
+		}
+	}
 	if pp, ok := p.Prev(); ok {
 		prevList, err := loadPurchases(db, pp)
 		if err != nil {

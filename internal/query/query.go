@@ -320,8 +320,9 @@ func totals(db DB, p Params, goal *Goal, currency string) (Totals, error) {
 		return t, err
 	}
 	if err := db.QueryRow(cte+`SELECT count(DISTINCT CASE WHEN type='pageview' THEN person END), coalesce(sum(type='pageview'),0),
-  count(DISTINCT CASE WHEN type IN ('event','outbound') THEN person END) FROM ev`, args...).
-		Scan(&t.Visitors, &t.Pageviews, &t.EventPeople); err != nil {
+  count(DISTINCT CASE WHEN type IN ('event','outbound') THEN person END),
+  count(DISTINCT CASE WHEN type='pageview' AND `+privateCond+` THEN person END) FROM ev`, args...).
+		Scan(&t.Visitors, &t.Pageviews, &t.EventPeople, &t.PrivateVisitors); err != nil {
 		return t, fmt.Errorf("totals: %w", err)
 	}
 	var engaged int

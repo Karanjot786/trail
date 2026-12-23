@@ -50,6 +50,7 @@ func goalStats(db DB, q Params, g Goal) (GoalStats, error) {
 type convHit struct {
 	person, session string
 	ts              int64
+	ident           bool // the person is identified (a user id)
 }
 
 // firstHits returns each converter's first hit in p's window, in hit order, and the number of hits.
@@ -62,9 +63,9 @@ func firstHits(db DB, p Params, g Goal) ([]convHit, int, error) {
 	out := []convHit{}
 	seen := map[string]bool{}
 	n := 0
-	err = forRows(db, cte+`SELECT person, session_id, ts FROM ev WHERE (`+where+`) AND `+pvPeople+` ORDER BY ts, id`, append(args, wargs...), func(r *sql.Rows) error {
+	err = forRows(db, cte+`SELECT person, session_id, ts, ident FROM ev WHERE (`+where+`) AND `+pvPeople+` ORDER BY ts, id`, append(args, wargs...), func(r *sql.Rows) error {
 		var h convHit
-		if err := r.Scan(&h.person, &h.session, &h.ts); err != nil {
+		if err := r.Scan(&h.person, &h.session, &h.ts, &h.ident); err != nil {
 			return err
 		}
 		n++
@@ -183,6 +184,9 @@ func goalCredit(db DB, p Params, g Goal, res GoalDetailResult) (GoalDetailResult
 	converters := make(map[string]bool, len(hits))
 	for _, h := range hits {
 		converters[h.person] = true
+		if privateID(h.person, h.ident) {
+			res.PrivateConverters++
+		}
 	}
 	res.Currency = currency
 	res.Cur = GoalStats{Conversions: nHits, Visitors: len(hits)}

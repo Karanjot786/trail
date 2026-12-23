@@ -182,6 +182,12 @@ export default function RevenueScreen() {
           counted here. Trail adds up one currency per website: the one most of its purchases use ({cur}).
         </Method>
       )}
+      {(d.privatePurchases ?? 0) > 0 && (
+        <Method>
+          {fmtInt(d.privatePurchases ?? 0)} of {fmtInt(d.cur.purchases)} {d.cur.purchases === 1 ? 'purchase was' : 'purchases were'} made by visitors counted without a cookie. Trail
+          knows such a visitor for one day, so these are credited to the first source of that day (often Direct), not to the source that first brought the buyer.
+        </Method>
+      )}
       {w && (
         <div className="chart-card">
           <div className="readout">

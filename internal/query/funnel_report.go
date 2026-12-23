@@ -15,6 +15,7 @@ var ErrBadRequest = errors.New("bad request")
 // funnelRun is how far one person got: the time each reached step was matched.
 type funnelRun struct {
 	person string
+	ident  bool // the person is identified (a user id)
 	at     []int64
 }
 
@@ -51,15 +52,16 @@ func funnelRuns(db DB, p Params, f Funnel) ([]funnelRun, error) {
 	}
 	var cur *funnelRun
 	done := false
-	err = forRows(db, cte+`SELECT person, ts, type, path, name FROM ev WHERE `+strings.Join(conds, " OR ")+
+	err = forRows(db, cte+`SELECT person, ts, type, path, name, ident FROM ev WHERE `+strings.Join(conds, " OR ")+
 		` ORDER BY person, ts, id`, args, func(r *sql.Rows) error {
 		var person, typ, path, name string
 		var ts int64
-		if err := r.Scan(&person, &ts, &typ, &path, &name); err != nil {
+		var ident bool
+		if err := r.Scan(&person, &ts, &typ, &path, &name, &ident); err != nil {
 			return err
 		}
 		if cur == nil || cur.person != person {
-			runs = append(runs, funnelRun{person: person})
+			runs = append(runs, funnelRun{person: person, ident: ident})
 			cur, done = &runs[len(runs)-1], false
 		}
 		next := len(cur.at)
@@ -106,6 +108,9 @@ func FunnelReport(db DB, p Params, id int64) (FunnelReportResult, error) {
 	reached := make([]int, n)
 	gaps := make([][]int64, n)
 	for _, r := range runs {
+		if privateID(r.person, r.ident) {
+			res.PrivateStarted++
+		}
 		for i := range r.at {
 			reached[i]++
 			if i > 0 {
