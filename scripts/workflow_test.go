@@ -78,3 +78,42 @@ func TestReleaseSmokeTestNeedsAHealthyServer(t *testing.T) {
 		}
 	}
 }
+
+// A failed download or a rejected file fails the geo workflow (#300).
+func TestGeoWorkflowFailsWithTheScript(t *testing.T) {
+	block := runBlock(t, "update-geo.yml", "- id: geo")
+	dir := t.TempDir()
+	out := filepath.Join(dir, "output")
+	script(t, dir+"/scripts/update-geo.sh", "echo 'no DB-IP file' >&2; exit 1\n")
+	if msg, err := runStep(t, dir, block, "GITHUB_OUTPUT="+out); err == nil {
+		t.Errorf("a failed update passed: %s", msg)
+	}
+	script(t, dir+"/scripts/update-geo.sh", "echo 'a line'; echo 2026-12\n")
+	if msg, err := runStep(t, dir, block, "GITHUB_OUTPUT="+out); err != nil {
+		t.Fatalf("%v: %s", err, msg)
+	}
+	if got := read(t, out); got != "build=2026-12\n" {
+		t.Errorf("output %q", got)
+	}
+}
+
+// When the geo workflow fails it opens an issue, with a link to open the pull
+// request by hand if the new file was pushed already (#299).
+func TestGeoWorkflowReportsAFailure(t *testing.T) {
+	block := runBlock(t, "update-geo.yml", "- name: Open an issue when this failed")
+	for _, c := range []struct {
+		name, build, git, want, not string
+	}{
+		{"no download", "", "exit 0", "/o/r/actions/runs/7", "compare/"},
+		{"not pushed", "2026-12", "exit 2", "/o/r/actions/runs/7", "compare/"},
+		{"no pull request", "2026-12", "exit 0", "/o/r/compare/main...geo/dbip-country-2026-12?expand=1", "command not found"},
+	} {
+		dir := t.TempDir()
+		script(t, dir+"/git", c.git+"\n")
+		script(t, dir+"/gh", "printf '%s\\n' \"$@\"\n")
+		out, err := runStep(t, dir, block, "BUILD="+c.build, "GITHUB_SERVER_URL=https://github.com", "GITHUB_REPOSITORY=o/r", "GITHUB_RUN_ID=7")
+		if err != nil || !strings.Contains(out, "issue\ncreate\n") || !strings.Contains(out, c.want) || strings.Contains(out, c.not) {
+			t.Errorf("%s: %v\n%s", c.name, err, out)
+		}
+	}
+}

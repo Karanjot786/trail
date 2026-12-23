@@ -139,7 +139,8 @@ jobs:
       - run: npm run build # src/exports.test.ts checks the built dist/
       - run: npm test
       # Size budgets: crawl <= 3 KB gzip, next/proxy <= 4 KB gzip (the core entry is guarded by its own test).
-      - run: |
+      - shell: bash # with pipefail, or a missing file counts as 0 bytes
+        run: |
           crawl=$(gzip -9 -c dist/crawl/index.js | wc -c); proxy=$(gzip -9 -c dist/next/proxy/index.js | wc -c)
           echo "crawl=$crawl B, next/proxy=$proxy B"
           [ "$crawl" -le 3072 ] && [ "$proxy" -le 4096 ]
