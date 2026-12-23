@@ -2,6 +2,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { readdirSync, readFileSync } from 'node:fs'
+import { gzipSync } from 'node:zlib'
 import { cta, selfhost } from '../copy/landing.ts'
 
 const read = (path) => readFileSync(new URL('../../../' + path, import.meta.url), 'utf8')
@@ -26,4 +27,16 @@ test('the tokens page lists every route that refuses API tokens (#339)', () => {
     const path = route.replace('/api/', '/api/v1/').replace(/\/\{id\}$/, '')
     assert.ok(doc.includes('`' + path + '`'), `tokens.md does not name ${path}`)
   }
+})
+
+test('tracker sizes typed by hand match the built files (#341)', () => {
+  const built = (file) => gzipSync(readFileSync(new URL('../../../internal/ingest/' + file, import.meta.url)), { level: 9 }).length
+  const rows = [...read('README.md').matchAll(/^\| `(t(?:\.p|\.x)?\.js)`[^|]*\| ([\d,]+) B \|/gm)]
+  assert.equal(rows.length, 3, 'the README table has one size per tracker file')
+  for (const [, file, typed] of rows) {
+    // zlib builds differ by a few bytes.
+    assert.ok(Math.abs(Number(typed.replace(',', '')) - built(file)) <= 20, `README says ${file} is ${typed} B, it is ${built(file)} B`)
+  }
+  // The cost page shows the sizes measured at build time, so its prose must not carry a second set.
+  assert.deepEqual(read('site/docs/tracking/cost.md').match(/\b\d[\d,]{2,}(?= bytes| B\b)/g), ['2,048'])
 })
