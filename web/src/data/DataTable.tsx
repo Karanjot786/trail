@@ -49,6 +49,11 @@ export interface DataTableProps<T> {
   /** Server-side sorting: `data` arrives sorted; header clicks call `onSortingChange`. */
   manualSorting?: boolean
   onSortingChange?: (sort: { id: string; desc: boolean } | null) => void
+  /** Server-side search over the whole list: called with the text; `data` and `total` arrive searched.
+   *  Without it the box searches the rows in `data`. */
+  onSearch?: (q: string) => void
+  /** The rows on screen do not answer the text in the box yet. */
+  searching?: boolean
   /** Replaces the toolbar count text ("1,204 people · 50 loaded"). */
   countText?: string
   /** Under the pager: e.g. a Load more button for server-paged lists. */
@@ -90,11 +95,13 @@ export default function DataTable<T>(props: DataTableProps<T>) {
     isRowFiltered,
     manualSorting,
     onSortingChange,
+    onSearch,
+    searching = false,
     countText,
     footer,
     getRowLabel,
   } = props
-  const dt = useDataTable({ columns, data, getSearchText, initialSort, pageSize, manualSorting, onSortingChange })
+  const dt = useDataTable({ columns, data, getSearchText, initialSort, pageSize, manualSorting, onSortingChange, onSearch })
   const uid = useId()
   const [announce, setAnnounce] = useState('')
 
@@ -105,14 +112,16 @@ export default function DataTable<T>(props: DataTableProps<T>) {
       </div>
     )
   }
-  if (!loading && data.length === 0) return <div className={FRAME}>{emptyState}</div>
+  const q = dt.query.trim()
+  if (!loading && data.length === 0 && !(onSearch && (q || searching))) return <div className={FRAME}>{emptyState}</div>
 
   const { table } = dt
   const visible = columns.filter((c) => dt.isVisible(c.id))
   const byId = new Map(columns.map((c) => [c.id, c]))
   const rows = table.getRowModel().rows
-  const q = dt.query.trim()
-  const shownCount = q ? dt.filteredCount : (total ?? data.length)
+  const shownCount = q && !onSearch ? dt.filteredCount : (total ?? data.length)
+  // The box can only see the rows that are here.
+  const partial = !onSearch && total != null && total > data.length
   const start = dt.pageIndex * dt.pageSize
   const colSpan = visible.length + (onRowFilter ? 1 : 0)
 
@@ -140,8 +149,12 @@ export default function DataTable<T>(props: DataTableProps<T>) {
         </label>
         <span className="flex-1" />
         <span data-testid="dt-count" className="text-small text-muted">
-          {countText && !q ? (
+          {searching ? (
+            'Searching…'
+          ) : countText && !q ? (
             countText
+          ) : partial && q ? (
+            `${fmtInt(shownCount)} of the ${fmtInt(data.length)} loaded ${noun} match`
           ) : (
             <>
               <b className="font-semibold tabular-nums text-fg">{fmtInt(shownCount)}</b>
@@ -232,7 +245,7 @@ export default function DataTable<T>(props: DataTableProps<T>) {
             </tr>
           </thead>
           <tbody>
-            {loading
+            {loading || (searching && rows.length === 0)
               ? Array.from({ length: SKELETON_ROWS }, (_, i) => (
                   <tr key={i} data-skeleton="" aria-hidden="true" className="border-b border-border last:border-b-0">
                     {Array.from({ length: colSpan }, (_, j) => (
@@ -248,7 +261,7 @@ export default function DataTable<T>(props: DataTableProps<T>) {
                       <td colSpan={colSpan}>
                         <EmptyState
                           title={`No ${noun} match “${q}”`}
-                          body="Search looks at the labels in this table. Filters at the top also apply."
+                          body={`${partial ? `Only the ${fmtInt(data.length)} loaded rows were searched.` : 'Search looks at the labels in this table.'} Filters at the top also apply.`}
                           action={
                             <Button size="sm" onClick={() => dt.setQuery('')} className={RING}>
                               Clear search

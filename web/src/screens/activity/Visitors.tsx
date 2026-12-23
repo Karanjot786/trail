@@ -1,7 +1,7 @@
 // Activity → Visitors (plan Task F3-3): people seen in the range, server-paged and server-sorted.
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { Monitor, Smartphone, Tablet } from 'lucide-react'
-import { api } from '../../api/client'
+import { api, MAX_ROWS, type List } from '../../api/client'
 import type { Person } from '../../api/types'
 import { useQuery } from '../../api/useQuery'
 import LazyTable from './LazyTable'
@@ -36,29 +36,89 @@ export function sortParam(sort: { id: string; desc: boolean } | null, keys: Reco
   return `${sort.desc ? '-' : ''}${keys[sort.id]}`
 }
 
-export function useServerList<T>(name: string, fetch: (q: URLSearchParams, o: { limit: number; sort: string }, sig: AbortSignal) => Promise<{ rows: T[]; total: number }>, defaultSort: string) {
-  const { s, key, q } = useAq()
+interface AskOpts {
+  limit: number
+  offset?: number
+  sort: string
+  search?: string
+}
+/** The state of a list the server pages, sorts and searches. */
+export function useServerList<T>(name: string, fetch: (q: URLSearchParams, o: AskOpts, sig: AbortSignal) => Promise<List<T>>, idOf: (row: T) => string, defaultSort: string) {
+  const { s, key, q, share } = useAq()
   const [limit, setLimit] = useState(PAGE)
   const [sort, setSort] = useState(defaultSort)
-  // A new site, range, filter or sort starts from the first page. Adjusted during render (no effect), so the
-  // old limit is never sent for the new view.
-  const view = `${key}|${sort}`
+  const [typed, setTyped] = useState('')
+  const [search, setSearch] = useState('')
+  useEffect(() => {
+    const id = window.setTimeout(() => setSearch(typed.trim()), typed ? 300 : 0)
+    return () => window.clearTimeout(id)
+  }, [typed])
+  // A new site, range, filter, sort or search starts from the first page. Adjusted during render (no effect),
+  // so the old limit is never sent for the new view.
+  const view = `${key}|${sort}|${search}`
   const [seen, setSeen] = useState(view)
   if (seen !== view) {
     setSeen(view)
     setLimit(PAGE)
   }
   const lim = seen !== view ? PAGE : limit
-  const res = useQuery(`${name}|${key}|${lim}|${sort}`, async (sig) => fetch(q, { limit: lim, sort }, sig), { enabled: reportSite(s), report: true })
-  return { res, limit: lim, setLimit, sort, setSort }
+  const res = useQuery(
+    `${name}|${key}|${lim}|${sort}|${search}`,
+    async (sig) => {
+      // One request returns at most MAX_ROWS. The list can move between two requests, so a row counts once.
+      const rows = new Map<string, T>()
+      let total = 0
+      let short = false // fewer rows than asked for although the list goes on: the recorded demo keeps only the first ones
+      for (let at = 0; at < lim && !short; at += MAX_ROWS) {
+        const want = Math.min(MAX_ROWS, lim - at)
+        const page = await fetch(q, { limit: want, offset: at || undefined, sort, search: search || undefined }, sig)
+        for (const r of page.rows) rows.set(idOf(r), r)
+        total = page.total
+        if (at + page.rows.length >= total) break
+        short = page.rows.length < want
+      }
+      return { rows: [...rows.values()], total, search, short }
+    },
+    { enabled: reportSite(s), report: true },
+  )
+  const rows = res.data?.rows ?? []
+  const total = res.data?.total ?? 0
+  // A share link cannot search on the server (that could test whether somebody was here), so its box searches
+  // the loaded rows and the table says so.
+  const searchProps = share ? {} : { onSearch: setTyped, searching: res.data != null && !res.error && res.data.search !== typed.trim() }
+  return {
+    res,
+    rows,
+    total,
+    /** The answer is for the whole list, not for a search. */
+    whole: !res.data?.search,
+    setSort,
+    searchProps,
+    more: <MoreRows loaded={rows.length} total={total} end={!!res.data?.short} busy={res.loading} onMore={(n) => setLimit(lim + n)} />,
+  }
+}
+
+/** Each step doubles the list, up to MAX_ROWS more, so the end of a long list is a few clicks away. */
+function MoreRows({ loaded, total, end, busy, onMore }: { loaded: number; total: number; end: boolean; busy: boolean; onMore: (n: number) => void }) {
+  if (loaded >= total) return null
+  const step = Math.min(MAX_ROWS, Math.max(PAGE, loaded))
+  return (
+    <div className="foot-row" style={{ padding: '10px 12px', borderTop: '1px solid var(--border)' }}>
+      {end ? (
+        <span className="muted">Only the first {fmtInt(loaded)} rows are available here.</span>
+      ) : (
+        <Button size="sm" onClick={() => onMore(step)} disabled={busy}>
+          Load {fmtInt(Math.min(step, total - loaded))} more
+        </Button>
+      )}
+    </div>
+  )
 }
 
 export default function Visitors() {
   const { s, q, share } = useAq()
   const stats = useStats()
-  const { res, limit, setLimit, setSort } = useServerList<Person>('visitors', (q, o, sig) => api.visitors(q, o, sig), '-last')
-  const rows = res.data?.rows ?? []
-  const total = res.data?.total ?? 0
+  const { res, rows, total, whole, setSort, searchProps, more } = useServerList<Person>('visitors', (q, o, sig) => api.visitors(q, o, sig), (p) => p.person, '-last')
   const w = stats.data?.window
 
   const columns: TableColumn<Person>[] = [
@@ -104,7 +164,7 @@ export default function Visitors() {
 
   return (
     <>
-      <Banner count={res.data ? total : null} filtered={s.filters.length > 0} loading={res.loading && !res.data} noun="visitors" />
+      <Banner count={!res.data ? null : whole ? total : (stats.data?.visitors ?? null)} filtered={s.filters.length > 0} loading={res.loading && !res.data} noun="visitors" />
       <LazyTable<Person>
         columns={columns}
         data={rows}
@@ -119,6 +179,7 @@ export default function Visitors() {
         manualSorting
         initialSort={{ id: 'last', desc: true }}
         onSortingChange={(x) => setSort(sortParam(x, SORTS) || '-last')}
+        {...searchProps}
         getSearchText={(p) => `${p.label} ${p.city} ${p.country} ${p.source} ${p.device} ${p.browser}`}
         getRowLabel={(p) => `Open the journey of ${p.label}`}
         onRowOpen={(p) => navigate({ sheet: { kind: 'journey', person: p.person } })}
@@ -130,15 +191,7 @@ export default function Visitors() {
             body={s.filters.length ? 'Filters at the top also apply. Clear one to see more people.' : 'People show up here as soon as the tracker sends their first page view.'}
           />
         }
-        footer={
-          rows.length < total ? (
-            <div className="foot-row" style={{ padding: '10px 12px', borderTop: '1px solid var(--border)' }}>
-              <Button size="sm" onClick={() => setLimit(limit + PAGE)} disabled={res.loading}>
-                Load {fmtInt(Math.min(PAGE, total - rows.length))} more
-              </Button>
-            </div>
-          ) : null
-        }
+        footer={more}
       />
     </>
   )

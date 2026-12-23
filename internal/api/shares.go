@@ -207,10 +207,10 @@ func withShare(ctx context.Context) context.Context {
 func inShare(ctx context.Context) bool { v, _ := ctx.Value(shareCtxKey{}).(bool); return v }
 
 // rewriteQuery forces the link's site and filters, drops what a share may not
-// use (search by id, exports), and turns opaque visitor ids back into person
-// ids. false means an id this link did not make.
+// use (exports, and search, which could test whether an id was here), and turns
+// opaque visitor ids back into person ids. false means an id this link did not make.
 func (h *shareHandler) rewriteQuery(q url.Values, sh meta.Share, key []byte) bool {
-	for _, k := range []string{"f", "q", "format", "site", "env", "actor", "range", "cmp", "from", "to"} {
+	for _, k := range []string{"f", "q", "search", "format", "site", "env", "actor", "range", "cmp", "from", "to"} {
 		q.Del(k)
 	}
 	q.Set("site", sh.Site)

@@ -16,6 +16,8 @@ Subscribe with the [RSS feed](/changelog.xml).
 - A report that failed is tried again by itself until the server answers. Before, it stayed broken until you pressed Try again.
 - A report that failed to load says so everywhere. Recent journeys, What changed, the chart, the row report, a goal's paths and the Events tiles used to show zeros, "Nobody in this range" or a loading state without end.
 - Activity > Paths works after you switch websites with a goal picked.
+- **Load more** on Activity > Visitors and Sessions reaches the end of the list; it stopped at 1,000 rows. Each press loads as many rows again as are on the page.
+- The search box on Activity > Visitors and Sessions looks through everybody in the range, not only the rows on the page. On share links it still searches the loaded rows, and now says so. `GET /api/visitors` and `/api/sessions` take the same text as `search`.
 - A share link that does not exist says so, and one that cannot reach the server says that and tries again. Both showed a white page.
 - A tab left open across a Trail upgrade reloads itself once when it needs a file of the old version, instead of going white. A missing file under `/assets/` is now a `404`, not the dashboard page.
 - One broken report no longer takes the whole page with it, and an answer that did not come from Trail (a sign-in page, a captive portal) counts as an error.

@@ -11,7 +11,7 @@ import { api } from '../../api/client'
 import { invalidate } from '../../api/useQuery'
 import { current, navigate, startRouter } from '../../shell/router'
 import ActivityScreen from './index'
-import { goals, state } from './testdata'
+import { activityApi, goals, person, state } from './testdata'
 import { pathSteps } from './Sessions'
 import { bannerText } from './Banner'
 
@@ -26,6 +26,7 @@ beforeEach(() => {
   invalidate()
   state.goals = goals
   for (const f of Object.values(A)) f.mockClear?.()
+  A.visitors.mockImplementation(activityApi().visitors)
 })
 afterEach(cleanup)
 
@@ -70,6 +71,63 @@ describe('Activity', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Load 50 more' }))
     await flush()
     expect(A.visitors.mock.calls.at(-1)![1]).toMatchObject({ limit: 100 })
+  })
+
+  /** 2,130 people behind a server that returns at most 1,000 rows per request and searches the whole list. */
+  function bigList() {
+    const all = Array.from({ length: 2130 }, (_, i) => person(i))
+    return async (_q: URLSearchParams, o: { limit?: number; offset?: number; search?: string } = {}) => {
+      const hit = o.search ? all.filter((p) => p.label.toLowerCase().includes(o.search!.toLowerCase())) : all
+      const at = o.offset ?? 0
+      return { rows: hit.slice(at, at + Math.min(o.limit ?? 100, 1000)), total: hit.length }
+    }
+  }
+  async function openBig(url: string) {
+    A.visitors.mockImplementation(bigList())
+    visit(url)
+    render(<ActivityScreen />)
+    await screen.findByRole('table', {}, { timeout: 2000 })
+    await flush()
+  }
+
+  it('Load more reaches the end of a list over 1,000 rows (#175)', async () => {
+    await openBig('/activity/visitors?site=demo')
+    for (let i = 0; i < 12; i++) {
+      const more = screen.queryByRole('button', { name: /^Load [\d,]+ more$/ })
+      if (!more) break
+      fireEvent.click(more)
+      await flush()
+    }
+    expect(screen.getByTestId('dt-count').textContent).toBe('2,130 people · 2,130 loaded')
+    expect(Math.max(...A.visitors.mock.calls.map((c) => c[1].limit))).toBeLessThanOrEqual(1000)
+    expect(screen.queryByRole('button', { name: /^Load/ })).toBeNull()
+  })
+
+  it('the search finds a visitor who is not loaded yet (#176)', async () => {
+    await openBig('/activity/visitors?site=demo')
+    const banner = screen.getByTestId('activity-banner').textContent
+    const box = screen.getByRole('searchbox', { name: 'Search visitors' })
+    fireEvent.change(box, { target: { value: 'Visitor 2077' } })
+    expect(screen.getByTestId('dt-count').textContent).toBe('Searching…')
+    expect(await screen.findByRole('button', { description: 'Open the journey of Visitor 2077' })).toBeTruthy()
+    expect(screen.getByTestId('dt-count').textContent).toBe('1 visitor match')
+    expect(screen.getByTestId('activity-banner').textContent).not.toMatch(/^1 visitors/)
+    expect(banner).toMatch(/^2,130 visitors/)
+    fireEvent.change(box, { target: { value: 'nobody' } })
+    expect(await screen.findByText('No visitors match “nobody”')).toBeTruthy()
+    fireEvent.click(screen.getByRole('button', { name: 'Clear search' }))
+    await flush()
+    expect(screen.getByTestId('dt-count').textContent).toBe('2,130 people · 50 loaded')
+  })
+
+  it('on a share link the search says that it only sees the loaded rows (#176)', async () => {
+    await openBig('/share/shr_ok/activity/visitors?site=demo')
+    const calls = A.visitors.mock.calls.length
+    fireEvent.change(screen.getByRole('searchbox', { name: 'Search visitors' }), { target: { value: 'Visitor 2077' } })
+    expect(screen.getByTestId('dt-count').textContent).toBe('0 of the 50 loaded visitors match')
+    expect(screen.getByText(/Only the 50 loaded rows were searched/)).toBeTruthy()
+    await act(() => new Promise((r) => setTimeout(r, 350)))
+    expect(A.visitors.mock.calls.length).toBe(calls)
   })
 
   it('Load more resets after a filter change', async () => {

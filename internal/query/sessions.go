@@ -79,7 +79,8 @@ var visitorSorts = map[string]string{"last": "last", "visits": "visits", "pages"
 
 // Visitors lists people seen in range (sort last (default, newest first), visits, pages or
 // duration, "-" for descending) with p.Limit/p.Offset, and the total number of people.
-// q matches the person id (user id or anon id) by case-insensitive substring.
+// q matches the person id (user id or anon id) by case-insensitive substring. p.Search matches what
+// the table shows: label, city, country, source, device, browser and system.
 func Visitors(db *sql.DB, p Params, q string) ([]Person, int, error) {
 	order, err := sortSpec(p.Sort, "-last", visitorSorts)
 	if err != nil {
@@ -98,6 +99,11 @@ func Visitors(db *sql.DB, p Params, q string) ([]Person, int, error) {
 	evpCols := "person, ident, ts, dwell_ms, session_id, type, country, region, city, device, browser, os"
 	cte += `, evp AS (SELECT ` + evpCols + ` FROM ev WHERE (type<>'engage' OR session_id IN (SELECT session_id FROM ev WHERE type='pageview')))
 `
+	search, sargs := "", []any(nil)
+	if p.Search != "" {
+		search, sargs = searchCond(p, labelExpr("px"), "pl.city", "pl.country", "ps.source", "pl.device", "pl.browser", "pl.os")
+		search = "\nWHERE " + search
+	}
 	// total is the people count before LIMIT: one window count, so ev is read once. A page past
 	// the end returns no rows to carry it; that case counts on its own.
 	sqlText := cte + `, px AS (SELECT person, max(ident) AS ident, min(ts) AS first, max(` + activeEnd + `) AS last,
@@ -109,9 +115,9 @@ func Visitors(db *sql.DB, p Params, q string) ([]Person, int, error) {
   ps AS (SELECT person, min(ts), ` + sourceNameExpr + ` AS source FROM ev WHERE type='pageview' GROUP BY person)
 SELECT px.person, px.ident, px.first, px.last, px.visits, px.pages, coalesce(pd.dur,0), pl.country, pl.region, pl.city,
   pl.device, pl.browser, pl.os, coalesce(ps.source,'Direct'), count(*) OVER ()
-FROM px JOIN pl USING(person) LEFT JOIN pd USING(person) LEFT JOIN ps USING(person)
+FROM px JOIN pl USING(person) LEFT JOIN pd USING(person) LEFT JOIN ps USING(person)` + search + `
 ORDER BY ` + order + `, px.person LIMIT ? OFFSET ?`
-	qa := append(append(append([]any{}, args...), qargs...), clampLimit(p.Limit), offsetOf(p))
+	qa := append(append(append(append([]any{}, args...), qargs...), sargs...), clampLimit(p.Limit), offsetOf(p))
 	out := []Person{}
 	total := 0
 	err = forRows(db, sqlText, qa, func(r *sql.Rows) error {
@@ -126,6 +132,12 @@ ORDER BY ` + order + `, px.person LIMIT ? OFFSET ?`
 	})
 	if err != nil {
 		return nil, 0, fmt.Errorf("visitors: %w", err)
+	}
+	if len(out) == 0 && offsetOf(p) > 0 && p.Search != "" {
+		first := p
+		first.Limit, first.Offset = 1, 0
+		_, total, err = Visitors(db, first, q)
+		return out, total, err
 	}
 	if len(out) == 0 && offsetOf(p) > 0 {
 		if err := db.QueryRow(cte+`SELECT count(*) FROM (SELECT person FROM evp`+where+` GROUP BY person HAVING sum(type='pageview')>0)`, append(append([]any{}, args...), qargs...)...).
@@ -184,8 +196,9 @@ var sessionSorts = map[string]string{"start": "sx.start", "duration": "sx.dur", 
 
 // Sessions lists sessions in range (sort start (default, newest first), duration or pages,
 // "-" for descending) with p.Limit/p.Offset, and the total. person, when set, keeps one
-// person's sessions. Goals are the ids of the goals hit in the session; revenue is the
-// session's purchases in the range's main currency.
+// person's sessions. p.Search matches the label, entry, exit, source, city and country. Goals are
+// the ids of the goals hit in the session; revenue is the session's purchases in the range's main
+// currency.
 func Sessions(db *sql.DB, p Params, person string) ([]SessionRow, int, error) {
 	order, err := sortSpec(p.Sort, "-start", sessionSorts)
 	if err != nil {
@@ -202,16 +215,28 @@ func Sessions(db *sql.DB, p Params, person string) ([]SessionRow, int, error) {
 	sx := cte + `, sx AS (SELECT session_id, person, max(ident) AS ident, min(ts) AS start, max(` + activeEnd + `)-min(ts) AS dur,
   sum(type='pageview') AS pv, max(agent) AS agent FROM sev GROUP BY session_id HAVING pv>0)
 `
+	joins := `, sl AS (` + sessSrc + `),
+  se AS (SELECT session_id, max(ts), path AS exitp FROM sev WHERE type='pageview' GROUP BY session_id)
+`
+	from := ` FROM sx LEFT JOIN sl USING(session_id) LEFT JOIN se USING(session_id)`
+	countSQL := sx + `SELECT count(*) FROM sx`
+	if p.Search != "" {
+		cond, sargs := searchCond(p, labelExpr("sx"), "sl.entry", "se.exitp", "sl.source", "sl.city", "sl.country")
+		if where == "" {
+			where = " WHERE " + cond
+		} else {
+			where += " AND " + cond
+		}
+		wargs = append(wargs, sargs...)
+		countSQL = sx + joins + `SELECT count(*)` + from
+	}
 	var total int
-	if err := db.QueryRow(sx+`SELECT count(*) FROM sx`+where, append(append([]any{}, args...), wargs...)...).Scan(&total); err != nil {
+	if err := db.QueryRow(countSQL+where, append(append([]any{}, args...), wargs...)...).Scan(&total); err != nil {
 		return nil, 0, fmt.Errorf("sessions total: %w", err)
 	}
-	sqlText := sx + `, sl AS (` + sessSrc + `),
-  se AS (SELECT session_id, max(ts), path AS exitp FROM sev WHERE type='pageview' GROUP BY session_id)
-SELECT sx.session_id, sx.person, sx.ident, sx.start, sx.dur, sx.pv, coalesce(sl.entry,''), coalesce(se.exitp,''),
+	sqlText := sx + joins + `SELECT sx.session_id, sx.person, sx.ident, sx.start, sx.dur, sx.pv, coalesce(sl.entry,''), coalesce(se.exitp,''),
   coalesce(sl.source,'Direct'), coalesce(sl.country,''), coalesce(sl.city,''), coalesce(sl.device,''),
-  coalesce(sl.browser,''), coalesce(sl.os,''), sx.agent
-FROM sx LEFT JOIN sl USING(session_id) LEFT JOIN se USING(session_id)` + where + `
+  coalesce(sl.browser,''), coalesce(sl.os,''), sx.agent` + from + where + `
 ORDER BY ` + order + `, sx.session_id DESC LIMIT ? OFFSET ?`
 	qa := append(append(append([]any{}, args...), wargs...), clampLimit(p.Limit), offsetOf(p))
 	out := []SessionRow{}

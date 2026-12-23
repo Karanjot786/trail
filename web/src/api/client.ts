@@ -47,6 +47,8 @@ export interface ListOpts {
   offset?: number
   sort?: string
 }
+/** The most rows one request can return (maxLimit in internal/api/api.go). */
+export const MAX_ROWS = 1000
 
 function errorText(body: unknown, path: string, status: number): string {
   if (typeof body === 'string') {
@@ -132,10 +134,10 @@ export const api = {
   deleteNote: (siteId: string, id: number) => send<unknown>('DELETE', `/notes/${id}?${site(siteId)}`).then(() => undefined),
 
   // Activity
-  visitors: (q: URLSearchParams, opts: ListOpts & { q?: string } = {}, signal?: AbortSignal) =>
-    list<Person>('/visitors', withParams(q, { q: opts.q, ...listParams(opts) }), signal),
-  sessions: (q: URLSearchParams, opts: ListOpts & { person?: string } = {}, signal?: AbortSignal) =>
-    list<SessionRow>('/sessions', withParams(q, { person: opts.person, ...listParams(opts) }), signal),
+  visitors: (q: URLSearchParams, opts: ListOpts & { q?: string; search?: string } = {}, signal?: AbortSignal) =>
+    list<Person>('/visitors', withParams(q, { q: opts.q, search: opts.search, ...listParams(opts) }), signal),
+  sessions: (q: URLSearchParams, opts: ListOpts & { person?: string; search?: string } = {}, signal?: AbortSignal) =>
+    list<SessionRow>('/sessions', withParams(q, { person: opts.person, search: opts.search, ...listParams(opts) }), signal),
   journey: (q: URLSearchParams, person: string, signal?: AbortSignal) => get<JourneySession[]>('/journey', withParams(q, { person }), signal),
   events: (q: URLSearchParams, opts: ListOpts = {}, signal?: AbortSignal) => list<EventRow>('/events', withParams(q, listParams(opts)), signal),
   eventDetail: (q: URLSearchParams, name: string, signal?: AbortSignal) => get<EventDetail>('/events/detail', withParams(q, { name }), signal),
