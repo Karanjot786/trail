@@ -1066,3 +1066,37 @@ test.describe('time on page (#121, #355)', () => {
     expect(c.of('engage')[1].e).toBeLessThan(60000); // the hidden 40 minutes do not count
   });
 });
+
+test.describe('calls queued before the tracker loads (#139)', () => {
+  test('calls queued before load share the session of the pageview (#139)', async ({ page }) => {
+    const c = await capture(page);
+    await page.goto('/full.html'); // an earlier visit leaves a session behind
+    await expect.poll(() => c.of('pageview').length).toBe(1);
+    await page.goto('/queuefull.html?utm_source=newsletter'); // back through a campaign link
+    await expect.poll(() => c.of('pageview').length).toBe(2);
+    await hide(page);
+    await expect.poll(() => c.of('event').length).toBe(1);
+    const pv = c.of('pageview')[1];
+    expect(pv.ss).not.toBe(c.of('pageview')[0].ss); // a new source is a new session
+    expect(c.of('event')[0]).toMatchObject({ n: 'early', ss: pv.ss });
+  });
+
+  test('no engage goes out before the first pageview (prerender)', async ({ page, browserName }) => {
+    test.skip(browserName !== 'chromium', 'only Chromium prerenders pages and has document.onprerenderingchange');
+    await page.clock.install();
+    const c = await capture(page);
+    await page.goto('/prerender.html');
+    // activation: the page turns visible, then prerenderingchange fires
+    await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
+    await page.clock.runFor(50);
+    await page.evaluate(() => {
+      (window as any).__pr = false;
+      document.dispatchEvent(new Event('prerenderingchange'));
+    });
+    await expect.poll(() => c.of('pageview').length).toBe(1);
+    await page.clock.runFor(500);
+    await hide(page);
+    await expect.poll(() => c.of('engage').length).toBe(1);
+    expect(c.of('engage')[0].u).toMatch(/prerender\.html$/);
+  });
+});

@@ -42,8 +42,8 @@ declare const MODE: string;
   let full: any = st && D.mode == 'full';
 
   // identity (full mode only): cookie wins over localStorage; both are (re)written
-  // P: the session of this page's pageview.
-  let a = '', U: string | undefined, S: any = {}, P: any;
+  // P: the session of this page's pageview. sr: the landing source of this page.
+  let a = '', U: string | undefined, S: any = {}, P: any, sr = '';
   // v: the new anon id, '' for none. The session and the user id belong to the old one.
   const setA: (v: string) => void =
     MODE == 'full'
@@ -136,15 +136,15 @@ declare const MODE: string;
     off() || (q[0] && (n.sendBeacon(api, J(q)) || fail(q)));
     q = [];
   };
-  const send = (t: string, x?: any, src = '') => {
+  const send = (t: string, x?: any) => {
     if (off()) return;
-    const ev = { c: Date.now(), s: site, t, a, ss: sess(src), uid: U, u: l.href, rt: route, env: D.env, w: +n.webdriver, m: full ? 'f' : 'p', k: K, ...x };
+    const ev = { c: Date.now(), s: site, t, a, ss: sess(sr), uid: U, u: l.href, rt: route, env: D.env, w: +n.webdriver, m: full ? 'f' : 'p', k: K, ...x };
     if (t == 'pageview') (P = ev.ss), post([ev]);
     else if (q.push(ev) > 49) flush();
   };
 
   // per-page state
-  let started = 0, pu = l.href, last = l.pathname + l.search;
+  let pu = d.referrer, last = l.pathname + l.search;
   let acc = 0, t0 = 0, fl = 0, sc = 0;
   const cur = () => acc + (t0 ? Date.now() - t0 : 0);
   const scroll = () => (sc = Math.max(sc, ~~(((w.scrollY + w.innerHeight) / d.documentElement.scrollHeight) * 100 + 0.5))); // ~~: rounds, and NaN is 0. The server caps it at 100
@@ -153,21 +153,24 @@ declare const MODE: string;
     const e = cur();
     e > fl && send('engage', { e: (fl = e), sc: scroll(), u: pu, ss: P });
   };
-
-  const page = (rt?: string) => {
-    started && eng();
-    const ref = started ? pu : d.referrer;
-    let src = new URLSearchParams(l.search).get('utm_source') || '';
+  // landing source: utm_source, else the host of an outside referrer (first page of a load only)
+  const source = () => {
+    sr = new URLSearchParams(l.search).get('utm_source') || '';
     try {
-      const rh = new URL(ref).hostname;
-      if (!started && !src && rh != l.hostname) src = rh;
+      const rh = new URL(pu).hostname;
+      if (!sr && rh != l.hostname) sr = rh;
     } catch {}
-    started = 1;
+  };
+  source(); // before the queued calls below, so they share the pageview's session
+
+  const page = (rt?: any) => {
+    eng(); // the page before this one, if any
+    source();
     route = rt || D.route;
     acc = fl = sc = 0;
     t0 = d.visibilityState == 'visible' ? Date.now() : 0;
+    send('pageview', { r: pu });
     pu = l.href;
-    send('pageview', { r: ref }, src);
   };
   const nav = () => {
     const k = l.pathname + l.search;
@@ -246,5 +249,6 @@ declare const MODE: string;
     d.head.append(x);
   }
 
-  (d as any).prerendering ? ((d as any).onprerenderingchange = () => page()) : page(); // arrow: page(event) would store the Event as route
+  // t0 = 0: no time counts before the pageview (visibilitychange can come first)
+  (d as any).prerendering ? ((d as any).onprerenderingchange = () => page((t0 = 0))) : page(); // arrow: page(event) would store the Event as route
 })(window, document, location, history, navigator);
