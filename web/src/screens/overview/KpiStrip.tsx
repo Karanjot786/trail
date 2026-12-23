@@ -35,10 +35,18 @@ export function kpiName(def: MetricDef, stats: Stats, basis: Basis, compareOn: b
   return `${def.label} ${text} ${l.pill} vs ${fmtMetric(def, pv, currency)}, ${l.sr}`
 }
 
+/** About how wide a value is, in em of its own font size (measured for .kpi .val, with a little room). */
+export function valueEm(text: string): number {
+  let w = 0.1
+  for (const c of text) w += /[.,:\s]/.test(c) ? 0.3 : /[A-Z%₩]/.test(c) ? 0.8 : 0.62
+  return Math.round(w * 100) / 100
+}
+
 export function KpiStrip({ stats, metrics, active, currency, compareOn }: KpiStripProps) {
   const defs = metricDefs(stats)
   const basis = stats.window.basis
   const ref = useRef<HTMLDivElement>(null)
+  const em = Math.max(...metrics.map((m) => valueEm(fmtMetric(defs[m], defs[m].value(stats), currency))))
   const onKey = (e: KeyboardEvent) => {
     const i = metrics.indexOf(active)
     let n = -1
@@ -54,7 +62,7 @@ export function KpiStrip({ stats, metrics, active, currency, compareOn }: KpiStr
   return (
     <>
       <AgentNote n={stats.agentSessions ?? 0} />
-      <div ref={ref} className="kpis" role="tablist" aria-label="Metrics" data-n={metrics.length} onKeyDown={onKey}>
+      <div ref={ref} className="kpis" style={{ ['--em' as string]: em }} role="tablist" aria-label="Metrics" data-n={metrics.length} onKeyDown={onKey}>
         {metrics.map((m) => (
           <KpiTile key={m} def={defs[m]} stats={stats} basis={basis} on={m === active} currency={currency} compareOn={compareOn} />
         ))}

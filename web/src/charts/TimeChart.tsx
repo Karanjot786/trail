@@ -46,13 +46,11 @@ export function TimeChart(o: TimeChartProps) {
   const H = o.height
   const bars = o.mode === 'bars'
   const hasLane = !!o.lane?.some((l) => l.count > 0)
-  const padL = hasLane ? 58 : 44
   const padR = 8
   const padT = 14
   const axisH = 22
   const laneH = hasLane ? 30 : 0
   const plotB = H - axisH - laneH
-  const plotW = W - padL - padR
   const n = o.points.length
   const values = o.points.map((p) => p.v)
   const prevVals = o.prev?.map((p) => p.v) ?? null
@@ -65,6 +63,9 @@ export function TimeChart(o: TimeChartProps) {
     return niceTicks(Math.max(0, ...all), { integer: o.integer })
   }, [values.join(), prevVals?.join(), o.integer]) // eslint-disable-line react-hooks/exhaustive-deps
   const top = ticks[ticks.length - 1] || 1
+  // Room for the longest axis label ("¥1,500,000"), about 6 px a character.
+  const padL = Math.max(hasLane ? 58 : 44, ...ticks.map((v) => 8 + 6 * o.fmtAxis(v).length))
+  const plotW = W - padL - padR
   const bw = plotW / Math.max(1, n)
   const x = (i: number) => (bars ? padL + (i + 0.5) * bw : padL + scaleX(i, n, plotW))
   const y = (v: number) => padT + (1 - v / top) * (plotB - padT)
