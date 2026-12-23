@@ -15,7 +15,7 @@ curl -fsSL https://raw.githubusercontent.com/karanjot786/trail/main/install.sh |
 
 The script:
 
-1. downloads `trail_<os>_<cpu>.tar.gz` from the latest [GitHub release](https://github.com/karanjot786/trail/releases) (Linux, macOS and FreeBSD; amd64 and arm64);
+1. downloads `trail_<os>_<cpu>.tar.gz` from the latest [GitHub release](https://github.com/karanjot786/trail/releases) (Linux, macOS 13 or newer, and FreeBSD; amd64 and arm64);
 2. checks it against the release's `checksums.txt` and stops on a mismatch;
 3. installs `/usr/local/bin/trail`;
 4. on Linux with systemd: creates a `trail` system user, `/var/lib/trail`, `/etc/trail.env` (mode 600, listening on `127.0.0.1:8080`) and the hardened `trail.service` shown [below](#systemd), starts it and prints the generated dashboard password.
