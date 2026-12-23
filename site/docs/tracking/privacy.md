@@ -32,7 +32,7 @@ As a result the same person on a different day is a different visitor, and a ser
 
 ## What private counting cannot do {#limits}
 
-Counting without a cookie is a choice: Trail stores nothing in the browser and nothing about the person on the server. The numbers for private visitors (private mode, and the default mode until the visitor accepts) mean less than the same numbers for visitors with a cookie, and the dashboard cannot repair that. This is what changes.
+Counting without a cookie is a choice: Trail stores nothing in the browser, and on the server no address and no id that outlives the day. The numbers for private visitors (private mode, and the default mode until the visitor accepts) mean less than the same numbers for visitors with a cookie, and the dashboard cannot repair that. This is what changes.
 
 **Visitors are counted per day.** The id is made from a key that is replaced at midnight, so the same person is a different visitor on each day they come.
 
@@ -58,7 +58,7 @@ Counting without a cookie is a choice: Trail stores nothing in the browser and n
 
 A report for one day counts a converter only if that person viewed a page on that day (see [Conversions](/dashboard/conversions#goals)). So any visit that crosses midnight, private or not, can leave the new day with a conversion and no converter; a range that holds both days counts it once.
 
-Visitors with a cookie are not affected by any of this: full mode, the default mode after `trail.consent(true)`, and anyone you [identify](/tracking/identify). If you need people counted across days, or revenue credited to the source that first brought the buyer, use one of those.
+Apart from that last point, visitors with a cookie are not affected by any of this: full mode, the default mode after `trail.consent(true)`, and anyone you [identify](/tracking/identify). If you need people counted across days, or revenue credited to the source that first brought the buyer, use one of those.
 
 ## The _t_id cookie
 
