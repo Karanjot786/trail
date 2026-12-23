@@ -36,7 +36,7 @@ type server struct {
 	db      *sql.DB
 	sites   *sites.Registry
 	tz      *time.Location
-	timeout time.Duration // how long one report tool may run, the wait for a turn included
+	timeout time.Duration // how long one report tool may run once its turn has come
 	gate    *query.Gate   // how many reports run at once
 }
 
@@ -44,6 +44,10 @@ type server struct {
 // error. It must stay below the HTTP server's write timeout (30 s in cmd/trail), after which no
 // answer is sent at all.
 const DefaultReportTimeout = 25 * time.Second
+
+// sendTime is what a call that had to wait gets to send its answer, on top of the longest it
+// may wait and run.
+const sendTime = 5 * time.Second
 
 // Option configures New.
 type Option func(*server)
@@ -134,7 +138,7 @@ func New(db *sql.DB, reg *sites.Registry, tz *time.Location, opts ...Option) htt
 		o(s)
 	}
 	if s.gate == nil {
-		s.gate = query.NewGate(query.DefaultSlots())
+		s.gate = query.NewGate(query.DefaultSlots(), query.DefaultWait)
 	}
 	srv := sdk.NewServer(&sdk.Implementation{Name: "trail", Title: "Trail analytics", Version: "3"}, &sdk.ServerOptions{
 		Instructions: "Web analytics for the sites in list_sites. Call list_sites first, then what_changed for a site " +
@@ -177,7 +181,7 @@ func New(db *sql.DB, reg *sites.Registry, tz *time.Location, opts ...Option) htt
 			if in.Person == "" {
 				return nil, nil, errors.New("person is required")
 			}
-			ctx, done, err := s.callCtx(ctx)
+			ctx, done, err := s.reportCtx(ctx, in.Site)
 			if err != nil {
 				return nil, nil, err
 			}
@@ -219,10 +223,7 @@ func New(db *sql.DB, reg *sites.Registry, tz *time.Location, opts ...Option) htt
 			if err := s.site(ctx, in.Site); err != nil {
 				return nil, nil, err
 			}
-			ctx, done, err := s.callCtx(ctx)
-			if err != nil {
-				return nil, nil, err
-			}
+			ctx, done := s.callCtx(ctx)
 			defer done()
 			fs, err := query.ListFunnels(query.Bound(ctx, s.db), in.Site)
 			return wrap(fs, stopErr(ctx, s.timeout, err))
@@ -250,7 +251,7 @@ func New(db *sql.DB, reg *sites.Registry, tz *time.Location, opts ...Option) htt
 		func(db query.DB, p query.Params, _ Scope) (any, error) { return query.AIVisibility(db, p) })
 	report(srv, s, "get_agents", "AI browsing agents that ran the site's script: sessions, verified or claimed, pages and latest sessions.",
 		func(db query.DB, p query.Params, _ Scope) (any, error) { return query.Agents(db, p) })
-	report(srv, s, "list_notes", "Chart notes (deploys, campaigns, press) in the range.",
+	lookup(srv, s, "list_notes", "Chart notes (deploys, campaigns, press) in the range.",
 		func(_ query.DB, p query.Params, _ Scope) (any, error) {
 			return meta.ListNotes(s.db, p.Site, p.From, p.To)
 		})
@@ -284,7 +285,7 @@ func New(db *sql.DB, reg *sites.Registry, tz *time.Location, opts ...Option) htt
 		if r.Method == http.MethodPost && !strings.Contains(r.Header.Get("Accept"), "text/event-stream") {
 			r.Header.Set("Accept", "application/json, text/event-stream")
 		}
-		h.ServeHTTP(w, r.WithContext(context.WithValue(r.Context(), httpCtxKey{}, r.Context())))
+		h.ServeHTTP(w, r.WithContext(context.WithValue(r.Context(), httpCallKey{}, httpCall{r.Context(), w})))
 	})
 }
 
@@ -297,50 +298,90 @@ func (s Scope) scope() Scope { return s }
 // Params, then runs fn. fn's database stops its statements when the call's
 // context ends, so a tool does not go on working for a client that has gone.
 func report[In scoped](srv *sdk.Server, s *server, name, desc string, fn func(query.DB, query.Params, In) (any, error)) {
+	addTool(srv, s, name, desc, s.reportCtx, fn)
+}
+
+// lookup is report for a read so small that it need not wait for a turn.
+func lookup[In scoped](srv *sdk.Server, s *server, name, desc string, fn func(query.DB, query.Params, In) (any, error)) {
+	addTool(srv, s, name, desc, func(ctx context.Context, _ string) (context.Context, context.CancelFunc, error) {
+		ctx, done := s.callCtx(ctx)
+		return ctx, done, nil
+	}, fn)
+}
+
+func addTool[In scoped](srv *sdk.Server, s *server, name, desc string, begin func(ctx context.Context, site string) (context.Context, context.CancelFunc, error),
+	fn func(query.DB, query.Params, In) (any, error)) {
 	sdk.AddTool(srv, &sdk.Tool{Name: name, Description: desc, Annotations: &sdk.ToolAnnotations{ReadOnlyHint: true}},
 		func(ctx context.Context, _ *sdk.CallToolRequest, in In) (*sdk.CallToolResult, any, error) {
-			ctx, done, err := s.callCtx(ctx)
+			pctx, pdone := s.callCtx(ctx)
+			p, err := s.params(pctx, in.scope()) // may read when the site's data starts
+			pdone()
+			if err != nil {
+				return nil, nil, err
+			}
+			ctx, done, err := begin(ctx, p.Site)
 			if err != nil {
 				return nil, nil, err
 			}
 			defer done()
-			p, err := s.params(ctx, in.scope())
-			if err != nil {
-				return nil, nil, err
-			}
 			return wrap(stopped(ctx, s.timeout, fn)(query.Bound(ctx, s.db), p, in))
 		})
 }
 
-// httpCtxKey carries the HTTP request's context to the tools.
-type httpCtxKey struct{}
+// httpCall is the HTTP request that carries a tool call: its context, and where the answer goes.
+type httpCall struct {
+	ctx context.Context
+	w   http.ResponseWriter
+}
 
-// callCtx is a tool call's context, ended as well when the HTTP request that carries the call
-// ends. The SDK hands tools a context detached from the request (a session could be resumed);
-// this endpoint is stateless and answers in the response body, so once the request is gone the
-// answer has nowhere to go and the report should stop.
-//
-// The context also ends after s.timeout: an answer that takes longer than the HTTP server's
-// write timeout is never sent, so the tool stops and says why instead.
-//
-// Reports run a few at a time (s.gate), and the wait for a turn is part of the tool's time. A
-// call that gets no turn returns the error to answer with; otherwise done gives the turn back.
-func (s *server) callCtx(ctx context.Context) (_ context.Context, done context.CancelFunc, err error) {
-	ctx, cancel := context.WithTimeout(ctx, s.timeout)
-	if req, ok := ctx.Value(httpCtxKey{}).(context.Context); ok {
-		stop := context.AfterFunc(req, cancel)
-		timeUp := cancel
-		cancel = func() { stop(); timeUp() }
-	}
-	leave, err := s.gate.Enter(ctx)
-	if err != nil {
-		defer cancel()
-		if errors.Is(ctx.Err(), context.DeadlineExceeded) {
-			log.Printf("mcp: no turn after %v, the server is busy with other reports", s.timeout)
-			return nil, nil, toolError(fmt.Sprintf("the server is busy with other reports, and this one did not get its turn within %v; try again in a moment", s.timeout))
+type httpCallKey struct{}
+
+// untilGone returns ctx, ended as well when the HTTP request that carries the call ends. The SDK
+// hands tools a context detached from the request (a session could be resumed); this endpoint is
+// stateless and answers in the response body, so once the request is gone the answer has nowhere
+// to go and the report should stop.
+func untilGone(ctx context.Context) (context.Context, context.CancelFunc) {
+	ctx, cancel := context.WithCancel(ctx)
+	if call, ok := ctx.Value(httpCallKey{}).(httpCall); ok {
+		if call.ctx.Err() != nil { // AfterFunc would cancel from a goroutine, a moment later
+			cancel()
 		}
+		stop := context.AfterFunc(call.ctx, cancel)
+		return ctx, func() { stop(); cancel() }
+	}
+	return ctx, cancel
+}
+
+// callCtx is a tool call's context: it ends with the HTTP request, and after s.timeout. An
+// answer that takes longer than the HTTP server's write timeout is never sent, so the tool stops
+// and says why instead.
+func (s *server) callCtx(ctx context.Context) (context.Context, context.CancelFunc) {
+	ctx, gone := untilGone(ctx)
+	ctx, cancel := context.WithTimeout(ctx, s.timeout)
+	return ctx, func() { cancel(); gone() }
+}
+
+// reportCtx waits for the report's turn (reports run a few at a time, s.gate) and returns its
+// callCtx: the time in the queue is not the report's. done gives the turn back. A call that gets
+// no turn returns the error to answer with.
+func (s *server) reportCtx(ctx context.Context, site string) (_ context.Context, done context.CancelFunc, err error) {
+	t, _ := auth.TokenFrom(ctx)
+	wait, gone := untilGone(ctx)
+	defer gone()
+	leave, err := s.gate.Enter(wait, site, "token "+t.ID, func() {
+		// The server's write timeout counts from the moment the request arrived.
+		if call, ok := ctx.Value(httpCallKey{}).(httpCall); ok {
+			_ = http.NewResponseController(call.w).SetWriteDeadline(time.Now().Add(s.gate.Wait() + s.timeout + sendTime))
+		}
+	})
+	if errors.Is(err, query.ErrBusy) {
+		log.Printf("mcp: no turn after %v, the server is busy with other reports", s.gate.Wait())
+		return nil, nil, toolError(fmt.Sprintf("the server is busy with other reports, and this one did not get its turn within %v; try again in a moment", s.gate.Wait()))
+	}
+	if err != nil {
 		return nil, nil, errStopped
 	}
+	ctx, cancel := s.callCtx(ctx)
 	return ctx, func() { leave(); cancel() }, nil
 }
 

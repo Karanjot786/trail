@@ -173,11 +173,11 @@ func (h *shareHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		http.NotFound(w, r)
 		return
 	}
-	r2 := r.Clone(withShare(r.Context()))
+	r2 := r.Clone(withShare(r.Context(), sh.ID))
 	r2.URL.Path, r2.URL.RawPath, r2.URL.RawQuery = "/api/"+route, "", q.Encode()
 	r2.Header.Del("Authorization")
 	r2.Header.Del("Cookie")
-	buf := &bufferedWriter{header: http.Header{}, status: http.StatusOK}
+	buf := &bufferedWriter{header: http.Header{}, status: http.StatusOK, client: w}
 	h.inner.ServeHTTP(buf, r2)
 	if buf.status != http.StatusOK {
 		http.Error(w, strings.TrimSpace(buf.body.String()), buf.status)
@@ -198,13 +198,13 @@ func (h *shareHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 
 type shareCtxKey struct{}
 
-// withShare marks a request that came in through a share link.
-func withShare(ctx context.Context) context.Context {
-	return context.WithValue(ctx, shareCtxKey{}, true)
+// withShare marks a request that came in through share link id.
+func withShare(ctx context.Context, id string) context.Context {
+	return context.WithValue(ctx, shareCtxKey{}, id)
 }
 
 // inShare reports whether the request came in through a share link.
-func inShare(ctx context.Context) bool { v, _ := ctx.Value(shareCtxKey{}).(bool); return v }
+func inShare(ctx context.Context) bool { _, ok := ctx.Value(shareCtxKey{}).(string); return ok }
 
 // rewriteQuery forces the link's site and filters, drops what a share may not
 // use (search by id, exports), and turns opaque visitor ids back into person
@@ -325,8 +325,14 @@ type bufferedWriter struct {
 	header http.Header
 	status int
 	body   bytes.Buffer
+	client http.ResponseWriter // where the scrubbed answer goes
 }
 
 func (b *bufferedWriter) Header() http.Header         { return b.header }
 func (b *bufferedWriter) Write(p []byte) (int, error) { return b.body.Write(p) }
 func (b *bufferedWriter) WriteHeader(code int)        { b.status = code }
+
+// SetWriteDeadline moves the deadline of the real connection (http.ResponseController calls it).
+func (b *bufferedWriter) SetWriteDeadline(t time.Time) error {
+	return http.NewResponseController(b.client).SetWriteDeadline(t)
+}

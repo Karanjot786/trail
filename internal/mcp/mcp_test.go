@@ -676,28 +676,30 @@ func TestMCPSlowToolSaysWhy(t *testing.T) {
 // says the server is busy when its time is up, and a tool that is not a report answers.
 func TestMCPToolsWaitTheirTurn(t *testing.T) {
 	_, db, reg := setupReg(t)
-	g := query.NewGate(1)
-	release, err := g.Enter(context.Background())
+	g := query.NewGate(1, 60*time.Millisecond)
+	release, err := g.Enter(context.Background(), "s", "", nil)
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer release()
-	h := New(db, reg, time.UTC, WithReportGate(g), WithReportTimeout(60*time.Millisecond))
+	h := New(db, reg, time.UTC, WithReportGate(g))
 	var logs syncBuffer
 	log.SetOutput(&logs)
 	defer log.SetOutput(os.Stderr)
 	for name, args := range map[string]map[string]any{
-		"get_stats":    {"site": "s"},
-		"get_journey":  {"site": "s", "person": "A"},
-		"list_funnels": {"site": "s"},
+		"get_stats":   {"site": "s"},
+		"get_journey": {"site": "s", "person": "A"},
 	} {
 		res := callTool(t, h, name, args)
 		if !res.IsError || len(res.Content) == 0 || !strings.Contains(res.Content[0].Text, "busy with other reports") {
 			t.Errorf("%s with no turn: %+v", name, res)
 		}
 	}
-	if res := callTool(t, h, "list_sites", map[string]any{}); res.IsError {
-		t.Errorf("list_sites is not a report: %+v", res)
+	// A lookup of a few rows needs no turn.
+	for name, args := range map[string]map[string]any{"list_sites": {}, "list_funnels": {"site": "s"}, "list_notes": {"site": "s"}} {
+		if res := callTool(t, h, name, args); res.IsError {
+			t.Errorf("%s is not a report: %+v", name, res.Content)
+		}
 	}
 	if !strings.Contains(logs.String(), "mcp: no turn after 60ms") {
 		t.Errorf("log:\n%s", logs.String())

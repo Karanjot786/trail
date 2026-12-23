@@ -356,14 +356,15 @@ const (
 	// writeTimeout is the HTTP server's limit on one response, from the end of the request
 	// headers. Past it the connection is closed without a status line.
 	writeTimeout = 30 * time.Second
-	// reportTimeout is how long a report (dashboard, API, share link or MCP tool) may run. It is
-	// shorter than writeTimeout so that a slow report can still answer 503 with the reason.
+	// reportTimeout is how long a report (dashboard, API, share link or MCP tool) may run once its
+	// turn has come. It is shorter than writeTimeout so that a slow report can still answer 503
+	// with the reason.
 	reportTimeout = writeTimeout - 5*time.Second
 )
 
 // newReportGate makes the gate that bounds how many reports the process runs at once (tests
 // replace it to hold the gate shut).
-var newReportGate = func() *query.Gate { return query.NewGate(query.DefaultSlots()) }
+var newReportGate = func() *query.Gate { return query.NewGate(query.DefaultSlots(), query.DefaultWait) }
 
 // addEnvSites registers TRAIL_SITES entries that the database lacks. Sites
 // already there keep any edits made in the dashboard.

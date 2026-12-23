@@ -39,7 +39,7 @@ type server struct {
 
 	agents AgentHooks // never nil: newServer sets the no-op
 
-	timeout time.Duration // how long one report may run, the wait for a turn included (WithReportTimeout)
+	timeout time.Duration // how long one report may run once its turn has come (WithReportTimeout)
 	gate    *query.Gate   // how many reports run at once (WithReportGate)
 	stall   time.Duration // how long one piece of an export may take to send (writeStall; tests lower it)
 }
@@ -59,6 +59,10 @@ func WithClock(now func() time.Time) Option { return func(s *server) { s.now = n
 // It must stay below the HTTP server's write timeout (30 s in cmd/trail): a response that starts
 // after that is never sent, and the client sees a closed connection with no status at all.
 const DefaultReportTimeout = 25 * time.Second
+
+// sendTime is what a report that had to wait gets to send its answer, on top of the longest it
+// may wait and run.
+const sendTime = 5 * time.Second
 
 // WithReportTimeout sets how long one report may run (DefaultReportTimeout when not given).
 func WithReportTimeout(d time.Duration) Option { return func(s *server) { s.timeout = d } }
@@ -99,7 +103,7 @@ func newServer(db *sql.DB, reg *sites.Registry, tz *time.Location, opts ...Optio
 		o(s)
 	}
 	if s.gate == nil {
-		s.gate = query.NewGate(query.DefaultSlots())
+		s.gate = query.NewGate(query.DefaultSlots(), query.DefaultWait)
 	}
 	return s
 }
@@ -232,15 +236,37 @@ func (s *server) fail(w http.ResponseWriter, r *http.Request, err error) {
 	}
 }
 
-// noTurn answers a report that left the queue without a turn: 503 with the reason when its time
-// ran out, and nothing worth reading when its client went away.
-func (s *server) noTurn(w http.ResponseWriter, r *http.Request) {
-	if !errors.Is(r.Context().Err(), context.DeadlineExceeded) {
+// turn waits until r's report may run and returns the function that gives its turn back. The
+// time in the queue is not the report's: the server's write timeout counts from the moment the
+// request arrived, so a report that has to wait gets a later deadline for its answer.
+func (s *server) turn(w http.ResponseWriter, r *http.Request, site string) (leave func(), err error) {
+	return s.gate.Enter(r.Context(), site, caller(r.Context()), func() {
+		// A writer without a deadline (a test recorder) keeps the server's own limit.
+		_ = http.NewResponseController(w).SetWriteDeadline(time.Now().Add(s.gate.Wait() + s.timeout + sendTime))
+	})
+}
+
+// caller says who asks for a report, so that one of them cannot take every turn its site gets:
+// a share link, an API token, or "" for the dashboard.
+func caller(ctx context.Context) string {
+	if id, ok := ctx.Value(shareCtxKey{}).(string); ok {
+		return "share " + id
+	}
+	if t, ok := auth.TokenFrom(ctx); ok {
+		return "token " + t.ID
+	}
+	return ""
+}
+
+// noTurn answers a report that left the queue without a turn: 503 with the reason when it had
+// waited long enough, and nothing worth reading when its client went away.
+func (s *server) noTurn(w http.ResponseWriter, r *http.Request, err error) {
+	if !errors.Is(err, query.ErrBusy) {
 		http.Error(w, "the request was cancelled", http.StatusServiceUnavailable)
 		return
 	}
-	log.Printf("api %s: no turn after %v, the server is busy with other reports", r.URL.Path, s.timeout)
-	http.Error(w, fmt.Sprintf("The server is busy with other reports, and this one did not get its turn within %s. Try again in a moment.", seconds(s.timeout)),
+	log.Printf("api %s: no turn after %v, the server is busy with other reports", r.URL.Path, s.gate.Wait())
+	http.Error(w, fmt.Sprintf("The server is busy with other reports, and this one did not get its turn within %s. Try again in a moment.", seconds(s.gate.Wait())),
 		http.StatusServiceUnavailable)
 }
 
@@ -260,18 +286,23 @@ func seconds(d time.Duration) string {
 
 // handle parses common params for a per-site report, runs fn, and maps errors to 400 or 500.
 func (s *server) handle(fn func(query.Params, *http.Request) (any, error)) http.HandlerFunc {
-	return s.handleSites(allNever, fn)
+	return s.handleSites(allNever, true, fn)
+}
+
+// handleLookup is handle for a read so small that it need not wait for a turn.
+func (s *server) handleLookup(fn func(query.Params, *http.Request) (any, error)) http.HandlerFunc {
+	return s.handleSites(allNever, false, fn)
 }
 
 // handleAll is handle for reports that also accept site=all (sites/summary).
 func (s *server) handleAll(fn func(query.Params, *http.Request) (any, error)) http.HandlerFunc {
-	return s.handleSites(allAlways, fn)
+	return s.handleSites(allAlways, true, fn)
 }
 
 // handleWindow is handle for the reports the dashboard also calls with site=all to read the
 // window: the cookie dashboard may; an API token gets 400 instead of zeros.
 func (s *server) handleWindow(fn func(query.Params, *http.Request) (any, error)) http.HandlerFunc {
-	return s.handleSites(allCookie, fn)
+	return s.handleSites(allCookie, true, fn)
 }
 
 // paramFail answers a parameter error: 403 for a token bound to another site, else 400.
@@ -292,7 +323,7 @@ const (
 	allAlways
 )
 
-func (s *server) handleSites(mode allMode, fn func(query.Params, *http.Request) (any, error)) http.HandlerFunc {
+func (s *server) handleSites(mode allMode, queued bool, fn func(query.Params, *http.Request) (any, error)) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		p, err := s.paramsFor(r, mode)
 		if err != nil {
@@ -307,18 +338,19 @@ func (s *server) handleSites(mode allMode, fn func(query.Params, *http.Request) 
 		if format != "" { // an export carries every row, not the page on screen
 			p.Limit, p.Offset = maxLimit, 0
 		}
+		leave := func() {}
+		if queued { // reports run a few at a time
+			if leave, err = s.turn(w, r, p.Site); err != nil {
+				s.noTurn(w, r, err)
+				return
+			}
+		}
+		defer leave() // if fn panics
 		// The report gets a limited time. Without one, an answer that takes longer than the
 		// server's write timeout is computed in full and then thrown away.
 		ctx, cancel := context.WithTimeout(r.Context(), s.timeout)
 		defer cancel()
 		r = r.WithContext(ctx)
-		// Reports run a few at a time; the wait for a turn is part of the report's time.
-		leave, err := s.gate.Enter(ctx)
-		if err != nil {
-			s.noTurn(w, r)
-			return
-		}
-		defer leave() // if fn panics
 		v, err := fn(p, r)
 		leave() // before the answer is written: a client that reads slowly must not hold a turn
 		if err != nil {

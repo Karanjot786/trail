@@ -10,7 +10,7 @@ import (
 
 // metaRoutes wires notes, saved views, funnel definitions and goal edits.
 func (s *server) metaRoutes(mux *http.ServeMux) {
-	mux.HandleFunc("GET /api/notes", s.handle(func(p query.Params, _ *http.Request) (any, error) {
+	mux.HandleFunc("GET /api/notes", s.handleLookup(func(p query.Params, _ *http.Request) (any, error) {
 		return meta.ListNotes(s.db, p.Site, p.From, p.To)
 	}))
 	mux.HandleFunc("POST /api/notes", s.addNote)
