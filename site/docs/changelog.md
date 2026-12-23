@@ -16,6 +16,7 @@ Subscribe with the [RSS feed](/changelog.xml).
 - A report that failed is tried again by itself until the server answers. Before, it stayed broken until you pressed Try again.
 - A report that failed to load says so everywhere. Recent journeys, What changed, the chart, the row report, a goal's paths and the Events tiles used to show zeros, "Nobody in this range" or a loading state without end.
 - Activity > Paths works after you switch websites with a goal picked.
+- A share link that does not exist says so, and one that cannot reach the server says that and tries again. Both showed a white page.
 
 ## v0.2.0: bug-fix pass {#v0-2-0}
 

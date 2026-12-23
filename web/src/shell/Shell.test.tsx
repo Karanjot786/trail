@@ -13,7 +13,7 @@ import { startRouter, current, go } from './router'
 import { invalidate, STALE_AFTER_MS } from '../api/useQuery'
 import { resetGone } from './Banners'
 import { resetUi } from './uiStore'
-import { Gone, api } from '../api/client'
+import { Gone, HttpError, api } from '../api/client'
 
 void apiMock
 
@@ -91,6 +91,24 @@ describe('Shell', () => {
     expect(within(bar).queryByRole('button', { name: /Remove filter/ })).toBeNull()
     expect(within(bar).queryByRole('button', { name: 'Clear all' })).toBeNull()
     expect(screen.getAllByRole('status').some((el) => el.textContent?.includes('Read-only link'))).toBe(true)
+  })
+
+  it('an unknown share link says so (#166)', async () => {
+    mockState.shareMeta = new HttpError(404, '404 page not found')
+    visit('/share/not-a-real-token')
+    render(<App />)
+    expect(await screen.findByText('This link does not exist')).toBeTruthy()
+    expect(screen.queryByRole('button', { name: 'Try again' })).toBeNull()
+  })
+
+  it.each([new HttpError(500, 'internal error'), new HttpError(429, 'rate limited'), new TypeError('Failed to fetch')])('a share link whose first request fails (%s) says so and offers a retry (#166)', async (e) => {
+    mockState.shareMeta = e
+    visit('/share/shr_ok/')
+    render(<App />)
+    await screen.findByText('Couldn’t reach Trail')
+    mockState.shareMeta = { site: site('demo'), state: '', hideRevenue: false, expires: null }
+    fireEvent.click(screen.getByRole('button', { name: 'Try again' }))
+    expect(await screen.findByRole('navigation', { name: 'Main' })).toBeTruthy()
   })
 
   it('Gone from the API renders the expired message', async () => {
