@@ -68,7 +68,7 @@ Whether you need a banner at all depends on your site and where your visitors ar
 
 ## Addresses of other pages
 
-A page's referrer can carry secrets: a reset token, an OAuth code, an email address. Trail stores it without the query string and the `#fragment`, as `https://host/path`, in every mode. The page's own address is stored as its path, plus the `utm_` tags that campaign reports need. This applies to events received after the upgrade; rows stored by v0.2.0 and older keep what they had.
+A page's referrer and the link behind an outbound click can carry secrets: a reset token, an OAuth code, an email address. Trail stores them without the query string and the `#fragment`, as `https://host/path`, in every mode. The page's own address is stored as its path, plus the `utm_` tags that campaign reports need. This applies to events received after the upgrade; rows stored by v0.2.0 and older keep what they had.
 
 ## Which file to load
 

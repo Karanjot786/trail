@@ -298,6 +298,9 @@ func (h *handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			if !realUID(p.UID) {
 				p.UID = "" // an old tracker after identify(undefined): keep the event, drop the name
 			}
+			if p.T == "outbound" {
+				trimOutbound(p.D)
+			}
 			var err error
 			if props, err = flatProps(p.D); err != nil {
 				msg = err.Error()
@@ -508,6 +511,18 @@ func cleanURL(raw string) string {
 		return ""
 	}
 	return (&url.URL{Scheme: u.Scheme, Host: u.Host, Path: u.Path, RawPath: u.RawPath}).String()
+}
+
+// trimOutbound reduces the url prop of an outbound click to cleanURL. The tracker sends the
+// link's whole href; payment, booking and unsubscribe links carry tokens there.
+func trimOutbound(d map[string]json.RawMessage) {
+	var href string
+	if json.Unmarshal(d["url"], &href) != nil {
+		return // not a string: flatProps judges it
+	}
+	if b, err := json.Marshal(cleanURL(href)); err == nil {
+		d["url"] = b
+	}
 }
 
 // flatProps re-encodes d, rejecting more than 20 keys or non-scalar values.

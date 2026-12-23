@@ -2,6 +2,7 @@ package ingest
 
 import (
 	"net/http"
+	"strings"
 	"testing"
 )
 
@@ -54,5 +55,59 @@ func TestCampaignTagsStillStored(t *testing.T) {
 	}
 	if got != "news|email|june|t|c|mail.example.net|/l" {
 		t.Errorf("stored %q", got)
+	}
+}
+
+// BUGS.md #368: an outbound click sends the link's whole href.
+func TestOutboundURLStoredWithoutQueryOrFragment(t *testing.T) {
+	st, h := setup(t)
+	for _, mode := range []string{"f", "p"} {
+		body := `{"s":"s1","t":"outbound","m":"` + mode + `","a":"anon-1","ss":"sess-1","u":"https://example.com/pricing","d":{"url":"https://partner.example/pay?email=jane.outbound@example.com&token=OUTTOKEN123#step-2"}}`
+		if w := post(h, body); w.Code != http.StatusNoContent {
+			t.Fatalf("mode %s: status %d", mode, w.Code)
+		}
+	}
+	// other events keep a prop called url as it is
+	post(h, `{"s":"s1","t":"event","n":"Shared","a":"anon-1","ss":"sess-1","u":"https://example.com/","d":{"url":"https://example.com/p?id=5"}}`)
+	if n := rows(t, st); n != 3 {
+		t.Fatalf("rows = %d, want 3", n)
+	}
+	rs, err := st.DB().Query(`SELECT type, props FROM events ORDER BY id`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer rs.Close()
+	for rs.Next() {
+		var typ, props string
+		if err := rs.Scan(&typ, &props); err != nil {
+			t.Fatal(err)
+		}
+		want := `{"url":"https://partner.example/pay"}`
+		if typ == "event" {
+			want = `{"url":"https://example.com/p?id=5"}`
+		}
+		if props != want {
+			t.Errorf("%s props = %s, want %s", typ, props, want)
+		}
+		if typ == "outbound" && (strings.Contains(props, "OUTTOKEN123") || strings.Contains(props, "jane.outbound")) {
+			t.Errorf("secret stored: %s", props)
+		}
+	}
+}
+
+// An outbound event with odd props is still judged by the usual rules.
+func TestOutboundOddProps(t *testing.T) {
+	st, h := setup(t)
+	for body, want := range map[string]int{
+		`{"s":"s1","t":"outbound","a":"anon-1","u":"https://example.com/","d":{"url":{"a":1}}}`: http.StatusBadRequest, // not flat
+		`{"s":"s1","t":"outbound","a":"anon-1","u":"https://example.com/","d":{"url":5}}`:       http.StatusNoContent,
+		`{"s":"s1","t":"outbound","a":"anon-1","u":"https://example.com/"}`:                     http.StatusNoContent,
+	} {
+		if w := post(h, body); w.Code != want {
+			t.Errorf("%s: status %d, want %d", body, w.Code, want)
+		}
+	}
+	if n := rows(t, st); n != 2 {
+		t.Errorf("rows = %d, want 2", n)
 	}
 }

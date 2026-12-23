@@ -234,7 +234,7 @@ The database is a single SQLite file. Take consistent snapshots with a cron job 
 - IPv6 visitors are keyed by their /64 network in the private-mode hash and the rate limit.
 - `trail.consent(false)` deletes `_t_id`, `_t_s`, `_t_u` and the queue, stops sending, and remembers the choice in `localStorage._t_c`. Other open tabs and pages restored by the Back button stop too.
 - `trail.consent(true)` moves the pages of the current visit, with its landing page and source, to the new id, so the visitor counts once.
-- Referrers are stored without their query string and `#fragment`.
+- Referrers and outbound link URLs are stored without their query string and `#fragment`.
 - Do Not Track and Global Privacy Control mean nothing is sent, unless the tag has `data-dnt="off"`.
 - The tracker stamps each event with its age (`c`, in ms) when it sends, so retried and delayed events keep their real time. The server accepts ages up to 7 days and rejects older events with `400`. The raw IP address is never written to disk. It is used in memory for geo, bot checks and the private-mode hash only. No third parties are involved.
 
