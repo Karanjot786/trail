@@ -27,7 +27,7 @@ Use an id that means nothing outside your app, such as a database key. Avoid ema
 
 | Mode | What `identify` does |
 |---|---|
-| Default (private until consent) | Upgrades the visitor to full mode, as `consent(true)` would, then identifies. The pages of the visit so far come along. Call it only once you have the visitor's agreement |
+| Default (private until consent) | Upgrades the visitor to full mode, as `consent(true)` would, then identifies. The pages of the visit so far come along, also those of [other people behind the same address](/tracking/privacy#shared-addresses). Call it only once you have the visitor's agreement |
 | `data-mode="full"` | Identifies |
 | `data-mode="private"` and `t.p.js` | Nothing |
 

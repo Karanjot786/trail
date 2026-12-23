@@ -56,7 +56,7 @@ acceptButton.onclick = () => trail.consent(true);
 declineButton.onclick = () => trail.consent(false);
 ```
 
-- **`consent(true)`** upgrades the visitor to full mode and remembers it (`localStorage._t_c = "1"`), so later pages start in full mode. The journey starts with the visit in which they said yes: the pages of that visit, with its landing page and source, are moved to the new id, so the person is counted once and a signup after consent keeps its campaign. Visits from before that one are not joined. Other open tabs switch to full mode with their next event.
+- **`consent(true)`** upgrades the visitor to full mode and remembers it (`localStorage._t_c = "1"`), so later pages start in full mode. The journey starts with the visit in which they said yes: the pages of that visit, with its landing page and source, are moved to the new id, so the person is counted once and a signup after consent keeps its campaign. Visits from before that one are not joined. If several people share that visit, [their pages move too](#shared-addresses). Other open tabs switch to full mode with their next event.
 - **`consent(false)`** stops all sending on this page, on later ones and in other open tabs, including a page the browser brings back with the Back button. It deletes `_t_id` (cookie and localStorage), `_t_s`, `_t_u` and any queued events, and keeps only `localStorage._t_c = "0"` so the choice survives the next page load. Another tab sees the choice when it next has something to send; it sends nothing and writes nothing after that.
 - Calling `consent(true)` after a denial clears it and resumes.
 
@@ -75,6 +75,10 @@ Or leave the script tag out for that visitor.
 ::: info
 Whether you need a banner at all depends on your site and where your visitors are, not only on Trail. In the default mode the tracker itself writes nothing to the browser before consent.
 :::
+
+### People behind one address {#shared-addresses}
+
+A private visitor is an address and a browser version, so people in one office or home who use the same browser version count as one private visitor and share a visit. In the default mode, when one of them accepts or is identified, the pages of the shared visit up to that moment move to that person, including pages the others opened. They stay in that person's journey. What the others open afterwards does not. Trail cannot tell the people apart: the browser stores nothing before consent. If journeys of identified users must never hold another person's page, use `data-mode="full"` where you have consent for it, or `data-mode="private"`, which has no journeys of named users.
 
 ## Addresses of other pages
 
