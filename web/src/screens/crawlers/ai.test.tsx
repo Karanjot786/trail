@@ -119,12 +119,15 @@ describe('Crawlers tab', () => {
     expect(screen.getByText(/By user agent; not verified by IP/)).toBeTruthy()
   })
 
-  it('with a verified share, the method says how many requests came from listed IPs', async () => {
-    visit('/ai/crawlers?site=demo')
-    render(<AIScreen />)
-    await screen.findByRole('table')
-    await flush()
-    expect(screen.getByText(/82% of requests among crawlers that publish IPs/)).toBeTruthy()
+  // The share leaves out what Trail could not check, such as a log imported without --url, so the text must too.
+  it('with a verified share, the method notes speak only of the requests that were checked', async () => {
+    for (const url of ['/ai/crawlers?site=demo', '/ai?site=demo']) {
+      visit(url)
+      render(<AIScreen />)
+      await flush()
+      expect(screen.getByText(/82% of the requests Trail could check came from the operators’ listed addresses/)).toBeTruthy()
+      cleanup()
+    }
   })
 
   it('a single day widens to the last 7 days, and says so', async () => {

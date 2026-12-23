@@ -167,7 +167,7 @@ export function CrawlersTab({ domain, setup }: { domain: string; setup: AISetup 
       />
       <Method>
         {verifiedShare != null
-          ? `By user agent, checked against published IP lists: ${fmtPct(verifiedShare)} of requests among crawlers that publish IPs came from their listed addresses. `
+          ? `By user agent, checked against published IP lists: ${fmtPct(verifiedShare)} of the requests Trail could check came from the operators’ listed addresses. `
           : 'By user agent; not verified by IP. '}
         A crawler that fakes its user agent is counted as the crawler it claims to be. Requests reported by a Next.js proxy have no status (n/a): it runs before the page. Website: {domain}.
       </Method>

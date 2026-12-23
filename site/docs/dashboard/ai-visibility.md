@@ -38,7 +38,7 @@ Notes on the steps:
 - **Visited** and **Converted** use the same counting as the AI referrals report, so the numbers agree across screens.
 - Crawler data is daily, so a single-day range (today, yesterday or one date) is widened to the last 7 days for every step.
 
-Below the funnel, a providers table lists crawled, fetched, visits, converted and fetches per visit for each AI provider, and **Pages AI systems requested** lists pages by path. The **Method** note at the bottom repeats the definitions. When some crawlers publish their IP addresses, it also says what share of their requests came from those listed addresses.
+Below the funnel, a providers table lists crawled, fetched, visits, converted and fetches per visit for each AI provider, and **Pages AI systems requested** lists pages by path. The **Method** note at the bottom repeats the definitions. When Trail could check requests against the IP lists that operators publish, it also says what share of those came from a listed address.
 
 ## Unlock AI crawlers
 

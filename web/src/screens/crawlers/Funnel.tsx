@@ -75,7 +75,7 @@ export function FunnelTab({ domain, setup }: { domain: string; setup: AISetup | 
         hook or your logs). Cited has no public source yet. Visited counts sessions referred by an AI assistant, and converted counts people whose first touch
         was an assistant and who reached {d.conv ? `“${d.conv.name}”` : 'the goal'}; both come from your script and match Acquisition → AI referrals.
         {widened ? ' A single day is widened to the last 7 days for every step.' : ''}
-        {d.verifiedShare != null ? ` ${fmtPct(d.verifiedShare)} of requests among crawlers that publish IPs came from their listed addresses.` : ''}
+        {d.verifiedShare != null ? ` ${fmtPct(d.verifiedShare)} of the requests Trail could check came from the operators’ listed addresses.` : ''}
       </Method>
     </div>
   )
