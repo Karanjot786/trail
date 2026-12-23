@@ -116,8 +116,8 @@ func aiVisitSteps(db *sql.DB, p Params, hasGoal bool) (aiVisits, error) {
 	}
 	for key, n := range conv {
 		ai, entry, ok := strings.Cut(key, keySep)
-		if !ok {
-			continue // not an AI first touch
+		if !ok || n == 0 {
+			continue // not an AI first touch, or nobody converted
 		}
 		v.converted += n
 		v.provConverted[aiProvider(ai)] += n
@@ -198,10 +198,11 @@ func AIVisibility(db *sql.DB, p Params) (AIVisibilityResult, error) {
 	return res, nil
 }
 
-// aiProviders is the union of crawler providers and AI-source providers, busiest first.
+// aiProviders is the union of crawler providers and AI-source providers, busiest first. People can
+// convert in the window after an AI visit before it, so converting providers are listed on their own.
 func aiProviders(c crawlAgg, v aiVisits, hasGoal bool) []AIProviderRow {
 	names := map[string]bool{}
-	for _, m := range []map[string]int{c.provCrawled, c.provFetched, v.provVisited} {
+	for _, m := range []map[string]int{c.provCrawled, c.provFetched, v.provVisited, v.provConverted} {
 		for k := range m {
 			names[k] = true
 		}
@@ -233,16 +234,23 @@ func aiProviders(c crawlAgg, v aiVisits, hasGoal bool) []AIProviderRow {
 
 // aiPages joins crawled paths with AI-referral landing paths: visits are AI sessions landing on
 // the path, conversions the people whose first touch was an AI assistant landing there and who
-// hit the goal. Ranked by fetched, then crawled, then visits; top 50.
+// hit the goal (also when that visit was before the window). Ranked by fetched, then crawled, then
+// visits, then conversions; top 50.
 func aiPages(c crawlAgg, v aiVisits, hasGoal bool) []AIPageRow {
 	pages := c.pages
-	for path, n := range v.pageVisits {
-		pg := pages[path]
-		if pg == nil {
-			pg = &AIPageRow{Path: path}
-			pages[path] = pg
+	page := func(path string) *AIPageRow {
+		if pages[path] == nil {
+			pages[path] = &AIPageRow{Path: path}
 		}
-		pg.Visits = n
+		return pages[path]
+	}
+	for path, n := range v.pageVisits {
+		page(path).Visits = n
+	}
+	for path := range v.pageConversions {
+		if path != "" {
+			page(path)
+		}
 	}
 	out := make([]AIPageRow, 0, len(pages))
 	for _, pg := range pages {
@@ -262,6 +270,9 @@ func aiPages(c crawlAgg, v aiVisits, hasGoal bool) []AIPageRow {
 		}
 		if a.Visits != b.Visits {
 			return a.Visits > b.Visits
+		}
+		if x, y := v.pageConversions[a.Path], v.pageConversions[b.Path]; x != y {
+			return x > y
 		}
 		return a.Path < b.Path
 	})

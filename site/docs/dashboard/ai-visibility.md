@@ -35,7 +35,7 @@ Notes on the steps:
 - **Cited** shows **No public source** and no number. No AI provider publishes which answers cite your pages, so Trail does not guess. No ratio is computed through this step.
 - **Crawled** and **Fetched for an answer** show **Not set up** until crawler requests reach Trail. The **Unlock AI crawlers** card above the funnel sets that up in one command. Once requests arrive, a status line replaces the card.
 - **Converted** shows **Set up a goal** when the site has no goal. See [Goals](/dashboard/conversions).
-- **Visited** and **Converted** use the same counting as the AI referrals report, so the numbers agree across screens.
+- **Visited** counts the same sessions as the AI referrals report. **Converted** also counts people whose visit from the assistant was before the range, so it can be higher than in that report, which lists only the assistants with a visit in the range. Their provider and landing page are in the tables here, with 0 visits.
 - Crawler data is daily, so a single-day range (today, yesterday or one date) is widened to the last 7 days for every step.
 
 Below the funnel, a providers table lists crawled, fetched, visits, converted and fetches per visit for each AI provider, and **Pages AI systems requested** lists pages by path. The **Method** note at the bottom repeats the definitions. When some crawlers publish their IP addresses, it also says what share of their requests came from those listed addresses.

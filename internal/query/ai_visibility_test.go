@@ -4,6 +4,8 @@ import (
 	"database/sql"
 	"testing"
 	"time"
+
+	"trail/internal/store"
 )
 
 // hitV inserts n crawler requests in one hour, verified or not.
@@ -206,5 +208,31 @@ func TestAIVisibilityPagesJoin(t *testing.T) {
 	}
 	if len(r.Pages) != 2 || r.Pages[1].Path != "/other" || r.Pages[1].Visits != 0 || val(r.Pages[1].Conversions) != 0 {
 		t.Fatalf("pages %+v", r.Pages)
+	}
+}
+
+// Six people came from Claude before the window and converted in it: the funnel counts them, so the
+// provider and the page they landed on are listed, although neither had a visit in the window (#479).
+func TestAIVisibilityListsConvertersFromEarlierVisits(t *testing.T) {
+	var evs []store.Event
+	for _, a := range []string{"A", "B", "C", "D", "E", "F"} {
+		evs = append(evs, landing(a, a+"1", "/docs", "claude.ai", t0-32*day),
+			landing(a, a+"2", "/", "", t0), custom(a, a+"2", "Signup", t0+minute))
+	}
+	evs = append(evs, landing("G", "g1", "/old", "chatgpt.com", t0-32*day), pv("G", "g2", "/", t0)) // never converted
+	db := fixture(t, evs...)
+	mustGoal(t, db, Goal{Name: "Signup", Kind: "event", Match: "Signup"})
+	r, err := AIVisibility(db, thirtyDays())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := val(steps(r)["converted"].Value); got != 6 {
+		t.Fatalf("converted %d", got)
+	}
+	if len(r.Providers) != 1 || r.Providers[0].Provider != "Anthropic" || r.Providers[0].Visited != 0 || val(r.Providers[0].Converted) != 6 {
+		t.Errorf("providers %+v", r.Providers)
+	}
+	if len(r.Pages) != 1 || r.Pages[0].Path != "/docs" || r.Pages[0].Visits != 0 || val(r.Pages[0].Conversions) != 6 {
+		t.Errorf("pages %+v", r.Pages)
 	}
 }
