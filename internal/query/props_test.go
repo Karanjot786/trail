@@ -21,7 +21,10 @@ func tagged(anon, sess string, ts int64) store.Event {
 	return e
 }
 
-// noReportFails runs every report (people only and with agents, plain and filtered) and SiteFeatures.
+// noReportFails runs every report (people only and with agents, plain and filtered) and
+// SiteFeatures. The race detector makes one round of the reports seconds long, so with it two of
+// the twelve rounds run: a plain one by day, and one by hour with agents and a filter. On the
+// code before #18 and #397 were fixed each round found the same failing reports as all twelve.
 func noReportFails(t *testing.T, db *sql.DB) {
 	t.Helper()
 	if _, err := SiteFeatures(db, "s"); err != nil {
@@ -30,6 +33,10 @@ func noReportFails(t *testing.T, db *sql.DB) {
 	for _, rk := range []string{"7d", "today"} {
 		for _, actor := range []string{"", ActorAll} {
 			for _, filters := range []map[string]string{nil, {"utm_source": "news"}, {"event": "Purchase"}} {
+				plain := rk == "7d" && actor == "" && filters == nil
+				if raceOn && !plain && !(rk == "today" && actor == ActorAll && filters["utm_source"] != "") {
+					continue
+				}
 				p := winParams(t, rk, "prev")
 				p.Actor, p.Filters = actor, filters
 				for name, v := range allReports(t, db, p) {
@@ -152,7 +159,8 @@ func TestPurchaseExtremeAmountsFailNoReport(t *testing.T) {
 	}
 }
 
-// sumMinor must not fail where sum() does: a million purchases at the clamp pass 2^63.
+// sumMinor must not fail where sum() does: past 2^63, which a million purchases at the clamp
+// reach. Two amounts of 9e18 get there as well, without a million rows.
 func TestSumMinorNeverOverflows(t *testing.T) {
 	db := fixture(t)
 	gen := func(agg, val string, n int) string {
@@ -160,7 +168,7 @@ func TestSumMinorNeverOverflows(t *testing.T) {
 SELECT ` + agg + ` FROM (SELECT ` + val + ` AS v FROM g)`
 	}
 	var got int64
-	if err := db.QueryRow(gen("sum(v)", "CAST(1e13 AS INTEGER)", 1000000)).Scan(&got); err == nil || !strings.Contains(err.Error(), "integer overflow") {
+	if err := db.QueryRow(gen("sum(v)", "CAST(9e18 AS INTEGER)", 2)).Scan(&got); err == nil || !strings.Contains(err.Error(), "integer overflow") {
 		t.Fatalf("sum() = %d, %v; the test data no longer overflows", got, err)
 	}
 	for _, tt := range []struct {
@@ -168,8 +176,8 @@ SELECT ` + agg + ` FROM (SELECT ` + val + ` AS v FROM g)`
 		n    int
 		want int64
 	}{
-		{"CAST(1e13 AS INTEGER)", 1000000, 9e18},
-		{"CAST(-1e13 AS INTEGER)", 1000000, -9e18},
+		{"CAST(9e18 AS INTEGER)", 2, 9e18},
+		{"CAST(-9e18 AS INTEGER)", 2, -9e18},
 		{"n", 1000, 500500},
 		{"1999", 3, 5997},
 		{"NULL", 3, 0},

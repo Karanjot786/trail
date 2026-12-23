@@ -447,6 +447,9 @@ func TestReportsFinishOverGapDay(t *testing.T) {
 		wins["exact"] = ExactWindow(ms(1, 12, 0), ms(7, 12, 0), "prev", now, scl, 0)
 		wins["exact hours"] = ExactWindow(ms(5, 12, 0), ms(6, 12, 0), "prev", now, scl, 0)
 		for rk, w := range wins {
+			if raceOn && rk != "d:2026-09-06" && rk != "exact" {
+				continue // seconds each under the race detector: one window of hours and one of days
+			}
 			where.Store(rk)
 			p := Params{Site: "s", Env: "all", From: w.From, To: w.To, Win: w, TZ: scl, Now: now}
 			for name, v := range allReports(t, db, p) {

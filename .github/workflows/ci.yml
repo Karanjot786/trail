@@ -27,7 +27,8 @@ jobs:
       - uses: actions/setup-go@v5
         with: { go-version-file: go.mod }
       - run: go vet ./...
-      - run: go test -race ./...
+      # The race detector makes internal/query take 4 to 7 minutes, near go test's default limit of 10.
+      - run: go test -race -timeout 20m ./...
       # Signature header parsers are fuzzed briefly on every run (plan T-3).
       - run: go test ./internal/agents -run '^$' -fuzz FuzzParseSignatureInput -fuzztime 10s
       - run: go test ./internal/agents -run '^$' -fuzz FuzzParseDictionary -fuzztime 10s
