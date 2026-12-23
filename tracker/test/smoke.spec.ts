@@ -1202,3 +1202,28 @@ test.describe('back/forward cache (#124)', () => {
     expect(c.of('pageview')).toHaveLength(1);
   });
 });
+
+test.describe('values that cannot be sent as JSON (#128)', () => {
+  for (const [name, bad] of [['a BigInt', '{ n: 10n }'], ['a circular value', '(() => { const o = {}; o.self = o; return o; })()']] as const)
+    test(`track() with ${name} loses only that event (#128)`, async ({ page }) => {
+      const c = await capture(page);
+      await page.goto('/full.html');
+      await expect.poll(() => c.of('pageview').length).toBe(1);
+      const threw = await page.evaluate(`(() => {
+        try {
+          trail.track('good1');
+          trail.track('bad', ${bad});
+          trail.track('good2');
+          for (let i = 0; i < 60; i++) trail.track('more');
+          history.pushState({}, '', '/next');
+          return '';
+        } catch (e) { return String(e); }
+      })()`);
+      expect(threw).toBe('');
+      await hide(page);
+      await expect.poll(() => c.of('event').filter((e) => e.n === 'more').length).toBe(60);
+      expect(c.of('event').map((e) => e.n).filter((n) => n !== 'more')).toEqual(['good1', 'good2']);
+      expect(c.of('pageview')).toHaveLength(2);
+      expect(c.of('engage').length).toBeGreaterThan(0);
+    });
+});

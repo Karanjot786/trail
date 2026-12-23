@@ -11,6 +11,7 @@ trail.track('Signup', { plan: 'pro', seats: 3 });
 
 - The name is what the Events panel shows and what [event goals](/dashboard/conversions) match.
 - Properties are optional and flat: each value is a string, number, boolean or `null`, with at most 20 keys. The server skips an event with nested objects, arrays or more keys. Events travel in batches, and the server keeps the valid ones in a batch and drops only the bad one. Keep properties flat so none get dropped.
+- A value that cannot be written as JSON, such as a `BigInt` or an object that refers to itself, drops that one event in the browser. The call does not throw and the other events are sent.
 - Custom events are queued and sent together when the page is hidden, so calling `track` costs no request of its own.
 
 With the npm package the same call is typed:

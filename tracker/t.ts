@@ -146,6 +146,11 @@ declare const MODE: string;
   const send = (t: string, x?: any) => {
     if (off()) return;
     const ev = { c: Date.now(), s: site, t, a, ss: sess(sr), uid: U, u: l.href, rt: route, env: D.env, w: +n.webdriver, m: full ? 'f' : 'p', k: K, ...x };
+    try {
+      JSON.stringify(ev); // a BigInt or circular prop loses this event, not the batch
+    } catch {
+      return;
+    }
     if (t == 'pageview') (P = ev.ss), post([ev]);
     else if (q.push(ev) > 49) flush();
   };
