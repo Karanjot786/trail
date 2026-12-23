@@ -3,7 +3,7 @@ import { useEffect, useState } from 'react'
 import { Monitor, Smartphone, Tablet } from 'lucide-react'
 import { api, MAX_ROWS, type List } from '../../api/client'
 import type { Person } from '../../api/types'
-import { useQuery } from '../../api/useQuery'
+import { invalidate, peek, useQuery } from '../../api/useQuery'
 import LazyTable from './LazyTable'
 import type { TableColumn } from '../../data/DataTable'
 import { fmtDur, fmtInt } from '../../lib/format'
@@ -42,10 +42,18 @@ interface AskOpts {
   sort: string
   search?: string
 }
+interface Loaded<T> {
+  rows: T[]
+  /** Where the next page starts: the rows asked for so far. */
+  next: number
+  total: number
+  search: string
+  short: boolean
+}
 /** The state of a list the server pages, sorts and searches. */
 export function useServerList<T>(name: string, fetch: (q: URLSearchParams, o: AskOpts, sig: AbortSignal) => Promise<List<T>>, idOf: (row: T) => string, defaultSort: string) {
   const { s, key, q, share } = useAq()
-  const [limit, setLimit] = useState(PAGE)
+  const [limit, setLimit] = useState({ n: PAGE, from: 0 })
   const [sort, setSort] = useState(defaultSort)
   const [typed, setTyped] = useState('')
   const [search, setSearch] = useState('')
@@ -59,27 +67,34 @@ export function useServerList<T>(name: string, fetch: (q: URLSearchParams, o: As
   const [seen, setSeen] = useState(view)
   if (seen !== view) {
     setSeen(view)
-    setLimit(PAGE)
+    setLimit({ n: PAGE, from: 0 })
   }
-  const lim = seen !== view ? PAGE : limit
-  const res = useQuery(
-    `${name}|${key}|${lim}|${sort}|${search}`,
+  const lim = seen !== view ? PAGE : limit.n
+  const keyOf = (n: number) => `${name}|${key}|${sort}|${search}|${n}`
+  // One request returns at most MAX_ROWS. Up to there the list is read whole, so its rows are of one moment, and
+  // it follows the totals like every report. A longer list only gets its next rows and then stays as it is:
+  // reading it again from the top takes many requests.
+  const long = lim > MAX_ROWS
+  const res = useQuery<Loaded<T>>(
+    keyOf(lim),
     async (sig) => {
-      // One request returns at most MAX_ROWS. The list can move between two requests, so a row counts once.
-      const rows = new Map<string, T>()
+      const had = long ? peek<Loaded<T>>(keyOf(limit.from)) : undefined
+      // The list can move between two requests, so a row counts once.
+      const rows = new Map(had?.rows.map((r) => [idOf(r), r]))
+      let next = had?.next ?? 0
       let total = 0
       let short = false // fewer rows than asked for although the list goes on: the recorded demo keeps only the first ones
-      for (let at = 0; at < lim && !short; at += MAX_ROWS) {
-        const want = Math.min(MAX_ROWS, lim - at)
-        const page = await fetch(q, { limit: want, offset: at || undefined, sort, search: search || undefined }, sig)
+      do {
+        const want = Math.min(MAX_ROWS, lim - next)
+        const page = await fetch(q, { limit: want, offset: next || undefined, sort, search: search || undefined }, sig)
         for (const r of page.rows) rows.set(idOf(r), r)
         total = page.total
-        if (at + page.rows.length >= total) break
-        short = page.rows.length < want
-      }
-      return { rows: [...rows.values()], total, search, short }
+        next += page.rows.length
+        short = page.rows.length < want && next < total
+      } while (next < lim && next < total && !short)
+      return { rows: [...rows.values()], next, total, search, short }
     },
-    { enabled: reportSite(s), report: true },
+    { enabled: reportSite(s), report: long ? 'hold' : true },
   )
   const rows = res.data?.rows ?? []
   const total = res.data?.total ?? 0
@@ -94,22 +109,39 @@ export function useServerList<T>(name: string, fetch: (q: URLSearchParams, o: As
     whole: !res.data?.search,
     setSort,
     searchProps,
-    more: <MoreRows loaded={rows.length} total={total} end={!!res.data?.short} busy={res.loading} onMore={(n) => setLimit(lim + n)} />,
+    more: (
+      <MoreRows
+        loaded={rows.length}
+        next={res.data?.next ?? 0}
+        total={total}
+        end={!!res.data?.short}
+        busy={res.loading}
+        onMore={(n) => setLimit({ n: lim + n, from: lim })}
+        onReload={() => invalidate(`${name}|${key}|${sort}|${search}|`)}
+      />
+    ),
   }
 }
 
 /** Each step doubles the list, up to MAX_ROWS more, so the end of a long list is a few clicks away. */
-function MoreRows({ loaded, total, end, busy, onMore }: { loaded: number; total: number; end: boolean; busy: boolean; onMore: (n: number) => void }) {
+function MoreRows({ loaded, next, total, end, busy, onMore, onReload }: { loaded: number; next: number; total: number; end: boolean; busy: boolean; onMore: (n: number) => void; onReload: () => void }) {
   if (loaded >= total) return null
-  const step = Math.min(MAX_ROWS, Math.max(PAGE, loaded))
+  const step = Math.min(MAX_ROWS, Math.max(PAGE, next))
   return (
     <div className="foot-row" style={{ padding: '10px 12px', borderTop: '1px solid var(--border)' }}>
       {end ? (
         <span className="muted">Only the first {fmtInt(loaded)} rows are available here.</span>
-      ) : (
+      ) : next < total ? (
         <Button size="sm" onClick={() => onMore(step)} disabled={busy}>
-          Load {fmtInt(Math.min(step, total - loaded))} more
+          Load {fmtInt(Math.min(step, total - next))} more
         </Button>
+      ) : (
+        <>
+          <span className="muted">The list changed while it was loading: {fmtInt(total - loaded)} {total - loaded === 1 ? 'row is' : 'rows are'} missing.</span>
+          <Button size="sm" onClick={onReload} disabled={busy}>
+            Load it again
+          </Button>
+        </>
       )}
     </div>
   )

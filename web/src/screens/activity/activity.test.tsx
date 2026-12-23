@@ -103,6 +103,56 @@ describe('Activity', () => {
     expect(screen.queryByRole('button', { name: /^Load/ })).toBeNull()
   })
 
+  it('each Load more is one request, and a long list is not read again from the top', async () => {
+    await openBig('/activity/visitors?site=demo')
+    for (let i = 0; i < 6; i++) {
+      const before = A.visitors.mock.calls.length
+      fireEvent.click(screen.getByRole('button', { name: /^Load [\d,]+ more$/ }))
+      await flush()
+      expect(A.visitors.mock.calls.length - before).toBe(1)
+    }
+    expect(A.visitors.mock.calls.map((c) => [c[1].offset ?? 0, c[1].limit])).toEqual([[0, 50], [0, 100], [0, 200], [0, 400], [0, 800], [800, 800], [1600, 1000]])
+    expect(screen.getByTestId('dt-count').textContent).toBe('2,130 people · 2,130 loaded')
+
+    // New totals never read the long list again, not even for somebody who comes back an hour later.
+    const n = A.visitors.mock.calls.length
+    vi.useFakeTimers()
+    try {
+      vi.setSystemTime(Date.now() + 3_600_000)
+      const now = await activityApi().stats()
+      A.stats.mockResolvedValue({ ...now, visitors: 9_999 })
+      await act(async () => {
+        document.dispatchEvent(new Event('visibilitychange'))
+        await vi.advanceTimersByTimeAsync(5_000)
+      })
+      expect(A.visitors.mock.calls.length).toBe(n)
+    } finally {
+      vi.useRealTimers()
+      A.stats.mockImplementation(activityApi().stats)
+    }
+  })
+
+  it('says when a long list changed while it was loading, and loads it again on request', async () => {
+    const people = bigList()
+    let came = 0 // new visitors at the top of the list push everybody else down
+    await openBig('/activity/visitors?site=demo')
+    A.visitors.mockImplementation(async (q: URLSearchParams, o: { limit?: number; offset?: number } = {}) => {
+      const all = [...Array.from({ length: came }, (_, i) => person(9000 + i)), ...(await people(q, { limit: 1000 })).rows, ...(await people(q, { offset: 1000, limit: 1000 })).rows, ...(await people(q, { offset: 2000, limit: 1000 })).rows]
+      return { rows: all.slice(o.offset ?? 0, (o.offset ?? 0) + Math.min(o.limit ?? 100, 1000)), total: all.length }
+    })
+    for (let i = 0; i < 6; i++) {
+      if (i === 5) came = 2
+      fireEvent.click(screen.getByRole('button', { name: /^Load [\d,]+ more$/ }))
+      await flush()
+    }
+    expect(screen.getByTestId('dt-count').textContent).toBe('2,132 people · 2,130 loaded')
+    expect(screen.getByText(/The list changed while it was loading: 2 rows are missing/)).toBeTruthy()
+    fireEvent.click(screen.getByRole('button', { name: 'Load it again' }))
+    await flush()
+    expect(screen.getByTestId('dt-count').textContent).toBe('2,132 people · 2,132 loaded')
+    expect(screen.queryByRole('button', { name: /^Load/ })).toBeNull()
+  })
+
   it('the search finds a visitor who is not loaded yet (#176)', async () => {
     await openBig('/activity/visitors?site=demo')
     const banner = screen.getByTestId('activity-banner').textContent
