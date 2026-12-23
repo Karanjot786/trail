@@ -42,7 +42,8 @@ git clone https://github.com/karanjot786/trail && cd trail
 make build                                   # tracker, dashboard, then ./trail
 GOOS=linux GOARCH=amd64 CGO_ENABLED=0 \
   go build -trimpath -ldflags="-s -w" -o trail-linux ./cmd/trail
-scp trail-linux server:/usr/local/bin/trail
+scp trail-linux server:
+ssh -t server sudo install -m 0755 trail-linux /usr/local/bin/trail
 ```
 
 `make build` must run first so the dashboard and tracker files exist to be embedded. The cross-compile line reuses them.

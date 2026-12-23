@@ -135,6 +135,7 @@ Schema changes run at startup, so an update is a new binary or image over the sa
 | Docker | `docker pull ghcr.io/karanjot786/trail && docker rm -f trail`, then the same `docker run` as before |
 | Compose | `docker compose pull && docker compose up -d` |
 | Binary | run the install script again: it replaces the binary and restarts the service, leaving `/etc/trail.env` and the data alone |
+| From source | `git pull && make build`, then `sudo install -m 0755 trail /usr/local/bin/trail && sudo systemctl restart trail` |
 
 What an update changes for people:
 

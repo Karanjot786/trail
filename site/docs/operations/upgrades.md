@@ -15,7 +15,8 @@ An upgrade is a new binary or image over the same SQLite file. Schema changes ru
    | Docker | `docker pull ghcr.io/karanjot786/trail`, then `docker rm -f trail` and the same `docker run` as before |
    | Compose | `docker compose pull && docker compose up -d` |
    | Install script | Run the [install command](/install/binary) again. It replaces the binary and restarts `trail.service`, leaving `/etc/trail.env` and the data alone |
-   | From source | `git pull && make build`, then `systemctl restart trail` (or `docker build` and recreate the container) |
+   | From source, built on the server | `git pull && make build`, then `sudo install -m 0755 trail /usr/local/bin/trail && sudo systemctl restart trail` (or `docker build` and recreate the container) |
+   | From source, built elsewhere | `git pull`, repeat the [build and copy](/install/binary#build-from-source), then `sudo systemctl restart trail` |
    | Fly.io | `git pull && fly deploy` |
 
    Pin a version to choose when you move: `ghcr.io/karanjot786/trail:0.3` (or `:0.3.1`), or `TRAIL_VERSION=v0.3.1` for the install script. `:edge` follows the `main` branch.
