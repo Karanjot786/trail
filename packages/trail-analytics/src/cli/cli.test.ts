@@ -636,6 +636,16 @@ describe('init', () => {
         ['a named value', "const bp = '/docs';\nexport default { basePath: bp };\n"],
         ['a spread', "const base = { basePath: '/docs' };\nexport default { ...base, reactStrictMode: true };\n"],
         ['a mutation', "const c = {};\nc.basePath = '/docs';\nexport default c;\n"],
+        ['a plugin around the variable itself', "import { withX } from 'x';\nlet c = { basePath: '/docs' };\nc = withX(c);\nexport default c;\n"],
+        ['a chain of plugins', "const w = require('w');\nlet c = { basePath: '/docs' };\nc = w.a(c);\nc = w.b(c);\nc = w.c(c);\nc = w.d(c);\nmodule.exports = c;\n"],
+        ['a variable set later', "let basePath;\nbasePath = '/docs';\nexport default { basePath };\n"],
+        ['Object.assign on the config', "const c = {};\nObject.assign(c, { basePath: '/docs' });\nexport default c;\n"],
+        ['Object.assign after module.exports', "const c = {};\nmodule.exports = c;\nObject.assign(c, { basePath: '/docs' });\n"],
+        ['a config rebuilt in an if', "let c = { basePath: '/docs' };\nif (process.env.X) c = { ...c, images: {} };\nexport default c;\n"],
+        ['a webpack hook with names of its own', "let config = { basePath: '/docs', webpack: (config) => { config.output = { ...config.output }; config = wrap(config); patch(config); return config; } };\nexport default config;\n"],
+        ['a value read before it changes', "let basePath = '/docs';\nconst c = { basePath };\nbasePath = '/other';\nexport default c;\n"],
+        ['a config picked by a condition', "let c = { basePath: '/docs' };\nc = process.env.X ? { ...c, images: {} } : c;\nexport default c;\n"],
+        ['a webpack hook that copies its own config', "const config = { basePath: '/docs', webpack: (config) => Object.assign({}, config, { cache: false }) };\nexport default config;\n"],
         ['both phases', "export default (phase) => {\n  if (phase === 'x') return { basePath: '/docs', distDir: 'a' };\n  return { basePath: '/docs' };\n};\n"],
       ])('reads basePath from %s', async (_n, config) => {
         const r = await withNext(config);
@@ -656,6 +666,20 @@ describe('init', () => {
         ['a merge of two objects', "export default Object.assign({}, { basePath: '/docs' });\n", 'basePath'],
         ['one phase only', "export default (phase) => {\n  if (phase === 'x') return { output: 'export' };\n  return {};\n};\n", 'output'],
         ['a mutation in an if', "const c = {};\nif (process.env.X) c.output = 'export';\nexport default c;\n", 'output'],
+        ['a reassigned variable', "const isGithubActions = process.env.GITHUB_ACTIONS || false;\nlet assetPrefix = '';\nlet basePath = '';\nif (isGithubActions) {\n  const repo = process.env.GITHUB_REPOSITORY.replace(/.*?\\//, '');\n  assetPrefix = `/${repo}/`;\n  basePath = `/${repo}`;\n}\nmodule.exports = { assetPrefix, basePath };\n", 'basePath'],
+        ['a reassigned config', "let config = { reactStrictMode: true };\nif (process.env.STATIC) config = { ...config, output: 'export' };\nexport default config;\n", 'output'],
+        ['a reassigned module.exports', "module.exports = { reactStrictMode: true };\nif (process.env.STATIC) module.exports = { ...module.exports, output: 'export' };\n", 'output'],
+        ['Object.assign with another value', "const config = {};\nObject.assign(config, { basePath: process.env.BASE });\nexport default config;\n", 'basePath'],
+        ['Object.assign in an if', "const config = {};\nif (process.env.X) Object.assign(config, { basePath: '/docs' });\nexport default config;\n", 'basePath'],
+        ['Object.assign with an import', "import extra from './extra.mjs';\nconst config = {};\nObject.assign(config, extra);\nexport default config;\n", 'output and basePath'],
+        ['a function that takes the config', "import { setUp } from './setup.mjs';\nconst config = {};\nsetUp(config);\nexport default config;\n", 'output and basePath'],
+        ['a function that takes a config made in a function', "import { setUp } from './setup.mjs';\nexport default () => {\n  const c = {};\n  setUp(c);\n  return c;\n};\n", 'output and basePath'],
+        ['a function that assigns the variable', "let basePath = '';\nfunction set() {\n  basePath = '/docs';\n}\nset();\nexport default { basePath };\n", 'basePath'],
+        ['a destructuring assignment', "let basePath = '';\n({ basePath } = process.env);\nexport default { basePath };\n", 'basePath'],
+        ['an appended value', "let basePath = '/a';\nbasePath += process.env.X;\nexport default { basePath };\n", 'basePath'],
+        ['an appended member', "const c = { basePath: '/a' };\nc.basePath += '/b';\nexport default c;\n", 'basePath'],
+        ['a plugin of its own that sets basePath', "const withDocs = (c) => ({ ...c, basePath: '/docs' });\nexport default withDocs({});\n", 'basePath'],
+        ['a reassignment in a config function', "export default (phase) => {\n  let c = {};\n  if (phase === 'x') c = { basePath: '/docs' };\n  return c;\n};\n", 'basePath'],
         ['a syntax error', 'export default {\n', 'output and basePath'],
       ])('warns that the tag paths need a check with %s', async (_n, config, keys) => {
         const r = await withNext(config);
@@ -663,7 +687,7 @@ describe('init', () => {
       });
 
       it('stays quiet for a config with nothing to miss', async () => {
-        for (const c of ['export default {};\n', "export default { output: process.env.CI ? 'standalone' : undefined };\n", "const withX = (c) => c;\nexport default withX([], { images: {} });\n"]) expect((await withNext(c)).text()).not.toContain('Init could not read');
+        for (const c of ['export default {};\n', "export default { output: process.env.CI ? 'standalone' : undefined };\n", "const withX = (c) => c;\nexport default withX([], { images: {} });\n", "let c = {};\nif (process.env.X) c = { ...c, images: {} };\nconsole.log(c);\nexport default c;\n", "let output;\nif (process.env.DOCKER) output = 'standalone';\nmodule.exports = { output };\n"]) expect((await withNext(c)).text()).not.toContain('Init could not read');
       });
     });
 
