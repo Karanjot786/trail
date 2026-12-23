@@ -35,6 +35,7 @@ Subscribe with the [RSS feed](/changelog.xml).
 - The Overview tiles never cut off digits. A long amount such as $123,568.50 lost its last ones at laptop widths; the numbers in the strip now shrink together to fit.
 - The header fits between 641 and 1,010 px: **Share link** was cut off, and could not be scrolled to. It turns into its icon first, then the comparison label shortens.
 - Live on a phone shows who and when on one line and what they did below; the columns had fallen apart and long paths covered names.
+- In an event's sheet a long property value no longer pushes out the visitor's name and the time.
 
 ## v0.2.0: bug-fix pass {#v0-2-0}
 

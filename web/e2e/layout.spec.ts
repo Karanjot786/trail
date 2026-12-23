@@ -84,3 +84,17 @@ test('live rows keep who, what and when apart (#206)', async ({ app }) => {
     if (width <= 720) expect(Math.abs(who!.y - when!.y), `at ${width}px`).toBeLessThan(6)
   }
 })
+
+test('a long property value leaves the visitor and the time readable (#207)', async ({ app }) => {
+  await patch(app.page, '**/api/events/detail?*', (d) => ({
+    ...d,
+    latest: d.latest.map((o: object) => ({ ...o, props: { url: `https://docs.trail.dev/${'a-long-address/'.repeat(9)}`, plan: 'pro' } })),
+  }))
+  for (const width of [390, 768, 1440]) {
+    await app.page.setViewportSize({ width, height: 900 })
+    await app.goto('/activity/events?site=demo&evn=Signup')
+    await expect(app.page.locator('.occ').first()).toBeVisible()
+    expect(await collisions(app.page, '.occ', ['.who', '.prop-chips', '.when']), `at ${width}px`).toEqual([])
+    expect((await app.page.locator('.occ .who').first().boundingBox())!.width, `at ${width}px`).toBeGreaterThanOrEqual(100)
+  }
+})
