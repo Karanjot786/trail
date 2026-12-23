@@ -120,6 +120,30 @@ describe('Acquisition', () => {
     expect(within(table).getByRole('button', { name: 'Filter by UTM medium email' })).toBeTruthy()
   })
 
+  it('failed totals are not presented as a site without goals', async () => {
+    vi.mocked(api.stats).mockRejectedValue(new HttpError(500, 'internal error'))
+    vi.mocked(api.breakdown).mockImplementation(async () => ({ rows: [rows[0], { ...rows[1], convRate: null }], total: 2 }))
+    visit('/acquisition?site=demo')
+    render(<Acquisition />)
+    const table = await screen.findByRole('table')
+    const google = (await within(table).findByText('Google')).closest('tr')!
+    expect(google.textContent).toContain('10%')
+    expect(table.textContent).not.toContain('no goal on this site yet')
+    expect(within(table).getByText('GitHub').closest('tr')!.textContent).toContain('the goal is not known yet')
+    vi.mocked(api.stats).mockImplementation(async () => ({ ...stats(), conv: null }))
+  })
+
+  it('a site without a goal says so', async () => {
+    vi.mocked(api.stats).mockImplementation(async () => ({ ...stats(), conv: null }))
+    vi.mocked(api.breakdown).mockImplementation(async () => ({ rows: [{ ...rows[0], convRate: null }], total: 1 }))
+    visit('/acquisition?site=demo')
+    render(<Acquisition />)
+    const table = await screen.findByRole('table')
+    await within(table).findByText('Google')
+    expect(await within(table).findByText(/no goal on this site yet/)).toBeTruthy()
+    vi.mocked(api.stats).mockImplementation(async () => ({ ...stats(), conv: { goalId: 1, name: 'Signup' } }))
+  })
+
   it('asks for one website under All websites', async () => {
     visit('/acquisition?site=all')
     render(<Acquisition />)

@@ -409,6 +409,15 @@ describe('a report that failed says so (#167, #168)', () => {
 })
 
 describe('report sheets', () => {
+  it('a goal rate stays readable while the totals cannot be read, and nobody is told there is no goal', async () => {
+    api.stats = vi.fn(async () => Promise.reject(new Error('500')))
+    history.replaceState(null, '', '/?site=demo&range=7d&rep=sources:sources')
+    const r = render(<FullReportSheet />)
+    await r.findByText('source0')
+    expect(document.body.textContent).toContain('source01205%') // 120 visitors, 5%
+    expect(document.body.textContent).not.toContain('no goal on this site yet')
+  })
+
   it('the rep= sheet lists every row (at least 10)', async () => {
     history.replaceState(null, '', '/?site=demo&range=7d&rep=sources:sources')
     const r = render(<FullReportSheet />)

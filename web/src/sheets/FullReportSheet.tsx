@@ -31,7 +31,7 @@ function FullReport({ panel, tab: tabId }: { panel: string; tab: string }) {
   const s = useUrlState()
   const { site } = useSite()
   const stats = useStats()
-  const ctx = { goalName: stats.data?.conv?.name ?? null, currency: site?.features.currency || 'USD' }
+  const ctx = { goalName: stats.data && (stats.data.conv?.name ?? null), currency: site?.features.currency || 'USD' }
   const tabs = panelTabs(panel, ctx)
   const tab = tabs.find((t) => t.value === tabId) ?? tabs[0]
   const isShare = s.prefix.startsWith('/share/')

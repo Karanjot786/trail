@@ -38,7 +38,7 @@ export default function AcquisitionScreen() {
   }
 
   const total = stats.data?.visitors ?? null
-  const ctx: Omit<MetricCtx, 'max'> = { total, goalName: stats.data?.conv?.name ?? null, revenue, currency: site?.features?.currency || 'USD' }
+  const ctx: Omit<MetricCtx, 'max'> = { total, goalName: stats.data && (stats.data.conv?.name ?? null), revenue, currency: site?.features?.currency || 'USD' }
   const srcRows = (src.data?.rows ?? []).filter((r) => r.visitors > 0).sort((a, b) => b.visitors - a.visitors)
   const aiRows = ai.data?.rows ?? []
   const campRows = camps.data?.rows ?? []

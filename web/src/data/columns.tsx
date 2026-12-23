@@ -8,8 +8,14 @@ import type { PanelTab } from './Panel'
 export const EXIT_SMALL = 100 // an exit rate on fewer views than this carries an asterisk
 export const EXIT_MIN = 20 // "Loses people most" ranks pages with at least this many views first
 
+/** Why a row has no goal rate. */
+export function noGoalRate(goal: string | null | undefined): string {
+  if (goal === null) return 'no goal on this site yet; add one in Conversions'
+  return goal === undefined ? 'the goal is not known yet' : 'too few visitors to say'
+}
+
 export interface ColumnCtx {
-  goalName?: string | null // the conversion goal; null when the site has none
+  goalName?: string | null // the conversion goal; null when the site has none, undefined while that is not known
   currency?: string
 }
 
@@ -32,10 +38,10 @@ export function columnCatalog(ctx: ColumnCtx = {}): Record<string, ColumnDef> {
     conv: {
       id: 'conv',
       header: goal ? `${goal} rate` : 'Goal rate',
-      value: (r) => (goal ? (r.row.convRate ?? null) : null),
+      value: (r) => (goal === null ? null : (r.row.convRate ?? null)),
       kind: 'rate',
       muted: true,
-      naReason: goal ? 'too few visitors to say' : 'no goal on this site yet; add one in Conversions',
+      naReason: noGoalRate(goal),
       definition: 'Visitors who reached the goal, of the visitors in this row (first touch).',
     },
     revenue: {

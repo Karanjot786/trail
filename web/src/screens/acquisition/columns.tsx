@@ -2,6 +2,7 @@
 // % of total, Bounce, {Goal} rate (first touch), Revenue (first touch, only when the site has purchases).
 import type { Dim, Filter } from '../../api/types'
 import type { TableColumn } from '../../data/DataTable'
+import { noGoalRate } from '../../data/columns'
 import { fmtInt, fmtMoney, fmtPct } from '../../lib/format'
 import { navigate } from '../../state/useUrlState'
 import { BarCell } from '../conversions/kit'
@@ -17,7 +18,8 @@ export interface Metrics {
 export interface MetricCtx {
   max: number
   total: number | null
-  goalName: string | null
+  /** null when the site has no goal, undefined while that is not known */
+  goalName: string | null | undefined
   revenue: boolean
   currency: string
 }
@@ -56,7 +58,7 @@ export function metricColumns<T extends Metrics>(c: MetricCtx, opts: { views?: b
     header: c.goalName ? `${c.goalName} rate` : 'Goal rate',
     accessorFn: (r) => r.convRate ?? -1,
     meta: { align: 'r', definition: 'Visitors who reached the goal, of the visitors whose first visit came from this row (first touch).' },
-    cell: (r) => (!c.goalName ? na('no goal on this site yet; add one in Conversions') : r.convRate == null ? na('too few visitors to say') : fmtPct(r.convRate)),
+    cell: (r) => (c.goalName === null || r.convRate == null ? na(noGoalRate(c.goalName)) : fmtPct(r.convRate)),
   })
   if (c.revenue)
     cols.push({
