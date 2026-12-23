@@ -176,7 +176,7 @@ func TestRelayIsFairBetweenSites(t *testing.T) {
 	addr := func(i int) string { return fmt.Sprintf("10.%d.%d.%d", i>>16, i>>8&255, i&255) }
 	const flood = 2 * relayMax
 	for i := range flood {
-		d.RelaySigned("noisy", addr(i), chromeUA, sig, ok)
+		d.relay.put("noisy", relayKey("noisy", addr(i), chromeUA), "chatgpt-agent")
 	}
 	if r := d.Classify(Input{Site: "quiet", UA: chromeUA, IP: "203.0.113.9"}); r.Via != ViaRelay {
 		t.Errorf("the quiet site's agent was pushed out: %+v", r)
@@ -187,7 +187,8 @@ func TestRelayIsFairBetweenSites(t *testing.T) {
 	}
 	for i := range 30 {
 		for j := range relayMax / 20 {
-			d.RelaySigned(fmt.Sprint("site", i), addr(j), chromeUA, sig, ok)
+			site := fmt.Sprint("site", i)
+			d.relay.put(site, relayKey(site, addr(j), chromeUA), "chatgpt-agent")
 		}
 	}
 	if n := d.relay.len(); n > relayMax {

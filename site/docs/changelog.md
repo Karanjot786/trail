@@ -18,6 +18,7 @@ Subscribe with the [RSS feed](/changelog.xml).
 - The share of crawler requests from listed addresses counts only requests that were compared with a list, and it now includes Anthropic's crawlers. Before, a site with imported logs was told that 0% came from the operators' addresses, although nothing had been checked. Requests stored by older versions do not say whether they were checked, so the share starts again with the first new requests.
 - A crawler or a signed agent is matched by its IP address however the proxy in front of the site wrote it: with a port, as `::ffff:1.2.3.4` or as a long IPv6 address.
 - One website's crawl token can no longer push the signed agents of other websites on the same server out of memory: each website has its own share of 1,000.
+- Trail no longer trusts a published IP list or key file blindly. It refuses a file with an implausibly wide range such as `0.0.0.0/0`, which would have turned every visitor into an AI agent, waits for a second download when a list suddenly loses most of its entries, and stops using a copy that could not be refreshed for 7 days. The log says when a list cannot be downloaded. Anthropic's list is refreshed about every hour, as the file asks.
 - Log import leaves out images, scripts, styles, fonts and media, as the server hook always did, so they no longer fill **Requested pages**. Requests stored earlier stay.
 
 ## v0.2.0: bug-fix pass {#v0-2-0}

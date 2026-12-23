@@ -92,7 +92,7 @@ func (d *Directory) Key(origin, keyid string) (ed25519.PublicKey, bool) {
 		return nil, false
 	}
 	now := d.o.Now().Unix()
-	if st := l.good.Load(); st != nil {
+	if st := d.current(l); st != nil {
 		for _, k := range st.keys {
 			idMatch := subtle.ConstantTimeCompare([]byte(k.kid), []byte(keyid)) == 1 ||
 				subtle.ConstantTimeCompare([]byte(k.thumb), []byte(keyid)) == 1

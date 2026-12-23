@@ -2,6 +2,8 @@ package agents
 
 import (
 	"context"
+	"errors"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -227,4 +229,160 @@ func TestDirectorySAILList(t *testing.T) {
 	wantCrawler(t, d, "ClaudeBot", "192.0.2.10", false, true)     // another service's address
 	wantCrawler(t, d, "Claude-User", "203.0.113.1", false, false) // this document does not name it
 	wantCrawler(t, d, "GPTBot", "203.0.113.1", false, false)
+}
+
+// bodyServer serves whatever body holds ("" = 503) as the named lists, and counts requests.
+func bodyServer(t *testing.T, now func() time.Time, names ...string) (d *Directory, body *atomic.Value, hits *atomic.Int64) {
+	t.Helper()
+	body = &atomic.Value{}
+	body.Store("")
+	srv, n := listServer(t, func(w http.ResponseWriter, _ *http.Request) {
+		if b := body.Load().(string); b != "" {
+			_, _ = w.Write([]byte(b))
+			return
+		}
+		http.Error(w, "down", http.StatusServiceUnavailable)
+	})
+	urls := map[string]string{}
+	for _, name := range names {
+		urls[name] = srv.URL
+	}
+	return testDir(srv, urls, now), body, n
+}
+
+const threePrefixes = `{"prefixes":[{"ipv4Prefix":"192.0.2.0/25"},{"ipv4Prefix":"192.0.2.128/25"},{"ipv6Prefix":"2001:db8::/32"}]}`
+
+// A published file with a range as wide as a whole continent is a mistake: it must not turn visitors into agents.
+func TestDirectoryRefusesWidePrefixes(t *testing.T) {
+	d, body, _ := bodyServer(t, nil, "google-agents", "anthropic-sail")
+	google, sail := d.byName["google-agents"], d.byName["anthropic-sail"]
+	ctx := context.Background()
+	body.Store(threePrefixes)
+	if err := d.refresh(ctx, google); err != nil {
+		t.Fatal(err)
+	}
+	for _, wide := range []string{"0.0.0.0/0", "0.0.0.0/1", "8.0.0.0/8", "8.0.0.0/11", "::/0", "2000::/3", "2600::/24"} {
+		key := "ipv4Prefix"
+		if strings.Contains(wide, ":") {
+			key = "ipv6Prefix"
+		}
+		body.Store(`{"prefixes":[{"ipv4Prefix":"192.0.2.0/24"},{"ipv4Prefix":"192.0.3.0/24"},{"` + key + `":"` + wide + `"}]}`)
+		if err := d.refresh(ctx, google); err == nil || !strings.Contains(err.Error(), wide) {
+			t.Errorf("%s accepted: %v", wide, err)
+		}
+		body.Store("[[prefix_sets]]\nname = \"b\"\nipv4_prefixes = [\"192.0.2.10\", \"" + wide + "\"]\n[[services]]\nname = \"Claude-Agent\"\nprefix_sets = [\"b\"]\n")
+		if err := d.refresh(ctx, sail); err == nil {
+			t.Errorf("SAIL: %s accepted", wide)
+		}
+	}
+	for ip, want := range map[string]Result{"8.8.8.8": {}, "2600::1": {}, "192.0.2.200": {"google-agent", ViaIP}} {
+		if r := d.Classify(Input{Site: "s", UA: chromeUA, IP: ip}); r != want {
+			t.Errorf("%s: %+v, want %+v (the last good copy stays)", ip, r, want)
+		}
+	}
+	body.Store(`{"prefixes":[{"ipv4Prefix":"8.0.0.0/12"},{"ipv6Prefix":"2600:1f00::/28"}]}`)
+	if err := d.refresh(ctx, google); err != nil {
+		t.Errorf("a large but plausible range: %v", err)
+	}
+}
+
+// A list that loses most of its entries is taken only when the next download says the same.
+func TestDirectoryShrinkNeedsASecondLook(t *testing.T) {
+	d, body, _ := bodyServer(t, nil, "google-agents")
+	l := d.byName["google-agents"]
+	ctx := context.Background()
+	const one = `{"prefixes":[{"ipv4Prefix":"198.51.100.0/24"}]}`
+	steps := []struct {
+		body    string
+		ok      bool
+		entries int
+	}{
+		{threePrefixes, true, 3}, {one, false, 3}, {threePrefixes, true, 3}, {one, false, 3}, {one, true, 1}, {threePrefixes, true, 3},
+	}
+	for i, s := range steps {
+		body.Store(s.body)
+		if err := d.refresh(ctx, l); (err == nil) != s.ok {
+			t.Errorf("step %d: %v", i, err)
+		}
+		if n := statusOf(d, "google-agents").Entries; n != s.entries {
+			t.Errorf("step %d: %d entries, want %d", i, n, s.entries)
+		}
+	}
+}
+
+// A copy that could not be refreshed for a week proves nothing any more: addresses and keys change hands.
+func TestDirectoryDropsOldCopies(t *testing.T) {
+	now := testNow
+	d := classifyDir(t, &now)
+	d.client = &http.Client{Transport: roundTrip(func(*http.Request) (*http.Response, error) { return nil, errors.New("moved") })}
+	person := Input{Site: "s", UA: chromeUA, IP: "192.0.2.77"}
+	for _, c := range []struct {
+		after time.Duration
+		good  bool
+	}{{6 * 24 * time.Hour, true}, {8 * 24 * time.Hour, false}} {
+		now = testNow.Add(c.after)
+		for _, l := range d.lists {
+			if err := d.refresh(context.Background(), l); err == nil {
+				t.Fatal("refreshed from nowhere")
+			}
+			if s := statusOf(d, l.spec.name); s.OK != c.good || s.FetchedAt != testNow.UnixMilli() {
+				t.Errorf("%v: status %+v", c.after, s)
+			}
+		}
+		if r := d.Classify(person); (r.Via == ViaIP) != c.good {
+			t.Errorf("%v: %+v", c.after, r)
+		}
+		if _, ok := d.Key("https://chatgpt.com", testKeyID); ok != c.good {
+			t.Errorf("%v: key trusted=%v", c.after, ok)
+		}
+	}
+}
+
+type roundTrip func(*http.Request) (*http.Response, error)
+
+func (f roundTrip) RoundTrip(r *http.Request) (*http.Response, error) { return f(r) }
+
+func TestDirectoryRefreshInterval(t *testing.T) {
+	doc, err := os.ReadFile("testdata/sail.toml")
+	if err != nil {
+		t.Fatal(err)
+	}
+	d, body, _ := bodyServer(t, nil, "anthropic-sail", "google-agents", "openai-keys")
+	sail := d.byName["anthropic-sail"]
+	for expires, want := range map[string]time.Duration{"3600": time.Hour, "60": time.Hour, "7200": 2 * time.Hour, "999999999999": 24 * time.Hour, "0": 24 * time.Hour} {
+		body.Store(strings.Replace(string(doc), "3600", expires, 1))
+		if err := d.refresh(context.Background(), sail); err != nil {
+			t.Fatal(err)
+		}
+		if got := d.interval(sail); got != want {
+			t.Errorf("expires_after = %s: refresh every %v, want %v", expires, got, want)
+		}
+	}
+	if got := d.interval(d.byName["google-agents"]); got != 24*time.Hour {
+		t.Errorf("IP list every %v", got)
+	}
+}
+
+// A list that cannot be downloaded is one line in the log, not one per try, and one more when it works again.
+func TestDirectoryLogsFailureOnce(t *testing.T) {
+	d, body, _ := bodyServer(t, nil, "google-agents")
+	var lines []string
+	d.logf = func(f string, a ...any) { lines = append(lines, fmt.Sprintf(f, a...)) }
+	l := d.byName["google-agents"]
+	ctx := context.Background()
+	for range 3 {
+		d.refreshLogged(ctx, l)
+	}
+	body.Store(prefixDoc)
+	d.refreshLogged(ctx, l)
+	d.refreshLogged(ctx, l)
+	if len(lines) != 2 || !strings.Contains(lines[0], "google-agents") || !strings.Contains(lines[0], "503") || !strings.Contains(lines[1], "again") {
+		t.Errorf("log %q", lines)
+	}
+	stopped, cancel := context.WithCancel(ctx)
+	cancel()
+	d.refreshLogged(stopped, l)
+	if len(lines) != 2 {
+		t.Errorf("a server stop was logged as a failure: %q", lines[2:])
+	}
 }

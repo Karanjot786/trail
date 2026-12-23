@@ -96,9 +96,17 @@ The ranges are bundled in the binary, not fetched. They change rarely. Each rele
 
 ## AI agent lists
 
-To mark an AI agent as Verified (see [AI visibility](/dashboard/ai-visibility#verified-and-claimed)), Trail downloads the agent operators' published IP lists and Web Bot Auth key directories. It keeps them in memory, refreshes them about every 24 hours, and retries 15 minutes after a failure. Ingest never waits for a download: a request is classified with whatever is cached at that moment.
+To mark an AI agent as Verified (see [AI visibility](/dashboard/ai-visibility#verified-and-claimed)), Trail downloads the agent operators' published IP lists and Web Bot Auth key directories. It keeps them in memory, refreshes them about every 24 hours (Anthropic's list about every hour, because it says it is valid for that long), and retries 15 minutes after a failure. Ingest never waits for a download: a request is classified with whatever is cached at that moment.
 
 Trail fetches only these fixed URLs, over HTTPS, with a 10 second timeout, a 2 MiB body limit and at most 3 redirects on the same host. It never fetches a URL taken from a request.
+
+An address in an agent's list makes its visitor an agent, so Trail is careful with what it downloads:
+
+- a file with a range wider than `/12` (IPv4) or `/28` (IPv6) is refused, and the last good copy stays in use;
+- a file that lost more than half of its entries is taken only when the next download says the same;
+- a copy that could not be refreshed for 7 days is no longer used. Agents are then recognised by user agent only.
+
+The log has one line when a list starts to fail, such as `agents: list google-agents: 404 Not Found; ...`, and one when it works again.
 
 | List | URL |
 |---|---|
