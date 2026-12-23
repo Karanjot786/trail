@@ -70,8 +70,15 @@ func TestPublishingWaitsForCI(t *testing.T) {
 	if found != 2 {
 		t.Errorf("found %d publishing jobs, want the release and the image", found)
 	}
-	if !strings.Contains(read(t, "../.github/workflows/ci.yml"), "\n  workflow_call:") {
+	ci := read(t, "../.github/workflows/ci.yml")
+	if !strings.Contains(ci, "\n  workflow_call:") {
 		t.Error("ci.yml cannot be called by the release workflows")
+	}
+	// A skipped job counts as passed, so on a tag every job must run.
+	for _, m := range regexp.MustCompile(`(?m)^    if: (.*)$`).FindAllStringSubmatch(ci, -1) {
+		if !strings.Contains(m[1], "github.ref_type == 'tag' ||") {
+			t.Errorf("a job of ci.yml can be skipped on a tag: if: %s", m[1])
+		}
 	}
 	image := read(t, "../.github/workflows/docker.yml")
 	if smoke := strings.Index(image, "name: Smoke test"); smoke < 0 || smoke > strings.Index(image, "push: true") {

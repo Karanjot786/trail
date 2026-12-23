@@ -210,7 +210,7 @@ Settings → Config shows which database is in use and its month. The built-in f
 
 ## Backups
 
-The database is a single SQLite file. With the install script it is `/var/lib/trail/trail.db`; take a consistent snapshot every night from root's crontab (`%` must be escaped as `\%` there):
+The database is a single SQLite file. With the install script it is `/var/lib/trail/trail.db`. Install the `sqlite3` package, create the folder once with `sudo mkdir -p /backups`, and take a consistent snapshot every night from root's crontab (`%` must be escaped as `\%` there):
 
 ```sh
 0 3 * * * test -s /var/lib/trail/trail.db && sqlite3 /var/lib/trail/trail.db ".backup /backups/trail-$(date +\%F).db"
