@@ -432,6 +432,10 @@ func verifyCrawls(db *sql.DB, site string, rng *rand.Rand) error {
 			return fmt.Errorf("seed verify: %w", err)
 		}
 	}
+	if _, err := tx.Exec(`UPDATE crawl_hits SET checked=n WHERE site_id=? AND bot IN (?,?,?,?,?)`,
+		site, listedBots[0], listedBots[1], listedBots[2], listedBots[3], listedBots[4]); err != nil {
+		return fmt.Errorf("seed verify: %w", err)
+	}
 	return tx.Commit()
 }
 

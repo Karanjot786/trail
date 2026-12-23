@@ -209,6 +209,9 @@ func TestMigrateCrawlHitsVerified(t *testing.T) {
 	if n := count(t, s, "SELECT count(*) FROM crawl_hits WHERE verified=0"); n != 3 {
 		t.Fatalf("rows with verified=0: %d, want 3", n)
 	}
+	if n := count(t, s, "SELECT sum(checked) FROM crawl_hits"); n != 0 {
+		t.Errorf("%d old requests count as checked", n)
+	}
 	if n := count(t, s, "SELECT sum(n) FROM crawl_hits"); n != 6 {
 		t.Errorf("sum(n) = %d, want 6", n)
 	}

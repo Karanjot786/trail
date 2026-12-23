@@ -15,6 +15,7 @@ Subscribe with the [RSS feed](/changelog.xml).
 - `trail crawlers import` ends with an error when it cannot read a single line of the log, and says how many lines it could not read otherwise. Before, a wrong `--format` ended with "kept 0" and success. It also reads `.gz` files and every Caddy `time_format`. Caddy's `unix_milli_float` and `unix_nano` were stored thousands of years ahead, after which `--since auto` skipped every line; such rows no longer count for `--since auto`.
 - `trail crawlers import --url ...` works without `--since`, as the dashboard and the docs show it: `--since auto` now asks the remote Trail for its newest record. Both sides need this version; with an older remote, pass `--since`.
 - A remote log import tries again when Trail is down or busy, for up to 5 minutes. If it still stops, run the same command again: a batch that was already stored is not counted twice, for 7 days.
+- The share of crawler requests from listed addresses counts only requests that were compared with a list, and it now includes Anthropic's crawlers. Before, a site with imported logs was told that 0% came from the operators' addresses, although nothing had been checked. Requests stored by older versions do not say whether they were checked, so the share starts again with the first new requests.
 - Log import leaves out images, scripts, styles, fonts and media, as the server hook always did, so they no longer fill **Requested pages**. Requests stored earlier stay.
 
 ## v0.2.0: bug-fix pass {#v0-2-0}

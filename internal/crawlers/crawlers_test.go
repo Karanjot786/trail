@@ -268,34 +268,37 @@ func TestIngestVerifiedSplit(t *testing.T) {
 	db := openDB(t)
 	h := int64(1795633200000)
 	var asked []string
-	verify := func(bot, ip string) bool {
+	verify := func(bot, ip string) (verified, checked bool) {
 		asked = append(asked, bot+"@"+ip)
-		return ip == "192.0.2.1"
+		return ip == "192.0.2.1", ip != "203.0.113.1"
 	}
 	kept, err := Ingest(db, "s", []Record{
 		{TS: h + 1, UA: "GPTBot", Path: "/a", Status: 200, IP: "192.0.2.1"},
 		{TS: h + 2, UA: "GPTBot", Path: "/a", Status: 200, IP: "198.51.100.1"},
 		{TS: h + 3, UA: "GPTBot", Path: "/a", Status: 200},
 		{TS: h + 4, UA: "GPTBot", Path: "/a", Status: 200, IP: "192.0.2.1"},
+		{TS: h + 5, UA: "GPTBot", Path: "/a", Status: 200, IP: "203.0.113.1"}, // no list to compare it with
 	}, verify)
-	if err != nil || kept != 4 {
+	if err != nil || kept != 5 {
 		t.Fatalf("kept %d %v", kept, err)
 	}
-	if len(asked) != 3 {
+	if len(asked) != 4 {
 		t.Errorf("verify called for %v (never without an IP)", asked)
 	}
-	got := map[int]int{}
-	rs, err := db.Query(`SELECT verified, n FROM crawl_hits WHERE bot='GPTBot' AND path='/a' AND status=2`)
+	type row struct{ n, checked int }
+	got := map[int]row{}
+	rs, err := db.Query(`SELECT verified, n, checked FROM crawl_hits WHERE bot='GPTBot' AND path='/a' AND status=2`)
 	if err != nil {
 		t.Fatal(err)
 	}
 	for rs.Next() {
-		var v, n int
-		_ = rs.Scan(&v, &n)
-		got[v] = n
+		var v int
+		var r row
+		_ = rs.Scan(&v, &r.n, &r.checked)
+		got[v] = r
 	}
 	rs.Close()
-	if len(got) != 2 || got[1] != 2 || got[0] != 2 {
+	if len(got) != 2 || got[1] != (row{2, 2}) || got[0] != (row{3, 1}) {
 		t.Errorf("rows by verified %v", got)
 	}
 }
@@ -406,5 +409,17 @@ func TestScanSkipsAssets(t *testing.T) {
 		if format == "combined" && !got["/upload.png"] {
 			t.Error("a POST to an asset path was dropped")
 		}
+	}
+}
+
+// Without a way to verify, nothing counts as checked.
+func TestIngestUncheckedWithoutVerify(t *testing.T) {
+	db := openDB(t)
+	if _, err := Ingest(db, "s", []Record{{TS: 1795633200000, UA: "GPTBot", Path: "/a", Status: 200, IP: "192.0.2.1"}}, nil); err != nil {
+		t.Fatal(err)
+	}
+	var verified, checked int
+	if err := db.QueryRow(`SELECT verified, checked FROM crawl_hits`).Scan(&verified, &checked); err != nil || verified != 0 || checked != 0 {
+		t.Errorf("verified %d checked %d %v", verified, checked, err)
 	}
 }

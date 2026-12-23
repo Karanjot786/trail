@@ -20,8 +20,8 @@ func TestAgentHooksDefaultAndOption(t *testing.T) {
 	if st := s.agents.Status(); st == nil || len(st) != 0 {
 		t.Errorf("no-op Status = %#v, want empty non-nil", st)
 	}
-	if s.agents.VerifyCrawler("GPTBot", "1.2.3.4") {
-		t.Error("no-op VerifyCrawler = true")
+	if verified, checked := s.agents.VerifyCrawler("GPTBot", "1.2.3.4"); verified || checked {
+		t.Error("no-op VerifyCrawler checked something")
 	}
 	if r := s.agents.RelaySigned("s", "1.2.3.4", "ua", agents.Signed{}, nil); r != (agents.Result{}) {
 		t.Errorf("no-op RelaySigned = %+v", r)

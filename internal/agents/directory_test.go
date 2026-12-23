@@ -41,6 +41,13 @@ func statusOf(d *Directory, name string) ListStatus {
 	return ListStatus{}
 }
 
+func wantCrawler(t *testing.T, d *Directory, bot, ip string, verified, checked bool) {
+	t.Helper()
+	if v, c := d.VerifyCrawler(bot, ip); v != verified || c != checked {
+		t.Errorf("VerifyCrawler(%s, %s) = %v, %v, want %v, %v", bot, ip, v, c, verified, checked)
+	}
+}
+
 func TestDirectoryRefreshKeepsLastGood(t *testing.T) {
 	var fail atomic.Bool
 	srv, _ := listServer(t, func(w http.ResponseWriter, r *http.Request) {
@@ -92,10 +99,11 @@ func TestDirectoryStartFetches(t *testing.T) {
 	if n.Load() != 2 {
 		t.Errorf("%d requests, want 2", n.Load())
 	}
-	if !d.VerifyCrawler("GPTBot", "192.0.2.1") || d.VerifyCrawler("GPTBot", "10.0.0.1") || d.VerifyCrawler("ClaudeBot", "192.0.2.1") {
-		t.Error("VerifyCrawler wrong")
-	}
-	if d.VerifyCrawler("GPTBot", "not an ip") || d.InList("nope", "192.0.2.1") {
+	wantCrawler(t, d, "GPTBot", "192.0.2.1", true, true)
+	wantCrawler(t, d, "GPTBot", "10.0.0.1", false, true)
+	wantCrawler(t, d, "ClaudeBot", "192.0.2.1", false, false) // no list of Anthropic's here
+	wantCrawler(t, d, "GPTBot", "not an ip", false, false)
+	if d.InList("nope", "192.0.2.1") {
 		t.Error("bad input matched")
 	}
 }
@@ -215,7 +223,8 @@ func TestDirectorySAILList(t *testing.T) {
 	if !d.inAgentList(Catalogue[0], "192.0.2.10") || d.inAgentList(Catalogue[0], "203.0.113.1") {
 		t.Error("Claude-Agent service set wrong")
 	}
-	if !d.VerifyCrawler("ClaudeBot", "203.0.113.1") || d.VerifyCrawler("ClaudeBot", "192.0.2.10") {
-		t.Error("ClaudeBot verified against the wrong service")
-	}
+	wantCrawler(t, d, "ClaudeBot", "203.0.113.1", true, true)
+	wantCrawler(t, d, "ClaudeBot", "192.0.2.10", false, true)     // another service's address
+	wantCrawler(t, d, "Claude-User", "203.0.113.1", false, false) // this document does not name it
+	wantCrawler(t, d, "GPTBot", "203.0.113.1", false, false)
 }

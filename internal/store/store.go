@@ -120,6 +120,14 @@ func migrate(db *sql.DB) error {
 	if err := migrateCrawlHits(db); err != nil {
 		return err
 	}
+	// Rows from before this column stay at 0: their verified=0 may mean "not in the list" or "never checked".
+	if ok, err := hasColumn(db, "crawl_hits", "checked"); err != nil {
+		return err
+	} else if !ok {
+		if err := addColumn(db, "crawl_hits", "checked", "checked INTEGER NOT NULL DEFAULT 0"); err != nil {
+			return err
+		}
+	}
 	return migrateVersioned(db)
 }
 

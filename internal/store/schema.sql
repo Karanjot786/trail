@@ -91,7 +91,8 @@ CREATE TABLE IF NOT EXISTS api_tokens(id TEXT PRIMARY KEY, name TEXT NOT NULL UN
 
 -- AI crawler requests from server logs, aggregated per hour x bot x path x status class x verified.
 -- status 0 = unknown (a Next proxy runs before the route). verified = the IP is in the operator's published list.
--- store.migrate rebuilds tables from older versions that lack verified.
+-- store.migrate rebuilds tables from older versions that lack verified, and adds checked: how many of the n requests
+-- were compared with such a list. The rest have verified=0 because nobody looked.
 CREATE TABLE IF NOT EXISTS crawl_hits(site_id TEXT NOT NULL, hour INTEGER NOT NULL, bot TEXT NOT NULL, path TEXT NOT NULL,
   status INTEGER NOT NULL, verified INTEGER NOT NULL DEFAULT 0, n INTEGER NOT NULL, last_ts INTEGER NOT NULL,
   PRIMARY KEY(site_id, hour, bot, path, status, verified)) WITHOUT ROWID;

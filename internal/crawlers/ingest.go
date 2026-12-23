@@ -20,18 +20,22 @@ type hitKey struct {
 	verified bool
 }
 
-type hit struct{ n, last int64 }
+type hit struct{ n, checked, last int64 }
+
+// Verify compares a crawler's address with its operator's published IP list. checked is false when there is no such
+// list, or none is loaded: then nobody knows, which is not the same as an address outside the list.
+type Verify func(bot, ip string) (verified, checked bool)
 
 // ingestMu queues the writes of a burst of reports here, where they wait without a database connection each.
 var ingestMu sync.Mutex
 
 // Ingest stores the records whose user agent is in the catalogue for site,
 // adding to crawl_hits per hour x bot x path x status class (1 to 5, or 0 when
-// the status is unknown) x verified. A record is verified when it has an IP
-// and verify(bot, ip) says the IP is in the bot's published list; a nil
-// verify leaves every record unverified. The path loses its query and
+// the status is unknown) x verified, and counting the requests verify could
+// check. A record without an IP, and every record when verify is nil, is
+// neither verified nor checked. The path loses its query and
 // fragment and is capped at 512 bytes. It returns how many records were kept.
-func Ingest(db *sql.DB, site string, recs []Record, verify func(bot, ip string) bool) (int, error) {
+func Ingest(db *sql.DB, site string, recs []Record, verify Verify) (int, error) {
 	kept, _, err := IngestBatch(db, site, "", recs, verify)
 	return kept, err
 }
@@ -41,7 +45,7 @@ const batchDays = 7
 
 // IngestBatch is Ingest for a batch with an id ("" = none). A batch whose id the site has already sent stores
 // nothing and reports repeat, so a sender that did not hear the answer can send it again.
-func IngestBatch(db *sql.DB, site, id string, recs []Record, verify func(bot, ip string) bool) (n int, repeat bool, err error) {
+func IngestBatch(db *sql.DB, site, id string, recs []Record, verify Verify) (n int, repeat bool, err error) {
 	agg := map[hitKey]*hit{}
 	kept := 0
 	for _, r := range recs {
@@ -50,7 +54,10 @@ func IngestBatch(db *sql.DB, site, id string, recs []Record, verify func(bot, ip
 		if !ok || r.TS <= 0 || !known {
 			continue
 		}
-		verified := verify != nil && r.IP != "" && verify(name, r.IP)
+		verified, checked := false, false
+		if verify != nil && r.IP != "" {
+			verified, checked = verify(name, r.IP)
+		}
 		k := hitKey{hour: r.TS - r.TS%3_600_000, bot: name, path: cleanPath(r.Path), status: r.Status / 100, verified: verified}
 		h := agg[k]
 		if h == nil {
@@ -58,6 +65,9 @@ func IngestBatch(db *sql.DB, site, id string, recs []Record, verify func(bot, ip
 			agg[k] = h
 		}
 		h.n++
+		if checked {
+			h.checked++
+		}
 		h.last = max(h.last, r.TS)
 		kept++
 	}
@@ -84,14 +94,14 @@ func IngestBatch(db *sql.DB, site, id string, recs []Record, verify func(bot, ip
 			return 0, err == nil, err
 		}
 	}
-	stmt, err := tx.Prepare(`INSERT INTO crawl_hits(site_id, hour, bot, path, status, verified, n, last_ts) VALUES(?,?,?,?,?,?,?,?)
-		ON CONFLICT(site_id, hour, bot, path, status, verified) DO UPDATE SET n=n+excluded.n, last_ts=max(last_ts, excluded.last_ts)`)
+	stmt, err := tx.Prepare(`INSERT INTO crawl_hits(site_id, hour, bot, path, status, verified, n, checked, last_ts) VALUES(?,?,?,?,?,?,?,?,?)
+		ON CONFLICT(site_id, hour, bot, path, status, verified) DO UPDATE SET n=n+excluded.n, checked=checked+excluded.checked, last_ts=max(last_ts, excluded.last_ts)`)
 	if err != nil {
 		return 0, false, fmt.Errorf("ingest crawls: %w", err)
 	}
 	defer stmt.Close()
 	for k, h := range agg {
-		if _, err := stmt.Exec(site, k.hour, k.bot, k.path, k.status, k.verified, h.n, h.last); err != nil {
+		if _, err := stmt.Exec(site, k.hour, k.bot, k.path, k.status, k.verified, h.n, h.checked, h.last); err != nil {
 			return 0, false, fmt.Errorf("ingest crawls: %w", err)
 		}
 	}

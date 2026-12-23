@@ -502,3 +502,18 @@ func TestCrawlersImportLiveWrongFormat(t *testing.T) {
 		t.Error("ended without an error")
 	}
 }
+
+// A local import compares no address with the operators' lists, so the dashboard gets no share, not 0%.
+func TestLocalImportHasNoVerifiedShare(t *testing.T) {
+	db := filepath.Join(t.TempDir(), "v.db")
+	h, _ := testRoutesAt(t, db)
+	t.Setenv("TRAIL_DB", db)
+	log := fmt.Sprintf(`192.0.2.1 - - [%s] "GET /a HTTP/1.1" 200 1 "-" "GPTBot"`+"\n", time.Now().Add(-time.Minute).Format("02/Jan/2006:15:04:05 -0700"))
+	if err := runCrawlers([]string{"import", "--site", "s", "-"}, strings.NewReader(log), io.Discard); err != nil {
+		t.Fatal(err)
+	}
+	body := owner(t, h)("GET", "/api/ai-visibility?site=s&range=7d", "").Body.String()
+	if !strings.Contains(body, `"verifiedShare":null`) || !strings.Contains(body, `"value":1`) {
+		t.Errorf("%s", body)
+	}
+}

@@ -98,8 +98,8 @@ type relayRecorder struct {
 
 func (f *relayRecorder) Status() []agents.ListStatus { return []agents.ListStatus{} }
 
-func (f *relayRecorder) VerifyCrawler(bot, ip string) bool {
-	return bot == "GPTBot" && ip == "192.0.2.1"
+func (f *relayRecorder) VerifyCrawler(bot, ip string) (verified, checked bool) {
+	return bot == "GPTBot" && ip == "192.0.2.1", bot == "GPTBot"
 }
 
 func (f *relayRecorder) RelaySigned(site, ip, ua string, s agents.Signed, hostOK func(string) bool) agents.Result {

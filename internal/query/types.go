@@ -657,7 +657,7 @@ type AIVisibilityResult struct {
 	Providers     []AIProviderRow `json:"providers"`
 	Pages         []AIPageRow     `json:"pages"`
 	Conv          *ConvRef        `json:"conv"`
-	VerifiedShare *float64        `json:"verifiedShare"` // among crawlers that publish IP lists; nil when none
+	VerifiedShare *float64        `json:"verifiedShare"` // among requests checked against the operator's IP list; nil when none
 }
 
 // AgentRow is one AI agent in the Agents report.

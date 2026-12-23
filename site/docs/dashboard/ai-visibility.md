@@ -56,7 +56,7 @@ The status row under the button reads **Receiving**, **Not receiving yet** or **
 
 The Crawlers tab lists requests from known AI crawlers by what they do, and which pages they requested. Crawlers never count as visitors.
 
-Crawlers are recognised by user agent. For crawlers whose operators publish IP lists, the method note says what share of their requests came from the listed addresses. A crawler that fakes its user agent is still counted as the crawler it claims to be. Requests reported by a Next.js proxy have no status code, because the proxy runs before the page, and show as "n/a".
+Crawlers are recognised by user agent. For crawlers whose published IP lists Trail downloads (OpenAI, Anthropic and Perplexity, see [AI agent lists](/operations/configuration#ai-agent-lists)), the method note says what share of the checked requests came from a listed address. Anthropic says its list for ClaudeBot, Claude-User and Claude-SearchBot is not complete, so a request from another address is not always a fake. Trail cannot check a request without an IP address, one that arrived while the lists were off or not loaded, or one from a log import straight into `TRAIL_DB`; those are left out of the share. To have imported logs checked, import with `--url`, also on the Trail server itself. A crawler that fakes its user agent is still counted as the crawler it claims to be. Requests reported by a Next.js proxy have no status code, because the proxy runs before the page, and show as "n/a".
 
 ## Agents
 

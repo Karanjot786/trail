@@ -335,17 +335,25 @@ func (d *Directory) inAgentList(a Agent, ip string) bool {
 	return d.InList(a.IPList, ip)
 }
 
-// VerifyCrawler reports whether ip is in the published list of crawler bot
-// (a crawler catalogue name). It is false when the bot publishes no list.
-// A SAIL service with the bot's name (for example ClaudeBot) also counts.
-func (d *Directory) VerifyCrawler(bot, ip string) bool {
-	if name, ok := crawlerLists[bot]; ok {
-		return d.InList(name, ip)
+// VerifyCrawler compares ip with the published list of crawler bot (a crawler
+// catalogue name): its own list, or the service with its name in a SAIL list
+// (for example ClaudeBot). checked is false when no such list is loaded.
+func (d *Directory) VerifyCrawler(bot, ip string) (verified, checked bool) {
+	a, err := netip.ParseAddr(ip)
+	if err != nil {
+		return false, false
 	}
+	name, listed := crawlerLists[bot]
 	for _, l := range d.lists {
-		if l.spec.format == fmtSAIL && d.inSet(l.spec.name, bot, false, ip) {
-			return true
+		st := l.good.Load()
+		if st == nil {
+			continue
+		}
+		for service, set := range st.sets {
+			if (listed && l.spec.name == name) || (!listed && l.spec.format == fmtSAIL && strings.EqualFold(service, bot)) {
+				return set.Contains(a), true
+			}
 		}
 	}
-	return false
+	return false, false
 }
