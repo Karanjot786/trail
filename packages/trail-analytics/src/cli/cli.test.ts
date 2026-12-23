@@ -235,11 +235,33 @@ describe('init', () => {
       ['a condition', "defineConfig({ integrations: [prod && t({ site: 'shop' })] })"],
       ['a conditional spread', "defineConfig({ integrations: [...(prod ? [t({ site: 'shop' })] : [])] })"],
       ['a variable', "defineConfig({ integrations: list })"],
+      ['a variable in the list', "defineConfig({ integrations: [...list] })"],
     ])('does not add a second integration when it is there behind %s', async (_n, body) => {
       const src = `${HEAD}import t from 'trail-analytics/astro';\nconst prod = true;\nconst list = [t({ site: 'shop' })];\nexport default ${body};\n`;
       const r = await withConfig(src);
       expect(r.after).toBe(src);
       expect(r.code).toBe(0);
+    });
+
+    it.each([
+      ['a config function', "defineConfig(() => ({ integrations: [t({ site: 'shop' })] }))"],
+      ['a spread', 'defineConfig({ ...base })'],
+    ])('is satisfied once the manual step is done in %s', async (_n, body) => {
+      const src = `${HEAD}import t from 'trail-analytics/astro';\nconst base = { integrations: [t({ site: 'shop' })] };\nexport default ${body};\n`;
+      const r = await withConfig(src);
+      expect(r.after).toBe(src);
+      expect(r.text()).not.toContain('Manual step');
+      expect(r.code).toBe(0);
+      const importOnly = await withConfig(`${HEAD}import t from 'trail-analytics/astro';\nexport default makeConfig();\n`);
+      expect(importOnly.code).toBe(2);
+    });
+
+    it('asks for the step again when init 0.3.0 left a second integrations key', async () => {
+      const src = `${HEAD}import trail from 'trail-analytics/astro';\nconst list = [];\nexport default defineConfig({\n  integrations: [trail({ site: "shop" })],\n  integrations: list,\n});\n`;
+      const r = await withConfig(src);
+      expect(r.after).toBe(src);
+      expect(r.code).toBe(2);
+      expect(r.text()).toContain('Manual step: Init could not edit astro.config.mjs safely');
     });
 
     it('says what static output with an adapter captures', async () => {

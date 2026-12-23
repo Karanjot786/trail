@@ -31,8 +31,11 @@ export function readAstroConfig(src: string, file: string): AstroConfig | null {
 
 export const hasSpread = (obj: Node): boolean => obj.properties.some((p: Node) => p.type === 'SpreadElement');
 
-export const configProp = (obj: Node | undefined, key: string): Node | undefined =>
-  obj?.properties.find((p: Node) => p.type === 'ObjectProperty' && !p.computed && (p.key.name ?? p.key.value) === key);
+const configProps = (obj: Node | undefined, key: string): Node[] =>
+  obj?.properties.filter((p: Node) => p.type === 'ObjectProperty' && !p.computed && (p.key.name ?? p.key.value) === key) ?? [];
+
+/** The property that counts: JavaScript takes the last one when a key is there twice. */
+export const configProp = (obj: Node | undefined, key: string): Node | undefined => configProps(obj, key).pop();
 
 /** Adds `trail({ site })` to the integrations. null: already there. 'manual': a shape init does not edit. */
 export function editAstroConfig(src: string, cfg: AstroConfig, site: string): string | null | 'manual' {
@@ -45,17 +48,20 @@ export function editAstroConfig(src: string, cfg: AstroConfig, site: string): st
   const prop = configProp(obj, 'integrations');
   const value = unwrapTs(prop?.value);
   const array = value?.type === 'ArrayExpression' ? value : undefined;
+  // A spread could bring its own `integrations`, and any other value is not a list init can add to.
+  const manual = !obj || (prop && !array) || (!prop && hasSpread(obj));
   const arg = JSON.stringify(site);
-  // Already there, perhaps behind a condition or in a list declared above: a second one would load Trail twice.
-  const list = value?.type === 'Identifier' ? topValue(ast, value.name) : value;
-  const call = local && findAll(list, 'CallExpression').find((e: Node) => e.callee.name === local);
+  // Already there, perhaps behind a condition or a name: a second one would load Trail twice. In a config init cannot
+  // follow, any call counts, but not one in an earlier `integrations` key, which init 0.3.0 could leave without effect.
+  const trailCall = (n: Node): Node => findAll(n, 'CallExpression').find((e) => e.callee.name === local);
+  const named = findAll(value, 'Identifier').map((n) => topValue(ast, n.name));
+  const call = local && (trailCall([value, ...named]) ?? (manual && configProps(obj, 'integrations').length < 2 ? trailCall(ast.program.body) : undefined));
   if (call) {
     const old = unwrapTs(configProp(unwrapTs(call.arguments[0]), 'site')?.value);
     const cur = stringValue(old);
     return cur === undefined || cur === site ? null : applyEdits(src, [{ start: old.start, end: old.end, text: arg }]);
   }
-  // A spread could bring its own `integrations`, and any other value is not a list init can add to.
-  if (!obj || (prop && !array) || (!prop && hasSpread(obj))) return 'manual';
+  if (manual) return 'manual';
   const edits: Edit[] = [];
   if (!local) {
     const bound = boundNames(ast);
