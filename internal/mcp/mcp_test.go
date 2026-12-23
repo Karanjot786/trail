@@ -643,3 +643,31 @@ func (s *syncBuffer) String() string {
 	defer s.mu.Unlock()
 	return s.b.String()
 }
+
+// A report tool that runs out of time answers an error that says so (#253); it used to run past
+// the server's write timeout and the client got no answer at all.
+func TestMCPSlowToolSaysWhy(t *testing.T) {
+	_, db, reg := setupReg(t)
+	h := New(db, reg, time.UTC, WithReportTimeout(time.Nanosecond))
+	var logs syncBuffer
+	log.SetOutput(&logs)
+	defer log.SetOutput(os.Stderr)
+	for name, args := range map[string]map[string]any{
+		"get_stats":     {"site": "s"},
+		"get_breakdown": {"site": "s", "dim": "source"},
+		"get_sessions":  {"site": "s"},
+		"get_journey":   {"site": "s", "person": "A"},
+		"list_funnels":  {"site": "s"},
+	} {
+		res := callTool(t, h, name, args)
+		if !res.IsError || len(res.Content) == 0 || !strings.Contains(res.Content[0].Text, "took longer than 1ns and was stopped") {
+			t.Errorf("%s: %+v, want an error that says the report took too long", name, res)
+		}
+	}
+	if strings.Contains(logs.String(), "query failed") || strings.Contains(logs.String(), "mcp: query:") || !strings.Contains(logs.String(), "mcp: report stopped after 1ns") {
+		t.Errorf("log:\n%s", logs.String())
+	}
+	if DefaultReportTimeout >= 30*time.Second {
+		t.Errorf("the default limit %v does not fit under the server's 30 s write timeout", DefaultReportTimeout)
+	}
+}

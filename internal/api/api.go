@@ -2,6 +2,7 @@
 package api
 
 import (
+	"context"
 	"database/sql"
 	"encoding/json"
 	"errors"
@@ -37,6 +38,8 @@ type server struct {
 	starts  map[string]startCache
 
 	agents AgentHooks // never nil: newServer sets the no-op
+
+	timeout time.Duration // how long one report may run (WithReportTimeout)
 }
 
 type startCache struct {
@@ -49,6 +52,14 @@ type Option func(*server)
 
 // WithClock pins the server clock (the demo and tests use it).
 func WithClock(now func() time.Time) Option { return func(s *server) { s.now = now } }
+
+// DefaultReportTimeout is how long a report may run before it is stopped and answered with 503.
+// It must stay below the HTTP server's write timeout (30 s in cmd/trail): a response that starts
+// after that is never sent, and the client sees a closed connection with no status at all.
+const DefaultReportTimeout = 25 * time.Second
+
+// WithReportTimeout sets how long one report may run (DefaultReportTimeout when not given).
+func WithReportTimeout(d time.Duration) Option { return func(s *server) { s.timeout = d } }
 
 // maxSpan caps a query range (ms) so series bucketing stays bounded.
 const maxSpan = 400 * 24 * 60 * 60 * 1000
@@ -75,7 +86,8 @@ func New(db *sql.DB, reg *sites.Registry, tz *time.Location, opts ...Option) htt
 
 func newServer(db *sql.DB, reg *sites.Registry, tz *time.Location, opts ...Option) *server {
 	s := &server{db: db, sites: reg, tz: tz, now: time.Now, starts: map[string]startCache{},
-		fetcher: install.NewSafeFetcher(), checks: checkCache{byID: map[string]cachedCheck{}}, agents: noAgents{}}
+		fetcher: install.NewSafeFetcher(), checks: checkCache{byID: map[string]cachedCheck{}}, agents: noAgents{},
+		timeout: DefaultReportTimeout}
 	for _, o := range opts {
 		o(s)
 	}
@@ -179,8 +191,9 @@ func (s *server) known(id string) bool {
 // report does not go on working for a client that has gone away.
 func (s *server) q(r *http.Request) query.DB { return query.Bound(r.Context(), s.db) }
 
-// fail maps err to 400, 403, 404, 409, 410 or 500. A report stopped because its client went away
-// gets no answer and no log line: there is nobody to read the one and nothing wrong for the other.
+// fail maps err to 400, 403, 404, 409, 410, 500 or 503. A report stopped because it ran out of
+// time answers 503 with the reason, and the log says which route. One stopped because its client
+// went away is not logged: nothing is wrong, and nobody reads the answer.
 func (s *server) fail(w http.ResponseWriter, r *http.Request, err error) {
 	switch {
 	case errors.Is(err, errSiteScope):
@@ -198,12 +211,29 @@ func (s *server) fail(w http.ResponseWriter, r *http.Request, err error) {
 		http.Error(w, err.Error(), http.StatusConflict)
 	case errors.Is(err, query.ErrNotImplemented):
 		http.Error(w, "not implemented yet", http.StatusNotImplemented)
+	case query.Stopped(err) && errors.Is(r.Context().Err(), context.DeadlineExceeded):
+		log.Printf("api %s: stopped after %v", r.URL.Path, s.timeout)
+		http.Error(w, s.slowMsg(), http.StatusServiceUnavailable)
 	case query.Stopped(err) && r.Context().Err() != nil:
 		http.Error(w, "the request was cancelled", http.StatusServiceUnavailable)
 	default:
 		log.Printf("api %s: %v", r.URL.Path, err)
 		http.Error(w, "internal error", http.StatusInternalServerError)
 	}
+}
+
+// slowMsg is the body of the 503 a report gets when it is stopped for taking too long.
+func (s *server) slowMsg() string {
+	return fmt.Sprintf("This report took longer than %s and was stopped. Try a shorter range or fewer filters, or try again when the server is less busy.",
+		seconds(s.timeout))
+}
+
+// seconds writes d as "25 seconds".
+func seconds(d time.Duration) string {
+	if d == time.Second {
+		return "1 second"
+	}
+	return strconv.FormatFloat(d.Seconds(), 'f', -1, 64) + " seconds"
 }
 
 // handle parses common params for a per-site report, runs fn, and maps errors to 400 or 500.
@@ -255,6 +285,11 @@ func (s *server) handleSites(mode allMode, fn func(query.Params, *http.Request) 
 		if format != "" { // an export carries every row, not the page on screen
 			p.Limit, p.Offset = maxLimit, 0
 		}
+		// The report gets a limited time. Without one, an answer that takes longer than the
+		// server's write timeout is computed in full and then thrown away.
+		ctx, cancel := context.WithTimeout(r.Context(), s.timeout)
+		defer cancel()
+		r = r.WithContext(ctx)
 		v, err := fn(p, r)
 		if err != nil {
 			s.fail(w, r, err)

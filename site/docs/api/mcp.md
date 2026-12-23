@@ -81,7 +81,7 @@ Every tool takes `site` (except `list_sites`); most also take `range`, `env` and
 
 `range` is `24h`, `7d`, `30d`, `90d` or `12mo` (default `7d`), or `{"from": ms, "to": ms}`. `env` defaults to `production`. `dim` and `filters` use the same dimensions as the [read API](/api/read-api#common-parameters).
 
-Results come back both as JSON text in `content` and as `structuredContent`. Bad arguments return a tool error with `isError: true` and a message the assistant can act on.
+Results come back both as JSON text in `content` and as `structuredContent`. Bad arguments return a tool error with `isError: true` and a message the assistant can act on. A report that takes longer than 25 seconds is stopped and returns a tool error that says so.
 
 ## Try it with curl
 

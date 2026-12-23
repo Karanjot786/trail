@@ -332,7 +332,7 @@ func runServe() error {
 		Handler:           mux,
 		ReadHeaderTimeout: 5 * time.Second,
 		ReadTimeout:       10 * time.Second,
-		WriteTimeout:      30 * time.Second,
+		WriteTimeout:      writeTimeout,
 		IdleTimeout:       60 * time.Second,
 	}
 	errc := make(chan error, 1)
@@ -351,6 +351,15 @@ func runServe() error {
 	}
 	return errors.Join(err, st.Close())
 }
+
+const (
+	// writeTimeout is the HTTP server's limit on one response, from the end of the request
+	// headers. Past it the connection is closed without a status line.
+	writeTimeout = 30 * time.Second
+	// reportTimeout is how long a report (dashboard, API, share link or MCP tool) may run. It is
+	// shorter than writeTimeout so that a slow report can still answer 503 with the reason.
+	reportTimeout = writeTimeout - 5*time.Second
+)
 
 // addEnvSites registers TRAIL_SITES entries that the database lacks. Sites
 // already there keep any edits made in the dashboard.
@@ -424,7 +433,10 @@ func routes(st *store.Store, geo *enrich.Geo, reg *sites.Registry, tz *time.Loca
 		loginIPs = netx.Default()
 	}
 	a.SetClientIP(loginIPs.ClientIP)
-	apiOpts := []api.Option{api.WithEnvTokens(a.EnvTokens())}
+	// What every way into the reports shares (dashboard and API, share links; MCP has its own).
+	reportOpts := []api.Option{api.WithReportTimeout(reportTimeout)}
+	shareH := api.ShareHandler(st.DB(), reg, tz, reportOpts...)
+	apiOpts := append([]api.Option{api.WithEnvTokens(a.EnvTokens())}, reportOpts...)
 	// Client IP and location: signed first-party proxy forwards (keyed by the
 	// site's crawl tokens) and Cloudflare edges, else netx and the database.
 	rv := edgegeo.Resolver{Now: time.Now, Net: ips, Keys: func(site, prefix string) [][]byte {
@@ -469,9 +481,9 @@ func routes(st *store.Store, geo *enrich.Geo, reg *sites.Registry, tz *time.Loca
 		w.Header().Set("Cache-Control", "no-store")
 		_ = json.NewEncoder(w).Encode(cfg)
 	})))
-	mux.Handle("/api/v1/", v1)                                    // scope matrix of plan §0.12
-	mux.Handle("/api/share/", api.ShareHandler(st.DB(), reg, tz)) // read-only links; the token is the credential
-	mux.Handle("/mcp", a.API(mcp.New(st.DB(), reg, tz)))
+	mux.Handle("/api/v1/", v1)        // scope matrix of plan §0.12
+	mux.Handle("/api/share/", shareH) // read-only links; the token is the credential
+	mux.Handle("/mcp", a.API(mcp.New(st.DB(), reg, tz, mcp.WithReportTimeout(reportTimeout))))
 	if demoH != nil {
 		mux.Handle("/api/demo/", demoH) // unauthenticated; rewrites to /api/ itself
 	}

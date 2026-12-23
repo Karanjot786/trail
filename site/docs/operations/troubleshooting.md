@@ -28,7 +28,8 @@ Work down the list. Most problems turn up in the first four steps.
 8. **Some visits are missing?** Requests that look automated are stored with a bot flag and left out of every report. That includes browsers driven by Playwright, Puppeteer or Selenium, which set `navigator.webdriver`. Visitors who send Do Not Track or Global Privacy Control are not tracked unless you set `data-dnt="off"`.
 9. **Cloudflare Rocket Loader on?** It defers and rewrites scripts, which can delay or interfere with the tracker. Add `data-cfasync="false"` to the script tag. See [Cloudflare Rocket Loader](/add/script-tag#cloudflare-rocket-loader).
 10. **Hash-router site with one pageview?** Add `data-hash`; see [Hash routers](/add/script-tag#hash-routers).
-11. **Still stuck?** Run the server in the foreground, watch its log while you load the page, and [open an issue](https://github.com/karanjot786/trail/issues) with what you saw.
+11. **A panel says the report took too long?** A report is stopped after 25 seconds and answers `503`, and the server log has a line `api /api/…: stopped after 25s`. It means the site has more events in the chosen range than the server can read in that time. Pick a shorter range or remove filters; a server with more CPU cores answers faster.
+12. **Still stuck?** Run the server in the foreground, watch its log while you load the page, and [open an issue](https://github.com/karanjot786/trail/issues) with what you saw.
 
 ## The install check
 

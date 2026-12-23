@@ -33,10 +33,22 @@ type site struct {
 }
 
 type server struct {
-	db    *sql.DB
-	sites *sites.Registry
-	tz    *time.Location
+	db      *sql.DB
+	sites   *sites.Registry
+	tz      *time.Location
+	timeout time.Duration // how long one report tool may run
 }
+
+// DefaultReportTimeout is how long a report tool may run before it is stopped and answers an
+// error. It must stay below the HTTP server's write timeout (30 s in cmd/trail), after which no
+// answer is sent at all.
+const DefaultReportTimeout = 25 * time.Second
+
+// Option configures New.
+type Option func(*server)
+
+// WithReportTimeout sets how long one report tool may run (DefaultReportTimeout when not given).
+func WithReportTimeout(d time.Duration) Option { return func(s *server) { s.timeout = d } }
 
 const (
 	rangeDoc = "today, yesterday, wtd, mtd, lastmonth, 7d, 30d (default), 90d, 12mo, d:YYYY-MM-DD, c:YYYY-MM-DD~YYYY-MM-DD; also 24h or {from,to} in unix ms"
@@ -110,8 +122,11 @@ type goalOut struct {
 
 // New returns the /mcp handler. It is stateless: every POST carries one
 // JSON-RPC message and gets a JSON reply.
-func New(db *sql.DB, reg *sites.Registry, tz *time.Location) http.Handler {
-	s := &server{db: db, sites: reg, tz: tz}
+func New(db *sql.DB, reg *sites.Registry, tz *time.Location, opts ...Option) http.Handler {
+	s := &server{db: db, sites: reg, tz: tz, timeout: DefaultReportTimeout}
+	for _, o := range opts {
+		o(s)
+	}
 	srv := sdk.NewServer(&sdk.Implementation{Name: "trail", Title: "Trail analytics", Version: "3"}, &sdk.ServerOptions{
 		Instructions: "Web analytics for the sites in list_sites. Call list_sites first, then what_changed for a site " +
 			"to see what moved; every other tool needs a site id. Ranges use keys like 7d, 30d, mtd or d:2026-11-12, " +
@@ -153,14 +168,15 @@ func New(db *sql.DB, reg *sites.Registry, tz *time.Location) http.Handler {
 			if in.Person == "" {
 				return nil, nil, errors.New("person is required")
 			}
-			ctx, done := callCtx(ctx)
+			ctx, done := s.callCtx(ctx)
 			defer done()
 			db := query.Bound(ctx, s.db)
 			goals, err := query.ListGoals(db, in.Site)
 			if err != nil {
-				return wrap[any](nil, err)
+				return wrap[any](nil, stopErr(ctx, s.timeout, err))
 			}
-			return wrap(query.Journey(db, in.Site, in.Person, goals))
+			js, err := query.Journey(db, in.Site, in.Person, goals)
+			return wrap(js, stopErr(ctx, s.timeout, err))
 		})
 	report(srv, s, "goal_report", "Conversions, converting visitors and conversion rate for each goal, with the previous period.",
 		func(db query.DB, p query.Params, _ Scope) (any, error) { return query.GoalReport(db, p) })
@@ -191,9 +207,10 @@ func New(db *sql.DB, reg *sites.Registry, tz *time.Location) http.Handler {
 			if err := s.site(ctx, in.Site); err != nil {
 				return nil, nil, err
 			}
-			ctx, done := callCtx(ctx)
+			ctx, done := s.callCtx(ctx)
 			defer done()
-			return wrap(query.ListFunnels(query.Bound(ctx, s.db), in.Site))
+			fs, err := query.ListFunnels(query.Bound(ctx, s.db), in.Site)
+			return wrap(fs, stopErr(ctx, s.timeout, err))
 		})
 	report(srv, s, "get_funnel", "Run a funnel: people reaching each step, conversion from start and from the previous step, and the biggest drop.",
 		func(db query.DB, p query.Params, in idIn) (any, error) { return query.FunnelReport(db, p, in.ID) })
@@ -267,13 +284,13 @@ func (s Scope) scope() Scope { return s }
 func report[In scoped](srv *sdk.Server, s *server, name, desc string, fn func(query.DB, query.Params, In) (any, error)) {
 	sdk.AddTool(srv, &sdk.Tool{Name: name, Description: desc, Annotations: &sdk.ToolAnnotations{ReadOnlyHint: true}},
 		func(ctx context.Context, _ *sdk.CallToolRequest, in In) (*sdk.CallToolResult, any, error) {
-			ctx, done := callCtx(ctx)
+			ctx, done := s.callCtx(ctx)
 			defer done()
 			p, err := s.params(ctx, in.scope())
 			if err != nil {
 				return nil, nil, err
 			}
-			return wrap(stopped(ctx, fn)(query.Bound(ctx, s.db), p, in))
+			return wrap(stopped(ctx, s.timeout, fn)(query.Bound(ctx, s.db), p, in))
 		})
 }
 
@@ -284,8 +301,11 @@ type httpCtxKey struct{}
 // ends. The SDK hands tools a context detached from the request (a session could be resumed);
 // this endpoint is stateless and answers in the response body, so once the request is gone the
 // answer has nowhere to go and the report should stop.
-func callCtx(ctx context.Context) (context.Context, context.CancelFunc) {
-	ctx, cancel := context.WithCancel(ctx)
+//
+// The context also ends after s.timeout: an answer that takes longer than the HTTP server's
+// write timeout is never sent, so the tool stops and says why instead.
+func (s *server) callCtx(ctx context.Context) (context.Context, context.CancelFunc) {
+	ctx, cancel := context.WithTimeout(ctx, s.timeout)
 	if req, ok := ctx.Value(httpCtxKey{}).(context.Context); ok {
 		stop := context.AfterFunc(req, cancel)
 		return ctx, func() { stop(); cancel() }
@@ -293,20 +313,36 @@ func callCtx(ctx context.Context) (context.Context, context.CancelFunc) {
 	return ctx, cancel
 }
 
-// stopped wraps a report so that one cut short because its caller went away answers a plain
-// error, with no "query failed" line in the log: nothing failed.
-func stopped[In any](ctx context.Context, fn func(query.DB, query.Params, In) (any, error)) func(query.DB, query.Params, In) (any, error) {
+// stopped wraps a report so that one cut short answers an error the model can act on, with no
+// "query failed" line in the log: nothing failed. A report that ran out of time says so; one
+// whose caller went away has nobody to tell.
+func stopped[In any](ctx context.Context, limit time.Duration, fn func(query.DB, query.Params, In) (any, error)) func(query.DB, query.Params, In) (any, error) {
 	return func(db query.DB, p query.Params, in In) (any, error) {
 		v, err := fn(db, p, in)
-		if err != nil && query.Stopped(err) && ctx.Err() != nil {
-			return nil, errStopped
-		}
-		return v, err
+		return v, stopErr(ctx, limit, err)
 	}
 }
 
+// stopErr turns the error of a report stopped with ctx into errStopped or a "took longer"
+// error; any other error (and nil) is returned as it is.
+func stopErr(ctx context.Context, limit time.Duration, err error) error {
+	switch {
+	case err == nil || !query.Stopped(err) || ctx.Err() == nil:
+		return err
+	case errors.Is(ctx.Err(), context.DeadlineExceeded):
+		log.Printf("mcp: report stopped after %v", limit)
+		return toolError(fmt.Sprintf("the report took longer than %v and was stopped; ask for a shorter range or fewer filters, or try again when the server is less busy", limit))
+	}
+	return errStopped
+}
+
+// toolError is an error whose text is written for the model and goes to it as it is.
+type toolError string
+
+func (e toolError) Error() string { return string(e) }
+
 // errStopped answers a tool call whose context ended while the report ran.
-var errStopped = fmt.Errorf("%w: the call was cancelled before the report finished", query.ErrBadRequest)
+const errStopped = toolError("the call was cancelled before the report finished")
 
 func clamp(n int) int {
 	if n <= 0 {
@@ -345,6 +381,10 @@ var userErrs = []error{query.ErrBadRequest, query.ErrBadDim, query.ErrBadMetric,
 // error (isError:true); a nil slice becomes [] so clients never see null.
 func wrap[T any](v T, err error) (*sdk.CallToolResult, any, error) {
 	if err != nil {
+		var te toolError
+		if errors.As(err, &te) {
+			return nil, nil, err
+		}
 		for _, e := range userErrs {
 			if errors.Is(err, e) {
 				return nil, nil, err

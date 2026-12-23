@@ -10,6 +10,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"trail/internal/sites"
 )
 
 // reportURLs is one request for every report route.
@@ -80,5 +82,57 @@ func TestShareReportsStopWhenTheClientHasGone(t *testing.T) {
 	}
 	if logs.Len() != 0 {
 		t.Errorf("log:\n%s", logs)
+	}
+}
+
+// A report that runs out of time answers 503 and says why (#253). It used to run on past the
+// server's write timeout, and the client got a closed connection with no status at all.
+func TestSlowReportAnswers503(t *testing.T) {
+	h := testServer(t, WithReportTimeout(time.Nanosecond)).routes()
+	logs := captureLog(t)
+	n := 0
+	for _, u := range reportURLs {
+		w := getCtx(h, context.Background(), u)
+		if strings.HasPrefix(u, "/api/changes") && w.Code == http.StatusOK {
+			continue // reads nothing for a site with no history
+		}
+		n++
+		if w.Code != http.StatusServiceUnavailable || !strings.Contains(w.Body.String(), "took longer than 0.000000001 seconds and was stopped") {
+			t.Errorf("%s: status %d %q, want 503 with the reason", u, w.Code, w.Body)
+		}
+	}
+	if got := strings.Count(logs.String(), ": stopped after 1ns"); got != n || strings.Contains(logs.String(), "internal error") {
+		t.Errorf("log has %d stop lines for %d stopped reports:\n%s", got, n, logs)
+	}
+	// The routes that are not reports have no limit: the site list, a write and the raw export.
+	for _, u := range []string{"/api/sites", "/api/goals?site=s", "/api/funnels?site=s"} {
+		if w := getCtx(h, context.Background(), u); w.Code != http.StatusOK {
+			t.Errorf("%s: status %d %s", u, w.Code, w.Body)
+		}
+	}
+	if DefaultReportTimeout >= 30*time.Second {
+		t.Errorf("the default limit %v does not fit under the server's 30 s write timeout", DefaultReportTimeout)
+	}
+}
+
+// The reason reaches a share link's viewer too.
+func TestSlowShareReportAnswers503(t *testing.T) {
+	f := newShareFixture(t)
+	_, tok := f.share(t, "", false, 24*time.Hour)
+	reg, err := sites.Open(f.db)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ist, _ := time.LoadLocation("Asia/Kolkata")
+	h := ShareHandler(f.db, reg, ist, WithReportTimeout(time.Nanosecond))
+	captureLog(t)
+	for _, route := range []string{"stats", "series?metric=visitors", "breakdown?dim=source", "sessions"} {
+		w := get(h, "/api/share/"+tok+"/"+route)
+		if w.Code != http.StatusServiceUnavailable || !strings.Contains(w.Body.String(), "took longer than") {
+			t.Errorf("%s: status %d %q, want 503 with the reason", route, w.Code, w.Body)
+		}
+	}
+	if w := get(h, "/api/share/"+tok+"/meta"); w.Code != http.StatusOK {
+		t.Errorf("meta: %d %s", w.Code, w.Body)
 	}
 }
