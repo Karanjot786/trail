@@ -3,7 +3,7 @@ import { CRAWLER_TOKENS } from '../crawl/ua.gen';
 export interface Check { name: string; ok: boolean | 'warn'; detail: string }
 
 // Firewalls challenge old browsers: at a release, set the major version of the current stable Chrome.
-const CHROME = 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/159.0.0.0 Safari/537.36';
+const CHROME = 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/160.0.0.0 Safari/537.36';
 
 /** The tracker builds, at whatever folder the site serves them from. */
 const TRACKER = /(?:^|\/)t(?:\.[a-z]+)?\.js(?:[?#]|$)/;
