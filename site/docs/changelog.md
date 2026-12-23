@@ -10,7 +10,7 @@ Subscribe with the [RSS feed](/changelog.xml).
 ## Unreleased {#unreleased}
 
 - Editing a goal or a funnel works again; it always answered "unknown site".
-- Filtering by a goal works in the dashboard, share links, the API and MCP. The filter now takes the goal's name, which is what the dashboard sends; it only took the id, so everything read 0. Ids still work.
+- Filtering by a goal works in the dashboard, share links, the API and MCP. The filter now takes the goal's name, which is what the dashboard sends; it only took the id, so everything read 0. Ids still work. When the goal of a filter was renamed or deleted, the dashboard says so above the zeros.
 - **Log out**, at the bottom of the sidebar and in the command palette, ends the session on this browser (`POST /api/logout`).
 - The reports on the screen refresh by themselves, not only the Overview totals. When the totals have moved, the lists and the chart follow every 5 minutes, less often when they take the server long, and at once when you come back to the tab. In between, the line under the header gives their age: "Updated 7s ago · reports from 3 min ago". When nothing new happened, only the totals are asked for.
 - A report that failed is tried again by itself until the server answers. Before, it stayed broken until you pressed Try again.
@@ -22,7 +22,7 @@ Subscribe with the [RSS feed](/changelog.xml).
 - A tab left open across a Trail upgrade reloads itself once when it needs a file of the old version, instead of going white. A missing file under `/assets/` is now a `404`, not the dashboard page.
 - One broken report no longer takes the whole page with it, and an answer that did not come from Trail (a sign-in page, a captive portal) counts as an error.
 - Revenue in a currency without two decimals is right: yen, won, rupiah and others were shown 100 times too high, and dinars 10 times too low. Stored purchases were always correct. In the API, every `...Minor` field is hundredths of the main unit in every currency, so ¥500 is `50000`.
-- The tiles on Acquisition count each person once. **Referred visitors** left out everybody who also came directly, and the AI and campaign tiles counted people twice who came through two of them. When a report fails, its tile shows a dash instead of 0% or "none yet".
+- The tiles on Acquisition count each person once. **Referred visitors** left out everybody who also came directly, and the AI and campaign tiles counted people twice who came through two of them. When a report fails, its tile shows a dash instead of 0% or "none yet", and the tables no longer say that a site with goals has none.
 - **Visitors** in the Pages, Routes, Hosts, Location and Devices lists are the people who viewed a page there, as in the totals and in each row's own report. The lists also counted people who only sent an event, so a page could show more visitors than views.
 - A goal that nobody has reached yet says of how many visitors, not "Of visitors 0", and the first improvement of a new goal is no longer hidden as "too little data". The goal reports of the API carry `baseVisitors`.
 - The Overview chart no longer shows a bounce rate, goal rate or session length for an hour or day without visits; it was drawn as 0%. A change against fewer than 5 visits says "too little data", as the tiles do. Points of these metrics in `/api/series` carry `n`, the visits or people behind the value.

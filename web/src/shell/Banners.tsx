@@ -2,8 +2,9 @@
 // the read-only share notice, an expired or revoked share link, and the fixtures preset fallback.
 import { useEffect, useState, useSyncExternalStore } from 'react'
 import { Clock, Eye, Info, TriangleAlert, WifiOff } from 'lucide-react'
-import { onGone } from '../api/useQuery'
-import { useUrlState } from '../state/useUrlState'
+import { api } from '../api/client'
+import { onGone, useQuery } from '../api/useQuery'
+import { navigate, useUrlState } from '../state/useUrlState'
 import { Button } from '../ui/button'
 import { useSite } from './useSite'
 import { useStats } from './useStats'
@@ -43,6 +44,14 @@ export function Banners() {
   const isGone = useGone()
   const { preset, presetLabel } = useDataMode()
   const isShare = s.prefix.startsWith('/share/')
+  // Settings and welcome show no numbers and fetch no stats, so no stats notice belongs there.
+  const noStats = s.screen === 'settings' || s.screen === 'welcome'
+
+  // A goal filter names its goal, and a goal can be renamed or deleted: then the filter in a bookmark, a saved
+  // view or a share link matches nothing, and every number reads 0.
+  const goal = noStats || s.site === 'all' ? undefined : s.filters.find((f) => f.dim === 'goal')?.value
+  const goals = useQuery(`f4|goals|${s.site}|${s.prefix}`, (sig) => api.goals(s.site, sig), { enabled: goal != null && !!s.site })
+  const noGoal = goal != null && goals.data != null && !goals.data.some((g) => g.name === goal || String(g.id) === goal)
 
   useEffect(() => {
     document.documentElement.classList.toggle('is-offline', !online)
@@ -50,8 +59,6 @@ export function Banners() {
 
   // `stale` is computed from the clock at render time; tick so it flips without other activity.
   const [, tick] = useState(0)
-  // Settings and welcome show no numbers and fetch no stats, so no stats notice belongs there.
-  const noStats = s.screen === 'settings' || s.screen === 'welcome'
   const hasData = stats.updatedAt != null && !noStats
   useEffect(() => {
     if (!hasData) return
@@ -113,6 +120,23 @@ export function Banners() {
         <Button size="sm" onClick={() => stats.refetch()}>
           Refresh
         </Button>
+      </div>,
+    )
+  if (noGoal && !isGone)
+    items.push(
+      <div key="goal" className="notice" data-tone="warn" role="status">
+        <TriangleAlert size={14} aria-hidden="true" />
+        <span>
+          <b>This site has no goal named “{goal}”.</b> It was renamed or deleted, so nothing matches this filter and the numbers read 0.
+        </span>
+        {!isShare && (
+          <>
+            <span className="spacer" />
+            <Button size="sm" onClick={() => navigate({ filters: s.filters.filter((f) => f.dim !== 'goal') })}>
+              Remove filter
+            </Button>
+          </>
+        )}
       </div>,
     )
   if (preset)

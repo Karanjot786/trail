@@ -9,6 +9,8 @@ vi.mock('../api/client', async (orig) => {
   return { ...real, api: { ...real.api, ...apiMock(), stats: vi.fn(async () => ({ ...stats(), agentSessions: m.agentSessions })) } }
 })
 
+import { api } from '../api/client'
+import { Banners } from './Banners'
 import { FilterBar, clearFilters } from './FilterBar'
 import { AgentNote } from '../screens/overview/KpiStrip'
 import { current, startRouter } from './router'
@@ -77,6 +79,48 @@ describe('Count AI agents as visitors', () => {
       expect(screen.queryByRole('button', { name: 'Count AI agents as visitors' })).toBeNull()
       cleanup()
     }
+  })
+})
+
+describe('a filter by a goal that is gone', () => {
+  const goals = [{ id: 7, name: 'Signup2', kind: 'event', match: 'Signup' }]
+  const open = async (url: string) => {
+    const spy = vi.spyOn(api, 'goals').mockResolvedValue(goals as never)
+    visit(url)
+    render(<Banners />)
+    await flush()
+    return spy
+  }
+  const notice = () => screen.queryByText(/This site has no goal/)?.closest('.notice')
+
+  it('says so, and removes the filter on request', async () => {
+    await open('/?site=demo&f=country:IN&f=goal:Signup')
+    expect(notice()!.textContent).toMatch(/no goal named “Signup”.*renamed or deleted/)
+    fireEvent.click(screen.getByRole('button', { name: 'Remove filter' }))
+    expect(current().filters).toEqual([{ dim: 'country', value: 'IN' }])
+    expect(notice()).toBeFalsy()
+  })
+
+  it('says so on a share link, where the filter is part of the link', async () => {
+    await open('/share/shr_abc/?site=demo&f=goal:Signup')
+    expect(notice()).toBeTruthy()
+    expect(screen.queryByRole('button', { name: 'Remove filter' })).toBeNull()
+  })
+
+  it.each(['Signup2', '7'])('is silent for a goal that exists, by name or id: %s', async (v) => {
+    await open(`/?site=demo&f=goal:${v}`)
+    expect(notice()).toBeFalsy()
+  })
+
+  it('is silent when the goals cannot be read, and asks for them only when a goal filter is on', async () => {
+    const spy = await open('/?site=demo&f=country:IN')
+    expect(spy).not.toHaveBeenCalled()
+    cleanup()
+    spy.mockRejectedValue(new Error('500'))
+    visit('/?site=demo&f=goal:Signup')
+    render(<Banners />)
+    await flush()
+    expect(notice()).toBeFalsy()
   })
 })
 
