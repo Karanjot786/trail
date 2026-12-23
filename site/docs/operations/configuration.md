@@ -127,6 +127,23 @@ With the lists off, agents are still recognised, but by user agent only, and the
 
 The default suits most sites: one visitor sends a few requests per page. Raise it only if a shared office or proxy address sends more than 50 requests a second.
 
+## Size limits
+
+A request to `/_t/e` may be up to 64 KB and hold up to 50 events. Each event stores at most:
+
+| Field | Limit | A longer value is |
+|---|---|---|
+| Page path, route, referrer | 2,048 bytes each | shortened. UTM tags and the referrer's site are still read from the whole URL |
+| Event name | 800 bytes | shortened |
+| UTM tags | 256 bytes each | shortened |
+| `data-env` | 64 bytes | shortened |
+| A text property | 1,024 bytes | shortened |
+| A property name, or a number | 128 or 1,024 bytes | refused: the event is skipped |
+| All properties together | 8 KB as stored | refused: the event is skipped |
+| User id | 256 bytes | not stored: `identify` is skipped, other events are kept without it |
+
+Shortening never cuts a character in half. A skipped event is counted in `X-Trail-Rejected`. Values that an older version stored stay as they are.
+
 ## Login lock
 
 Wrong dashboard passwords are counted per client address over 15 minutes:

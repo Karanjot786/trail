@@ -17,7 +17,7 @@ trail.reset();           // on logout
 - If a different user signs in on the same device, the tracker starts a new anonymous id first, so the two people are never merged.
 - `reset` starts a fresh anonymous id and forgets the user id.
 
-Use an id that means nothing outside your app, such as a database key. Avoid email addresses: the id is visible in the dashboard and the API.
+Use an id that means nothing outside your app, such as a database key, of at most 256 bytes. A longer id is not stored: the `identify` call is skipped and the visits stay anonymous. It is not shortened, because two people's ids could then become the same. Avoid email addresses: the id is visible in the dashboard and the API.
 
 ## Identify and consent
 

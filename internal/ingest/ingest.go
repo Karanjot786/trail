@@ -18,6 +18,7 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"trail/internal/agents"
 	"trail/internal/edgegeo"
@@ -69,6 +70,37 @@ const (
 	maxEngMs = 24 * 60 * 60 * 1000
 	maxAge   = 7 * 24 * 60 * 60 * 1000 // oldest event the tracker may report (ms)
 )
+
+// Limits on what one event may store, in bytes. Free text that is too long is
+// shortened, so the visit still counts. What cannot be shortened without
+// changing its meaning is refused: a user id (two people could become one), a
+// property key or number, and properties that are too large together.
+// An event stores about 17 KB at most.
+const (
+	maxURL       = 2048 // path, route and referrer, each
+	maxHost      = 255
+	maxName      = 800 // room for the 200 characters a goal or funnel step can match
+	maxUTM       = 256
+	maxUID       = 256
+	maxLabel     = 64 // environment, and browser and system names from the user agent
+	maxPropKey   = 128
+	maxPropValue = 1024
+	maxPropsSize = 8 << 10 // all properties of an event, as stored JSON
+)
+
+// clip returns the first n bytes of s, or a little less so as not to cut a
+// character. The result is a copy: a slice would keep all of a long value in
+// memory for as long as the event is queued.
+func clip(s string, n int) string {
+	if len(s) > n {
+		// At most 3 bytes back: more continuation bytes are not UTF-8 at all.
+		for i := 0; i < utf8.UTFMax-1 && n > 0 && !utf8.RuneStart(s[n]); i++ {
+			n--
+		}
+		s = s[:n]
+	}
+	return strings.Clone(s)
+}
 
 var (
 	validTypes = map[string]bool{
@@ -447,11 +479,14 @@ func validate(p *payload, knownSite bool) string {
 		return "bad session id"
 	case p.T == "identify" && p.UID == "":
 		return "identify needs uid"
+	case p.T == "identify" && len(p.UID) > maxUID:
+		return "uid too long"
 	}
 	return ""
 }
 
-// flatProps re-encodes d, rejecting more than 20 keys or non-scalar values.
+// flatProps re-encodes d with long strings shortened. It rejects more than 20
+// keys, non-scalar values, and what is over the limits and cannot be shortened.
 func flatProps(d map[string]json.RawMessage) (string, error) {
 	if len(d) == 0 {
 		return "", nil
@@ -459,15 +494,35 @@ func flatProps(d map[string]json.RawMessage) (string, error) {
 	if len(d) > maxProps {
 		return "", errors.New("too many props")
 	}
-	for _, v := range d {
+	for k, v := range d {
 		v = bytes.TrimSpace(v)
 		if len(v) > 0 && (v[0] == '{' || v[0] == '[') {
 			return "", errors.New("props must be flat")
+		}
+		if len(k) > maxPropKey {
+			return "", errors.New("prop key too long")
+		}
+		if len(v) <= maxPropValue {
+			continue
+		}
+		var s string
+		if json.Unmarshal(v, &s) != nil {
+			return "", errors.New("prop value too long") // a number
+		}
+		if len(s) > maxPropValue {
+			cut, err := json.Marshal(clip(s, maxPropValue))
+			if err != nil {
+				return "", errors.New("bad props")
+			}
+			d[k] = cut
 		}
 	}
 	b, err := json.Marshal(d)
 	if err != nil {
 		return "", errors.New("bad props")
+	}
+	if len(b) > maxPropsSize {
+		return "", errors.New("props too large")
 	}
 	return string(b), nil
 }
@@ -546,7 +601,15 @@ func (h *handler) geoFor(res edgegeo.Result) (country, region, city, src string)
 }
 
 func (h *handler) event(r *http.Request, p *payload, domain, props string, res edgegeo.Result) store.Event {
+	// Campaign tags and the referrer's host are read from the whole URLs;
+	// only what is stored is cut.
 	host, path, utm := enrich.ParseURL(p.U)
+	refHost := enrich.RefHost(p.R, host)
+	path = clip(path, maxURL)
+	uid := p.UID
+	if len(uid) > maxUID {
+		uid = "" // count the visit, but as nobody known
+	}
 	device, browser, os, bot := enrich.ParseUA(r.UserAgent())
 	country, region, city, geoSrc := h.geoFor(res)
 	if p.M == "p" {
@@ -558,14 +621,15 @@ func (h *handler) event(r *http.Request, p *payload, domain, props string, res e
 		route = enrich.DeriveRoute(path)
 	}
 	return store.Event{
-		SiteID: p.S, Type: p.T, AnonID: p.A, SessionID: p.SS, UserID: p.UID,
-		Host: host, Path: path, Route: route,
-		UTMSource: utm[0], UTMMedium: utm[1], UTMCampaign: utm[2], UTMTerm: utm[3], UTMContent: utm[4],
-		RefHost: enrich.RefHost(p.R, host), RefURL: p.R,
-		Name: p.N, Props: props,
+		SiteID: p.S, Type: p.T, AnonID: p.A, SessionID: p.SS, UserID: uid,
+		Host: clip(host, maxHost), Path: path, Route: clip(route, maxURL),
+		UTMSource: clip(utm[0], maxUTM), UTMMedium: clip(utm[1], maxUTM), UTMCampaign: clip(utm[2], maxUTM),
+		UTMTerm: clip(utm[3], maxUTM), UTMContent: clip(utm[4], maxUTM),
+		RefHost: clip(refHost, maxHost), RefURL: clip(p.R, maxURL),
+		Name: clip(p.N, maxName), Props: props,
 		Country: country, Region: region, City: city, GeoSrc: geoSrc,
-		Device: device, Browser: browser, OS: os,
-		Env:       enrich.DeriveEnv(host, domain, p.Env),
+		Device: device, Browser: clip(browser, maxLabel), OS: clip(os, maxLabel),
+		Env:       clip(enrich.DeriveEnv(host, domain, p.Env), maxLabel),
 		TS:        h.now().UnixMilli() - int64(clamp(p.C, maxAge)),
 		EngagedMs: clamp(p.E, maxEngMs),
 		ScrollPct: clamp(p.SC, 100),

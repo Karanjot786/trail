@@ -12,6 +12,7 @@ Subscribe with the [RSS feed](/changelog.xml).
 - Failed logins from many addresses can no longer keep you out of the dashboard. A correct password is answered at once, whatever strangers are doing. The lock after 5 wrong passwords in 15 minutes stays, and IPv6 networks now also have a limit of 20 per /56 and 80 per /48. See [Login lock](/operations/configuration#login-lock).
 - Another website open in your browser can no longer use up your login attempts. `POST /api/login` from a browser must come from Trail's own page and carry `Content-Type: application/json`, or it gets `403`. Scripts such as `curl` are not affected.
 - On Fly.io, Trail now sees each visitor's address instead of the app's own. Before, everyone shared one login lock and one rate limit, countries were wrong, and private-mode visitors with the same browser were merged. Past visits are not corrected. If you listed the app's address in `TRAIL_TRUSTED_PROXIES` as a workaround, you can remove it.
+- Event fields have [size limits](/operations/configuration#size-limits), so one client can no longer store huge names or properties. Long paths, referrers, names, UTM tags and text properties are shortened. User ids over 256 bytes are not stored, and events with more than 8 KB of properties are skipped. Stored data is not changed.
 
 ## v0.2.0: bug-fix pass {#v0-2-0}
 
