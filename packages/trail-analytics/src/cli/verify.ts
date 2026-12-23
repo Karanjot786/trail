@@ -260,7 +260,10 @@ export async function verify(o: { url: string; site?: string; api?: string; user
       const via = h('x-trail-ip-via');
       const geo = h('x-trail-geo-src');
       const info = via || geo ? `ip via ${via ?? 'unknown'}, geo source ${geo ?? 'unknown'}` : 'no ip or geo headers (an older proxy, or a direct post)';
-      if (h('x-trail-proxy-status') === 'invalid') push('event', false, 'the crawl token was rejected (revoked or for another site); visitors are recorded with your server\'s IP');
+      const verdict = h('x-trail-proxy-status');
+      // A v0.2.0 server also says invalid when the proxy sent no address.
+      if (verdict === 'no-ip' || (verdict === 'invalid' && via === 'none')) push('event', false, "the site's server found no visitor IP, so visitors are recorded with your server's IP; set TRAIL_IP_HEADER to the header your host puts it in");
+      else if (verdict === 'invalid') push('event', false, 'the crawl token was rejected (revoked or for another site); visitors are recorded with your server\'s IP');
       else push('event', via === 'xff' || via === 'none' ? 'warn' : true, `accepted ${h('x-trail-accepted') ?? ''}`.trim() + `; ${info}`);
     } else if (r.status === 403) push('event', false, refused(r, api, `origin ${new URL(pageUrl).host} is not allowed for site ${site} (Trail → Settings → Websites)`));
     else if (r.status === 400) push('event', false, `Trail rejected the event: ${(await r.text()).trim() || '400'}`);

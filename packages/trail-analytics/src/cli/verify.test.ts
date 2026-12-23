@@ -214,6 +214,15 @@ describe('verify', () => {
     expect(c.detail).toContain('the crawl token was rejected (revoked or for another site); visitors are recorded with your server');
   });
 
+  it('does not blame the token when the proxy found no visitor IP (#96)', async () => {
+    for (const status of ['no-ip', 'invalid']) {
+      const c = by(await verify({ url: PAGE }, mock(base({ '/t/e': { status: 204, headers: { 'x-trail-proxy-status': status, 'x-trail-ip-via': 'none' } } })).f), 'event');
+      expect(c.ok).toBe(false);
+      expect(c.detail).toContain('TRAIL_IP_HEADER');
+      expect(c.detail).not.toContain('token');
+    }
+  });
+
   it('a missing x-trail-proxy-status is not an error', async () => {
     const c = by(await verify({ url: PAGE }, mock(base()).f), 'event');
     expect(c.ok).toBe(true);
