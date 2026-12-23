@@ -26,9 +26,10 @@ const (
 	maxListBody    = 2 << 20
 	maxRedirects   = 3
 	defaultRefresh = 24 * time.Hour
-	minRefresh     = time.Hour // however soon a list says it expires
+	keyRefresh     = 6 * time.Hour // operators replace keys every few days
+	minRefresh     = time.Hour     // however soon a list says it expires
 	retryAfterFail = 15 * time.Minute
-	keyKickEvery   = 10 * time.Minute
+	keyKickEvery   = time.Minute // most often an unknown key id may cause a fetch
 	// listMaxAge is how old a copy may get when it cannot be refreshed. Addresses and keys change hands.
 	listMaxAge = 7 * 24 * time.Hour
 )
@@ -85,7 +86,7 @@ type DirOptions struct {
 	// rest are prefix JSON. Tests point these at httptest servers.
 	URLs     map[string]string
 	Disabled bool          // never fetch (TRAIL_AGENT_LISTS=off): UA-only detection
-	Refresh  time.Duration // default 24 h, ±1/24 jitter; a list that expires sooner is fetched more often
+	Refresh  time.Duration // default 24 h, ±1/24 jitter; keys and lists that expire sooner are fetched more often
 }
 
 // listState is one good copy of a list, swapped in whole.
@@ -114,11 +115,12 @@ type Directory struct {
 	byName  map[string]*list
 	started atomic.Bool
 
-	kickMu   sync.Mutex
-	lastKick map[string]time.Time
-	logf     func(string, ...any)
+	kickEvery time.Duration
+	logf      func(string, ...any)
 
-	relay *relayCache
+	relay   *relayCache
+	waitMu  sync.Mutex
+	waiting []waitingPage
 }
 
 // NewDirectory returns a Directory. Nothing is fetched until Start.
@@ -138,7 +140,7 @@ func NewDirectory(o DirOptions) *Directory {
 		c.Timeout = fetchTimeout
 	}
 	c.CheckRedirect = sameHostRedirect
-	d := &Directory{o: o, client: &c, byName: map[string]*list{}, lastKick: map[string]time.Time{}, logf: log.Printf}
+	d := &Directory{o: o, client: &c, byName: map[string]*list{}, kickEvery: keyKickEvery, logf: log.Printf}
 	d.relay = newRelayCache(o.Now)
 	specs := defaultLists
 	if o.URLs != nil {
@@ -204,6 +206,7 @@ func (d *Directory) Start(ctx context.Context) {
 func (d *Directory) loop(ctx context.Context, l *list) {
 	for {
 		ok := d.refreshLogged(ctx, l)
+		soonest := time.After(d.kickEvery)
 		wait := d.interval(l)
 		if jitter := int64(wait / 24); jitter > 0 {
 			wait += time.Duration(rand.Int64N(2*jitter+1) - jitter)
@@ -219,12 +222,20 @@ func (d *Directory) loop(ctx context.Context, l *list) {
 		case <-t.C:
 		case <-l.kick:
 			t.Stop()
+			select {
+			case <-ctx.Done():
+				return
+			case <-soonest:
+			}
 		}
 	}
 }
 
 // interval is how often l is fetched while that works.
 func (d *Directory) interval(l *list) time.Duration {
+	if l.spec.format == fmtJWKS {
+		return min(d.o.Refresh, keyRefresh)
+	}
 	if st := l.good.Load(); st != nil && st.expires > 0 {
 		return min(d.o.Refresh, max(st.expires, minRefresh))
 	}
@@ -301,6 +312,9 @@ func (d *Directory) refresh(ctx context.Context, l *list) error {
 	l.shrunk = false
 	st.fetchedAt = d.o.Now().UnixMilli()
 	l.good.Store(st)
+	if l.spec.format == fmtJWKS {
+		d.checkWaiting()
+	}
 	return nil
 }
 

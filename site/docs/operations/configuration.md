@@ -96,7 +96,7 @@ The ranges are bundled in the binary, not fetched. They change rarely. Each rele
 
 ## AI agent lists
 
-To mark an AI agent as Verified (see [AI visibility](/dashboard/ai-visibility#verified-and-claimed)), Trail downloads the agent operators' published IP lists and Web Bot Auth key directories. It keeps them in memory, refreshes them about every 24 hours (Anthropic's list about every hour, because it says it is valid for that long), and retries 15 minutes after a failure. Ingest never waits for a download: a request is classified with whatever is cached at that moment.
+To mark an AI agent as Verified (see [AI visibility](/dashboard/ai-visibility#verified-and-claimed)), Trail downloads the agent operators' published IP lists and Web Bot Auth key directories. It keeps them in memory, refreshes them about every 24 hours (Anthropic's list about every hour, because it says it is valid for that long, and the keys every 6 hours), and retries 15 minutes after a failure. A request signed with a key Trail does not know makes it fetch the keys again, at most once a minute. Ingest never waits for a download: a request is classified with whatever is cached at that moment.
 
 Trail fetches only these fixed URLs, over HTTPS, with a 10 second timeout, a 2 MiB body limit and at most 3 redirects on the same host. It never fetches a URL taken from a request.
 

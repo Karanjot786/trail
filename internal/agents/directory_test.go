@@ -361,6 +361,9 @@ func TestDirectoryRefreshInterval(t *testing.T) {
 	if got := d.interval(d.byName["google-agents"]); got != 24*time.Hour {
 		t.Errorf("IP list every %v", got)
 	}
+	if got := d.interval(d.byName["openai-keys"]); got != 6*time.Hour {
+		t.Errorf("keys every %v", got)
+	}
 }
 
 // A list that cannot be downloaded is one line in the log, not one per try, and one more when it works again.
