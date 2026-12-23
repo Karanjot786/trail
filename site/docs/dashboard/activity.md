@@ -24,7 +24,7 @@ Each visit is one row, grouped by day, read left to right:
 
 - **Source**: the referrer or campaign that started the visit.
 - **Pages**, in order, each with time on page and how far down the visitor scrolled.
-- **Events**: custom events, named clicks, outbound links and form submits.
+- **Events**: custom events, named clicks, outbound links and form submits. An event sent without a name, such as `trail.track('')`, is stored but is not listed or counted as an event on any screen: give every event a name.
 - **identified**: the moment `trail.identify()` linked this anonymous visitor to your user id.
 - **left**: the end of the visit.
 

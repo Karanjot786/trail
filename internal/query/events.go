@@ -136,7 +136,7 @@ type propAgg struct {
 	values map[string]int
 }
 
-// EventCatalogue lists the custom events in range plus one "Outbound link" row, by count.
+// EventCatalogue lists the custom events in range (those with a name) plus one "Outbound link" row, by count.
 // Each row carries up to 20 property keys with their distinct count and 3 most common values.
 func EventCatalogue(db DB, p Params) ([]EventRow, error) {
 	if err := needSite(p); err != nil {
@@ -153,6 +153,13 @@ WHERE type<>'pageview' AND type='event' GROUP BY name ORDER BY 2 DESC, 1 LIMIT ?
 		e := EventRow{Kind: "custom", Props: []EventProp{}}
 		if err := r.Scan(&e.Name, &e.Count, &e.People, &e.LastSeen); err != nil {
 			return err
+		}
+		if e.Name == "" {
+			// An event sent without a name is no event on any screen: the event breakdown, the event
+			// filter, goals and EventDetail all need a name, so a row here could not be opened or
+			// filtered. It is dropped here and not in SQL: a name<>'' term would move this statement
+			// off events_site_type_ts (TestPlanGuard). Its properties go with it (byName below).
+			return nil
 		}
 		byName[e.Name] = len(rows)
 		rows = append(rows, e)

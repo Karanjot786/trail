@@ -1,6 +1,8 @@
 package query
 
 import (
+	"database/sql"
+	"fmt"
 	"strings"
 	"testing"
 	"time"
@@ -181,5 +183,61 @@ func TestBucketValuesNullFuture(t *testing.T) {
 	}
 	if d.Prev != nil || len(d.PrevSeries) != 0 {
 		t.Fatalf("no comparison expected")
+	}
+}
+
+// An event sent without a name (trail.track(”) or an empty data-trail attribute) is not an event
+// on any screen (#28). The Events list showed it as a row with no name that could not be opened
+// or filtered, while the Overview's Events panel left it out, so the two lists disagreed, and
+// "people who sent an event" counted someone with nothing to show for it.
+func TestNamelessEventIsNowhere(t *testing.T) {
+	db := fixture(t,
+		pv("A", "sa", "/", t0), ev("A", "sa", "", `{"plan":"pro"}`, t0+minute), ev("A", "sa", "", ``, t0+2*minute),
+		pv("B", "sb", "/", t0), ev("B", "sb", "Signup", `{"plan":"free"}`, t0+minute), ev("B", "sb", "", `{"plan":"pro"}`, t0+2*minute),
+		pv("C", "sc", "/", t0), outbound("C", "sc", "https://x.org/a", t0+minute),
+	)
+	p := b3Win(t0-hour, t0+hour, 0, 0)
+	rows, err := EventCatalogue(db, p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// The names straight from the table, as the list should show them.
+	want := map[string]int{}
+	if err := forRows(db, `SELECT CASE WHEN type='outbound' THEN 'Outbound link' ELSE name END, count(*) FROM events
+WHERE site_id='s' AND (type='outbound' OR (type='event' AND name<>'')) GROUP BY 1`, nil, func(r *sql.Rows) error {
+		var k string
+		var n int
+		if err := r.Scan(&k, &n); err != nil {
+			return err
+		}
+		want[k] = n
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	got := map[string]int{}
+	for _, r := range rows {
+		got[r.Name] = r.Count
+		if r.Name == "Signup" && (len(r.Props) != 1 || r.Props[0].Distinct != 1 || r.Props[0].Top[0] != "free") {
+			t.Errorf("Signup props %+v, want plan=free only", r.Props)
+		}
+	}
+	if len(want) != 2 || fmt.Sprint(got) != fmt.Sprint(want) {
+		t.Errorf("events list %v, direct SQL %v", got, want)
+	}
+	panel, err := Breakdown(db, p, "event", "", 10)
+	if err != nil {
+		t.Fatal(err)
+	}
+	inPanel := map[string]int{}
+	for _, r := range panel {
+		inPanel[r.Key] = r.Total
+	}
+	if fmt.Sprint(inPanel) != fmt.Sprint(got) {
+		t.Errorf("Overview events panel %v, events list %v", inPanel, got)
+	}
+	// B and C sent an event; A sent only nameless ones.
+	if st := mustStats(t, db, p); st.EventPeople != 2 {
+		t.Errorf("%d people sent an event, want 2", st.EventPeople)
 	}
 }

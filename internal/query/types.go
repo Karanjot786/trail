@@ -93,7 +93,7 @@ type Totals struct {
 	BaseVisitors int     `json:"baseVisitors"`
 	RevenueMinor int64   `json:"revenueMinor"` // the purchases in the site's currency (StatsResult.Currency)
 	Purchases    int     `json:"purchases"`    // how many purchases RevenueMinor adds up
-	EventPeople  int     `json:"eventPeople"`  // people who sent at least one custom or outbound event
+	EventPeople  int     `json:"eventPeople"`  // people who sent at least one custom event (with a name) or outbound event
 	// OtherCurrencyPurchases counts the purchases in any other currency; they are in no amount.
 	OtherCurrencyPurchases int `json:"otherCurrencyPurchases"`
 	// PrivateVisitors is how many of Visitors were counted without a cookie. Each is one person on
