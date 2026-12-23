@@ -217,3 +217,45 @@ func TestDropoffPersonWithTwoVisitsAtOnce(t *testing.T) {
 		t.Errorf("order %+v", rows)
 	}
 }
+
+// Someone who reached a funnel step through an event, with no pageview in the range (a tab opened
+// before it began, or a private visitor after midnight), still has a row that says what is known
+// (#467). The row had no time, so the sheet printed 1 January 1970 and sorted it last, the label
+// said "Visitor BOB@" for a signed-in user, and an empty source read "Came directly".
+func TestDropoffPersonWithoutAPageview(t *testing.T) {
+	start := func(anon, sess, path string, ts int64) store.Event {
+		e := ev(anon, sess, "Start", ``, ts)
+		e.Path = path
+		return e
+	}
+	db := fixture(t,
+		pv("b1", "sb", "/app", t0-2*day), identify("b1", "sb", "bob@example.com", t0-2*day+1), // before the range
+		start("b1", "sb", "/app/new", t0+10*minute),
+		start("anon", "sa", "/app/new", t0+5*minute), // never seen with a pageview
+		pv("c1", "sc", "/app", t0), start("c1", "sc", "/app/new", t0+minute),
+	)
+	f, err := CreateFunnel(db, "s", Funnel{Name: "Onboard", WindowMs: day, Steps: []FunnelStep{{Kind: "event", Match: "Start"}, {Kind: "event", Match: "Signup"}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	p := b3Win(t0-hour, t0+hour, 0, 0)
+	rows, total, err := FunnelDropoff(db, p, f.ID, 1)
+	if err != nil || total != 3 || len(rows) != 3 {
+		t.Fatalf("%+v %d %v", rows, total, err)
+	}
+	want := []DropoffPerson{
+		{Person: "bob@example.com", Label: "bob@example.com", LastVisit: t0 + 10*minute, ExitPage: "/app/new", Source: sourceUnknown},
+		{Person: "anon", Label: "Visitor ANON", LastVisit: t0 + 5*minute, ExitPage: "/app/new", Source: sourceUnknown},
+		{Person: "c1", Label: "Visitor C1", LastVisit: t0, ExitPage: "/app", Source: "Direct"},
+	}
+	for i, w := range want { // newest first: the rows without a pageview are no longer last
+		if rows[i] != w {
+			t.Errorf("row %d: %+v, want %+v", i, rows[i], w)
+		}
+	}
+	for _, r := range rows {
+		if r.LastVisit < p.From || r.LastVisit > p.To {
+			t.Errorf("%s: last visit %d is outside the range", r.Person, r.LastVisit)
+		}
+	}
+}

@@ -9,6 +9,8 @@ Subscribe with the [RSS feed](/changelog.xml).
 
 ## Unreleased {#unreleased}
 
+- In the funnel drop-off list, a person who reached a step through an event and viewed no page in the range (a tab opened before the range began, or a private visitor after midnight) has a proper row. The row had no time, so it read "Jan 1, 00:00" (1970) and sorted last, a signed-in user was labelled as an anonymous "Visitor BOB@", and the source read "Came directly". It now shows the person's name, the time and page of their last step, and "(not known)" for the source, which the range does not hold. The API returns `(not known)` in `source` for these rows.
+
 - The funnel drop-off list shows the right visit for a person with two visits open at once, such as a signed-in user on a laptop and a phone. It took a page from the middle of the older visit for the start of a new one, so the row showed a wrong last visit time and "Direct" in place of the source the visit came from. The row now describes the visit the person was last active in, as the Sessions list shows it.
 
 - On a site that sends its own event named `Outbound link`, that event and the built-in row for outbound clicks no longer show each other's properties in the Events list. The name is still the built-in row's: opening or filtering by either row shows the outbound clicks, so pick another name for your own event.

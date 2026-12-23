@@ -15,9 +15,14 @@ var ErrBadRequest = errors.New("bad request")
 // funnelRun is how far one person got: the time each reached step was matched.
 type funnelRun struct {
 	person string
-	ident  bool // the person is identified (a user id)
+	ident  bool   // the person is identified (a user id)
+	path   string // the page of the last matched step
 	at     []int64
 }
+
+// sourceUnknown is the source of a drop-off row for a person with no pageview in the range: the
+// range does not hold the page they arrived on. An empty source would read "Came directly".
+const sourceUnknown = "(not known)"
 
 // stepMatches reports whether a pageview or event row satisfies step s.
 func stepMatches(s FunnelStep, typ, path, name string) bool {
@@ -72,7 +77,7 @@ func funnelRuns(db DB, p Params, f Funnel) ([]funnelRun, error) {
 			done = true // the window closed before this step
 			return nil
 		}
-		cur.at = append(cur.at, ts)
+		cur.at, cur.path = append(cur.at, ts), path
 		return nil
 	})
 	if err != nil {
@@ -172,9 +177,11 @@ func FunnelDropoff(db DB, p Params, id int64, step int) ([]DropoffPerson, int, e
 		return out, 0, err
 	}
 	persons := []string{}
+	left := map[string]funnelRun{}
 	for _, r := range runs {
 		if len(r.at) == step && step < len(f.Steps) {
 			persons = append(persons, r.person)
+			left[r.person] = r
 		}
 	}
 	if len(persons) == 0 {
@@ -231,8 +238,13 @@ WHERE person IN (SELECT value FROM json_each(?)) AND type='pageview' ORDER BY pe
 		if l := byPerson[person]; l != nil {
 			l.LastVisit, l.Source, l.ExitPage = l.active.start, l.active.source, l.active.exit
 			out = append(out, l.DropoffPerson)
-		} else { // reached the step only through events; no pageview to show
-			out = append(out, DropoffPerson{Person: person, Label: personLabel(person, false)})
+		} else {
+			// Reached the step only through events, with no pageview in the range (a tab opened
+			// before it began, or a private visitor after midnight). What is known is who it is,
+			// when the last step happened and on which page; the source is not.
+			r := left[person]
+			out = append(out, DropoffPerson{Person: person, Label: personLabel(person, r.ident), LastVisit: r.at[len(r.at)-1],
+				ExitPage: r.path, Source: sourceUnknown})
 		}
 	}
 	sort.Slice(out, func(i, j int) bool {
