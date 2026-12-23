@@ -88,7 +88,7 @@ The stub printed here up to v0.2.0 pushed `arguments` instead of an array. A tra
 
 ## Avoid double pageviews with the script tag
 
-The tracker records a pageview on load, on every `history.pushState`, and on back and forward navigation. Do not also call `trail.pageview()` on route changes, or each navigation counts twice. Call it yourself only when the URL does not change but you want a new view, such as a modal that acts as a page.
+The tracker records a pageview on load, on every `history.pushState`, on back and forward navigation, and when the browser brings a page back from its back/forward cache instead of loading it again. Do not also call `trail.pageview()` on route changes, or each navigation counts twice. Call it yourself only when the URL does not change but you want a new view, such as a modal that acts as a page.
 
 ## Check the tag
 

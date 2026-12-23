@@ -1158,3 +1158,47 @@ test.describe('a refused leave batch (#130)', () => {
       expect(c.of('event')).toHaveLength(2); // the refused one and the resend
     });
 });
+
+test.describe('back/forward cache (#124)', () => {
+  test('a page restored from the back/forward cache is a pageview (#124)', async ({ page }) => {
+    await page.clock.install();
+    const c = await capture(page);
+    await page.goto('/full.html');
+    await expect.poll(() => c.of('pageview').length).toBe(1);
+    await page.clock.runFor(3000);
+    // leave for another page: pagehide (kept in the cache), then hidden
+    await page.evaluate(() => dispatchEvent(new PageTransitionEvent('pagehide', { persisted: true })));
+    await hide(page);
+    await expect.poll(() => c.of('engage').length).toBe(1);
+    await page.clock.fastForward(60000); // time spent on the other page
+    // Back: real Chromium makes the restored page visible first, then fires pageshow
+    await page.evaluate(() => {
+      delete (document as any).visibilityState;
+      document.dispatchEvent(new Event('visibilitychange'));
+    });
+    await page.clock.runFor(20);
+    await page.evaluate(() => dispatchEvent(new PageTransitionEvent('pageshow', { persisted: true })));
+    await expect.poll(() => c.of('pageview').length).toBe(2);
+    expect(c.of('pageview')[1].u).toMatch(/full\.html$/);
+    expect(c.of('pageview')[1].ss).toBe(c.of('pageview')[0].ss);
+    await page.clock.runFor(2000);
+    await hide(page);
+    await expect.poll(() => c.of('engage').length).toBe(2);
+    await page.waitForTimeout(200);
+    // Exactly one engage per view: a second one for the first view, made of its old time plus
+    // the moment before pageshow, could fold into the second pageview on the server.
+    expect(c.of('engage')).toHaveLength(2);
+    // the second view has its own clock: not the first view's time, not the time away
+    expect(c.of('engage')[1].e).toBeGreaterThanOrEqual(2000);
+    expect(c.of('engage')[1].e).toBeLessThan(3000);
+  });
+
+  test('an ordinary load is not counted twice by pageshow (#124)', async ({ page }) => {
+    const c = await capture(page);
+    await page.goto('/full.html');
+    await expect.poll(() => c.of('pageview').length).toBe(1);
+    await page.evaluate(() => dispatchEvent(new PageTransitionEvent('pageshow', { persisted: false })));
+    await page.waitForTimeout(200);
+    expect(c.of('pageview')).toHaveLength(1);
+  });
+});

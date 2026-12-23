@@ -227,7 +227,9 @@ declare const MODE: string;
 
   d.addEventListener('visibilitychange', hide); // document, not window: Safari doesn't bubble it to window
   addEventListener('pagehide', leave);
-  addEventListener('pageshow', () => (gone = 0)); // back from the back/forward cache
+  // back from the back/forward cache: a pageview, as when the browser reloads the page instead.
+  // t0 = 0: Chromium shows the page first, and that moment must not count for the view before
+  addEventListener('pageshow', (e) => e.persisted && page((gone = t0 = 0)));
   addEventListener('scroll', scroll); // scroll events can't be cancelled, so no passive flag needed
   addEventListener('popstate', nav);
   (['pushState', 'replaceState'] as const).map((k) => {
