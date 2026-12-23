@@ -246,9 +246,9 @@ func runServe() error {
 	if err != nil {
 		return err
 	}
-	ips, err := netx.ParseTrusted(os.Getenv("TRAIL_TRUSTED_PROXIES"))
+	ips, err := trustedProxies()
 	if err != nil {
-		return fmt.Errorf("TRAIL_TRUSTED_PROXIES: %w", err)
+		return err
 	}
 	listsOff, err := parseAgentLists(os.Getenv("TRAIL_AGENT_LISTS"))
 	if err != nil {
@@ -350,6 +350,19 @@ func runServe() error {
 		err = nil
 	}
 	return errors.Join(err, st.Close())
+}
+
+// trustedProxies reads TRAIL_TRUSTED_PROXIES. Fly.io sets FLY_APP_NAME in
+// every machine; there the proxy's headers need their own reading (netx.OnFly).
+func trustedProxies() (*netx.Resolver, error) {
+	ips, err := netx.ParseTrusted(os.Getenv("TRAIL_TRUSTED_PROXIES"))
+	if err != nil {
+		return nil, fmt.Errorf("TRAIL_TRUSTED_PROXIES: %w", err)
+	}
+	if os.Getenv("FLY_APP_NAME") != "" {
+		ips = ips.OnFly()
+	}
+	return ips, nil
 }
 
 // addEnvSites registers TRAIL_SITES entries that the database lacks. Sites

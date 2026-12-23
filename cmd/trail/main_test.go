@@ -472,6 +472,37 @@ func TestLoginUsesForwardedClient(t *testing.T) {
 	}
 }
 
+// A stranger's failed logins on Fly.io must count against the stranger. The last
+// X-Forwarded-For entry there is the app's own address, the same for everyone.
+func TestLoginOnFlyCountsTheVisitor(t *testing.T) {
+	t.Setenv("TRAIL_TRUSTED_PROXIES", "")
+	t.Setenv("FLY_APP_NAME", "my-trail")
+	ips, err := trustedProxies()
+	if err != nil {
+		t.Fatal(err)
+	}
+	a := auth.New("pw", []byte("0123456789abcdef0123456789abcdef"))
+	a.SetClientIP(ips.ClientIP)
+	login := func(ip, pw string) int {
+		r := httptest.NewRequest(http.MethodPost, "/api/login", strings.NewReader(`{"password":"`+pw+`"}`))
+		r.RemoteAddr = "172.16.3.2:5555"
+		r.Header.Set("X-Forwarded-For", ip+", 66.241.124.9")
+		r.Header.Set("Fly-Client-IP", ip)
+		w := httptest.NewRecorder()
+		a.Login(w, r)
+		return w.Code
+	}
+	for range 5 {
+		login("203.0.113.66", "nope")
+	}
+	if c := login("203.0.113.66", "nope"); c != http.StatusTooManyRequests {
+		t.Fatalf("stranger: %d, want 429", c)
+	}
+	if c := login("198.51.100.7", "pw"); c != http.StatusNoContent {
+		t.Fatalf("owner: %d, want 204", c)
+	}
+}
+
 func TestServerTZDefault(t *testing.T) {
 	t.Setenv("TRAIL_TZ", "")
 	if loc, err := serverTZ(); err != nil || loc.String() != "UTC" {

@@ -74,7 +74,7 @@ Common setups:
 - **nginx or Caddy on the same machine or LAN.** Works with the default. Caddy sets `X-Forwarded-For` for you; in nginx use `proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;`. Bind Trail to `127.0.0.1:8080` so nobody reaches it around the proxy.
 - **Cloudflare in front of Trail.** Works with the default, directly or through a local nginx or Caddy. Trail uses `CF-Connecting-IP` only when the request reached it from a Cloudflare address.
 - **Docker.** The proxy reaches the container from a private bridge address, so the default works. A port published straight to the internet is not trusted, so a visitor's own header is ignored.
-- **Fly.io.** Fly's proxy connects from a private address, so the default works.
+- **Fly.io.** Works with the default. Fly's proxy connects from a private address and adds the app's own address at the end of `X-Forwarded-For`. When Trail runs on Fly (`FLY_APP_NAME` is set there), it skips that address and takes the client that Fly reports in `Fly-Client-IP`. With Cloudflare in front of Fly, `CF-Connecting-IP` is used as usual. Outside Fly, `Fly-Client-IP` is ignored.
 - **A load balancer with a public address.** Add its IP or range, e.g. `TRAIL_TRUSTED_PROXIES=private,198.51.100.0/24`.
 - **A `/_t/*` rewrite on Vercel or Netlify.** Their requests come from public addresses that change, so Trail sees their edge IP, not the visitor's: countries are wrong and visitors share one rate-limit bucket. If you accept that anyone could then send a forged header, trust every peer with `TRAIL_TRUSTED_PROXIES=0.0.0.0/0,::/0`. See [Rewrites](/install/rewrites#forward-the-visitor-ip).
 
