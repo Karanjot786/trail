@@ -250,6 +250,15 @@ describe('Overview', () => {
     await r.findByRole('button', { name: /demo\.trail\.dev.*525/ })
     expect(r.container.querySelectorAll('.scard')).toHaveLength(2)
   })
+
+  it('site=all says that its picture and lines are the last 7 days, whatever the range (#476)', async () => {
+    m.summary = [{ id: 'demo', domain: 'demo.trail.dev', visitors: 525, prevVisitors: 400, online: 3, spark: [1, 2, 3, 4, 5, 6, 7] }]
+    history.replaceState(null, '', '/?site=all&range=30d')
+    const r = render(<OverviewScreen />)
+    await r.findByRole('img', { name: /last 7 days/ })
+    expect(r.container.querySelector('.terrain-band .cap')!.textContent).toBe('Visitors per day across all websites, over the last 7 days.')
+    expect(r.getByText(/^Lines show the last 7 days\./)).toBeTruthy()
+  })
 })
 
 describe('the reports follow the totals', () => {

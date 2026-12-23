@@ -1,5 +1,6 @@
 // All websites (site=all, Task F2-5): the terrain band (visitors per day across every site, drawn as dots)
-// and a calm grid of site cards, each with its sparkline. A card opens that site's Overview.
+// and a calm grid of site cards, each with its sparkline. Both lines are always the last 7 days, whatever the
+// range (sparkDays in internal/query/summary.go), so they say so. A card opens that site's Overview.
 import { ChevronRight, Globe } from 'lucide-react'
 import { useEffect, useRef } from 'react'
 import { api } from '../../api/client'
@@ -71,7 +72,7 @@ function Terrain({ values }: { values: (number | null)[] }) {
     ro?.observe(c)
     return () => ro?.disconnect()
   }, [values])
-  return <canvas ref={ref} className="terrain" role="img" aria-label="Visitors per day across all websites" />
+  return <canvas ref={ref} className="terrain" role="img" aria-label="Visitors per day across all websites, over the last 7 days" />
 }
 
 export function AllSites() {
@@ -115,14 +116,16 @@ export function AllSites() {
             <div className="v">{fmtInt(sites.length)}</div>
           </div>
         </div>
-        <p className="cap">Visitors per day across all sites. Each column of dots is one day of footsteps.</p>
+        <p className="cap">Visitors per day across all websites, over the last 7 days.</p>
         <Terrain values={sumSparks(sites)} />
       </div>
       <div className="sec-h">
         <h2>
           Websites <span className="muted num">{sites.length}</span>
         </h2>
-        {cmp && basis && <p className="muted">Changes are {basis.text}. Open one to see its overview.</p>}
+        <p className="muted">
+          Lines show the last 7 days.{cmp && basis ? ` Changes are ${basis.text}.` : ''} Open one to see its overview.
+        </p>
       </div>
       <ul className="site-cards">
         {sites.map((s) => (
