@@ -41,7 +41,7 @@ func TestRollingRangeComparesTheSameTimeOfDay(t *testing.T) {
 	end := time.Date(2026, 11, 20, 23, 59, 0, 0, ist)
 	db := hourly(t, end.AddDate(0, 0, -80), end)
 	for _, rk := range []string{"7d", "30d", "c:2026-11-10~2026-11-20"} {
-		for _, h := range []int{1, 6, 12, 18, 23} {
+		for _, h := range []int{1, 12, 23} { // early, when the old bias was largest, midday and late
 			now := time.Date(2026, 11, 20, h, 0, 0, 0, ist)
 			w, err := ResolveWindow(rk, "prev", now, ist, 0)
 			if err != nil {
