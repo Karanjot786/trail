@@ -99,7 +99,7 @@ declare const MODE: string;
             } catch {}
           }
           U = ls('_t_u') || U;
-          full = 1;
+          full || ((full = 1), (P = sess(sr)));
         }
       : (0 as any);
   // The choice lives in storage, not in this page: a denial or a yes given in another tab, or

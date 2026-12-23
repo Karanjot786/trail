@@ -40,6 +40,10 @@ type Event struct {
 	Agent                                                      string // AI agent id ("" = not an agent); IsBot is set too
 	AgentVia                                                   string // how the agent was recognised: "" | ua | ip | relay | sig
 	GeoSrc                                                     string // which source answered geo: "" (database) | vercel | cloudflare | netlify
+	// LinkAnon and LinkSession name a private visit (its server-side ids) that this event's
+	// visitor has just upgraded from, by consent or identify. Not stored: the writer moves that
+	// visit's rows to this event's AnonID and SessionID first, so one person stays one visitor.
+	LinkAnon, LinkSession string
 }
 
 // Store owns the database and the in-memory write queue.
@@ -438,6 +442,11 @@ func (s *Store) salvage() error {
 	return keepErr
 }
 
+// linkVisitSQL moves the rows of one private visit to the ids its visitor now sends. It runs
+// through events_site_session_ts; a visit is one session, so it touches a handful of rows, and
+// none when the visit was moved before.
+const linkVisitSQL = `UPDATE events SET anon_id=?, session_id=? WHERE site_id=? AND session_id=? AND anon_id=?`
+
 func (s *Store) write(batch []Event) error {
 	tx, err := s.db.Begin()
 	if err != nil {
@@ -468,6 +477,11 @@ func (s *Store) write(batch []Event) error {
 	}
 
 	for _, e := range batch {
+		if e.LinkSession != "" && e.SessionID != "" && e.AnonID != "" {
+			if _, err := tx.Exec(linkVisitSQL, e.AnonID, e.SessionID, e.SiteID, e.LinkSession, e.LinkAnon); err != nil {
+				return fmt.Errorf("link visit: %w", err)
+			}
+		}
 		if fold != nil && e.Type == "engage" {
 			if ok, err := foldEngage(fold, e); err != nil {
 				return fmt.Errorf("fold engage: %w", err)

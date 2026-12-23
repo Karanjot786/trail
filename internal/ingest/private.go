@@ -32,6 +32,7 @@ type Private struct {
 	mu        sync.Mutex
 	salts     map[string]*[32]byte // day (YYYY-MM-DD in tz) -> salt; today and yesterday only
 	sess      map[string]*session  // anon -> current session
+	links     map[string]link      // site|private session -> where that visit was joined to
 	lastSweep time.Time
 	max       int // session cap; maxSessions unless a test lowers it
 }
@@ -41,9 +42,39 @@ type session struct {
 	start, last time.Time
 }
 
+// link is where a private visit went when its visitor accepted consent or was
+// identified: the ids the browser sends from then on.
+type link struct {
+	anon, session string
+	at            time.Time // the visit's events made up to then went along
+}
+
 // NewPrivate returns a Private whose days roll over at midnight in tz.
 func NewPrivate(tz *time.Location, now func() time.Time) *Private {
-	return &Private{tz: tz, now: now, salts: map[string]*[32]byte{}, sess: map[string]*session{}, max: maxSessions}
+	return &Private{tz: tz, now: now, salts: map[string]*[32]byte{}, sess: map[string]*session{}, links: map[string]link{}, max: maxSessions}
+}
+
+// Link remembers that the private visit v of site was joined to (anon, session)
+// at the time at. A visit is joined once: several people behind one address and
+// browser share a private visit, and what the others do after one of them said
+// yes must stay out of that person's journey.
+func (p *Private) Link(site string, v visit, anon, session string, at time.Time) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if _, ok := p.links[site+"|"+v.Session]; !ok && len(p.links) < p.max {
+		p.links[site+"|"+v.Session] = link{anon: anon, session: session, at: at}
+	}
+}
+
+// Linked reports where the private visit v was joined to. made is true for an
+// event created at t, at or before the join: it belongs to the visit as it was
+// then (a track() call from before the banner was answered, still waiting in
+// the tracker's queue) and goes along.
+func (p *Private) Linked(site string, v visit, t time.Time) (anon, session string, linked, made bool) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	l, ok := p.links[site+"|"+v.Session]
+	return l.anon, l.session, ok, ok && !t.After(l.at)
 }
 
 // Identify returns the private-mode anon id ("p_" + 22 hex chars) and the
@@ -104,6 +135,11 @@ func (p *Private) sweepNow(t time.Time) {
 	for k, s := range p.sess {
 		if !p.live(s, t) {
 			delete(p.sess, k)
+		}
+	}
+	for k, l := range p.links {
+		if t.Sub(l.at) > tokenMaxAge { // no token of that visit opens any more
+			delete(p.links, k)
 		}
 	}
 }

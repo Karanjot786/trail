@@ -322,11 +322,30 @@ func (h *handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	// Private events get a server-side identity. One request has one IP and
 	// UA, so Identify runs once; the IP is used only for this hash.
 	var tok string
+	join := -1 // the event that joins a private visit to its ids, if any
 	for i := range evs {
+		v, hasVisit := h.visit(site.ID, ps[i].K)
+		made := time.UnixMilli(evs[i].TS)
 		if ps[i].M != "p" {
+			// A full-mode event that still carries a visit token comes from a page that began
+			// in private mode: the visitor has just said yes, or was identified. Join that
+			// visit to the new ids, or the same person is two visitors and the second has no
+			// landing page and no source. A visit is joined once (see Private.Link).
+			if hasVisit && join < 0 && evs[i].SessionID != "" {
+				if _, _, linked, _ := h.priv.Linked(site.ID, v, made); !linked {
+					join = i
+					evs[i].LinkAnon, evs[i].LinkSession = v.Anon, v.Session
+				}
+			}
 			continue
 		}
-		v, hasVisit := h.visit(site.ID, ps[i].K)
+		if hasVisit {
+			// Made before the visit was joined, sent after: it goes where the visit went.
+			if a, ss, _, ok := h.priv.Linked(site.ID, v, made); ok {
+				evs[i].AnonID, evs[i].SessionID, evs[i].UserID = a, ss, ""
+				continue
+			}
+		}
 		var a, ss string
 		// A token from before today's salt belongs to yesterday's rotation: resuming it would
 		// keep one private id across the boundary for a tab that stays open. Identify issues
@@ -360,6 +379,11 @@ func (h *handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Retry-After", "5")
 		h.refuse(w, http.StatusServiceUnavailable, "busy", "")
 		return
+	}
+	if join >= 0 {
+		// Only now: a refused batch comes again, and must still join the visit then.
+		e := evs[join]
+		h.priv.Link(site.ID, visit{Session: e.LinkSession}, e.AnonID, e.SessionID, time.UnixMilli(e.TS))
 	}
 	w.Header().Set("X-Trail-Accepted", strconv.Itoa(len(evs)))
 	w.Header().Set("X-Trail-Rejected", strconv.Itoa(rejected))

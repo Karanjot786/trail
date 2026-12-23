@@ -12,7 +12,7 @@ Trail has three modes. You pick one with an attribute on the script tag.
 | Set with | no `data-mode` (the default) | `data-mode="private"`, or load `t.p.js` | `data-mode="full"` |
 | Browser storage | none until consent, then as full | none, ever | `_t_id` cookie and localStorage, from the first page |
 | Visitor counted by | the server, with a daily key | the server, with a daily key | a random id in the browser |
-| Journeys | from consent onwards | within one day | across days and devices |
+| Journeys | from the visit in which consent is given | within one day | across days and devices |
 | `identify` | upgrades to full | does nothing | works |
 | Named clicks | after consent | no | yes |
 
@@ -56,7 +56,7 @@ acceptButton.onclick = () => trail.consent(true);
 declineButton.onclick = () => trail.consent(false);
 ```
 
-- **`consent(true)`** upgrades the visitor to full mode and remembers it (`localStorage._t_c = "1"`), so later pages start in full mode. The journey starts from this moment.
+- **`consent(true)`** upgrades the visitor to full mode and remembers it (`localStorage._t_c = "1"`), so later pages start in full mode. The journey starts with the visit in which they said yes: the pages of that visit, with its landing page and source, are moved to the new id, so the person is counted once and a signup after consent keeps its campaign. Visits from before that one are not joined. Other open tabs switch to full mode with their next event.
 - **`consent(false)`** stops all sending on this page, on later ones and in other open tabs, including a page the browser brings back with the Back button. It deletes `_t_id` (cookie and localStorage), `_t_s`, `_t_u` and any queued events, and keeps only `localStorage._t_c = "0"` so the choice survives the next page load. Another tab sees the choice when it next has something to send; it sends nothing and writes nothing after that.
 - Calling `consent(true)` after a denial clears it and resumes.
 

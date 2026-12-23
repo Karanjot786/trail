@@ -1100,3 +1100,25 @@ test.describe('calls queued before the tracker loads (#139)', () => {
     expect(c.of('engage')[0].u).toMatch(/prerender\.html$/);
   });
 });
+
+test.describe('consent upgrade (#35, #123)', () => {
+  test('default: after consent(true) the full session keeps the landing source and the visit token (#35, #123)', async ({ page }) => {
+    const c = await capture(page, [], { 'x-trail-k': 'TOK', 'access-control-expose-headers': 'x-trail-k' });
+    await page.goto('/default.html?utm_source=newsletter');
+    await expect.poll(() => c.of('pageview').length).toBe(1);
+    await page.waitForTimeout(200); // the token arrives
+    await trail(page, 'consent', true);
+    await trail(page, 'track', 'Signup');
+    // the same campaign URL again: it must not look like a new source, and so a new session
+    await page.evaluate(() => history.pushState({}, '', '/default.html?utm_source=newsletter&step=2'));
+    await expect.poll(() => c.of('pageview').length).toBe(2);
+    await hide(page);
+    await expect.poll(() => c.of('event').length).toBe(1);
+    const [ev] = c.of('event');
+    const pv = c.of('pageview')[1];
+    const landing = c.of('engage').find((e) => !e.u.includes('step=2'))!; // time on the landing page
+    expect(ev).toMatchObject({ m: 'f', k: 'TOK' }); // k lets the server join the private visit to the new id
+    expect(pv.ss).toBe(ev.ss);
+    expect(landing).toMatchObject({ m: 'f', ss: ev.ss, k: 'TOK' });
+  });
+});
