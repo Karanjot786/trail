@@ -34,6 +34,7 @@ esac
 // service with Restart=on-failure: start returns at once, a crash is retried
 // five times, then the unit has failed. A binary under /home with ProtectHome=true,
 // or in a folder named hidden (closed to the trail user), ends with status 203.
+// After a crash loop it refuses to start the service again until reset-failed.
 const fakeSystemctl = `#!/bin/sh
 echo "$*" >>"$ROOT/systemctl.log"
 stop() {
@@ -46,6 +47,7 @@ stop() {
 	echo inactive >"$ROOT/state"
 }
 start() {
+	[ ! -f "$ROOT/limited" ] || { echo "Start request repeated too quickly." >&2; exit 1; }
 	unit=$ROOT/etc/systemd/system/trail.service
 	cmd=$(sed -n 's/^ExecStart=//p' "$unit")
 	run="exec $cmd"
@@ -64,12 +66,13 @@ start() {
 			echo $? >"$ROOT/status"
 			n=$((n + 1)); sleep 0.1
 		done
-		rm -f "$ROOT/pid" "$ROOT/super"; echo failed >"$ROOT/state"
+		: >"$ROOT/limited"; rm -f "$ROOT/pid" "$ROOT/super"; echo failed >"$ROOT/state"
 	) >/dev/null 2>&1 &
 	echo $! >"$ROOT/super"
 }
 case $1 in
-daemon-reload | reset-failed) ;;
+daemon-reload) ;;
+reset-failed) rm -f "$ROOT/limited" ;;
 enable) : >"$ROOT/enabled"; case " $* " in *" --now "*) start ;; esac ;;
 restart) stop; start ;;
 stop) stop ;;
@@ -537,5 +540,25 @@ func TestInstallIntoADirectoryTheUserCannotEnter(t *testing.T) {
 	}
 	if out, err := h.install(); err == nil || !strings.Contains(out, "is a directory; choose another") {
 		t.Errorf("err=%v\n%s", err, out)
+	}
+}
+
+// systemd refuses to start a service again right after a crash loop, also when
+// its settings are fixed by then.
+func TestInstallAgainAfterACrashLoop(t *testing.T) {
+	needInstallTools(t)
+	t.Parallel() // the script mostly sleeps
+	h := newInstallHost(t)
+	h.release("1.0")
+	if out, err := h.install("TRAIL_ADDR=127.0.0.1:1"); err == nil {
+		t.Fatalf("a taken port passed:\n%s", out)
+	}
+	if out, err := h.sh(`i=0; until [ -f limited ]; do sleep 0.1; i=$((i + 1)); [ $i -lt 100 ] || exit 1; done`); err != nil {
+		t.Fatalf("no crash loop: %v\n%s", err, out)
+	}
+	h.write("etc/trail.env", strings.Replace(h.read("etc/trail.env"), ":1\n", ":8080\n", 1), 0o644)
+	h.mustInstall()
+	if !h.running("/usr/local/bin/trail 1.0") {
+		t.Errorf("last start %q", h.lastStart())
 	}
 }
