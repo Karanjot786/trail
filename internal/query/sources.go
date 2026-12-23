@@ -191,8 +191,7 @@ func breakdown(db DB, p Params, dim, q string, limit int, conv map[string]int) (
 	case dimRow, dimClock:
 		expr := d.expr
 		if d.kind == dimClock {
-			expr = "CAST(" + d.expr + " AS TEXT)"
-			args = append(args, p.tzOffset())
+			expr = "CAST(" + p.clockExpr(d, "e.ts") + " AS TEXT)"
 		}
 		sqlText = cte + `SELECT k, count(DISTINCT person), sum(type='pageview'), count(*), count(DISTINCT session_id),
   count(DISTINCT CASE WHEN eng THEN session_id END), max(country), max(region)

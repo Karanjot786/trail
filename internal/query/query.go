@@ -27,7 +27,7 @@ const (
 	dimExit
 	dimEvent
 	dimGoal
-	dimClock // dow, hour: local weekday (Mon=0) or hour of the event
+	dimClock // dow, hour: local weekday (Mon=0) or hour of the event; expr is a format for clockExpr
 )
 
 type dimDef struct {
@@ -46,22 +46,68 @@ var dims = map[string]dimDef{
 	"utm_campaign": {dimSession, "utm_campaign"}, "utm_term": {dimSession, "utm_term"},
 	"utm_content": {dimSession, "utm_content"},
 	"exit":        {dimExit, "path"}, "event": {dimEvent, "name"}, "goal": {dimGoal, ""},
-	"dow":  {dimClock, "(CAST(strftime('%w', ts/1000 + ?, 'unixepoch') AS INTEGER)+6)%7"},
-	"hour": {dimClock, "CAST(strftime('%H', ts/1000 + ?, 'unixepoch') AS INTEGER)"},
+	"dow":  {dimClock, "(CAST(strftime('%%w', %[1]s/1000 + %[2]s, 'unixepoch') AS INTEGER)+6)%%7"},
+	"hour": {dimClock, "CAST(strftime('%%H', %[1]s/1000 + %[2]s, 'unixepoch') AS INTEGER)"},
 }
 
 // outboundKey is the event-dim key that stands for every outbound link click.
 const outboundKey = "Outbound link"
 
-// tzOffset is p.TZ's UTC offset in seconds at the window end. dow and hour use this one
-// offset for the whole range, so on a window that crosses a DST change the hours on the
-// other side are off by one hour (an accepted approximation; buckets in Series are exact).
-func (p Params) tzOffset() int {
+// clockExpr is the SQL for clock dim d (dow or hour) of the row whose time is tsCol (unix ms):
+// the weekday or hour that p.TZ's clock showed at that moment.
+func (p Params) clockExpr(d dimDef, tsCol string) string {
+	return fmt.Sprintf(d.expr, tsCol, p.offsetSQL(tsCol))
+}
+
+// maxOffsetDays bounds the days offsetSQL walks: the longest custom range, with room to spare.
+const maxOffsetDays = maxCustomDays + 400
+
+// offsetSQL is p.TZ's UTC offset in seconds at the time in tsCol (unix ms), as SQL: a number
+// where the zone's clock does not change between the first row p reads and its last, otherwise
+// a CASE with one branch for each change in between. So an event before a clock change gets the
+// offset of its own day, and its hour and weekday are the ones the heatmap (which converts every
+// row in Go) counts it under. One offset for the whole range put the rows on the far side of a
+// change an hour off.
+//
+// The text holds only numbers computed here from the zone database, never user input. The range
+// is walked a day at a time, and a day whose two ends differ is bisected for the instant of the
+// change: no zone changes twice within a day (TestZoneDatabaseFitsDayStart).
+func (p Params) offsetSQL(tsCol string) string {
 	if p.TZ == nil {
-		return 0
+		return "0"
 	}
-	_, off := time.UnixMilli(p.To).In(p.TZ).Zone()
-	return off
+	offset := func(sec int64) int {
+		_, off := time.Unix(sec, 0).In(p.TZ).Zone()
+		return off
+	}
+	const daySec = 86400
+	hi := p.To / 1000
+	lo := max((p.From-p.lookback)/1000, hi-maxOffsetDays*daySec)
+	if lo >= hi {
+		return strconv.Itoa(offset(hi))
+	}
+	var b strings.Builder
+	at, off := lo, offset(lo)
+	for at < hi {
+		next := min(at+daySec, hi)
+		if o := offset(next); o != off {
+			a, z := at, next // a keeps the old offset, z has the new one
+			for z-a > 1 {
+				if mid := a + (z-a)/2; offset(mid) == off {
+					a = mid
+				} else {
+					z = mid
+				}
+			}
+			fmt.Fprintf(&b, " WHEN %s<%d THEN %d", tsCol, z*1000, off)
+			off = o
+		}
+		at = next
+	}
+	if b.Len() == 0 {
+		return strconv.Itoa(off)
+	}
+	return "(CASE" + b.String() + " ELSE " + strconv.Itoa(off) + " END)"
 }
 
 const (
@@ -200,8 +246,8 @@ func evWhere(p Params, skipPage bool) (string, []any, error) {
 			if err != nil {
 				n = -1
 			}
-			sb.WriteString(" AND " + strings.ReplaceAll(d.expr, "ts/1000", "e.ts/1000") + "=?")
-			args = append(args, p.tzOffset(), n)
+			sb.WriteString(" AND " + p.clockExpr(d, "e.ts") + "=?")
+			args = append(args, n)
 		case dimSession:
 			// Sources are sent only on the landing pageview, so keep whole sessions whose
 			// landing pageview matches; a row filter would make every session a bounce.
