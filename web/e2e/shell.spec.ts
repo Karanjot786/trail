@@ -90,8 +90,12 @@ chk(37, 'ranges: calendar presets, 12 months, custom range kept apart from Compa
   }
   await expect(menu).not.toContainText('Compare with')
   await page.keyboard.press('Escape')
-  await goto('/?range=c:2026-10-01~2026-10-31')
-  await expect(page.getByTestId('chart-readout')).toContainText('Oct 1 – Oct 31')
+  // Days inside the 60 that are seeded: a range that starts before the first event is shortened to it.
+  const day = (back: number) => new Date(Date.now() - back * 86_400_000)
+  const iso = (d: Date) => d.toLocaleDateString('en-CA', { timeZone: 'Asia/Kolkata' })
+  const short = (d: Date) => d.toLocaleDateString('en-US', { month: 'short', day: 'numeric', timeZone: 'Asia/Kolkata' })
+  await goto(`/?range=c:${iso(day(40))}~${iso(day(20))}`)
+  await expect(page.getByTestId('chart-readout')).toContainText(`${short(day(40))} – ${short(day(20))}`)
   await goto('/?range=bogus')
   await expect(page.getByText(/not a range Trail knows/)).toBeVisible()
   await goto('/?range=mtd')
