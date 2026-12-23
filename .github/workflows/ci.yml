@@ -9,7 +9,6 @@ on:
 
 jobs:
   changes:
-    if: github.ref_type != 'tag' # a tag has no base to compare with; npm-smoke is then skipped too
     runs-on: ubuntu-latest
     outputs:
       packages: ${{ steps.f.outputs.packages }}
@@ -17,6 +16,7 @@ jobs:
       - uses: actions/checkout@v4
       - uses: dorny/paths-filter@v3
         id: f
+        if: github.ref_type != 'tag' # a tag has no base to compare with; npm-smoke always runs there
         with:
           filters: |
             packages:
@@ -143,9 +143,9 @@ jobs:
           [ "$crawl" -le 3072 ] && [ "$proxy" -le 4096 ]
 
   npm-smoke:
-    # Real Next and Astro apps against a mock Trail: on package changes and nightly.
+    # Real Next and Astro apps against a mock Trail: on package changes, on tags (a skipped job would not stop a release) and nightly.
     needs: changes
-    if: github.event_name == 'schedule' || needs.changes.outputs.packages == 'true'
+    if: github.ref_type == 'tag' || github.event_name == 'schedule' || needs.changes.outputs.packages == 'true'
     runs-on: ubuntu-latest
     defaults: { run: { working-directory: packages/trail-analytics } }
     steps:
