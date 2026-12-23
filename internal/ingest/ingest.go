@@ -371,10 +371,11 @@ func (h *handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			// on). The answer to anything else would name the session that is live now, which after
 			// a long read or with two tabs open is not the one this page belongs to.
 			tok, _ = sealVisit(h.key, site.ID, visit{Anon: a, Session: ss, Issued: h.priv.now()})
-		} else if hasVisit && ps[i].T == "engage" {
+		} else if hasVisit && (ps[i].T == "engage" || made.Sub(v.Issued) <= sessIdle) {
 			// Time on page belongs to the pageview that handed out this token, however late
 			// it arrives: after 30 idle minutes, or after midnight. Stored anywhere else it
-			// cannot fold into that pageview and shows up as a visit of its own.
+			// cannot fold into that pageview and shows up as a visit of its own. Other events
+			// wait for the leave batch too: one made within the session's 30 minutes stays in it.
 			a, ss = v.Anon, v.Session
 		}
 		evs[i].AnonID, evs[i].SessionID, evs[i].UserID = a, ss, ""

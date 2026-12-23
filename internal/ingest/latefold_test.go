@@ -211,3 +211,23 @@ func TestBatchAnswersWithTheLastPageviewsToken(t *testing.T) {
 		t.Errorf("token names session %q, want %q of the last pageview", v.Session, want)
 	}
 }
+
+// track() early on a page that is then read for a long time waits for the leave
+// batch. It belongs to the visit it was made in, as in full mode, or it is a
+// visit of its own with no pageview and no source.
+func TestEventMadeEarlyAndSentLateStaysInItsVisit(t *testing.T) {
+	c, st, h := lateHandler(t, 9, 0)
+	b := &tab{h: h}
+	b.post(t, tabPV)
+	c.add(45 * time.Minute)
+	b.post(t, `"t":"event","m":"p","n":"Signup","u":"https://example.com/a","c":2640000`) // made at 09:01
+	b.post(t, tabEngage+`540000`)
+	if v, s, n := visits(t, st); v != 1 || s != 1 || n != 2 {
+		t.Errorf("visitors=%d sessions=%d rows=%d, want 1, 1, 2 (pageview and Signup)", v, s, n)
+	}
+	// made after more than 30 idle minutes: a new session, as before
+	b.post(t, `"t":"event","m":"p","n":"Later","u":"https://example.com/a","c":60000`)
+	if v, s, n := visits(t, st); v != 1 || s != 2 || n != 3 {
+		t.Errorf("visitors=%d sessions=%d rows=%d, want 1, 2, 3 after the late event", v, s, n)
+	}
+}
