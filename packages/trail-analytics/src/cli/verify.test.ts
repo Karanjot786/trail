@@ -236,6 +236,11 @@ describe('verify', () => {
     expect(c.detail).toContain('ip via cf-connecting-ip, geo source cloudflare');
   });
 
+  it('names an empty geo source, which the proxy sends without edge location', async () => {
+    const c = by(await verify({ url: PAGE }, mock(base({ '/t/e': { status: 204, headers: { 'x-trail-ip-via': 'header', 'x-trail-geo-src': '' } } })).f), 'event');
+    expect(c.detail).toContain('ip via header, geo source unknown');
+  });
+
   it('warns when the ip may not be the visitor\'s, and says what to set', async () => {
     for (const via of ['xff', 'none', 'private', 'socket-xff']) {
       const c = by(await verify({ url: PAGE }, mock(base({ '/t/e': { status: 204, headers: { 'x-trail-ip-via': via, 'x-trail-geo-src': 'none' } } })).f), 'event');
