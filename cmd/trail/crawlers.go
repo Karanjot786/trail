@@ -116,11 +116,19 @@ func runCrawlers(args []string, stdin io.Reader, out io.Writer) error {
 			return err
 		}
 	}
-	st, err := crawlers.Scan(ctx, in, crawlers.ScanOptions{Format: *format, Since: since, Batch: batch, Every: every}, emit)
+	st, err := crawlers.Scan(ctx, in, crawlers.ScanOptions{Format: *format, Since: since, Batch: batch, Every: every,
+		Unreadable: func(err error) { fmt.Fprintf(out, "trail: %v\n", err) }}, emit)
 	if err != nil {
 		return err
 	}
 	fmt.Fprintf(out, "read %d lines, kept %d AI crawler requests for %s\n", st.Lines, st.Kept, *site)
+	switch st.Bad {
+	case 0:
+	case 1:
+		fmt.Fprintf(out, "1 line was not in the %s format\n", *format)
+	default:
+		fmt.Fprintf(out, "%d lines were not in the %s format\n", st.Bad, *format)
+	}
 	return nil
 }
 

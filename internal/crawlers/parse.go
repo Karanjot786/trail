@@ -2,12 +2,12 @@ package crawlers
 
 import (
 	"bufio"
+	"compress/gzip"
 	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
-	"math"
 	"net/netip"
 	"strconv"
 	"strings"
@@ -140,26 +140,48 @@ type caddyLine struct {
 	} `json:"request"`
 }
 
-// ParseCaddyJSON parses one Caddy JSON access log entry. ts may be unix
-// seconds (Caddy's default) or an RFC 3339 string.
+// caddyLayouts are Caddy's time_format values that write text: rfc3339 and rfc3339_nano, iso8601, wall (Caddy
+// writes it in UTC) and common_log. time.Parse accepts fractional seconds after each of them.
+var caddyLayouts = []string{time.RFC3339, "2006-01-02T15:04:05Z0700", "2006/01/02 15:04:05", combinedTime}
+
+// maxUnixMs is the year 10000.
+const maxUnixMs = 253_402_300_800_000
+
+// caddyTime reads a Caddy "ts" as unix ms: seconds (the default), milliseconds or nanoseconds, told apart by size,
+// or text.
+func caddyTime(raw json.RawMessage) (int64, bool) {
+	var n float64
+	if json.Unmarshal(raw, &n) == nil {
+		switch {
+		case n < 1e11:
+			n *= 1e3
+		case n >= 1e17:
+			n /= 1e6
+		case n >= 1e14: // microseconds
+			n /= 1e3
+		}
+		return int64(n), n > 0 && n < maxUnixMs
+	}
+	var s string
+	if json.Unmarshal(raw, &s) != nil {
+		return 0, false
+	}
+	for _, layout := range caddyLayouts {
+		if t, err := time.Parse(layout, s); err == nil {
+			return t.UnixMilli(), true
+		}
+	}
+	return 0, false
+}
+
+// ParseCaddyJSON parses one Caddy JSON access log entry with any of Caddy's time formats.
 func ParseCaddyJSON(line []byte) (Record, bool) {
 	var l caddyLine
 	if err := json.Unmarshal(line, &l); err != nil || l.Request.URI == "" || l.Status == 0 {
 		return Record{}, false
 	}
-	var ts int64
-	var secs float64
-	var str string
-	switch {
-	case json.Unmarshal(l.TS, &secs) == nil && secs > 0 && !math.IsInf(secs, 0):
-		ts = int64(secs * 1000)
-	case json.Unmarshal(l.TS, &str) == nil:
-		t, err := time.Parse(time.RFC3339Nano, str)
-		if err != nil {
-			return Record{}, false
-		}
-		ts = t.UnixMilli()
-	default:
+	ts, ok := caddyTime(l.TS)
+	if !ok {
 		return Record{}, false
 	}
 	var ua string
@@ -184,17 +206,37 @@ type ScanOptions struct {
 	Since  int64         // unix ms: records at or before it are skipped
 	Batch  int           // most records per emit
 	Every  time.Duration // for a live log: emit what has arrived this often; 0 = only full batches
+	// Unreadable, if set, is called once while a live log runs and none of its lines could be read.
+	Unreadable func(error)
 }
 
-// ScanStats counts lines read and records emitted.
-type ScanStats struct{ Lines, Kept int }
+// ScanStats counts lines read, lines that are not in the format, and records emitted.
+type ScanStats struct{ Lines, Bad, Kept int }
 
-// Scan reads an access log and calls emit with batches of records that match the catalogue and are newer than
-// o.Since. When ctx ends, it emits what it has and returns without an error.
+// FormatError says that no line of a log was in the format.
+type FormatError struct {
+	Lines  int
+	Format string
+}
+
+func (e FormatError) Error() string {
+	hint := "for a Caddy JSON log pass --format caddy; an nginx or Apache log must be in the combined format, which has the user agent"
+	if e.Format == "caddy" {
+		hint = "for an nginx or Apache log pass --format combined"
+	}
+	return fmt.Sprintf("none of the %d lines is in the %s format: %s", e.Lines, e.Format, hint)
+}
+
+// Scan reads an access log, plain or gzip, and calls emit with batches of records that match the catalogue and are
+// newer than o.Since. When ctx ends, it emits what it has and returns without an error. A log with lines of which
+// none could be read is a FormatError.
 func Scan(ctx context.Context, r io.Reader, o ScanOptions, emit func([]Record) error) (ScanStats, error) {
 	var parse func(string) (Record, bool)
+	if o.Format == "" {
+		o.Format = "combined"
+	}
 	switch o.Format {
-	case "", "combined":
+	case "combined":
 		parse = ParseCombined
 	case "caddy":
 		parse = func(s string) (Record, bool) { return ParseCaddyJSON([]byte(s)) }
@@ -205,17 +247,22 @@ func Scan(ctx context.Context, r io.Reader, o ScanOptions, emit func([]Record) e
 	recs := make(chan Record, 64)
 	done := make(chan struct{})
 	defer close(done)
-	var lines atomic.Int64
+	var lines, bad, good atomic.Int64
 	var readErr error // set before recs is closed
 	go func() {
 		defer close(recs)
 		readErr = readLines(r, func(line string, tooLong bool) bool {
 			lines.Add(1)
-			if tooLong {
+			if line == "" && !tooLong {
 				return true
 			}
 			rec, ok := parse(line)
-			if !ok || rec.TS <= o.Since {
+			if !ok {
+				bad.Add(1)
+				return true
+			}
+			good.Add(1)
+			if rec.TS <= o.Since {
 				return true
 			}
 			if _, _, _, known := Lookup(rec.UA); !known {
@@ -236,9 +283,15 @@ func Scan(ctx context.Context, r io.Reader, o ScanOptions, emit func([]Record) e
 		tick = t.C
 	}
 	var st ScanStats
+	unreadable := func() error {
+		if n := bad.Load(); n > 0 && good.Load() == 0 {
+			return FormatError{Lines: int(n), Format: o.Format}
+		}
+		return nil
+	}
 	buf := make([]Record, 0, o.Batch)
 	flush := func() error {
-		st.Lines = int(lines.Load())
+		st.Lines, st.Bad = int(lines.Load()), int(bad.Load())
 		if len(buf) == 0 {
 			return nil
 		}
@@ -257,19 +310,29 @@ func Scan(ctx context.Context, r io.Reader, o ScanOptions, emit func([]Record) e
 				if err == nil {
 					err = readErr
 				}
+				if err == nil {
+					err = unreadable()
+				}
 				return st, err
 			}
 			if buf = append(buf, rec); len(buf) < o.Batch {
 				continue
 			}
 		case <-tick:
+			if err := unreadable(); err != nil && o.Unreadable != nil {
+				o.Unreadable(err)
+				o.Unreadable = nil
+			}
 		case <-ctx.Done():
 			for len(recs) > 0 {
 				if rec, ok := <-recs; ok {
 					buf = append(buf, rec)
 				}
 			}
-			return st, flush()
+			if err := flush(); err != nil {
+				return st, err
+			}
+			return st, unreadable()
 		}
 		if err := flush(); err != nil {
 			return st, err
@@ -280,6 +343,13 @@ func Scan(ctx context.Context, r io.Reader, o ScanOptions, emit func([]Record) e
 // readLines calls line for each line of r until it returns false. Lines over maxLine come as "" and tooLong.
 func readLines(r io.Reader, line func(s string, tooLong bool) bool) error {
 	br := bufio.NewReaderSize(r, maxLine)
+	if magic, _ := br.Peek(2); string(magic) == "\x1f\x8b" {
+		zr, err := gzip.NewReader(br)
+		if err != nil {
+			return fmt.Errorf("read log: %w", err)
+		}
+		br = bufio.NewReaderSize(zr, maxLine)
+	}
 	for {
 		chunk, err := br.ReadSlice('\n')
 		tooLong := false

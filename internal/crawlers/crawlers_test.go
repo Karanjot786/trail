@@ -6,6 +6,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"trail/internal/store"
 )
@@ -307,12 +308,62 @@ func TestScanSkipsOverlongLine(t *testing.T) {
 		got = append(got, r...)
 		return nil
 	})
-	if err != nil || st != (ScanStats{Lines: 3, Kept: 2}) || len(got) != 2 {
+	if err != nil || st != (ScanStats{Lines: 3, Bad: 1, Kept: 2}) || len(got) != 2 {
 		t.Fatalf("%+v err=%v got=%d", st, err, len(got))
 	}
 	// An over-long last line without a newline is skipped too.
 	st, err = scan(ok1+"\n"+strings.Repeat("x", 70000), "combined", 0, 10, func([]Record) error { return nil })
-	if err != nil || st != (ScanStats{Lines: 2, Kept: 1}) {
+	if err != nil || st != (ScanStats{Lines: 2, Bad: 1, Kept: 1}) {
 		t.Fatalf("tail: %+v err=%v", st, err)
+	}
+}
+
+// Every time_format Caddy offers, for the same moment (2026-11-20 04:35:00.5 UTC).
+func TestParseCaddyTimeFormats(t *testing.T) {
+	const want = 1795149300500
+	for name, ts := range map[string]string{
+		"unix_seconds_float":  `1795149300.5`,
+		"unix_milli_float":    `1795149300500.25`,
+		"unix_nano":           `1795149300500000000`,
+		"iso8601 in UTC":      `"2026-11-20T04:35:00.500Z"`,
+		"iso8601 with a zone": `"2026-11-20T10:05:00.500+0530"`,
+		"rfc3339_nano":        `"2026-11-20T04:35:00.500000000Z"`,
+		"wall_milli":          `"2026/11/20 04:35:00.500"`,
+		"wall_nano":           `"2026/11/20 04:35:00.500000000"`,
+	} {
+		r, ok := ParseCaddyJSON([]byte(`{"ts":` + ts + `,"request":{"uri":"/","headers":{"User-Agent":["GPTBot"]}},"status":200}`))
+		if !ok || r.TS != want {
+			t.Errorf("%s: %d %v, want %d", name, r.TS, ok, want)
+		}
+	}
+	for name, ts := range map[string]string{"wall": `"2026/11/20 04:35:00"`, "common_log": `"20/Nov/2026:10:05:00 +0530"`, "rfc3339": `"2026-11-20T04:35:00Z"`} {
+		if r, ok := ParseCaddyJSON([]byte(`{"ts":` + ts + `,"request":{"uri":"/"},"status":200}`)); !ok || r.TS != want-500 {
+			t.Errorf("%s: %d %v", name, r.TS, ok)
+		}
+	}
+	for _, ts := range []string{`1e300`, `9e21`, `-5`, `0`, `"yesterday"`} {
+		if r, ok := ParseCaddyJSON([]byte(`{"ts":` + ts + `,"request":{"uri":"/"},"status":200}`)); ok {
+			t.Errorf("%s read as %d", ts, r.TS)
+		}
+	}
+}
+
+// A row stored with a time in the far future (older versions read Caddy's millisecond times as seconds) must not
+// make --since auto skip every real line.
+func TestLastTSIgnoresTheFuture(t *testing.T) {
+	db := openDB(t)
+	now := time.Now().UnixMilli()
+	if _, err := Ingest(db, "s", []Record{
+		{TS: now - 5000, UA: "GPTBot", Path: "/a", Status: 200},
+		{TS: now - 9000, UA: "ClaudeBot", Path: "/b", Status: 200},
+		{TS: now * 1000, UA: "GPTBot", Path: "/far", Status: 200},
+	}, nil); err != nil {
+		t.Fatal(err)
+	}
+	if ts, err := LastTS(db, "s"); err != nil || ts != now-5000 {
+		t.Errorf("LastTS = %d %v, want %d", ts, err, now-5000)
+	}
+	if ts, err := LastTS(db, "other"); err != nil || ts != 0 {
+		t.Errorf("LastTS of an empty site = %d %v", ts, err)
 	}
 }

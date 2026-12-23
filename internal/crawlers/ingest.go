@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"strings"
 	"sync"
+	"time"
 	"unicode/utf8"
 )
 
@@ -78,10 +79,12 @@ func Ingest(db *sql.DB, site string, recs []Record, verify func(bot, ip string) 
 }
 
 // LastTS is the newest stored crawl request for site (unix ms), 0 when none.
-// `trail crawlers import --since auto` skips records at or before it.
+// `trail crawlers import --since auto` skips records at or before it. Rows from the future, which a wrong clock or
+// time format left behind, do not count: they would make it skip every real line.
 func LastTS(db *sql.DB, site string) (int64, error) {
 	var ts sql.NullInt64
-	if err := db.QueryRow(`SELECT max(last_ts) FROM crawl_hits WHERE site_id=?`, site).Scan(&ts); err != nil {
+	soon := time.Now().Add(time.Hour).UnixMilli()
+	if err := db.QueryRow(`SELECT max(last_ts) FROM crawl_hits WHERE site_id=? AND hour<=?`, site, soon).Scan(&ts); err != nil {
 		return 0, fmt.Errorf("last crawl: %w", err)
 	}
 	return ts.Int64, nil

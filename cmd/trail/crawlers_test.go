@@ -1,7 +1,9 @@
 package main
 
 import (
+	"bufio"
 	"bytes"
+	"compress/gzip"
 	"fmt"
 	"io"
 	"net/http"
@@ -238,5 +240,88 @@ func TestCrawlersImportLiveLog(t *testing.T) {
 				t.Errorf("%d requests stored after SIGTERM, want 2; out %q", n, out)
 			}
 		})
+	}
+}
+
+const caddyLog = `{"ts":1795149300.1,"request":{"client_ip":"1.1.1.1","method":"GET","uri":"/a","headers":{"User-Agent":["GPTBot/1.2"]}},"status":200}
+{"ts":1795149301.1,"request":{"client_ip":"1.1.1.1","method":"GET","uri":"/b","headers":{"User-Agent":["ClaudeBot/1.0"]}},"status":200}
+`
+
+// importFile writes log to a file and imports it into a new database.
+func importFile(t *testing.T, log []byte, args ...string) (string, error) {
+	t.Helper()
+	db := filepath.Join(t.TempDir(), "f.db")
+	testRoutesAt(t, db)
+	t.Setenv("TRAIL_DB", db)
+	file := filepath.Join(t.TempDir(), "access.log")
+	if err := os.WriteFile(file, log, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	var out bytes.Buffer
+	err := runCrawlers(append(append([]string{"import", "--site", "s"}, args...), file), nil, &out)
+	return out.String(), err
+}
+
+// A log Trail cannot read is an error that says what to do, never "kept 0" and success.
+func TestCrawlersImportSaysWhatItCannotRead(t *testing.T) {
+	common := `1.1.1.1 - - [20/Nov/2026:04:00:00 +0000] "GET /a HTTP/1.1" 200 1` + "\n"
+	for name, c := range map[string]struct {
+		log, format, want string
+	}{
+		"Caddy log without --format":  {caddyLog, "combined", "none of the 2 lines is in the combined format"},
+		"nginx log as Caddy":          {accessLog, "caddy", "none of the 3 lines is in the caddy format"},
+		"Apache common, no useragent": {common, "combined", "none of the 1 lines"},
+	} {
+		if out, err := importFile(t, []byte(c.log), "--format", c.format); err == nil || !strings.Contains(err.Error(), c.want) {
+			t.Errorf("%s: err %v, out %q", name, err, out)
+		}
+	}
+	if out, err := importFile(t, []byte(common+accessLog)); err != nil || !strings.Contains(out, "read 4 lines, kept 2") || !strings.Contains(out, "1 line was not in the combined format") {
+		t.Errorf("one bad line: %q %v", out, err)
+	}
+	// No crawlers, or no lines at all, is a valid result.
+	person := `1.1.1.1 - - [20/Nov/2026:04:01:00 +0000] "GET /b HTTP/1.1" 200 1 "-" "Mozilla/5.0 Chrome/131"` + "\n\n"
+	for _, log := range []string{person, ""} {
+		if out, err := importFile(t, []byte(log)); err != nil || !strings.Contains(out, "kept 0") || strings.Contains(out, "format") {
+			t.Errorf("%q: %q %v", log, out, err)
+		}
+	}
+}
+
+func TestCrawlersImportReadsGzip(t *testing.T) {
+	var gz bytes.Buffer
+	zw := gzip.NewWriter(&gz)
+	_, _ = io.WriteString(zw, accessLog)
+	_ = zw.Close()
+	if out, err := importFile(t, gz.Bytes()); err != nil || !strings.Contains(out, "read 3 lines, kept 2") {
+		t.Errorf("gzip: %q %v", out, err)
+	}
+	if _, err := importFile(t, gz.Bytes()[:gz.Len()-12]); err == nil {
+		t.Error("a cut-off gzip file was read without an error")
+	}
+}
+
+// A live pipe never ends, so the wrong format is reported while it runs.
+func TestCrawlersImportLiveWrongFormat(t *testing.T) {
+	db := filepath.Join(t.TempDir(), "w.db")
+	testRoutesAt(t, db)
+	t.Setenv("TRAIL_DB", db)
+	r, w := io.Pipe()
+	defer w.Close()
+	old := crawlFlushEvery
+	crawlFlushEvery = 20 * time.Millisecond
+	defer func() { crawlFlushEvery = old }()
+	pr, pw := io.Pipe()
+	done := make(chan error, 1)
+	go func() { done <- runCrawlers([]string{"import", "--site", "s", "-"}, r, pw); _ = pw.Close() }()
+	_, _ = io.WriteString(w, caddyLog)
+	line, _ := bufio.NewReader(pr).ReadString('\n')
+	if !strings.Contains(line, "--format caddy") {
+		t.Errorf("said %q", line)
+	}
+	_ = w.Close()
+	go func() { _, _ = io.Copy(io.Discard, pr) }()
+	if err := <-done; err == nil {
+		t.Error("ended without an error")
 	}
 }
