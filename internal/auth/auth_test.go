@@ -250,6 +250,34 @@ func ip6(site, sub56, sub64 int) string {
 	return "[2001:db8:" + strconv.FormatInt(int64(site), 16) + ":" + strconv.FormatInt(int64(sub56<<8|sub64), 16) + "::1]"
 }
 
+// Providers give a customer a /64, /60, /56, /52 or /48. Whichever it is, one
+// customer alone must not lock the others in the next wider network.
+func TestLoginIPv6NeighbourCannotLockWiderNetwork(t *testing.T) {
+	for _, tt := range []struct {
+		name  string
+		addr  func(i int) string // the attacker's addresses
+		owner string
+	}{
+		{"/64", func(i int) string { return ip6(1, 0, 1) }, ip6(1, 0, 0)},
+		{"/60", func(i int) string { return ip6(1, 0, 0x10+i%16) }, ip6(1, 0, 0)},
+		{"/56", func(i int) string { return ip6(1, 1, i%256) }, ip6(1, 0, 0)},
+		{"/52", func(i int) string { return ip6(1, 0x10+i%16, i/16%256) }, ip6(1, 0, 0)},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			a, _, _ := limitedAuth()
+			for i := range 512 {
+				loginFrom(a, badPW, tt.addr(i))
+			}
+			if w := loginFrom(a, badPW, tt.addr(0)); w.Code != http.StatusTooManyRequests {
+				t.Errorf("the attacker is not locked: %d", w.Code)
+			}
+			if w := loginFrom(a, goodPW, tt.owner); w.Code != http.StatusNoContent {
+				t.Errorf("one %s locks its neighbour out: %d", tt.name, w.Code)
+			}
+		})
+	}
+}
+
 // One IPv6 customer holds 256 /64s (a /56) or 65,536 (a /48), so a limit per
 // /64 alone would allow that many times five guesses.
 func TestLoginIPv6WideNetworksAreLimited(t *testing.T) {
@@ -261,6 +289,7 @@ func TestLoginIPv6WideNetworksAreLimited(t *testing.T) {
 		}
 		return checked
 	}
+	const fails56, fails48 = 20, 80 // see wideLimits
 	a, now, _ := limitedAuth()
 	if n := guesses(a, func(i int) string { return ip6(1, 0, i) }, 256); n != fails56 {
 		t.Errorf("one /56 got %d guesses, want %d", n, fails56)

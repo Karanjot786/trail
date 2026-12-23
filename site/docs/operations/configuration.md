@@ -151,10 +151,12 @@ Wrong dashboard passwords are counted per client address over 15 minutes:
 | Address | Wrong passwords that lock it |
 |---|---|
 | An IPv4 address, or an IPv6 /64 network | 5 |
+| An IPv6 /60 network | 10 |
 | An IPv6 /56 network | 20 |
+| An IPv6 /52 network | 40 |
 | An IPv6 /48 network | 80 |
 
-While an address is locked, every login from it gets `429` with `Retry-After`, even with the right password. Logins from other addresses are not affected, and neither are people who are already signed in, API tokens, share links and event collection. The log names the address: `auth: login locked for ...`.
+While an address is locked, every login from it gets `429` with `Retry-After`, even with the right password. The wider IPv6 networks are there because a provider gives one customer many /64s. Each allows twice as many as the one inside it, so one customer with a /60, /56 or /52 cannot lock out the neighbours; several together can. Logins from other addresses are not affected, and neither are people who are already signed in, API tokens, share links and event collection. The log names the address: `auth: login locked for ...`.
 
 People behind one shared address share the count: an office, a VPN, or a proxy that Trail does not trust. If the log shows your proxy's address instead of a visitor's, set [`TRAIL_TRUSTED_PROXIES`](#client-ip), or any visitor can lock you out. The counts live in memory, so restarting Trail clears a lock.
 

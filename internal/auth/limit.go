@@ -11,13 +11,17 @@ import (
 
 const (
 	clientFails  = 5                // failures from one client inside failWindow that lock it
-	fails56      = 20               // the same for an IPv6 /56, the usual size of one customer
-	fails48      = 80               // and for an IPv6 /48, the largest one customer gets
 	failWindow   = 15 * time.Minute // observation window and lock length
 	globalSlowAt = 20               // failures from anyone inside failWindow that slow every failed login
 	slowDelay    = time.Second
 	maxClients   = 10_000 // bound on tracked clients
 )
+
+// wideLimits are the failures that lock the IPv6 networks around a client's /64,
+// up to a /48, the largest one customer gets. There is a step for each size that
+// providers hand out, and each allows twice the one before, so that one customer
+// alone cannot lock a wider network, and with it the neighbours.
+var wideLimits = []struct{ bits, max int }{{60, 10}, {56, 20}, {52, 40}, {48, 80}}
 
 // loginLimiter throttles failed logins. A client with clientFails failures in
 // failWindow is locked out. Many failures overall (an attacker rotating
@@ -36,18 +40,18 @@ type limit struct {
 }
 
 // limits returns the buckets of a client address, narrowest first. An IPv6
-// client also counts in its /56 and /48, since one customer holds that many
-// /64s. The wider the network, the more failures it takes, so that one
-// neighbour alone cannot lock the others out.
+// client also counts in the networks of wideLimits, since one customer can hold
+// up to 65,536 /64s.
 func limits(ip string) []limit {
 	ls := []limit{{netx.Bucket(ip), clientFails}}
 	a, err := netip.ParseAddr(ip)
 	if a = a.Unmap().WithZone(""); err != nil || a.Is4() {
 		return ls
 	}
-	return append(ls,
-		limit{netip.PrefixFrom(a, 56).Masked().String(), fails56},
-		limit{netip.PrefixFrom(a, 48).Masked().String(), fails48})
+	for _, w := range wideLimits {
+		ls = append(ls, limit{netip.PrefixFrom(a, w.bits).Masked().String(), w.max})
+	}
+	return ls
 }
 
 // prune drops entries older than failWindow. Caller holds mu.
