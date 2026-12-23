@@ -3,7 +3,7 @@ import { defineConfig, type DefaultTheme, type HeadConfig } from 'vitepress'
 import { DEMO_URL, DOCS_BASE, GITHUB_URL, SITE_URL } from './site'
 import { sidebar } from './sidebar'
 import { head, transformHead, sitemap } from './seo'
-import { llms } from './llms'
+import { llms, finishLlmsFiles } from './llms'
 import { formatStars, getStars } from '../../src/lib/github-stars.mjs'
 
 export default defineConfig<DefaultTheme.Config>({
@@ -22,6 +22,7 @@ export default defineConfig<DefaultTheme.Config>({
     : head,
   transformHead,
   sitemap,
+  buildEnd: (site) => finishLlmsFiles(site.outDir),
   markdown: { theme: 'github-dark-default', codeCopyButton: { tooltipText: 'Copy code' }, image: { lazyLoad: true } },
   vite: {
     plugins: llms(),

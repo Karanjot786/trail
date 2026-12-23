@@ -11,6 +11,7 @@ Subscribe with the [RSS feed](/changelog.xml).
 
 - Public site: the docker command at the end of the landing page now names the published image, `ghcr.io/karanjot786/trail`. It named an image that does not exist.
 - Public site: an unknown address outside `/docs` (`/nope`, `/changelog`) showed a page that reloaded itself without end. It now shows the 404 page once. A `//host` address on that page no longer sends the visitor to that host.
+- Docs for AI assistants: links in `llms-full.txt` and the `.md` pages missed the `/docs` prefix and images pointed into the repository. Both are full addresses now, and the tracker cost page's markdown has the size table.
 
 ## v0.2.0: bug-fix pass {#v0-2-0}
 

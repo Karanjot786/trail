@@ -13,6 +13,12 @@ Trail publishes what its tracker costs. The table below is filled in when this s
 
 <CostTable />
 
+<llm-only>
+
+TRAILCOSTTABLE
+
+</llm-only>
+
 ## Rules the build enforces
 
 - Every tracker file is at most **2,048 bytes** gzipped. `tracker/build.mjs` fails the build if one is over, and a test in CI checks it again. Today `t.p.js` is 1,532 bytes, `t.js` is 2,034 and `t.x.js` is 888.
