@@ -28,7 +28,8 @@ const na = (why: string) => (
   </span>
 )
 
-export function metricColumns<T extends Metrics>(c: MetricCtx, opts: { views?: boolean; share?: boolean } = {}): TableColumn<T>[] {
+/** `firstTouch: false` leaves out the goal rate and revenue, for a grouping the server does not credit by first touch. */
+export function metricColumns<T extends Metrics>(c: MetricCtx, opts: { views?: boolean; share?: boolean; firstTouch?: boolean } = {}): TableColumn<T>[] {
   const cols: TableColumn<T>[] = [
     {
       id: 'visitors',
@@ -48,23 +49,22 @@ export function metricColumns<T extends Metrics>(c: MetricCtx, opts: { views?: b
       meta: { align: 'r', hideSm: true, definition: 'Visitors in this row of all visitors in the range. Rows overlap, so they can add up to more than 100%.' },
       cell: (r) => (c.total && c.total > 0 ? fmtPct(r.visitors / c.total) : na('the range total is not known yet')),
     })
-  cols.push(
-    { id: 'bounce', header: 'Bounce', accessorFn: (r) => r.bounce ?? -1, meta: { align: 'r', hideSm: true }, cell: (r) => (r.bounce == null ? na('no sessions') : fmtPct(r.bounce)) },
-    {
-      id: 'conv',
-      header: c.goalName ? `${c.goalName} rate` : 'Goal rate',
-      accessorFn: (r) => r.convRate ?? -1,
-      meta: { align: 'r', definition: 'Visitors who reached the goal, of the visitors whose first visit came from this row (first touch).' },
-      cell: (r) => (!c.goalName ? na('no goal on this site yet; add one in Conversions') : r.convRate == null ? na('too few visitors to say') : fmtPct(r.convRate)),
-    },
-  )
+  cols.push({ id: 'bounce', header: 'Bounce', accessorFn: (r) => r.bounce ?? -1, meta: { align: 'r', hideSm: true }, cell: (r) => (r.bounce == null ? na('no sessions') : fmtPct(r.bounce)) })
+  if (opts.firstTouch === false) return cols
+  cols.push({
+    id: 'conv',
+    header: c.goalName ? `${c.goalName} rate` : 'Goal rate',
+    accessorFn: (r) => r.convRate ?? -1,
+    meta: { align: 'r', definition: 'Visitors who reached the goal, of the visitors whose first visit came from this row (first touch).' },
+    cell: (r) => (!c.goalName ? na('no goal on this site yet; add one in Conversions') : r.convRate == null ? na('too few visitors to say') : fmtPct(r.convRate)),
+  })
   if (c.revenue)
     cols.push({
       id: 'revenue',
       header: 'Revenue (first touch)',
-      accessorFn: (r) => r.revenueMinor ?? 0,
+      accessorFn: (r) => r.revenueMinor ?? -1,
       meta: { align: 'r', hideSm: true, definition: 'Purchases reported by your site, credited to where the buyer first came from.' },
-      cell: (r) => fmtMoney(r.revenueMinor ?? 0, c.currency),
+      cell: (r) => (r.revenueMinor == null ? na('not credited by first touch') : fmtMoney(r.revenueMinor, c.currency)),
     })
   return cols
 }

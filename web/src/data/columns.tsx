@@ -41,8 +41,9 @@ export function columnCatalog(ctx: ColumnCtx = {}): Record<string, ColumnDef> {
     revenue: {
       id: 'revenue',
       header: 'Revenue (first touch)',
-      value: (r) => r.row.revenueMinor ?? 0,
+      value: (r) => r.row.revenueMinor ?? null,
       kind: 'money',
+      naReason: 'not credited by first touch',
       format: (v) => fmtMoney(v, ctx.currency ?? 'USD'),
       definition: 'Purchases reported by your site, credited to where the buyer first came from.',
     },

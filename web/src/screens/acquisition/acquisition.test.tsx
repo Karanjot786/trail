@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { act, cleanup, render, screen, within } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react'
 import type { Campaign, Row } from '../../api/types'
 import { site, stats } from '../../shell/testkit'
 
@@ -94,6 +94,21 @@ describe('Acquisition', () => {
     await screen.findByRole('alert')
     for (const k of ['Referred visitors', 'From AI assistants', 'Top source', 'Tagged campaigns']) expect(tile(k)[0], k).toBe('–')
     expect(screen.queryByText(/0 assistants|none yet|no visits in this range/)).toBeNull()
+  })
+
+  it('Referrer URL shows no goal rate or revenue, which are not credited to a URL (#475)', async () => {
+    m.revenue = true
+    vi.mocked(api.breakdown).mockImplementation(async (_q, dim) => {
+      const some = dim === 'referrer' ? [{ key: 'google.com', visitors: 120, pageviews: 300, total: 0, sessions: 140, bounce: 0.4 }] : rows
+      return { rows: some, total: some.length }
+    })
+    visit('/acquisition?site=demo')
+    render(<Acquisition />)
+    fireEvent.click(await screen.findByRole('radio', { name: 'Referrer URL' }))
+    const table = await screen.findByRole('table')
+    await within(table).findByText('google.com')
+    expect(table.textContent).not.toMatch(/\$0|too few|Revenue|rate/)
+    expect(within(table).getAllByRole('columnheader').map((h) => h.textContent)).toContain('Bounce')
   })
 
   it('a campaign row shows its five UTM tags as chips', async () => {

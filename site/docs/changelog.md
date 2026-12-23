@@ -28,6 +28,7 @@ Subscribe with the [RSS feed](/changelog.xml).
 - The Overview chart no longer shows a bounce rate, goal rate or session length for an hour or day without visits; it was drawn as 0%. A change against fewer than 5 visits says "too little data", as the tiles do. Points of these metrics in `/api/series` carry `n`, the visits or people behind the value.
 - Revenue: the chart's spoken text counts every purchase of a day, not only those among the latest 100, and the table says "Latest 100 of 130 purchases" when there are more.
 - AI visibility lists the provider and the landing page of everybody in **Converted**, also when their visit from the assistant was before the range. The funnel showed a number that no row explained.
+- Acquisition by **Referrer URL** no longer shows $0 revenue and "too few visitors" for every row. Trail credits goals and revenue to a source, not to a URL, so the two columns are gone from that view.
 
 ## v0.2.0: bug-fix pass {#v0-2-0}
 
