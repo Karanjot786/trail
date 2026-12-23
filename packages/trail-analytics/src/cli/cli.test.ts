@@ -741,6 +741,20 @@ describe('init', () => {
         expect(read(d, 'app/layout.tsx')).toContain('src="/shop/t/t.js" api="/shop/t/e"');
       });
 
+      it.each([
+        ['paths without the basePath that can be read', "export default { basePath: '/docs', output: process.env.OUT };\n", 'src="/t/t.js" api="/t/e"', 'src="/docs/t/t.js" api="/docs/t/e"'],
+        ['the proxy paths of a static export', "export default { basePath: process.env.BASE, output: 'export' };\n", 'src="/t/t.js" api="/t/e"', 'src="https://trail.example.com/_t/t.js" api="https://trail.example.com/_t/e"'],
+        ['the direct paths of what may be an export', "export default { basePath: '/docs', output: process.env.OUT };\n", 'src="https://trail.example.com/_t/t.js" api="https://trail.example.com/_t/e"', undefined],
+      ])('corrects only %s', async (_n, config, tag, want) => {
+        const d = fixture('next16-app');
+        writeFileSync(join(d, 'next.config.mjs'), config);
+        writeFileSync(join(d, 'app/layout.tsx'), LAYOUT(`<Analytics site="shop" ${tag} />`));
+        const r = await run(d, ['--yes', '--no-install']);
+        expect(read(d, 'app/layout.tsx')).toContain(`<Analytics site="shop" ${want ?? tag} />`);
+        expect(r.text().includes('as they are')).toBe(want === undefined);
+        expect(r.text().includes('Init could not read')).toBe(!config.includes("'export'")); // an export does not use the basePath
+      });
+
       it('keeps the corrected paths of pages/_app too', async () => {
         const d = fixture('next15-pages');
         writeFileSync(join(d, 'next.config.mjs'), 'export default { basePath: process.env.BASE_PATH };\n');

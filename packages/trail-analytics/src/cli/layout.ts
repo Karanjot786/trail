@@ -57,12 +57,18 @@ const localsOf = (ast: Ast, from: RegExp, name: string): string[] =>
     .filter((n: Node) => n.type === 'ImportDeclaration' && from.test(n.source.value))
     .flatMap((n: Node) => n.specifiers.filter((s: Node) => s.type === 'ImportSpecifier' && (s.imported.name ?? s.imported.value) === name).map((s: Node) => s.local.name));
 
-/** The src and api that a Trail tag in `src` already has are its owner's to keep when next.config cannot be read: the tag has a src. */
-export function hasOwnSrc(src: string, file: string): boolean {
+/** The text of an attribute; `''` for an expression, undefined when it is not there. */
+const attrText = (el: Node, name: string): string | undefined => {
+  const a = attrOf(el, name);
+  return a && (stringValue(a.value?.type === 'JSXExpressionContainer' ? a.value.expression : a.value) ?? '');
+};
+
+/** The src of the Trail tag that editLayout would update, as attrText gives it. */
+export function tagSrc(src: string, file: string): string | undefined {
   const ast = parse(src, file);
   const local = ast && localsOf(ast, /^trail-analytics\/next$/, 'Analytics').pop();
   const el = local && findAll(ast.program, 'JSXElement').find((e) => jsxName(e) === local);
-  return Boolean(el && attrOf(el, 'src'));
+  return el ? attrText(el, 'src') : undefined;
 }
 
 /** Whether `src` (pages/_app) loads Trail for `site`. `served` tells whether a script path works on this site. */
@@ -76,17 +82,16 @@ export function loadsTrail(src: string, file: string, site: string, served: (pat
   const inject = localsOf(ast, from, 'inject');
   if (findAll(ast.program, 'CallExpression').some((c) => inject.includes(c.callee.name))) return true;
   const tags = localsOf(ast, from, 'Analytics');
-  const text = (a: Node) => stringValue(a.value?.type === 'JSXExpressionContainer' ? a.value.expression : a.value);
   return findAll(ast.program, 'JSXElement').some((el) => {
     if (!tags.includes(jsxName(el) ?? '')) return false;
     if (el.openingElement.attributes.some((x: Node) => x.type === 'JSXSpreadAttribute')) return true;
-    const [id, path] = [attrOf(el, 'site'), attrOf(el, 'src')];
-    // Without src the component asks for /_t/t.js, which the proxy does not serve.
-    return Boolean(id && path) && (text(id) ?? site) === site && served(text(path) ?? 'https:');
+    const [id, path] = [attrText(el, 'site'), attrText(el, 'src')];
+    // Without src the component asks for /_t/t.js, which the proxy does not serve. An expression gets the benefit of the doubt.
+    return (id === '' || id === site) && path !== undefined && (path === '' || served(path));
   });
 }
 
-/** Adds, aliases or updates the Trail tag. null means the file is already correct. With `keepPaths`, a tag that has a src keeps its src and api. */
+/** Adds, aliases or updates the Trail tag. null means the file is already correct. With `keepPaths`, src and api stay as they are. */
 export function editLayout(src: string, file: string, tag: TagAttrs, keepPaths = false): LayoutEdit {
   const ast = parse(src, file);
   if (!ast) return { manual: `${file} could not be parsed; add <Analytics site="${tag.site}" src="${tag.src}" api="${tag.api}" /> inside the <body> yourself.` };
@@ -105,9 +110,8 @@ export function editLayout(src: string, file: string, tag: TagAttrs, keepPaths =
       const op = el.openingElement;
       const edits: Edit[] = [];
       const missing: string[] = [];
-      const keep = keepPaths && attrOf(el, 'src');
       for (const [k, v] of want) {
-        if (keep && k !== 'site') continue;
+        if (keepPaths && k !== 'site') continue;
         const a = attrOf(el, k);
         if (!a) missing.push(` ${k}="${v}"`);
         else if (a.value?.type === 'StringLiteral' && a.value.value !== v) edits.push({ start: a.value.start, end: a.value.end, text: `"${v}"` });

@@ -6,7 +6,7 @@ import type { Change } from './diff';
 import { editAstroConfig, readAstroConfig } from './astroconfig';
 import { wrapHook } from './hook';
 import { CLOUDFLARE_DEPS, CLOUDFLARE_FILES } from './host';
-import { editLayout, findRootLayouts, handScriptLines, hasOwnSrc, loadsTrail } from './layout';
+import { editLayout, findRootLayouts, handScriptLines, loadsTrail, tagSrc } from './layout';
 import { readNextConfig } from './nextconfig';
 import * as T from './templates';
 
@@ -61,13 +61,20 @@ export function nodeFs(cwd: string, gitIgnored: (rel: string) => boolean, gitTra
 const eolOf = (s: string | null) => (s && /\r\n/.test(s) ? '\r\n' : '\n');
 const firstExisting = (fs: PlanFs, names: string[]) => names.find((n) => fs.read(n) !== null);
 
-interface TagPaths { src: string; api: string; /** next.config could not be read, so src and api are a guess. */ guess: boolean }
+interface TagPaths {
+  src: string;
+  api: string;
+  /** Whether a tag keeps its src: next.config could not be read, and nothing init did read says the src is wrong. '' is an expression. */
+  keep(src: string | undefined): boolean;
+}
+
+const dirOf = (s: string) => s.replace(/[^/]*$/, '');
+const isUrl = (s: string) => /^https?:/.test(s);
 
 /** pages/_app, when it already loads Trail in a way that works here. */
 function appWithTrail(fs: PlanFs, at: string, o: PlanOptions, tp: TagPaths): string | undefined {
   const app = firstExisting(fs, ['tsx', 'jsx', 'ts', 'js'].map((e) => `${at}pages/_app.${e}`));
-  const dir = (s: string) => s.replace(/[^/]*$/, '');
-  const served = (s: string) => tp.guess || /^https?:|\/_t\//.test(s) || dir(s) === dir(tp.src);
+  const served = (s: string) => tp.keep(s) || isUrl(s) || s.includes('/_t/') || dirOf(s) === dirOf(tp.src);
   return app && loadsTrail(fs.read(app)!, app, o.site, served) ? app : undefined;
 }
 
@@ -86,7 +93,7 @@ function planLayout(fs: PlanFs, p: Project, o: PlanOptions, out: Plan, tp: TagPa
   }
   for (const file of files) {
     const before = fs.read(file)!;
-    const e = editLayout(before, file, { site: o.site, src: tp.src, api: tp.api }, tp.guess);
+    const e = editLayout(before, file, { site: o.site, src: tp.src, api: tp.api }, tp.keep(tagSrc(before, file)));
     if (e && 'manual' in e) out.manual.push(`${e.manual}\n\n${T.layoutSnippet(o.site, file, tp.src, tp.api)}`);
     else if (e) out.changes.push({ path: file, before, after: e.after });
     for (const n of handScriptLines(before, file)) out.warnings.push(`${file} also loads the Trail script by hand (line ${n}); remove it, the component replaces it.`);
@@ -98,17 +105,21 @@ function planNext(fs: PlanFs, p: Project, o: PlanOptions, out: Plan) {
   const cfg = readNextConfig(fs);
   const staticExport = cfg.output === 'export';
   const base = cfg.basePath ?? '';
-  const guess = cfg.unknown.length > 0;
-  const tp: TagPaths = staticExport
-    ? { src: `${o.url}/_t/t.js`, api: `${o.url}/_t/e`, guess }
-    : { src: `${base}/t/t.js`, api: `${base}/t/e${cfg.trailingSlash ? '/' : ''}`, guess };
-  if (guess) {
+  // A static export loads Trail from its server, whatever the basePath is.
+  const unknown = staticExport ? [] : cfg.unknown;
+  const src = staticExport ? `${o.url}/_t/t.js` : `${base}/t/t.js`;
+  const tp: TagPaths = {
+    src,
+    api: staticExport ? `${o.url}/_t/e` : `${base}/t/e${cfg.trailingSlash ? '/' : ''}`,
+    keep: (s) => s !== undefined && unknown.length > 0 && (s === '' || isUrl(s) || unknown.includes('basePath') || dirOf(s) === dirOf(src)),
+  };
+  if (unknown.length) {
     // The warning asks for a correction by hand, so a tag that has paths keeps them.
     const files = p.router === 'app' ? findRootLayouts(fs, `${at}app`) : [];
     const app = appWithTrail(fs, at, o, tp);
-    const kept = [...files.filter((f) => hasOwnSrc(fs.read(f)!, f)), ...(app ? [app] : [])];
+    const kept = [...files.filter((f) => tp.keep(tagSrc(fs.read(f)!, f))), ...(app ? [app] : [])];
     const wrote = p.router === 'app' ? files.some((f) => !kept.includes(f)) || !files.length : !app;
-    out.warnings.push(T.unreadConfig(cfg.file!, cfg.unknown, wrote ? tp : undefined, `${o.url}/_t`, kept));
+    out.warnings.push(T.unreadConfig(cfg.file!, unknown, wrote ? tp : undefined, `${o.url}/_t`, kept));
   }
   if (staticExport) {
     out.warnings.push(T.STATIC_EXPORT_WARNING);
