@@ -117,3 +117,21 @@ func TestGeoWorkflowReportsAFailure(t *testing.T) {
 		}
 	}
 }
+
+// Files that a release build writes must not mark the binaries as built from
+// modified source (#318).
+func TestReleaseOutputIsIgnored(t *testing.T) {
+	m := strings.SplitN(read(t, "../.github/workflows/release.yml"), `build-release.sh "$GITHUB_REF_NAME" `, 2)
+	if len(m) != 2 {
+		t.Fatal("release.yml does not call build-release.sh")
+	}
+	dir, _, _ := strings.Cut(m[1], "\n")
+	cmd := exec.Command("git", "check-ignore", "-q", dir+"/trail_linux_amd64.tar.gz")
+	cmd.Dir = ".."
+	if err := cmd.Run(); err != nil {
+		if _, gitErr := os.Stat("../.git"); gitErr != nil {
+			t.Skip("not a git checkout")
+		}
+		t.Errorf("git does not ignore %s: %v", dir, err)
+	}
+}
