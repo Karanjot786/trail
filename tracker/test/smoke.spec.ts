@@ -1284,3 +1284,22 @@ test.describe('window.trail when the tracker is off (#134)', () => {
     expect(c.reqs).toHaveLength(0);
   });
 });
+
+test.describe('named click on a label (#145)', () => {
+  test('a label around its control: one click, one named event (#145)', async ({ page }) => {
+    const c = await capture(page);
+    await page.goto('/label.html');
+    await expect.poll(() => c.of('pageview').length).toBe(1);
+    await page.click('#in-label'); // the browser follows it with a click on the radio
+    await page.click('#in-card'); // data-trail on an ancestor of label and control
+    await page.click('#for-label'); // the control is outside the named label: its click is the only one
+    await page.click('#radio'); // straight on a control
+    await page.click('#btn');
+    await page.click('#btn'); // two real clicks are two events
+    await hide(page);
+    await expect.poll(() => c.of('event').length).toBeGreaterThan(0);
+    await page.waitForTimeout(200);
+    expect(c.of('event').map((e) => e.n)).toEqual(['Plan', 'Card', 'Outside', 'Plan', 'Signup', 'Signup']);
+    expect(await page.evaluate(() => (document.getElementById('box') as HTMLInputElement).checked)).toBe(true);
+  });
+});

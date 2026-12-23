@@ -157,7 +157,7 @@ declare const MODE: string;
 
   // per-page state
   let pu = d.referrer, last = l.pathname + l.search;
-  let acc = 0, t0 = 0, fl = 0, sc = 0;
+  let acc = 0, t0 = 0, fl = 0, sc = 0, lt: any;
   const cur = () => acc + (t0 ? Date.now() - t0 : 0);
   const scroll = () => (sc = Math.max(sc, ~~(((w.scrollY + w.innerHeight) / d.documentElement.scrollHeight) * 100 + 0.5))); // ~~: rounds, and NaN is 0. The server caps it at 100
   // ss: the session of this page's pageview, so the time folds into it however late it is sent
@@ -253,7 +253,10 @@ declare const MODE: string;
       // named clicks: <button data-trail="Signup"> (full mode only)
       if (MODE == 'full' && full) {
         const t = (e.target as Element).closest?.('[data-trail]') as HTMLElement | null;
-        t && send('event', { n: t.dataset.trail });
+        // a click on a label is followed, in the same task, by one on its control: count one
+        t && t != lt && send('event', { n: t.dataset.trail });
+        lt = t;
+        setTimeout(() => (lt = 0));
       }
     },
     true,
