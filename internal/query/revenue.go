@@ -173,6 +173,25 @@ func money(list []sale, currency string) (m Money, other int) {
 	return m, other
 }
 
+// countSales sets N, the number of purchases in currency, on every bucket that has begun. The list of
+// purchases a client gets is capped, so it cannot count them itself.
+func countSales(pts []Point, list []sale, currency string) {
+	ns := make([]int, len(pts))
+	for _, b := range list {
+		if b.currency != currency {
+			continue
+		}
+		if i := sort.Search(len(pts), func(i int) bool { return pts[i].T > b.ts }) - 1; i >= 0 {
+			ns[i]++
+		}
+	}
+	for i := range pts {
+		if pts[i].V != nil {
+			pts[i].N = &ns[i]
+		}
+	}
+}
+
 // Revenue returns the window's revenue as reported by the site's Purchase events, in the site currency:
 // totals for the window and the comparison window, the series and the 100 latest purchases.
 func Revenue(db *sql.DB, p Params) (RevenueResult, error) {
@@ -191,9 +210,9 @@ func Revenue(db *sql.DB, p Params) (RevenueResult, error) {
 		return res, err
 	}
 	res.Cur, res.OtherCurrencyPurchases = money(list, res.Currency)
+	var prevList []sale
 	if pp, ok := p.Prev(); ok {
-		prevList, err := loadPurchases(db, pp)
-		if err != nil {
+		if prevList, err = loadPurchases(db, pp); err != nil {
 			return res, err
 		}
 		m, _ := money(prevList, res.Currency)
@@ -210,6 +229,8 @@ func Revenue(db *sql.DB, p Params) (RevenueResult, error) {
 	if err != nil {
 		return res, fmt.Errorf("revenue series: %w", err)
 	}
+	countSales(res.Series, list, res.Currency)
+	countSales(res.PrevSeries, prevList, res.Currency)
 
 	latest := make([]sale, 0, maxPurchases)
 	persons := []string{}

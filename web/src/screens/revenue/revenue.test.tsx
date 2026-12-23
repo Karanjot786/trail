@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { cleanup, render, screen, within } from '@testing-library/react'
+import { cleanup, fireEvent, render, screen, within } from '@testing-library/react'
 import type { Revenue, RevenueRow } from '../../api/types'
 import { basis, site, stats, win } from '../../shell/testkit'
 
@@ -81,6 +81,24 @@ describe('Revenue', () => {
     expect(within(list).getByTestId('rev-total').textContent).toContain('$287')
     expect(list.querySelector<HTMLElement>('[data-bar]')!.style.transform).toBe('scaleX(1)')
     expect(within(list).getByText('Came directly')).toBeTruthy()
+  })
+
+  it('counts the purchases of a day that are not in the list, and says the list is only the latest (#474)', async () => {
+    m.rev = {
+      ...full(),
+      cur: { netMinor: 130_000, purchases: 130, buyers: 130, aovMinor: 1000 },
+      series: [{ t: 0, v: 5000, n: 5 }, { t: 1, v: 0, n: 0 }, { t: 2, v: 125_000, n: 125 }],
+      purchases: Array.from({ length: 100 }, (_, i) => ({ ts: 2, person: `p${i}`, label: `Visitor ${i}`, sessionId: `s${i}`, amountMinor: 1000, plan: '', visitsBefore: 0 })),
+    }
+    visit('/revenue?site=demo')
+    render(<RevenueScreen />)
+    const fig = await screen.findByRole('figure', { name: /Net revenue per/ })
+    const said = () => fig.querySelector('[aria-live]')!.textContent
+    fireEvent.keyDown(fig, { key: 'Home' })
+    expect(said()).toMatch(/: \$50, 5 purchases$/)
+    fireEvent.keyDown(fig, { key: 'ArrowRight' })
+    expect(said()).toMatch(/: No purchases$/)
+    expect((await screen.findByTestId('dt-count')).textContent).toBe('Latest 100 of 130 purchases')
   })
 
   it('hidden without a Purchase: explains, with the one-line snippet', async () => {
