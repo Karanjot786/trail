@@ -79,7 +79,7 @@ func validFunnel(f Funnel) (Funnel, error) {
 		return f, fmt.Errorf("%w: a funnel has 2-8 steps", ErrBadFunnel)
 	}
 	for i, s := range f.Steps {
-		s.Match, s.Label = strings.TrimSpace(s.Match), strings.TrimSpace(s.Label)
+		s.Match, s.Label = pageMatch(s.Kind, strings.TrimSpace(s.Match)), strings.TrimSpace(s.Label)
 		if s.Kind != "page" && s.Kind != "event" {
 			return f, fmt.Errorf("%w: step %d kind must be page or event", ErrBadFunnel, i+1)
 		}

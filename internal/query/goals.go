@@ -7,6 +7,8 @@ import (
 	"strings"
 	"time"
 	"unicode/utf8"
+
+	"trail/internal/enrich"
 )
 
 const maxGoalsPerSite = 50
@@ -92,9 +94,17 @@ func CreateGoal(db *sql.DB, site string, g Goal) (Goal, error) {
 	return g, nil
 }
 
+// pageMatch is a page's match as paths are stored: one copied from the address bar is percent-encoded.
+func pageMatch(kind, match string) string {
+	if kind != "page" {
+		return match
+	}
+	return enrich.DecodePath(match)
+}
+
 // validGoal trims g and checks name 1-60, kind page|event and match 1-200.
 func validGoal(g Goal) (Goal, error) {
-	g.Name, g.Match = strings.TrimSpace(g.Name), strings.TrimSpace(g.Match)
+	g.Name, g.Match = strings.TrimSpace(g.Name), pageMatch(g.Kind, strings.TrimSpace(g.Match))
 	nameLen, matchLen := utf8.RuneCountInString(g.Name), utf8.RuneCountInString(g.Match)
 	switch {
 	case nameLen < 1 || nameLen > 60:
