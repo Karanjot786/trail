@@ -267,8 +267,12 @@ func evWhere(p Params, skipPage bool) (string, []any, error) {
 		case dimSession:
 			// Sources are sent only on the landing pageview, so keep whole sessions whose
 			// landing pageview matches; a row filter would make every session a bounce.
+			match := "v=?"
+			if k == "source" { // however its tag is written, as in the reports (buildSourceName)
+				match = "lower(v)=lower(?)"
+			}
 			sb.WriteString(" AND e.session_id IN (SELECT session_id FROM (SELECT session_id, min(ts), " + d.expr +
-				" AS v FROM events WHERE site_id=? AND type='pageview' AND ts BETWEEN ? AND ? GROUP BY session_id) WHERE v=?)")
+				" AS v FROM events WHERE site_id=? AND type='pageview' AND ts BETWEEN ? AND ? GROUP BY session_id) WHERE " + match + ")")
 			args = append(args, p.Site, lo, p.To, v)
 		case dimExit:
 			sb.WriteString(" AND e.session_id IN (SELECT session_id FROM (SELECT session_id, max(ts), path" +
@@ -281,7 +285,7 @@ func evWhere(p Params, skipPage bool) (string, []any, error) {
 				args = append(args, p.Site, lo, p.To)
 				continue
 			}
-			sb.WriteString(" AND e.session_id IN (SELECT session_id FROM events WHERE site_id=? AND type<>'pageview' AND type='event' AND name<>'' AND name=?)")
+			sb.WriteString(" AND e.session_id IN (SELECT session_id FROM events WHERE site_id=? AND type<>'pageview' AND type IN ('event','form') AND name<>'' AND name=?)")
 			args = append(args, p.Site, v)
 		case dimGoal:
 			// A goal filter keeps whole sessions that hit the goal (any kind of goal). The value is the
@@ -382,8 +386,8 @@ func activeNow(db DB, p Params) (int, error) {
 	return n, nil
 }
 
-// totals are p's headline numbers. Money is the purchases in currency (the site's, SiteCurrency);
-// purchases in any other currency are only counted.
+// totals are p's headline numbers. Money is the purchases in currency (the site's, SiteCurrency), less
+// the refunds; purchases in any other currency are only counted, and a refund is never counted.
 func totals(db DB, p Params, goal *Goal, currency string) (Totals, error) {
 	var t Totals
 	cte, args, err := base(p)
@@ -391,7 +395,7 @@ func totals(db DB, p Params, goal *Goal, currency string) (Totals, error) {
 		return t, err
 	}
 	if err := db.QueryRow(cte+`SELECT count(DISTINCT CASE WHEN type='pageview' THEN person END), coalesce(sum(type='pageview'),0),
-  count(DISTINCT CASE WHEN type='outbound' OR (type='event' AND name<>'') THEN person END),
+  count(DISTINCT CASE WHEN type='outbound' OR (type IN ('event','form') AND name<>'') THEN person END),
   count(DISTINCT CASE WHEN type='pageview' AND `+privateCond+` THEN person END) FROM ev`, args...).
 		Scan(&t.Visitors, &t.Pageviews, &t.EventPeople, &t.PrivateVisitors); err != nil {
 		return t, fmt.Errorf("totals: %w", err)
@@ -405,7 +409,7 @@ func totals(db DB, p Params, goal *Goal, currency string) (Totals, error) {
 	t.Bounce = bounce(t.Sessions, engaged)
 	t.DurationMs = int64(math.Round(dur))
 	if err := db.QueryRow(cte+`, pc AS (SELECT `+currencyExpr+` AS cur, `+amountMinorExpr+` AS amt FROM ev WHERE `+purchaseWhere+`)
-SELECT `+sumMinor("CASE WHEN cur=? THEN amt END")+`, coalesce(sum(cur=?),0), coalesce(sum(cur<>?),0) FROM pc`, append(args, currency, currency, currency)...).
+SELECT `+sumMinor("CASE WHEN cur=? THEN amt END")+`, coalesce(sum(cur=? AND amt>=0),0), coalesce(sum(cur<>? AND amt>=0),0) FROM pc`, append(args, currency, currency, currency)...).
 		Scan(&t.RevenueMinor, &t.Purchases, &t.OtherCurrencyPurchases); err != nil {
 		return t, fmt.Errorf("revenue: %w", err)
 	}
@@ -622,7 +626,12 @@ func seriesPoints(db DB, p Params, metric string, b buckets, goal *Goal, currenc
 	case "revenue":
 		var amt int64
 		ns = make([]int, n)
-		err = perBucket(cte+revenueRows, append(args, currency), func() []any { return []any{&amt} }, func(i int) { vals[i] += float64(amt); ns[i]++ })
+		err = perBucket(cte+revenueRows, append(args, currency), func() []any { return []any{&amt} }, func(i int) {
+			vals[i] += float64(amt)
+			if amt >= 0 { // a refund is money, not a purchase
+				ns[i]++
+			}
+		})
 	}
 	if err != nil {
 		return nil, fmt.Errorf("series %s: %w", metric, err)

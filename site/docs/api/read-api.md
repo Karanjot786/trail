@@ -65,9 +65,9 @@ Each report takes the common parameters above. `Total` means that the `X-Total-C
 | `GET /api/v1/funnels` | `site` only | `[{id, name, windowMs, steps, created}]` |
 | `GET /api/v1/funnels/{id}/report` | | `{started, steps:[{label, reached, leftAfter, fromStart, fromPrev, medianMsFromPrev}], biggestDrop, ...}` |
 | `GET /api/v1/funnels/{id}/dropoff` | `step` (from 1), `limit`, `offset`. Total | `[{person, label, lastVisit, exitPage, source}]`: people who reached the step and not the next one |
-| `GET /api/v1/revenue` | | `{currency, cur:{netMinor, purchases, buyers, aovMinor}, prev, series, purchases, ...}` with the latest 100 purchases |
+| `GET /api/v1/revenue` | | `{currency, cur:{netMinor, purchases, refunds, buyers, aovMinor}, prev, series, purchases, ...}` with the latest 100 purchases and refunds. A [refund](/dashboard/revenue) lowers `netMinor` only |
 | `GET /api/v1/revenue/breakdown` | `dim` = `source`, `channel`, `campaign`, `entry`, `country` or `device` | `[{key, revenueMinor, purchases, buyers, share}]` |
-| `GET /api/v1/crawlers` | | `{configured, total, prevTotal, categories, providers, series, pages, pagesTotal, window}` with the 50 most requested pages. One day is widened to the 7 days that end on it, see `window` |
+| `GET /api/v1/crawlers` | | `{configured, total, prevTotal, categories, providers, series, pages, pagesTotal, window}` with the 50 most requested pages; on each, `requests` counts all its `crawlers` and `crawler` is the busiest. One day is widened to the 7 days that end on it, see `window` |
 | `GET /api/v1/ai-visibility` | | `{steps, providers, pages, pagesTotal, conv, verifiedShare, window}` with the top 50 pages, widened like `crawlers` |
 | `GET /api/v1/agents` | | `{sessions, pageviews, verifiedSessions, series, agents, pages, pagesTotal, latest, ...}` with the top 50 pages and the latest 50 sessions |
 | `GET /api/v1/ai-setup` | `site` only | `{crawls, agents, lists}`: whether crawler requests and AI agent lists arrive |
@@ -105,7 +105,7 @@ These are the routes behind **Settings** in the dashboard. `GET` works with a re
 
 | Route | Body or parameters | Returns |
 |---|---|---|
-| `GET /api/v1/sites` | none | `[{id, domain, origins, created, lastEventAt, events24h}]`. `created` and `lastEventAt` are Unix ms, and `lastEventAt` is `null` before the first event |
+| `GET /api/v1/sites` | none | `[{id, domain, origins, created, lastEventAt, events24h, rejected24h?}]`. `rejected24h`, there when it is not 0, counts events refused for their address. `created` and `lastEventAt` are Unix ms, and `lastEventAt` is `null` before the first event |
 | `POST /api/v1/sites` | JSON `{id, domain, origins?}` | `201` with the site. `400` for a bad id, domain or origin, and `409` if the id exists or the data of a deleted site with that id is still being removed |
 | `PATCH /api/v1/sites/{id}` | JSON `{domain?, origins?}`. The id cannot change | `200` with the site, or `404` |
 | `DELETE /api/v1/sites/{id}` | `?purge=1` also deletes the site's events, goals and identities. `?purge=0` (the default) keeps them | `204`, or `404`. Any other `purge` value is `400` |

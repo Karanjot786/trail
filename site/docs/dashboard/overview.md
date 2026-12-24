@@ -40,7 +40,7 @@ The whole state of the screen, including the open sheet, is in the address, so a
 |---|---|
 | Visitors | Distinct people with at least one non-bot pageview in the range. Someone whose only activity in the range is an event, for example from a tab opened before it began, is not a visitor of that range. The chart, the heatmap and What changed count the same way. A person is the id from `identify` if there is one, otherwise the anonymous id. A person with a cookie (full mode, after consent, after `identify`) is counted once however many days they come. A private visitor, counted without a cookie, is a new visitor each day: over several days that part of the number adds up the daily visitors |
 | Page Views | Pageview events in the range, including single-page-app navigations |
-| Bounce Rate | `1 - engaged sessions / sessions`. A session is engaged after 10 s of visible time, 2 or more pageviews, or any custom event or identify |
+| Bounce Rate | `1 - engaged sessions / sessions`. A session is engaged after 10 s of visible time, 2 or more pageviews, or any custom event, submitted form or identify |
 
 Each shows the change against the comparison period. Click one to chart it.
 

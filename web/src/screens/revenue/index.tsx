@@ -141,6 +141,8 @@ export default function RevenueScreen() {
   const basis = w?.basis
   const cmpOn = s.cmp !== 'none' && !!basis && !basis.none && d.prev != null
   const money = (m: number) => fmtMoney(m, cur)
+  const refunds = d.cur.refunds ?? 0 // listed with the purchases, but not counted as purchases
+  const listed = `${plural(d.cur.purchases, 'purchase')}${refunds ? ` and ${plural(refunds, 'refund')}` : ''}`
   const pill = (c: number, p: number | undefined, kind: 'money' | 'count', n?: number) =>
     cmpOn && basis && p != null ? <DeltaPill cur={c} prev={p} kind={kind} goodWhen="up" basis={basis} n={n} curN={d.cur.purchases} /> : null
 
@@ -236,8 +238,8 @@ export default function RevenueScreen() {
           nounOne="purchase"
           caption="Purchases, newest first"
           data={d.purchases}
-          total={d.cur.purchases}
-          countText={d.cur.purchases > d.purchases.length ? `Latest ${fmtInt(d.purchases.length)} of ${plural(d.cur.purchases, 'purchase')}` : undefined}
+          total={d.cur.purchases + refunds}
+          countText={d.cur.purchases + refunds > d.purchases.length ? `Latest ${fmtInt(d.purchases.length)} of ${listed}` : refunds ? listed : undefined}
           initialSort={{ id: 'at', desc: true }}
           getSearchText={(p) => `${p.label} ${p.plan}`}
           onRowOpen={(p) => navigate({ sheet: { kind: 'journey', person: p.person, session: p.sessionId } })}

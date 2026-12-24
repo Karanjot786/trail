@@ -349,3 +349,24 @@ func TestVisitorsNeedAPageviewEverywhere(t *testing.T) {
 		t.Errorf("Monday 13:00: heatmap %d, filtered Overview %d", h.Cells[0][13], got)
 	}
 }
+
+// When every day looks the same, no part of the week is named: today, which is not over, made the
+// weekdays look quieter than the weekend (U13).
+func TestHeatmapEveryDayTheSame(t *testing.T) {
+	cells := map[[2]int]int{}
+	for d := 5; d < 12; d++ { // Saturday 14 to Friday 20 November; on the Friday, now is 08:00
+		if d < 11 {
+			cells[[2]int{d, 9}], cells[[2]int{d, 14}], cells[[2]int{d, 20}] = 10, 9, 9
+		}
+	}
+	p := heatParams()
+	p.To = at(2026, 11, 20, 8, 0)
+	p.Win.To = p.To
+	h, err := Heatmap(fixture(t, heatEvents(time.Date(2026, 11, 9, 0, 0, 0, 0, ist), cells)...), p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if h.Busiest == nil || len(h.Busiest.Dows) != 7 || h.Busiest.Label != "Every day, afternoons (09:00–15:00)" {
+		t.Fatalf("busiest %+v", h.Busiest)
+	}
+}

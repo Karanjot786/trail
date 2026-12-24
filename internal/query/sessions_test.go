@@ -331,3 +331,11 @@ func TestSessionsSearch(t *testing.T) {
 		t.Errorf("with a person: %d rows, total %d, %v", len(rows), total, err)
 	}
 }
+
+// identify() carries the user id and no name; the step shows who the visitor was identified as (#147).
+func TestJourneyNamesTheIdentifiedUser(t *testing.T) {
+	js, err := Journey(fixture(t, pv("A", "a1", "/", t0), store.Event{Type: "identify", AnonID: "A", SessionID: "a1", UserID: "user-42", TS: t0 + minute}), "s", "user-42", nil)
+	if err != nil || len(js) != 1 || len(js[0].Steps) != 2 || js[0].Steps[1].Name != "user-42" {
+		t.Errorf("%v %+v", err, js)
+	}
+}

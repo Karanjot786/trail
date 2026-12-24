@@ -10,7 +10,7 @@ import (
 
 // sessionAgg aggregates ev (from base) into one row per session. Run a statement that groups by session through groupFor.
 const sessionAgg = `SELECT session_id, min(ts) AS start, max(` + activeEnd + `) AS end, max(` + activeEnd + `)-min(ts) AS dur,
-  sum(type='pageview') AS pv, max(engaged_ms) AS em, max(type IN ('event','identify')) AS ce
+  sum(type='pageview') AS pv, max(engaged_ms) AS em, max(type IN ('event','form','identify')) AS ce
 FROM sev GROUP BY session_id HAVING pv>0`
 
 // shortShare is the part of a site's history up to which a range is read by itself and then sorted by session. The
@@ -352,7 +352,7 @@ var journeyListSQL = journeyCTE + `SELECT e.session_id, sum(e.type<>'engage')` +
 GROUP BY e.session_id ORDER BY min(e.ts), min(e.id)`
 
 // journeySQL is the rows of the sessions in a JSON list.
-var journeySQL = journeyCTE + `SELECT e.session_id, e.ts, e.type, e.path, e.name, e.engaged_ms, e.scroll_pct, e.props, ` + sourceNameExpr + `,
+var journeySQL = journeyCTE + `SELECT e.session_id, e.ts, e.type, e.path, CASE WHEN e.type='identify' THEN e.user_id ELSE e.name END, e.engaged_ms, e.scroll_pct, e.props, ` + sourceNameExpr + `,
   e.country, e.city, e.device, e.agent, e.agent_via, e.dwell_ms` + journeyFrom + ` AND e.session_id IN (SELECT value FROM json_each(?))
 ORDER BY e.ts, e.id`
 

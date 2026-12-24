@@ -133,7 +133,7 @@ export function CrawlersTab({ domain, setup }: { domain: string; setup: AISetup 
       <LazyTable<PageRow>
         noun="pages"
         nounOne="page"
-        caption="Requested pages, by crawler"
+        caption="Requested pages, with the crawler that asked most"
         data={d.pages}
         initialSort={{ id: 'req', desc: true }}
         getSearchText={(x) => `${x.path} ${x.provider} ${x.crawler}`}
@@ -153,7 +153,18 @@ export function CrawlersTab({ domain, setup }: { domain: string; setup: AISetup 
               </span>
             ),
           },
-          { id: 'ua', header: 'Crawler', accessorFn: (x) => x.crawler, meta: { hideSm: true }, cell: (x) => <span className="mono">{x.crawler}</span> },
+          {
+            id: 'ua',
+            header: 'Crawler',
+            accessorFn: (x) => x.crawler,
+            meta: { hideSm: true, definition: 'The crawler that asked for the page most often. Provider and Purpose are its; Requests adds up all crawlers.' },
+            cell: (x) => (
+              <span>
+                <span className="mono">{x.crawler}</span>
+                {(x.crawlers ?? 1) > 1 && <span className="muted"> and {fmtInt(x.crawlers! - 1)} more</span>}
+              </span>
+            ),
+          },
           { id: 'last', header: 'Last seen', accessorFn: (x) => x.lastSeen, meta: { align: 'r', hideSm: true }, cell: (x) => <span className="muted">{ago(x.lastSeen)}</span> },
           { id: 'req', header: 'Requests', accessorFn: (x) => x.requests, meta: { align: 'r' }, cell: (x) => fmtInt(x.requests) },
           {

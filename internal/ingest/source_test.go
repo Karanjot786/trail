@@ -129,15 +129,15 @@ func TestReturnFromACheckoutKeepsTheRevenueWithTheCampaign(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(rows) != 1 || rows[0].Key != "google" || rows[0].RevenueMinor != 4900 {
-		t.Errorf("revenue by source = %+v, want all 4900 under google", rows)
+	if len(rows) != 1 || rows[0].Key != "Google" || rows[0].RevenueMinor != 4900 {
+		t.Errorf("revenue by source = %+v, want all 4900 under Google", rows)
 	}
 	sess, _, err := query.Sessions(st.DB(), p, "")
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(sess) != 2 || sess[0].Source != "checkout.stripe.com" || sess[0].RevenueMinor != 4900 || sess[1].Source != "google" {
-		t.Errorf("sessions = %+v, want the return from checkout.stripe.com with the purchase, then google", sess)
+	if len(sess) != 2 || sess[0].Source != "checkout.stripe.com" || sess[0].RevenueMinor != 4900 || sess[1].Source != "Google" {
+		t.Errorf("sessions = %+v, want the return from checkout.stripe.com with the purchase, then Google", sess)
 	}
 }
 

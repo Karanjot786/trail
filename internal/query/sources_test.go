@@ -560,3 +560,35 @@ func TestSearchIgnoresCaseOfEveryLetter(t *testing.T) {
 		}
 	}
 }
+
+// One source written in two ways is one row, and a filter finds it however it is written (U11).
+func TestSourceSpellingsAreOneRow(t *testing.T) {
+	visit := func(anon, host, utm string) store.Event {
+		e := ref(pv(anon, anon, "/", t0), host)
+		e.UTMSource = utm
+		return e
+	}
+	db := fixture(t, visit("A", "www.google.com", ""), visit("B", "", "google"), visit("C", "", "Newsletter"), visit("D", "", "newsletter"),
+		visit("E", "", "ChatGPT.com"), visit("F", "chatgpt.com", ""))
+	rows, err := Breakdown(db, around(), "source", "", 50)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := map[string]int{}
+	for _, r := range rows {
+		got[r.Key] = r.Visitors
+	}
+	if fmt.Sprint(got) != "map[ChatGPT:2 Google:2 newsletter:2]" {
+		t.Errorf("sources %v", got)
+	}
+	for _, v := range []string{"Google", "google", "Newsletter", "newsletter", "ChatGPT"} {
+		p := around()
+		p.Filters = map[string]string{"source": v}
+		if n := mustStats(t, db, p).Visitors; n != 2 {
+			t.Errorf("source=%s keeps %d visitors, want 2", v, n)
+		}
+	}
+	if tags, err := Breakdown(db, around(), "utm_source", "", 50); err != nil || len(tags) != 4 {
+		t.Errorf("the tags are kept as sent: %d rows, %v", len(tags), err)
+	}
+}

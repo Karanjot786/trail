@@ -73,6 +73,7 @@ export function Panel({ id, title, tabs, definition }: PanelProps) {
   const statsQ = useStats()
   // While a tab loads the hook still holds the last tab's rows; those are not shown under this tab's name.
   const list = rowsQ.data?.dim === tab?.dim ? rowsQ.data : undefined
+  const noGoals = !!statsQ.data && !statsQ.data.conv
 
   const allCols = tab?.columns ?? []
   const visibleIds = allCols.map((c) => c.id).filter((c) => !(hidden[tab?.value] ?? []).includes(c))
@@ -173,7 +174,7 @@ export function Panel({ id, title, tabs, definition }: PanelProps) {
             ))}
           </>
         ) : shown.length === 0 ? (
-          <EmptyState title={emptyTitle(tab.value)} body={emptyBody(tab.value)} />
+          <EmptyState title={emptyTitle(tab.value, noGoals)} body={emptyBody(tab.value, noGoals)} />
         ) : (
           <BarList
             rows={shown}
@@ -196,13 +197,14 @@ export function Panel({ id, title, tabs, definition }: PanelProps) {
   )
 }
 
-function emptyTitle(tab: string): string {
+function emptyTitle(tab: string, noGoals: boolean): string {
   if (tab === 'campaigns') return 'No tagged campaigns in this range'
   if (tab === 'ai') return 'No AI referrals in this range'
-  if (tab === 'goals') return 'No goals reached in this range'
+  if (tab === 'goals') return noGoals ? 'No goals yet' : 'No goals reached in this range'
   return 'Nothing in this range'
 }
-function emptyBody(tab: string): string {
+function emptyBody(tab: string, noGoals: boolean): string {
+  if (tab === 'goals' && noGoals) return 'Add a goal under Conversions, such as a page or an event, to see here how many people reach it.'
   if (tab === 'campaigns') return 'Add utm_source, utm_medium and utm_campaign to links you share, and they appear here.'
   if (tab === 'ai') return 'Visits from ChatGPT, Perplexity, Claude, Gemini and Copilot appear here when the assistant sends a referrer.'
   return 'Try a longer range or remove a filter.'
