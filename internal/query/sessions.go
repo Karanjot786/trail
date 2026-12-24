@@ -212,6 +212,9 @@ func Sessions(db DB, p Params, person string) ([]SessionRow, int, error) {
 	}
 	where, wargs := "", []any(nil)
 	if person != "" {
+		if person, err = personOf(db, p.Site, person); err != nil {
+			return nil, 0, fmt.Errorf("sessions: %w", err)
+		}
 		where, wargs = " WHERE sx.person=?", []any{person}
 	}
 	sx := cte + `, sx AS (SELECT session_id, person, max(ident) AS ident, min(ts) AS start, max(` + activeEnd + `)-min(ts) AS dur,
@@ -314,6 +317,16 @@ func goalHit(g Goal, s Step) bool {
 	return s.Path == g.Match
 }
 
+// personOf is the person that id stands for now: a user id, or an anon id whose visitor was
+// identified since (a list on the screen or a saved link still has the anon id), else id itself.
+func personOf(db DB, site, id string) (string, error) {
+	person := id
+	err := forRows(db, `SELECT user_id FROM identity_map WHERE site_id=?1 AND anon_id=?2
+  AND NOT EXISTS (SELECT 1 FROM identity_map WHERE site_id=?1 AND user_id=?2) ORDER BY rowid LIMIT 1`,
+		[]any{site, id}, func(r *sql.Rows) error { return r.Scan(&person) })
+	return person, err
+}
+
 var journeySQL = `WITH idm AS (SELECT anon_id, user_id FROM identity_map WHERE site_id=? AND rowid IN
   (SELECT min(rowid) FROM identity_map WHERE site_id=? GROUP BY anon_id)),
 anons AS (SELECT anon_id FROM idm WHERE user_id=?
@@ -328,12 +341,16 @@ ORDER BY e.ts, e.id`
 // person's first visit ever. person is a user id or an anon id, resolved through identity_map
 // as in base. Each session lists the goals among goals it hit (first hit of each).
 func Journey(db DB, site, person string, goals []Goal) ([]JourneySession, error) {
+	person, err := personOf(db, site, person)
+	if err != nil {
+		return nil, fmt.Errorf("journey: %w", err)
+	}
 	out := []JourneySession{}
 	bySession := map[string]int{}
 	lastPV := map[string]int{} // session → index of its latest pageview step
 	hit := map[string]map[int64]bool{}
 	via := map[string]int{} // session → best viaRank seen
-	err := forRows(db, journeySQL, []any{site, site, person, person, person, site}, func(r *sql.Rows) error {
+	err = forRows(db, journeySQL, []any{site, site, person, person, person, site}, func(r *sql.Rows) error {
 		var sid, props, src, country, city, device, agent, agentVia string
 		var dwell int64
 		var s Step

@@ -68,6 +68,7 @@ Subscribe with the [RSS feed](/changelog.xml).
 - Spaces around the id passed to `identify` are removed, and an id with a line break or another control character is refused. Such ids counted as separate people.
 - A site's own hosts are no longer listed as sources. On a site that covers `example.com` and `app.example.com`, a visitor who moved between them in full mode seemed to arrive from the site itself. New visits only; stored ones keep their source. Such a visitor still has one id per hostname in full mode, which the [privacy page](/tracking/privacy#subdomains) now explains. If you run two sites, one for `example.com` and one for `app.example.com`, the first no longer shows the second as a source.
 - Visitors without an id of yours have names that differ. In full mode, everybody who first came within the same three days was "Visitor 19B4", because the name was the start of an id that begins with the time. The name is now its last six characters, for example "Visitor 645023". Only the name changes, not who is counted, and the search box finds the new names.
+- A visitor's journey opens also after that visitor was identified in the meantime. A list on the screen, a saved link or an API client still had the anonymous id, and the journey was empty. The same id now leads to the identified person.
 
 ### Revenue
 

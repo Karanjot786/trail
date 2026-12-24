@@ -227,6 +227,15 @@ func TestJourneyEquivalence(t *testing.T) {
 			t.Errorf("%s: got %q want %q", person, got, want)
 		}
 	}
+	// A list or link from before the visitor was identified still names the anon id (#52).
+	if got := strings.Join(ids("A"), ","); got != "sa,sb" {
+		t.Errorf("journey of an anon id that was identified since: %q", got)
+	}
+	p := params(t0-hour, t0+5*hour)
+	p.Limit = 10
+	if rows, total, err := Sessions(db, p, "A"); err != nil || total != 2 || rows[0].Person != "u1" {
+		t.Errorf("sessions of an anon id that was identified since: %d %v %+v", total, err, rows)
+	}
 }
 
 func TestKeepSessions(t *testing.T) {
