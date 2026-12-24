@@ -79,6 +79,8 @@ describe('domain helpers', () => {
     expect(normalizeDomain('https://München.de/')).toBe('xn--mnchen-3ya.de')
     expect(normalizeDomain('пример.рф')).toBe('xn--e1afmkfd.xn--p1ai')
     expect(parseOrigins('*.münchen.de\n*-team.münchen.de')).toEqual(['*.xn--mnchen-3ya.de', '*-team.xn--mnchen-3ya.de'])
+    // An xn-- name depends on the whole label, so no pattern can match the end of one: the server refuses it as typed.
+    expect(parseOrigins('*-münchen.example.app')).toEqual(['*-münchen.example.app'])
     expect(normalizeDomain('10.0.0.1')).toBe('10.0.0.1')
     expect(normalizeDomain('mün chen.de')).toBe('mün chen.de') // refused by isHost
     expect(isHost('mün chen.de')).toBe(false)

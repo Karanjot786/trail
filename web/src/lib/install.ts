@@ -141,9 +141,10 @@ export function testVisitArrived(before: number | null, c: InstallCheck | undefi
   return at != null && (before == null || at > before)
 }
 
-/** A label outside ASCII in the form that browsers send and the server stores: münchen → xn--mnchen-3ya. */
+/** A label outside ASCII in the form that browsers send and the server stores: münchen → xn--mnchen-3ya. A pattern
+ *  such as *-münchen stays, and the server refuses it: an xn-- name depends on the whole label, so nothing matches its end. */
 function toAscii(label: string): string {
-  if (/^[\x00-\x7f]*$/.test(label)) return label
+  if (/^[\x00-\x7f]*$/.test(label) || label.includes('*')) return label
   try {
     return new URL(`http://${label}`).hostname
   } catch {
