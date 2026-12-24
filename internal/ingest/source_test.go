@@ -2,8 +2,10 @@ package ingest
 
 import (
 	"testing"
+	"time"
 
 	"trail/internal/enrich"
+	"trail/internal/query"
 	"trail/internal/sites"
 )
 
@@ -84,5 +86,36 @@ func TestPrivateEventsDoNotSplitBySource(t *testing.T) {
 	post(h, `{"s":"s1","t":"event","m":"p","n":"x","u":"https://example.com/?utm_source=google","r":"https://www.bing.com/"}`)
 	if _, sessions, _ := visits(t, st); sessions != 1 {
 		t.Errorf("sessions=%d, want 1", sessions)
+	}
+}
+
+// A hosted checkout sends the visitor back in the middle of a visit. By the rule above the
+// return page starts a new session, as it always did in full mode, and the checkout's host
+// shows up as a source. Revenue is credited to the visitor's first source, so the purchase
+// made on the return page stays with the campaign that brought the visitor.
+func TestReturnFromACheckoutKeepsTheRevenueWithTheCampaign(t *testing.T) {
+	c, st, h := lateHandler(t, 9, 0)
+	b := &tab{h: h}
+	b.post(t, `"t":"pageview","m":"p","u":"https://example.com/?utm_source=google"`)
+	c.add(time.Minute)
+	b.post(t, `"t":"pageview","m":"p","u":"https://example.com/thanks","r":"https://checkout.stripe.com/c/pay"`)
+	b.post(t, `"t":"event","m":"p","n":"Purchase","d":{"amount":49},"u":"https://example.com/thanks"`)
+	if v, s, n := visits(t, st); v != 1 || s != 2 || n != 3 {
+		t.Fatalf("visitors=%d sessions=%d rows=%d, want 1, 2, 3", v, s, n)
+	}
+	p := query.Params{Site: "s1", Env: "all", From: c.now().Add(-time.Hour).UnixMilli(), To: c.now().Add(time.Hour).UnixMilli(), TZ: time.UTC, Now: c.now()}
+	rows, err := query.RevenueBreakdown(st.DB(), p, "source")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(rows) != 1 || rows[0].Key != "google" || rows[0].RevenueMinor != 4900 {
+		t.Errorf("revenue by source = %+v, want all 4900 under google", rows)
+	}
+	sess, _, err := query.Sessions(st.DB(), p, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(sess) != 2 || sess[0].Source != "checkout.stripe.com" || sess[0].RevenueMinor != 4900 || sess[1].Source != "google" {
+		t.Errorf("sessions = %+v, want the return from checkout.stripe.com with the purchase, then google", sess)
 	}
 }
