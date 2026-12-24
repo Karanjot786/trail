@@ -130,4 +130,12 @@ describe('wrapHook', () => {
     expect(r.after).toContain("import a from 'a'\r\nimport { withTrail } from 'trail-analytics/next/proxy'\r\nfunction proxy() {}");
     expect(r.after.replace(/\r\n/g, '')).not.toContain('\n');
   });
+
+  it('leaves a comment on the last import line with that import', () => {
+    const line = (end: string) => `import { NextResponse } from 'next/server';${end}\nexport default () => NextResponse.next();\n`;
+    const added = "import { withTrail } from 'trail-analytics/next/proxy';";
+    for (const end of [' // eslint-disable-line', ' /* a\n b */ // c']) {
+      expect(wrapped(line(end), 'proxy.ts', 'proxy').after).toContain(`from 'next/server';${end}\n${added}\nexport default`);
+    }
+  });
 });

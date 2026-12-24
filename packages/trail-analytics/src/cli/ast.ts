@@ -45,6 +45,16 @@ export function boundNames(ast: Ast): Set<string> {
 
 export const eolOf = (src: string): string => (/\r\n/.test(src) ? '\r\n' : '\n');
 
+/** The offset after the comments that follow `at` on its line: they belong to the statement that ends there. */
+function afterComments(src: string, ast: Ast, at: number): number {
+  for (;;) {
+    const next = at + /^[^\S\r\n]*/.exec(src.slice(at))![0].length;
+    const c = ast.comments?.find((x) => x.start === next);
+    if (!c) return at;
+    at = c.end;
+  }
+}
+
 /** The edit that adds `line` (no trailing semicolon) after the last top-level import, or at the top. Keeps EOL and semicolon style. */
 export function importEdit(src: string, ast: Ast, line: string): Edit {
   const eol = eolOf(src);
@@ -53,10 +63,12 @@ export function importEdit(src: string, ast: Ast, line: string): Edit {
   if (!last) {
     const dirs: Node[] = ast.program.directives ?? [];
     const d = dirs[dirs.length - 1];
-    return d ? { start: d.end, end: d.end, text: `${eol}${line};` } : { start: 0, end: 0, text: `${line};${eol}` };
+    const at = d && afterComments(src, ast, d.end);
+    return d ? { start: at, end: at, text: `${eol}${line};` } : { start: 0, end: 0, text: `${line};${eol}` };
   }
   const semi = src[last.end - 1] === ';' ? ';' : imports.length ? '' : ';';
-  return { start: last.end, end: last.end, text: eol + line + semi };
+  const at = afterComments(src, ast, last.end);
+  return { start: at, end: at, text: eol + line + semi };
 }
 
 /** Applies non-overlapping edits expressed in offsets of the original text. */
