@@ -225,6 +225,7 @@ Subscribe with the [RSS feed](/changelog.xml).
 - The header fits between 641 and 1,010 px: **Share link** was cut off, and could not be scrolled to. It turns into its icon first, then the comparison label shortens.
 - The Overview no longer scrolls sideways between 641 and 1,100 px: **What changed** made the page wider than the window.
 - On phones and tablets the open menu fits the screen. It was taller, so **Settings**, **Log out** and the theme switch were below its visible part.
+- Live lists clicks on links to other sites, as **Outbound link**. They were recorded, but only the other screens showed them.
 - Live lists people whose country is not known as "Unknown". When no address could be located, it said "Active visitors 12" and "No one on the site right now" next to each other.
 - Live no longer shows notes about the chosen range, such as the bot requests of 30 days, above numbers of the last five minutes.
 - Live on a phone shows who and when on one line and what they did below; the columns had fallen apart and long paths covered names.

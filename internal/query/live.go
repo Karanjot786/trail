@@ -13,12 +13,12 @@ const liveStreamCap = 50
 // the dashboard asks every 5 seconds.
 const liveListCap = 50
 
-// liveRow is the condition over ev for a row of the stream: a pageview, or a custom event or submitted form that has a
+// liveRow is the condition over ev for a row of the stream: a pageview, a click on a link to another site, or a custom event or submitted form that has a
 // name. One without a name is no event on any screen and shows only in the visitor's journey.
-const liveRow = `(ev.type='pageview' OR ev.type IN ('event','form') AND ev.name<>'')`
+const liveRow = `(ev.type IN ('pageview','outbound') OR ev.type IN ('event','form') AND ev.name<>'')`
 
 // Live returns the five minutes of activity ending at p.Now: people active, pageviews and
-// custom events (the stream, newest first, capped at 50 with the full count), and the
+// custom events, forms and outbound link clicks (the stream, newest first, capped at 50 with the full count), and the
 // countries, landing sources and current pages of the active people (sources and pages: the top 50, with the full count).
 func Live(db DB, p Params) (LiveResult, error) {
 	now := p.now().UnixMilli()
@@ -57,6 +57,9 @@ FROM ev LEFT JOIN src USING(session_id) WHERE `+liveRow+` AND ev.ts>=? ORDER BY 
 				return err
 			}
 			e.Label = personLabel(e.Person, ident)
+			if e.Type == "outbound" {
+				e.Name = outboundName // stored without a name; the Events list calls it this too
+			}
 			res.Stream = append(res.Stream, e)
 			return nil
 		})
