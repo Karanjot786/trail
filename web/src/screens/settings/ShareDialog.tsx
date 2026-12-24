@@ -116,6 +116,8 @@ export function ShareDialog({ open, onOpenChange }: { open: boolean; onOpenChang
         </dd>
         <dt>Visitors</dt>
         <dd>Shown as “Visitor K7QD”. No IDs, no names from identify()</dd>
+        <dt>As recorded</dt>
+        <dd>Page paths, event names and properties, error messages. If yours hold a name or an email address, the viewer sees it</dd>
         {hasRevenue && (
           <>
             <dt>Revenue</dt>
@@ -125,7 +127,7 @@ export function ShareDialog({ open, onOpenChange }: { open: boolean; onOpenChang
       </dl>
       <p className="share-never">
         <Shield size={14} aria-hidden="true" />
-        <span>Never included: visitor IDs and names, settings, other sites, saved views, API tokens. The viewer cannot remove filters or share it on.</span>
+        <span>Never included: visitor IDs and names, settings, other sites, saved views, API tokens. The viewer cannot change the range or the filters. Live always shows the last five minutes.</span>
       </p>
       {hasRevenue && (
         <div className="form-row tight">

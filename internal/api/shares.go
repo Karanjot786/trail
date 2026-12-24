@@ -104,8 +104,8 @@ type rateBucket struct {
 }
 
 // ShareHandler serves /api/share/{token}/{route} without cookie auth. The
-// link's site and filters are forced, writes are refused, every person id is
-// replaced by a per-link pseudonym (and identify() names dropped), and a
+// link's site and filters are forced, writes are refused, every person and
+// session id is replaced by a per-link pseudonym (and identify() names dropped), and a
 // hide-revenue link zeroes revenue and has no revenue routes. Expired or
 // revoked links answer 410.
 func ShareHandler(db *sql.DB, reg *sites.Registry, tz *time.Location, opts ...Option) http.Handler {
@@ -153,6 +153,7 @@ func (h *shareHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			h.s.fail(w, r, err)
 			return
 		}
+		info.Origins = []string{} // a setting: it can name staging and internal hosts
 		if sh.HideRevenue {
 			info.Features.Revenue = false
 		}
@@ -236,6 +237,10 @@ func (h *shareHandler) rewriteQuery(q url.Values, sh meta.Share, key []byte) boo
 		}
 		q.Set("person", person)
 	}
+	if opaque := q.Get("session"); opaque != "" {
+		session, _ := share.Reveal(key, opaque) // not one of this link's: as if none was given
+		q.Set("session", session)
+	}
 	return true
 }
 
@@ -257,7 +262,7 @@ func (h *shareHandler) allow(id string) bool {
 	return true
 }
 
-// scrubJSON pseudonymises every person in a report and, for hide-revenue
+// scrubJSON pseudonymises every person and session in a report and, for hide-revenue
 // links, zeroes revenue.
 func scrubJSON(body []byte, key []byte, hideRevenue bool) ([]byte, error) {
 	dec := json.NewDecoder(bytes.NewReader(body))
@@ -290,6 +295,10 @@ func scrub(v any, key []byte, hideRevenue, inPurchase bool) {
 			if _, ok := x["identified"]; ok {
 				x["identified"] = false
 			}
+		}
+		// In full mode the session id is kept in the visitor's own browser.
+		if sid, ok := x["sessionId"].(string); ok && sid != "" {
+			x["sessionId"], _ = share.Pseudonym(key, sid)
 		}
 		if t, _ := x["type"].(string); t == "identify" { // identify() steps carry the user id
 			x["name"], x["props"] = "", map[string]any{}

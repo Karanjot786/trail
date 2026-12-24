@@ -62,7 +62,7 @@ func newShareFixtureWith(t *testing.T, extra ...store.Event) *shareFixture {
 	}
 	reg, _ := sites.Open(st.DB())
 	for id, d := range map[string]string{"s": "example.com", "o": "other.com"} {
-		if _, err := reg.Add(sites.Site{ID: id, Domain: d}); err != nil {
+		if _, err := reg.Add(sites.Site{ID: id, Domain: d, Origins: []string{"staging.internal.test"}}); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -147,7 +147,8 @@ func TestSharePseudonymStableAndUnlinkable(t *testing.T) {
 	f := newShareFixture(t)
 	_, tok1 := f.share(t, "", false, 0)
 	_, tok2 := f.share(t, "", false, 0)
-	raw := []string{"anonA", "anonB", "alice@example.com"}
+	// Neither ids nor settings; "sa" and "sb" are the session ids (#379, #380).
+	raw := []string{"anonA", "anonB", "alice@example.com", `"sa"`, `"sb"`, "staging.internal.test"}
 	label := func(tok string) string {
 		w := f.get(tok, "visitors?range=7d")
 		var rows []map[string]any
@@ -295,7 +296,7 @@ func TestShareJourneyHonoursForcedFilter(t *testing.T) {
 	if w.Code != 200 {
 		t.Fatalf("journey: %d %s", w.Code, w.Body)
 	}
-	if !strings.Contains(w.Body.String(), `"sa"`) || strings.Contains(w.Body.String(), `"sa2"`) || strings.Contains(w.Body.String(), "/admin") {
+	if !strings.Contains(w.Body.String(), `"path":"/"`) || strings.Contains(w.Body.String(), "/admin") {
 		t.Errorf("share journey ignores the forced filter: %s", w.Body)
 	}
 }
