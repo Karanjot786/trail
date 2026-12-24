@@ -185,7 +185,7 @@ func New(db *sql.DB, reg *sites.Registry, tz *time.Location, opts ...Option) htt
 			rows, _, err := query.Sessions(db, p, in.Person)
 			return rows, err
 		})
-	sdk.AddTool(srv, &sdk.Tool{Name: "get_journey", Description: "One person's sessions and every step in them, newest first.", Annotations: ro},
+	sdk.AddTool(srv, &sdk.Tool{Name: "get_journey", Description: "One person's sessions and every step in them, oldest first, whatever the range.", Annotations: ro},
 		func(ctx context.Context, _ *sdk.CallToolRequest, in journeyIn) (*sdk.CallToolResult, any, error) {
 			if err := s.site(ctx, in.Site); err != nil {
 				return nil, nil, err

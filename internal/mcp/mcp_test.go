@@ -177,6 +177,7 @@ func TestToolsListed(t *testing.T) {
 	var res struct {
 		Tools []struct {
 			Name        string          `json:"name"`
+			Description string          `json:"description"`
 			InputSchema json.RawMessage `json:"inputSchema"`
 		} `json:"tools"`
 	}
@@ -195,6 +196,9 @@ func TestToolsListed(t *testing.T) {
 	for _, tl := range res.Tools {
 		if !want[tl.Name] {
 			t.Errorf("unexpected tool %q", tl.Name)
+		}
+		if tl.Name == "get_journey" && !strings.Contains(tl.Description, "oldest first") { // as query.Journey sorts (#274)
+			t.Errorf("get_journey: %s", tl.Description)
 		}
 		if !strings.Contains(string(tl.InputSchema), `"object"`) {
 			t.Errorf("%s: inputSchema %s", tl.Name, tl.InputSchema)
