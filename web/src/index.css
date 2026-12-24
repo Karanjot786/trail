@@ -339,7 +339,10 @@ b, strong { font-weight: 600; }
 .fresh .env-btn::after { content: ''; position: absolute; inset: -8px -6px; }
 @media (pointer: coarse) { .fresh .env-btn::after { inset: -13px -6px; } }
 @media (hover: hover) and (pointer: fine) { .fresh .env-btn:hover { color: var(--fg); } }
-.fresh a { display: inline-flex; align-items: center; gap: 4px; }
+.fresh a { position: relative; display: inline-flex; align-items: center; gap: 4px; }
+/* A line of text is 17 px high: the area to press reaches past it (24 px, 44 px for a finger). */
+.fresh a::after, .wc-m::after { content: ''; position: absolute; inset: -4px 0; }
+@media (pointer: coarse) { .fresh a::after, .wc-m::after { inset: -14px 0; } }
 .fresh .basis { color: var(--subtle); }
 .site-mi .mark-s { width: 28px; height: 28px; border-radius: 7px; display: grid; place-items: center; background: var(--hover); color: var(--muted); flex: none; }
 .site-mi .mark-s[data-on] { background: var(--accent-soft); color: var(--fg); box-shadow: inset 0 0 0 1px var(--accent-line); }

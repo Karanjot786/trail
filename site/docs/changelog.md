@@ -132,6 +132,7 @@ Subscribe with the [RSS feed](/changelog.xml).
 - In an event's sheet a long property value no longer pushes out the visitor's name and the time.
 - A day that does not exist in the address (`range=d:2026-13-45`) shows "Last 30 days" in the date button, as the numbers do. It showed "45".
 - Closing a journey returns the keyboard to the row that opened it, also when it was opened with the mouse.
+- The browser tab names the open tab of a screen ("Visitors · Activity · example.com · Trail"), and small links such as **How it is worked out** are easier to hit.
 - Funnel names in the switcher are whole on phones; the row scrolls.
 
 ## v0.2.0: bug-fix pass {#v0-2-0}
