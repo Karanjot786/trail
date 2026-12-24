@@ -7,11 +7,13 @@ import (
 	"os"
 	"path/filepath"
 	"strconv"
+	"time"
 )
 
 const (
 	foldChunk       = 5000      // rowids scanned per transaction
 	compactMaxBytes = 256 << 20 // the writer vacuums by itself up to this file size
+	foldMaxWait     = 10 * time.Minute
 )
 
 var freeBytesFn = freeBytes // tests stub the free-space probe
@@ -29,55 +31,31 @@ func atoi(s string) int64 {
 
 // foldBegin prepares the history fold and reports whether chunks may run. It sets the end mark
 // (rows above it were written after the last fold, e.g. by an older binary) and, on the very
-// first run, takes the pre-fold backup. With no room for the backup it logs once and waits.
-func (s *Store) foldBegin() bool {
+// first run, takes the pre-fold backup. Until that is written it reports false.
+func (s *Store) foldBegin() (bool, error) {
 	if s.foldReady {
-		return true
+		return true, nil
 	}
 	done, isDone, err := setting(s.db, "fold_done")
 	if err != nil {
-		log.Printf("store: fold: %v", err)
-		return false
+		return false, err
 	}
 	_, started, err := setting(s.db, "fold_cursor")
 	if err != nil {
-		log.Printf("store: fold: %v", err)
-		return false
+		return false, err
 	}
-	if !started && os.Getenv("TRAIL_FOLD_NO_BACKUP") != "1" {
-		if _, err := os.Stat(s.path + ".pre-fold"); err != nil {
-			size, serr := dbSize(s.db)
-			free, known := freeBytesFn(filepath.Dir(s.path))
-			if serr != nil || !known || float64(free) < 1.2*float64(size) {
-				if !s.foldWarned {
-					s.foldWarned = true
-					log.Printf("store: history fold paused: need %d MB free for the backup at %s.pre-fold; free space or set TRAIL_FOLD_NO_BACKUP=1", size*12/10>>20+1, s.path)
-				}
-				return false
-			}
-			// The copy takes minutes on a big database: run it off the writer goroutine so
-			// Flush keeps going. Chunks wait (return false) until the file exists.
-			if s.backingUp.CompareAndSwap(false, true) {
-				s.bwg.Add(1)
-				go func() {
-					defer s.bwg.Done()
-					defer s.backingUp.Store(false)
-					if _, err := backupFn(s.db, s.path); err != nil {
-						log.Printf("store: history fold paused: %v", err)
-					}
-				}()
-			}
-			return false
+	if !started && !s.backedUp.Load() && os.Getenv("TRAIL_FOLD_NO_BACKUP") != "1" {
+		if ok, err := s.backupFirst(); !ok {
+			return false, err
 		}
 	}
 	var maxID sql.NullInt64
 	if err := s.db.QueryRow(`SELECT max(id) FROM events`).Scan(&maxID); err != nil {
-		log.Printf("store: fold: %v", err)
-		return false
+		return false, err
 	}
 	tx, err := s.db.Begin()
 	if err != nil {
-		return false
+		return false, err
 	}
 	defer func() { _ = tx.Rollback() }()
 	switch {
@@ -89,9 +67,7 @@ func (s *Store) foldBegin() bool {
 		if err == nil {
 			err = setSetting(tx, "fold_end", fmt.Sprint(maxID.Int64))
 		}
-	case isDone:
-		s.foldFinished = true
-	case !started:
+	case !isDone && !started:
 		err = setSetting(tx, "fold_cursor", "0")
 		if err == nil {
 			err = setSetting(tx, "fold_end", fmt.Sprint(maxID.Int64))
@@ -100,12 +76,42 @@ func (s *Store) foldBegin() bool {
 	if err == nil {
 		err = tx.Commit()
 	}
-	if err != nil {
-		log.Printf("store: fold: %v", err)
-		return false
+	s.foldReady = err == nil
+	return s.foldReady, err
+}
+
+// backupFirst reports whether the pre-fold backup is there, and starts the copy when it is not. The copy takes
+// minutes on a big database: it runs off the writer goroutine so that Flush keeps going.
+func (s *Store) backupFirst() (bool, error) {
+	if s.backingUp.Load() {
+		return false, nil
 	}
-	s.foldReady = true
-	return !s.foldFinished
+	const skip = "or set TRAIL_FOLD_NO_BACKUP=1 to fold without a backup"
+	if err := s.backupErr; err != nil { // of the last try; written before backingUp went false
+		s.backupErr = nil
+		return false, fmt.Errorf("history fold paused, trying again: %w (%s)", err, skip)
+	}
+	if ok, err := backupCurrent(s.db, s.path+".pre-fold"); ok || err != nil {
+		return ok, err
+	}
+	size, err := dbSize(s.db)
+	if err != nil {
+		return false, err
+	}
+	free, known := freeBytesFn(filepath.Dir(s.path))
+	if !known || float64(free) < 1.2*float64(size) {
+		return false, fmt.Errorf("history fold paused: need %d MB free for the backup at %s.pre-fold; free space %s", size*12/10>>20+1, s.path, skip)
+	}
+	s.backingUp.Store(true)
+	s.bwg.Go(func() {
+		defer s.backingUp.Store(false)
+		if _, err := backupFn(s.bg, s.db, s.path); err != nil {
+			s.backupErr = err
+			return
+		}
+		s.backedUp.Store(true)
+	})
+	return false, nil
 }
 
 // foldStep folds one rowid range of engage rows into their pageviews. One transaction also
@@ -135,8 +141,11 @@ func (s *Store) foldStep(chunk int64) (bool, error) {
 		args []any
 	}{
 		{`DROP TABLE IF EXISTS temp.m`, nil},
-		{`CREATE TEMP TABLE m AS SELECT g.id AS gid, (SELECT p.id FROM events p WHERE p.site_id=g.site_id AND p.session_id=g.session_id
-			AND p.type='pageview' AND p.path=g.path AND p.ts<=g.ts ORDER BY p.ts DESC, p.id DESC LIMIT 1) AS pid,
+		{`CREATE TEMP TABLE m AS SELECT g.id AS gid, coalesce(
+			(SELECT p.id FROM events p WHERE p.site_id=g.site_id AND p.session_id=g.session_id
+				AND p.type='pageview' AND p.path=g.path AND p.ts<=g.ts ORDER BY p.ts DESC, p.id DESC LIMIT 1),
+			(SELECT p.id FROM events p WHERE p.site_id=g.site_id AND p.session_id=g.session_id
+				AND p.type='pageview' AND p.path=g.path AND p.ts>g.ts AND p.ts<=g.ts+5000 ORDER BY p.ts, p.id LIMIT 1)) AS pid,
 			g.engaged_ms AS em, g.scroll_pct AS sc, g.ts AS gts
 			FROM events g WHERE g.id>? AND g.id<=? AND g.type='engage' AND g.session_id<>'' AND g.agent=''`, []any{lo, hi}},
 		{`UPDATE events SET engaged_ms=max(engaged_ms, x.em), scroll_pct=max(scroll_pct, x.sc), dwell_ms=max(dwell_ms, x.gts-events.ts)
@@ -161,36 +170,76 @@ func (s *Store) foldStep(chunk int64) (bool, error) {
 	return finished, tx.Commit()
 }
 
-// foldTick is one unit of background work: a fold chunk, then, once the history is folded, a
-// single VACUUM to give the freed pages back (small files only).
+// foldTick is one unit of background work on the history: a fold chunk, then a chunk of region names, then, once
+// that is all done, a single VACUUM to give the freed pages back (small files only). After a failure it waits, longer each
+// time, and logs the reason once.
 func (s *Store) foldTick() {
 	s.mu.Lock()
 	closed := s.closed
 	s.mu.Unlock()
-	if closed || s.foldFinished || !s.foldBegin() {
+	if closed || s.foldFinished || time.Now().Before(s.foldNext) {
 		return
+	}
+	progress, err := s.foldWork()
+	if progress {
+		s.foldWait, s.foldSaid = 0, ""
+	}
+	if err == nil || s.bg.Err() != nil {
+		return
+	}
+	s.foldWait = min(max(2*s.foldWait, time.Second), foldMaxWait)
+	s.foldNext = time.Now().Add(s.foldWait)
+	if msg := err.Error(); msg != s.foldSaid {
+		s.foldSaid = msg
+		log.Printf("store: %s", msg)
+	}
+}
+
+// foldWork does the next unit and reports whether it got further.
+func (s *Store) foldWork() (progress bool, err error) {
+	if ok, err := s.foldBegin(); !ok {
+		return false, err
+	}
+	_, before, err := setting(s.db, "fold_done")
+	if err != nil {
+		return false, err
 	}
 	s.mu.Lock()
 	done, err := s.foldStep(foldChunk)
 	s.mu.Unlock()
 	if err != nil {
-		log.Printf("store: fold: %v", err)
-		return
+		return false, fmt.Errorf("history fold: %w", err)
+	}
+	if done && !before {
+		log.Printf("store: history fold done")
 	}
 	if !done {
-		return
+		return true, nil
+	}
+	if more, err := s.nameRegions(foldChunk); more || err != nil {
+		return more, err
 	}
 	s.foldFinished = true
-	log.Printf("store: history fold done")
-	if _, ok, _ := setting(s.db, "fold_compacted"); ok {
+	s.compactOnce()
+	return true, nil
+}
+
+// compactOnce runs the one VACUUM after the fold, unless the file is large or the disk too full for it. Then the log
+// says so at each start, until "trail compact" has run.
+func (s *Store) compactOnce() {
+	if _, ok, err := setting(s.db, "fold_compacted"); ok || err != nil {
 		return
 	}
 	size, err := dbSize(s.db)
 	if err != nil {
 		return
 	}
-	if size > compactMaxBytes {
-		log.Printf(`store: run "trail compact" in a quiet hour to return space to disk (needs %d MB free)`, size>>20+1)
+	need, err := compactRoom(s.db, s.path)
+	if size > compactMaxBytes || err != nil {
+		if err == nil {
+			err = fmt.Errorf("it needs %d MB free", need>>20+1)
+		}
+		log.Printf(`store: run "trail compact" in a quiet hour to return space to disk: %v`, err)
 		return
 	}
 	s.mu.Lock()
@@ -198,27 +247,46 @@ func (s *Store) foldTick() {
 	if s.closed {
 		return
 	}
-	if _, err := s.db.Exec(`VACUUM`); err != nil {
+	if _, err := s.db.ExecContext(s.bg, `VACUUM`); err != nil {
 		log.Printf("store: compact: %v", err)
 		return
 	}
 	_ = setSetting(s.db, "fold_compacted", "1")
 }
 
-// Compact runs VACUUM on the database at path, returning freed pages to the disk. It needs as
-// much free space as the file holds.
+// compactRoom reports how much free space next to path a VACUUM needs, and an error when there is less. VACUUM builds
+// the new database in the temp directory and copies it into the write-ahead log, so on one disk it needs
+// the live data twice.
+func compactRoom(db *sql.DB, path string) (need int64, err error) {
+	var live int64
+	if err := db.QueryRow(`SELECT (page_count-freelist_count)*page_size
+		FROM pragma_page_count, pragma_freelist_count, pragma_page_size`).Scan(&live); err != nil {
+		return 0, err
+	}
+	live += live/20 + 1<<20 // frame headers, and what arrives meanwhile
+	dir, tmp := filepath.Dir(path), sqliteTempDir()
+	need = live
+	if sameDisk(dir, tmp) {
+		need = 2 * live
+	} else if free, ok := freeBytesFn(tmp); ok && free < uint64(live) {
+		return need, fmt.Errorf("it needs %d MB free in the temp directory %s", live>>20+1, tmp)
+	}
+	if free, ok := freeBytesFn(dir); ok && free < uint64(need) {
+		return need, fmt.Errorf("it needs %d MB free next to %s", need>>20+1, path)
+	}
+	return need, nil
+}
+
+// Compact runs VACUUM on the database at path, returning freed pages to the disk. It needs about
+// twice as much free space as the file holds data.
 func Compact(path string) error {
 	s, err := Open(path)
 	if err != nil {
 		return err
 	}
 	defer s.Close()
-	size, err := dbSize(s.db)
-	if err != nil {
-		return err
-	}
-	if free, ok := freeBytesFn(filepath.Dir(path)); ok && free < uint64(size) {
-		return fmt.Errorf("compact needs %d MB free next to %s", size>>20+1, path)
+	if _, err := compactRoom(s.db, path); err != nil {
+		return fmt.Errorf("compact: %w", err)
 	}
 	if _, err := s.db.Exec(`VACUUM`); err != nil {
 		return fmt.Errorf("compact: %w", err)
@@ -228,7 +296,8 @@ func Compact(path string) error {
 
 // Unfold turns folded pageviews back into pageview plus engage row pairs, the shape older
 // binaries read, and returns how many engage rows it inserted. The pageview's engagement
-// columns are reset, so a second run finds nothing to do.
+// columns are reset, so a second run finds nothing to do. The marks of the fold go too: the next newer
+// binary starts over, with a backup of what the older one has added.
 func Unfold(db *sql.DB) (int, error) {
 	tx, err := db.Begin()
 	if err != nil {
@@ -241,7 +310,7 @@ func Unfold(db *sql.DB) (int, error) {
 		SELECT site_id, ts+dwell_ms, 'engage', anon_id, session_id, user_id, host, path, route,
 			utm_source, utm_medium, utm_campaign, utm_term, utm_content, referrer_host, referrer_url, '', '',
 			engaged_ms, scroll_pct, country, region, city, device, browser, os, is_bot, env, 0, agent, agent_via, geo_src
-		FROM events p WHERE type='pageview' AND (engaged_ms>0 OR dwell_ms>0) AND NOT EXISTS (
+		FROM events p WHERE type='pageview' AND (engaged_ms>0 OR dwell_ms>0 OR scroll_pct>0) AND NOT EXISTS (
 			SELECT 1 FROM events g WHERE g.site_id=p.site_id AND g.session_id=p.session_id AND g.type='engage'
 			AND g.path=p.path AND g.ts=p.ts+p.dwell_ms)`)
 	if err != nil {
@@ -249,6 +318,9 @@ func Unfold(db *sql.DB) (int, error) {
 	}
 	n, _ := res.RowsAffected()
 	if _, err := tx.Exec(`UPDATE events SET dwell_ms=0, engaged_ms=0, scroll_pct=0 WHERE type='pageview' AND (engaged_ms>0 OR dwell_ms>0 OR scroll_pct>0)`); err != nil {
+		return 0, fmt.Errorf("unfold: %w", err)
+	}
+	if _, err := tx.Exec(`DELETE FROM settings WHERE key IN ('fold_cursor', 'fold_end', 'fold_done', 'fold_compacted')`); err != nil {
 		return 0, fmt.Errorf("unfold: %w", err)
 	}
 	return int(n), tx.Commit()

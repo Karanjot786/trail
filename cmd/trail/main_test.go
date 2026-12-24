@@ -596,6 +596,11 @@ func TestCompactAndUnfoldSubcommands(t *testing.T) {
 	if err := runUnfold(path, &out); err != nil || !strings.Contains(out.String(), "Unfolded 1 engage rows") {
 		t.Fatalf("unfold: %v %q", err, out.String())
 	}
+	release, _ := store.Serve(path)
+	if err := runUnfold(path, &out); err == nil || !strings.Contains(err.Error(), "stop it") {
+		t.Errorf("unfold under a running server: %v", err)
+	}
+	release()
 	out.Reset()
 	if err := runCompact(path, &out); err != nil || !strings.Contains(out.String(), "Compacted") {
 		t.Fatalf("compact: %v %q", err, out.String())

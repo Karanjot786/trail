@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"log"
 	"net/url"
+	"strconv"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -44,46 +45,66 @@ type Event struct {
 
 // Store owns the database and the in-memory write queue.
 type Store struct {
-	db                                  *sql.DB
-	path                                string
-	queue                               chan Event
-	kick                                chan struct{}
-	mu                                  sync.Mutex // serialises Flush and guards closed
-	qmu                                 sync.Mutex // serialises producers so a batch is admitted whole
-	closed                              bool
-	closing                             bool               // Close has begun: refuse new events; guarded by qmu
-	stopWriter                          context.CancelFunc // stops the writer goroutine (nil until Start)
-	wwg                                 sync.WaitGroup     // joins that goroutine at Close
-	failingSince                        time.Time          // first failure of the current run of failed writes; guarded by mu
-	failingFor                          atomic.Int64       // see FailingFor
-	dropped                             atomic.Int64
-	failed                              atomic.Int64
-	pending                             []Event        // drained from the queue, not yet committed; guarded by mu
-	pendCap                             int            // most events pending may hold (queueCap; tests lower it)
-	every                               time.Duration  // the timer flush interval (flushEvery; tests raise it)
-	foldReady, foldFinished, foldWarned bool           // history fold state; only the writer goroutine touches them
-	backingUp                           atomic.Bool    // the pre-fold backup goroutine is running
-	bwg                                 sync.WaitGroup // joins that goroutine at Close
-	noFold                              atomic.Bool    // true: engage events are stored as rows (tests write unfolded history)
-	knownOnly                           atomic.Bool    // see KnownSitesOnly
+	db                      *sql.DB
+	path                    string
+	queue                   chan Event
+	kick                    chan struct{}
+	mu                      sync.Mutex // serialises Flush and guards closed
+	qmu                     sync.Mutex // serialises producers so a batch is admitted whole
+	closed                  bool
+	closing                 bool               // Close has begun: refuse new events; guarded by qmu
+	stopWriter              context.CancelFunc // stops the writer goroutine (nil until Start)
+	wwg                     sync.WaitGroup     // joins that goroutine at Close
+	failingSince            time.Time          // first failure of the current run of failed writes; guarded by mu
+	failingFor              atomic.Int64       // see FailingFor
+	dropped                 atomic.Int64
+	failed                  atomic.Int64
+	pending                 []Event        // drained from the queue, not yet committed; guarded by mu
+	pendCap                 int            // most events pending may hold (queueCap; tests lower it)
+	every                   time.Duration  // the timer flush interval (flushEvery; tests raise it)
+	foldReady, foldFinished bool           // history fold state; only the writer goroutine touches it, down to walNext
+	foldWait                time.Duration  // the pause after the last failure
+	foldNext                time.Time      // no fold work before this
+	foldSaid                string         // the failure logged last
+	walNext                 time.Time      // see trimWAL
+	backupErr               error          // of the pre-fold backup; read only while backingUp is false
+	backedUp                atomic.Bool    // the pre-fold backup is written
+	backingUp               atomic.Bool    // the pre-fold backup goroutine is running
+	bwg                     sync.WaitGroup // joins that goroutine at Close
+	noFold                  atomic.Bool    // true: engage events are stored as rows (tests write unfolded history)
+	knownOnly               atomic.Bool    // see KnownSitesOnly
+	bg                      context.Context
+	stopBg                  context.CancelFunc // ends the long background statements at Close
 }
+
+// writeLockSQL takes the write lock and changes nothing.
+const writeLockSQL = `DELETE FROM settings WHERE key=''`
 
 // Open opens (or creates) the database at path, enabling WAL and a 5 s busy timeout.
 func Open(path string) (*Store, error) {
-	dsn := "file:" + url.PathEscape(path) + "?_pragma=journal_mode(WAL)&_pragma=busy_timeout(5000)&_pragma=synchronous(NORMAL)"
+	dsn := "file:" + url.PathEscape(path) + "?_pragma=journal_mode(WAL)&_pragma=busy_timeout(5000)&_pragma=synchronous(NORMAL)&_pragma=journal_size_limit(" + strconv.Itoa(walKeep) + ")"
 	db, err := sql.Open("sqlite", dsn)
 	if err != nil {
 		return nil, fmt.Errorf("open %s: %w", path, err)
 	}
 	if _, err := db.Exec(schema); err != nil {
 		_ = db.Close()
-		return nil, fmt.Errorf("apply schema: %w", err)
+		return nil, openError(path, fmt.Errorf("apply schema: %w", err))
 	}
 	if err := migrate(db); err != nil {
 		_ = db.Close()
-		return nil, err
+		return nil, openError(path, err)
 	}
+	// On a database that is up to date nothing was written until here. Without this, a server that may only read
+	// the file starts, looks healthy and stores nothing.
+	if _, err := db.Exec(writeLockSQL); isUnwritable(err) {
+		_ = db.Close()
+		return nil, openError(path, err)
+	}
+	bg, stop := context.WithCancel(context.Background())
 	return &Store{
+		bg:      bg,
+		stopBg:  stop,
 		db:      db,
 		path:    path,
 		queue:   make(chan Event, queueCap),
@@ -399,6 +420,7 @@ func (s *Store) Start(ctx context.Context) {
 					log.Printf("store: write recovered")
 					backoff = 0
 				}
+				s.trimWAL()
 				s.foldTick()
 				continue
 			}
@@ -510,7 +532,7 @@ func (s *Store) write(batch []Event) error {
 
 	// The marks are read before anything is written. Take the write lock first: a transaction that starts with a
 	// read fails at its first write when another writer has committed in between.
-	if _, err := tx.Exec(`DELETE FROM settings WHERE key=''`); err != nil {
+	if _, err := tx.Exec(writeLockSQL); err != nil {
 		return fmt.Errorf("lock: %w", err)
 	}
 	marks := agentMarks{}
@@ -557,6 +579,7 @@ func (s *Store) write(batch []Event) error {
 // meanwhile are refused, so none is accepted and then lost. The first write that fails ends the
 // attempt (a locked database is waited for, up to 5 s); what is lost then is counted in the log.
 func (s *Store) Close() error {
+	s.stopBg() // a VACUUM or the pre-fold backup can take minutes, and starts over next time
 	if s.stopWriter != nil {
 		s.stopWriter()
 	}
@@ -577,7 +600,7 @@ func (s *Store) Close() error {
 	if n := len(s.pending) + len(s.queue); n > 0 {
 		log.Printf("store: %d events lost at shutdown: %v", n, err)
 	}
-	s.bwg.Wait() // a running backup holds a read transaction; wait after the writes, it can take minutes
+	s.bwg.Wait() // the backup reads the database; it has been told to stop, but the writes come first
 	return errors.Join(err, s.db.Close())
 }
 

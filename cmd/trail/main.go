@@ -54,6 +54,7 @@ import (
 func init() {
 	// The crawler report names each bot's provider and category from the ingest catalogue.
 	query.CrawlerInfo = crawlers.Info
+	store.RegionName = enrich.RegionName
 }
 
 func main() {
@@ -281,9 +282,16 @@ func runServe() error {
 	if err != nil {
 		return err
 	}
-	st, err := store.Open(env("TRAIL_DB", "trail.db"))
+	dbPath := env("TRAIL_DB", "trail.db")
+	st, err := store.Open(dbPath)
 	if err != nil {
 		return err
+	}
+	release, other := store.Serve(dbPath)
+	defer release()
+	if other {
+		// Not an error: during a rolling update the old server is still there for a moment.
+		log.Printf("another Trail server uses %s. Run one server per database: two of them count private visitors twice and have separate rate limits", dbPath)
 	}
 	reg, err := sites.Open(st.DB())
 	if err == nil {
@@ -344,7 +352,7 @@ func runServe() error {
 	}
 	slices.Sort(ids)
 	cfg := appConfig{Version: version, TZ: tz.String(), Demo: demoH != nil,
-		IngestRPS: rps, EnvSites: ids, EnvTokens: len(tokens), DBFile: env("TRAIL_DB", "trail.db")}
+		IngestRPS: rps, EnvSites: ids, EnvTokens: len(tokens), DBFile: dbPath}
 	mux := routes(st, geo, reg, tz, a, dist, demoH, rps, ips, dir, cfg)
 
 	srv := &http.Server{
@@ -643,10 +651,13 @@ func runCompact(path string, out io.Writer) error {
 }
 
 // runUnfold turns folded engagement back into engage rows, the shape older binaries read.
-// Stop the server first, or it folds them again.
+// A running server would go on to store the older binary's visits in the new shape, so it must be stopped first.
 func runUnfold(path string, out io.Writer) error {
 	if _, err := os.Stat(path); err != nil {
 		return fmt.Errorf("database %s: %w (set TRAIL_DB)", path, err)
+	}
+	if store.Served(path) {
+		return fmt.Errorf("a Trail server is running on %s: stop it, run this again, then start the older version", path)
 	}
 	st, err := store.Open(path)
 	if err != nil {
@@ -656,7 +667,7 @@ func runUnfold(path string, out io.Writer) error {
 	if err = errors.Join(err, st.Close()); err != nil {
 		return err
 	}
-	fmt.Fprintf(out, "Unfolded %d engage rows. Stop the server before starting an older binary.\n", n)
+	fmt.Fprintf(out, "Unfolded %d engage rows. Now start the older version. If a Trail server was running on this database, stop it and run this again first.\n", n)
 	return nil
 }
 

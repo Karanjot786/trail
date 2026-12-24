@@ -85,7 +85,7 @@ func TestBackupIdempotent(t *testing.T) {
 	if err := s.Flush(); err != nil {
 		t.Fatal(err)
 	}
-	p, err := backup(s.DB(), path)
+	p, err := backup(t.Context(), s.DB(), path)
 	if err != nil || p != path+".pre-fold" {
 		t.Fatalf("backup: %q %v", p, err)
 	}
@@ -94,7 +94,7 @@ func TestBackupIdempotent(t *testing.T) {
 		t.Fatal(err)
 	}
 	time.Sleep(20 * time.Millisecond)
-	p2, err := backup(s.DB(), path)
+	p2, err := backup(t.Context(), s.DB(), path)
 	if err != nil || p2 != p {
 		t.Fatalf("second backup: %q %v", p2, err)
 	}
@@ -127,7 +127,7 @@ func TestBackupSurvivesInterruptedCopy(t *testing.T) {
 	if err := os.WriteFile(path+".pre-fold.tmp", []byte("truncated"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	p, err := backup(s.DB(), path)
+	p, err := backup(t.Context(), s.DB(), path)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -207,8 +207,8 @@ func TestFoldFallsBackWhenPageviewMissing(t *testing.T) {
 	if n := count(t, s, "SELECT count(*) FROM events WHERE type='engage'"); n != 2 {
 		t.Errorf("engage rows %d, want 2", n)
 	}
-	// An engage older than the only pageview has nothing to fold into either.
-	s.EnqueueBatch([]Event{pv("/late", 9000), eng("/late", 8000, 100, 1)})
+	// An engage from well before the only pageview has nothing to fold into either.
+	s.EnqueueBatch([]Event{pv("/late", 9000), eng("/late", 3000, 100, 1)})
 	if err := s.Flush(); err != nil {
 		t.Fatal(err)
 	}
@@ -279,11 +279,12 @@ func unfoldedDB(t *testing.T, n int) *Store {
 
 // beginFold runs foldBegin, waiting for the background pre-fold backup it may start.
 func beginFold(s *Store) bool {
-	if s.foldBegin() {
+	if ok, _ := s.foldBegin(); ok {
 		return true
 	}
 	s.bwg.Wait()
-	return s.foldBegin()
+	ok, _ := s.foldBegin()
+	return ok
 }
 
 func foldAll(t *testing.T, s *Store, chunk int64) {
@@ -482,9 +483,9 @@ func TestFoldBackupDoesNotBlockFlush(t *testing.T) {
 	s := unfoldedDB(t, 50)
 	release := make(chan struct{})
 	old := backupFn
-	backupFn = func(db *sql.DB, p string) (string, error) {
+	backupFn = func(ctx context.Context, db *sql.DB, p string) (string, error) {
 		<-release
-		return old(db, p)
+		return old(ctx, db, p)
 	}
 	defer func() { backupFn = old }()
 	ctx, cancel := context.WithCancel(context.Background())
