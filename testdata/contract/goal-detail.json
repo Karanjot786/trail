@@ -465,5 +465,7 @@
     "first": 21,
     "second": 18,
     "later": 11
-  }
+  },
+  "currency": "USD",
+  "privateConverters": 0
 }

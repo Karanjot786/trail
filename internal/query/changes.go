@@ -70,11 +70,11 @@ func Changes(db DB, p Params) (ChangesResult, error) {
 		if err != nil {
 			return res, err
 		}
-		ct, err := totals(db, p, goal)
+		ct, err := totals(db, p, goal, "") // only the rates are read: no currency, no money
 		if err != nil {
 			return res, err
 		}
-		pt, err := totals(db, pp, goal)
+		pt, err := totals(db, pp, goal, "")
 		if err != nil {
 			return res, err
 		}
@@ -154,7 +154,8 @@ func dayChange(db DB, p Params, loc *time.Location) (ChangeItem, bool, error) {
 	}
 	dayKey := func(ms int64) string { return time.UnixMilli(ms).In(loc).Format("2006-01-02") }
 	people := map[string]map[string]bool{}
-	err = forRows(db, cte+`SELECT ts, person FROM ev WHERE type<>'engage'`, args, func(r *sql.Rows) error {
+	// Visitors as the chart counts them for the same day: people with a pageview.
+	err = forRows(db, cte+`SELECT ts, person FROM ev WHERE type='pageview'`, args, func(r *sql.Rows) error {
 		var ts int64
 		var person string
 		if err := r.Scan(&ts, &person); err != nil {

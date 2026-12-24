@@ -79,6 +79,8 @@ Cursor reads this from `~/.cursor/mcp.json`, and VS Code from `.vscode/mcp.json`
 
 Every tool takes `site` (except `list_sites`); most also take `range`, `env` and `filters`. `tools/list` returns each tool's full input schema.
 
+Money is in minor units (cents) of the site's one currency, the currency most of its purchases use. `get_stats`, `get_revenue` and `get_goal` name it in `currency`, and `get_series` does for `revenue`. Purchases in other currencies are counted in `otherCurrencyPurchases` and never added in. See [One currency per site](/dashboard/revenue#currency).
+
 `range` is `24h`, `7d`, `30d`, `90d` or `12mo` (default `7d`), or `{"from": ms, "to": ms}`. `env` defaults to `production`. `dim` and `filters` use the same dimensions as the [read API](/api/read-api#common-parameters).
 
 Results come back both as JSON text in `content` and as `structuredContent`. Bad arguments return a tool error with `isError: true` and a message the assistant can act on. A report that takes longer than 25 seconds is stopped and returns a tool error that says so. Report tools share the server's limit on reports in flight with the dashboard and wait for their turn; a call that gets none within 30 seconds returns an error that says the server is busy, and can be repeated.

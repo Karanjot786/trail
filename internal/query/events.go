@@ -131,12 +131,20 @@ func outboundHost(target string) string {
 
 // ---- Event catalogue ----
 
+// The catalogue's property totals are kept per row, and a row is a kind and a name: a site may
+// name its own event "Outbound link", like the built-in row. customKey prefixes a custom event's
+// name; the outbound row has the one key outboundKind, which no custom key can equal.
+const (
+	customKey    = "custom\x00"
+	outboundKind = "outbound"
+)
+
 type propAgg struct {
 	total  int
 	values map[string]int
 }
 
-// EventCatalogue lists the custom events in range plus one "Outbound link" row, by count.
+// EventCatalogue lists the custom events in range (those with a name) plus one "Outbound link" row, by count.
 // Each row carries up to 20 property keys with their distinct count and 3 most common values.
 func EventCatalogue(db DB, p Params) ([]EventRow, error) {
 	if err := needSite(p); err != nil {
@@ -153,6 +161,13 @@ WHERE type<>'pageview' AND type='event' GROUP BY name ORDER BY 2 DESC, 1 LIMIT ?
 		e := EventRow{Kind: "custom", Props: []EventProp{}}
 		if err := r.Scan(&e.Name, &e.Count, &e.People, &e.LastSeen); err != nil {
 			return err
+		}
+		if e.Name == "" {
+			// An event sent without a name is no event on any screen: the event breakdown, the event
+			// filter, goals and EventDetail all need a name, so a row here could not be opened or
+			// filtered. It is dropped here and not in SQL: a name<>'' term would move this statement
+			// off events_site_type_ts (TestPlanGuard). Its properties go with it (byName below).
+			return nil
 		}
 		byName[e.Name] = len(rows)
 		rows = append(rows, e)
@@ -173,7 +188,7 @@ WHERE ev.type<>'pageview' AND ev.type='event' GROUP BY 1, 2, 3`, args, func(r *s
 		if _, ok := byName[name]; !ok {
 			return nil
 		}
-		addProp(aggs, name, key, val, n)
+		addProp(aggs, customKey+name, key, val, n)
 		return nil
 	})
 	if err != nil {
@@ -194,18 +209,21 @@ WHERE ev.type<>'pageview' AND ev.type='event' GROUP BY 1, 2, 3`, args, func(r *s
 			if err := r.Scan(&target, &n); err != nil {
 				return err
 			}
-			addProp(aggs, outboundName, "host", outboundHost(target), n)
+			addProp(aggs, outboundKind, "host", outboundHost(target), n)
 			return nil
 		})
 		if err != nil {
 			return nil, fmt.Errorf("outbound hosts: %w", err)
 		}
-		byName[outboundName] = len(rows)
 		rows = append(rows, out)
 	}
 
 	for i := range rows {
-		rows[i].Props = catalogueProps(aggs[rows[i].Name])
+		if rows[i].Kind == "outbound" {
+			rows[i].Props = catalogueProps(aggs[outboundKind])
+		} else {
+			rows[i].Props = catalogueProps(aggs[customKey+rows[i].Name])
+		}
 	}
 	sort.SliceStable(rows, func(i, j int) bool {
 		if rows[i].Count != rows[j].Count {

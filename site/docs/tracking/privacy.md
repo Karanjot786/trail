@@ -30,6 +30,36 @@ For an IPv6 visitor the IP in that formula is the /64 network, not the full addr
 
 As a result the same person on a different day is a different visitor, and a server restart starts every private visitor afresh. That is the price of storing nothing.
 
+## What private counting cannot do {#limits}
+
+Counting without a cookie is a choice: Trail stores nothing in the browser, and on the server no address and no id that outlives the day. The numbers for private visitors (private mode, and the default mode until the visitor accepts) mean less than the same numbers for visitors with a cookie, and the dashboard cannot repair that. This is what changes.
+
+**Visitors are counted per day.** The id is made from a key that is replaced at midnight, so the same person is a different visitor on each day they come.
+
+- For one day, Visitors is the number of people, apart from the other limits on this list.
+- For a range of several days, Visitors adds up the daily visitors. Someone who came on three of the last seven days counts three times. On a site where most people come once, the number is close to the number of people; on a site with regular readers it is close to the sum of the daily numbers.
+- Rates that divide by visitors (the goal rate, a source's conversion rate) are lower by the same factor.
+- The Overview says how many of the visitors were counted without a cookie. `stats` and the MCP tool `get_stats` carry the count as `privateVisitors`.
+
+**Revenue, goals and funnels cannot link to an earlier day.** Trail credits a purchase or a goal to the buyer's first visit. For a private visitor the first visit Trail can know is the first one of the same day.
+
+- A buyer who found you through a search on Monday and typed your address on Thursday to buy is credited to Direct, and Thursday's purchase looks like a first-visit purchase.
+- "Which visit converted" counts the visits of that day only.
+- A funnel joins steps by person, so steps a private visitor took on different days are not joined, whatever the funnel's window. Steps on the same day are joined as usual.
+- The Revenue screen, a goal's page and a funnel say how many purchases, converters and starters this applies to (`privatePurchases`, `privateConverters`, `privateStarted` in the API and MCP).
+
+**People who share an address and a browser are one visitor.** The id is made from the site, the IP address (for IPv6 the /64 network) and the browser's user agent. Two people in one office, school, household or mobile carrier network with the same browser version get the same id. Visitors is then too low, their pages appear as one journey, and their pages can fall into one long session.
+
+**The id can change in the middle of a visit.** It is made again for every page load, from what the server sees at that moment, and the key behind it lives only in memory.
+
+- *The address or the browser changes.* A phone that moves from Wi-Fi to mobile data, a VPN or privacy relay that switches its exit address, a network that answers once over IPv4 and once over IPv6, or a browser that updates itself: the next page load gets a new id. On a site with ordinary page loads the person becomes a new visitor with a new session that has no outside source, so a purchase after the change is credited to Direct. A single-page app is better off: while the page stays open it hands the server a sealed token for its visit, so the visit stays one, until midnight.
+- *Midnight.* A visit that runs past midnight in `TRAIL_TZ` keeps its id while it stays active. After a pause of 30 minutes or more it does not: the first event of the new day has a new id. Someone who opens a form at 23:20 and submits it at 00:05 is, for the new day, a conversion with no visitor and no source. A token from before midnight is not accepted after it either, so a single-page visit whose address changed, or which sat through a restart, before midnight is split at midnight too. This is deliberate: accepting yesterday's token would keep one id alive across days in a tab that stays open.
+- *The server restarts.* The key is never written to disk, so a restart (every update is one) starts all private visitors afresh. Whoever was in the middle of a visit on a site with ordinary page loads, and whoever comes back later the same day, is counted again: Visitors for that day is a little too high, those people get a second session with no outside source, Live can show them twice for a few minutes, and a purchase after the restart is credited to Direct. What changed can report that day, or Direct, as growth. The size is the number of people active around the restart plus those who return that day, so a restart in a quiet hour costs least.
+
+A report for one day counts a converter only if that person viewed a page on that day (see [Conversions](/dashboard/conversions#goals)). So any visit that crosses midnight, private or not, can leave the new day with a conversion and no converter; a range that holds both days counts it once.
+
+Apart from that last point, visitors with a cookie are not affected by any of this: full mode, the default mode after `trail.consent(true)`, and anyone you [identify](/tracking/identify). If you need people counted across days, or revenue credited to the source that first brought the buyer, use one of those.
+
 ## The _t_id cookie
 
 In full mode the tracker writes `_t_id` itself, in the browser, and mirrors it to localStorage. The server does not set it: Trail answers `/_t/e` with no `Set-Cookie` header, whatever the install.

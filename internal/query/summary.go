@@ -42,7 +42,7 @@ func SitesSummary(db DB, p Params, sites []string) ([]SiteSummary, error) {
 		sk := sp
 		sk.From, sk.To = dayAt(now, -(sparkDays-1)).UnixMilli(), now.UnixMilli()
 		b := buckets{starts: bucketStarts(sk.From, sk.To, "day", loc), last: sparkDays - 1}
-		pts, err := seriesPoints(db, sk, "visitors", b, nil)
+		pts, err := seriesPoints(db, sk, "visitors", b, nil, "")
 		if err != nil {
 			return nil, err
 		}

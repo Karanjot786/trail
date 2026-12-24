@@ -137,9 +137,11 @@ func parseDay(s string, loc *time.Location) (time.Time, bool) {
 func endMs(d time.Time) int64 { return dayAt(d, 1).UnixMilli() - 1 }
 
 // ResolveWindow turns a range key and a comparison key into a Window in loc (plan §0.3).
-// Single days compare with the day before (the same hours of it while the day is running);
-// calendar presets compare one calendar step back; rolling windows compare with the
-// window of the same length just before; cmp=c:YYYY-MM-DD picks the comparison start.
+// Single days compare with the day before; calendar presets compare one calendar step back;
+// rolling windows compare with the same number of days just before; cmp=c:YYYY-MM-DD picks the
+// comparison start. A window that is still running (it ends today, so at now) is compared up to
+// the same time of day: its last day is a part of a day, and so is the last day of the comparison.
+// Whole days against a running one would show a fall every morning that shrinks until midnight.
 // dataStart (unix ms, 0 = unknown) is the site's first event: windows are clamped to it.
 func ResolveWindow(rangeKey, cmp string, now time.Time, loc *time.Location, dataStart int64) (Window, error) {
 	if loc == nil {
@@ -151,7 +153,7 @@ func ResolveWindow(rangeKey, cmp string, now time.Time, loc *time.Location, data
 
 	var from, to time.Time // local midnights of the first and last day
 	var pf, pt time.Time   // comparison days, when a calendar rule sets them
-	why, clip := "", false // clip: the comparison ends at now's wall clock (running calendar windows)
+	why, clip := "", false // clip: the comparison ends at now's wall clock (set below for every running window)
 	switch {
 	case rangeKey == "today":
 		from, to = today, today
@@ -159,11 +161,11 @@ func ResolveWindow(rangeKey, cmp string, now time.Time, loc *time.Location, data
 		from, to = dayAt(today, -1), dayAt(today, -1)
 	case rangeKey == "wtd":
 		from, to = dayAt(today, -((int(today.Weekday())+6)%7)), today
-		pf, pt, why, clip = dayAt(from, -7), dayAt(to, -7), "same days last week", true
+		pf, pt, why = dayAt(from, -7), dayAt(to, -7), "same days last week"
 	case rangeKey == "mtd":
 		from, to = monthStart(today, 0), today
 		pf = monthStart(today, -1)
-		pt, why, clip = dayAt(pf, min(today.Day(), monthLen(pf))-1), "same days last month", true
+		pt, why = dayAt(pf, min(today.Day(), monthLen(pf))-1), "same days last month"
 	case rangeKey == "lastmonth":
 		from, to = monthStart(today, -1), dayAt(monthStart(today, 0), -1)
 		pf, pt, why = monthStart(today, -2), dayAt(from, -1), "the month before"
@@ -221,6 +223,7 @@ func ResolveWindow(rangeKey, cmp string, now time.Time, loc *time.Location, data
 		w.Bucket = "hour"
 	}
 	w.Elapsed = running // the window is still running: its last bucket ends at now
+	clip = running      // so its comparison ends at the same time of day, whatever rule picks the days
 	sameHours := single && running
 	w.From = from.UnixMilli()
 	w.To = endMs(to)
@@ -232,7 +235,7 @@ func ResolveWindow(rangeKey, cmp string, now time.Time, loc *time.Location, data
 		pf, pt = dayAt(from, -n), dayAt(from, -1)
 		switch {
 		case sameHours:
-			why, clip = "same hours yesterday", true
+			why = "same hours yesterday"
 		case single:
 			why = "the day before"
 		default:
@@ -252,7 +255,7 @@ func ResolveWindow(rangeKey, cmp string, now time.Time, loc *time.Location, data
 				}
 			}
 			if !sameDay(d, pf) {
-				custom, pf, pt, why, clip = true, d, dayAt(d, n-1), "the period you chose", false
+				custom, pf, pt, why = true, d, dayAt(d, n-1), "the period you chose"
 			}
 		}
 	}
@@ -277,13 +280,12 @@ func ResolveWindow(rangeKey, cmp string, now time.Time, loc *time.Location, data
 	w.PrevFrom, w.PrevTo = &pfMs, &prevTo
 	w.Basis.Dates = RangeLabel(pf, pt)
 	w.Basis.Why = why
+	w.Basis.Text = "vs " + w.Basis.Dates
 	if single {
 		w.Basis.Text = "vs " + weekdayLabel(pf)
-		if clip {
-			w.Basis.Text += " up to " + now.Format("15:04")
-		}
-	} else {
-		w.Basis.Text = "vs " + w.Basis.Dates
+	}
+	if clip {
+		w.Basis.Text += " up to " + now.Format("15:04")
 	}
 	w.Basis.Text += " (" + why + ")"
 	switch {
@@ -387,7 +389,8 @@ func lastBucket(w Window, now time.Time, loc *time.Location) int {
 }
 
 // BucketStarts lists the start (unix ms) of every bucket of w in loc: each hour of a
-// one-day window (23 or 25 on DST days) or each calendar day. Never fixed 24 h steps.
+// one-day window (23 or 25 on DST days), each starting when the clock shows a full hour, or each
+// calendar day. Never fixed 24 h steps.
 func BucketStarts(w Window, loc *time.Location) []int64 {
 	return bucketStarts(w.From, w.To, w.Bucket, loc)
 }
@@ -406,11 +409,21 @@ func bucketStarts(fromMs, toMs int64, bucket string, loc *time.Location) []int64
 		// Start on the local hour holding from (an exact window need not begin at midnight), by
 		// arithmetic on the offset in force: time.Date may pick the other of two repeated hours.
 		const hourMs = int64(time.Hour / time.Millisecond)
-		_, off := f.Zone()
-		wall := fromMs + int64(off)*1000
+		// past is how far the clock at instant ms is past the hour.
+		past := func(ms int64) int64 {
+			_, off := time.UnixMilli(ms).In(loc).Zone()
+			return (((ms + int64(off)*1000) % hourMs) + hourMs) % hourMs
+		}
 		end := dayAt(last, 1).UnixMilli()
-		for t := fromMs - ((wall%hourMs)+hourMs)%hourMs; t < end && len(out) < maxBuckets; t += hourMs {
+		for t := fromMs - past(fromMs); t < end && len(out) < maxBuckets; {
 			out = append(out, t)
+			// The next bucket starts when the clock next shows a full hour: 60 minutes on, or, where
+			// the clocks moved by part of an hour in between (Australia/Lord_Howe, by 30 minutes),
+			// as much later as it takes. That one bucket is longer; none starts at half past.
+			t += hourMs
+			if p := past(t); p != 0 {
+				t += hourMs - p
+			}
 		}
 		return out
 	}

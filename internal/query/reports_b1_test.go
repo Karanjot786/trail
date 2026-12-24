@@ -295,3 +295,57 @@ func TestExportEventsNDJSON(t *testing.T) {
 		t.Fatal("cancelled export returned nil")
 	}
 }
+
+// A visitor is a person with a pageview in the range, on every screen (#29). Someone whose only
+// row in the range is an event (a tab left open from before) is no visitor on the Overview, so the
+// heatmap and the day item of What changed must not count them either: the heatmap total was 1
+// with 0 visitors, and a day's count in What changed was higher than the chart's for that day.
+func TestVisitorsNeedAPageviewEverywhere(t *testing.T) {
+	day := func(d int) time.Time { return time.Date(2026, 11, d, 0, 0, 0, 0, ist) }
+	evs := dayVisitors(day(15), 6, "", "a")
+	evs = append(evs, dayVisitors(day(16), 14, "", "b")...)
+	for i := range 5 { // five old tabs send an event on Nov 16; their pageviews are from October
+		evs = append(evs, pv(fmt.Sprintf("old%d", i), fmt.Sprintf("olds%d", i), "/", at(2026, 10, 1, 12, 0)),
+			custom(fmt.Sprintf("old%d", i), fmt.Sprintf("olds%d", i), "Ping", at(2026, 11, 16, 13, 0)))
+	}
+	db := fixture(t, evs...)
+	p := winParams(t, "7d", "none")
+	st := mustStats(t, db, p)
+	if st.Visitors != 20 || st.EventPeople != 5 {
+		t.Fatalf("stats: %d visitors, %d event people; want 20 and 5", st.Visitors, st.EventPeople)
+	}
+	se, err := Series(db, p, "visitors", false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	nov16 := *se.Points[2].V // the 7 days start on Nov 14
+	var direct int
+	if err := db.QueryRow(`SELECT count(DISTINCT anon_id) FROM events WHERE site_id='s' AND type='pageview' AND ts BETWEEN ? AND ?`,
+		at(2026, 11, 16, 0, 0), endOf(2026, 11, 16)).Scan(&direct); err != nil {
+		t.Fatal(err)
+	}
+	if nov16 != 14 || direct != 14 {
+		t.Fatalf("chart Nov 16: %v, direct SQL %d, want 14", nov16, direct)
+	}
+	c, err := Changes(db, p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(c.Items) == 0 || c.Items[0].Kind != "day" || c.Items[0].Day != "2026-11-16" || c.Items[0].Cur != nov16 || c.Items[0].Prev != 6 {
+		t.Errorf("What changed: %+v, want Nov 16 with the chart's %v visitors against 6", c.Items, nov16)
+	}
+	h, err := Heatmap(db, p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Each visitor came in one hour, so the heatmap total is the visitors of its 28 days.
+	if h.Total != 20 || h.Cells[0][13] != 0 || h.Cells[0][12] != 14 {
+		t.Errorf("heatmap: total %d, Monday 12:00 %d, Monday 13:00 %d; want 20, 14 and 0", h.Total, h.Cells[0][12], h.Cells[0][13])
+	}
+	// The cell and the Overview filtered to that weekday and hour agree.
+	fp := p
+	fp.Filters = map[string]string{"dow": "0", "hour": "13"}
+	if got := mustStats(t, db, fp).Visitors; got != h.Cells[0][13] {
+		t.Errorf("Monday 13:00: heatmap %d, filtered Overview %d", h.Cells[0][13], got)
+	}
+}

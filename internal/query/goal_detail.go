@@ -50,9 +50,12 @@ func goalStats(db DB, q Params, g Goal) (GoalStats, error) {
 type convHit struct {
 	person, session string
 	ts              int64
+	ident           bool // the person is identified (a user id)
 }
 
-// firstHits returns each converter's first hit in p's window, in hit order, and the number of hits.
+// firstHits returns each converter's first hit in p's window, in hit order, and the number of
+// hits. The hits are every hit (conversions); the converters are the people with a pageview in
+// the window (see pvPeople).
 func firstHits(db DB, p Params, g Goal) ([]convHit, int, error) {
 	cte, args, err := base(p)
 	if err != nil {
@@ -62,13 +65,14 @@ func firstHits(db DB, p Params, g Goal) ([]convHit, int, error) {
 	out := []convHit{}
 	seen := map[string]bool{}
 	n := 0
-	err = forRows(db, cte+`SELECT person, session_id, ts FROM ev WHERE (`+where+`) AND `+pvPeople+` ORDER BY ts, id`, append(args, wargs...), func(r *sql.Rows) error {
+	err = forRows(db, cte+`SELECT person, session_id, ts, ident, `+pvPeople+` FROM ev WHERE (`+where+`) ORDER BY ts, id`, append(args, wargs...), func(r *sql.Rows) error {
 		var h convHit
-		if err := r.Scan(&h.person, &h.session, &h.ts); err != nil {
+		var visitor bool
+		if err := r.Scan(&h.person, &h.session, &h.ts, &h.ident, &visitor); err != nil {
 			return err
 		}
 		n++
-		if !seen[h.person] {
+		if visitor && !seen[h.person] {
 			seen[h.person] = true
 			out = append(out, h)
 		}
@@ -115,7 +119,7 @@ func GoalDetail(db DB, p Params, id int64) (GoalDetailResult, error) {
 				if err != nil {
 					return nil, err
 				}
-				return bucketValues(db, q, cte+`SELECT ts, person, 0 FROM ev WHERE `+where, append(args, wargs...), true)
+				return bucketValues(db, q, cte+`SELECT ts, person, 0 FROM ev WHERE (`+where+`) AND `+pvPeople, append(args, wargs...), true)
 			})
 			if err != nil {
 				return fmt.Errorf("goal series: %w", err)
@@ -173,7 +177,7 @@ func goalCredit(db DB, p Params, g Goal, res GoalDetailResult) (GoalDetailResult
 			if list, err = loadPurchases(db, p); err != nil {
 				return err
 			}
-			currency, err = siteCurrency(db, p, list)
+			currency, err = SiteCurrency(db, p.Site)
 			return err
 		},
 	)
@@ -183,7 +187,11 @@ func goalCredit(db DB, p Params, g Goal, res GoalDetailResult) (GoalDetailResult
 	converters := make(map[string]bool, len(hits))
 	for _, h := range hits {
 		converters[h.person] = true
+		if privateID(h.person, h.ident) {
+			res.PrivateConverters++
+		}
 	}
+	res.Currency = currency
 	res.Cur = GoalStats{Conversions: nHits, Visitors: len(hits)}
 	if len(persons) > 0 {
 		res.Cur.Rate = float64(len(hits)) / float64(len(persons))

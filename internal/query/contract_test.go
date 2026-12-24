@@ -48,18 +48,18 @@ func sorted(s ...string) []string {
 
 // TestContractJSONNames pins zero values' JSON key sets to the §0.5 TypeScript fields.
 func TestContractJSONNames(t *testing.T) {
-	totals := []string{"visitors", "pageviews", "sessions", "durationMs", "bounce", "conversions", "convVisitors", "convRate", "baseVisitors", "revenueMinor", "purchases", "eventPeople"}
+	totals := []string{"visitors", "pageviews", "sessions", "durationMs", "bounce", "conversions", "convVisitors", "convRate", "baseVisitors", "revenueMinor", "purchases", "eventPeople", "otherCurrencyPurchases", "privateVisitors"}
 	cases := []struct {
 		v    any
 		want []string
 	}{
-		{query.StatsResult{}, sorted(append([]string{"window", "prev", "online", "botRequests", "conv", "agentSessions"}, totals...)...)},
+		{query.StatsResult{}, sorted(append([]string{"window", "prev", "online", "botRequests", "conv", "agentSessions", "currency"}, totals...)...)},
 		{query.SeriesResult{}, sorted("window", "metric", "bucket", "points", "prev")},
 		{query.Row{}, sorted("key", "visitors", "pageviews", "total")},
 		{query.ChangeItem{Kind: "day"}, sorted("kind", "day", "cur", "prev", "added", "source", "basis")},
 		{query.ChangeItem{Kind: "source"}, sorted("kind", "key", "cur", "prev", "basis")},
 		{query.ChangeItem{Kind: "rate"}, sorted("kind", "metric", "cur", "prev", "n", "basis")},
-		{query.FunnelReportResult{}, sorted("funnel", "window", "started", "steps", "biggestDrop")},
+		{query.FunnelReportResult{}, sorted("funnel", "window", "started", "steps", "biggestDrop", "privateStarted")},
 		{query.AIVisibilityResult{}, sorted("window", "steps", "providers", "pages", "conv", "verifiedShare")},
 		{query.AgentsResult{}, sorted("window", "sessions", "prevSessions", "pageviews", "verifiedSessions", "conversions", "conv", "series", "agents", "pages", "latest")},
 		{query.AISetup{}, sorted("crawls", "agents", "lists")},

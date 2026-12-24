@@ -193,7 +193,7 @@ Any element with `data-trail="Name"` records a named click event (full mode). `/
 Definitions:
 
 - **Session**: ends after 30 minutes of inactivity, 24-hour hard cap. A new external referrer or new UTM starts a new session. Sessions do not split at midnight.
-- **Visitors**: distinct people with at least one non-bot event in the range. A person is the user id from `identify` if there is one, otherwise the anonymous id. Visitors are not reset daily.
+- **Visitors**: distinct people with at least one non-bot pageview in the range. Someone whose only activity in the range is an event, for example from a tab opened before it began, is not a visitor of that range. A person is the user id from `identify` if there is one, otherwise the anonymous id. In full mode, after consent and after `identify` a person is counted once however many days they come. A private visitor (no cookie: private mode, and the default mode before consent) is a new visitor each day, so over a range of several days that part of Visitors adds up the daily visitors. The Overview says how many of the visitors that is. See [what private counting cannot do](https://trail.karanjot.co.in/docs/tracking/privacy/#limits).
 - **Engaged session**: 10 s or more of visible time, or 2+ pageviews, or any custom event or identify.
 - **Bounce rate**: `1 - engaged sessions / sessions`.
 - **Online**: distinct anonymous ids with any event in the last 5 minutes.
@@ -227,6 +227,7 @@ With Docker or Compose the file is in a volume, so the command is different. Tha
 | Full | `data-mode="full"` | first-party `_t_id` cookie and localStorage | across visits and devices |
 
 - Private visitors are counted on the server as `HMAC-SHA256(daily key, site|IP|UA)`. The key is random, held only in memory and replaced at midnight in `TRAIL_TZ`.
+- That is a deliberate limit, and the numbers follow from it. A private visitor is one person on one day: someone who comes on three days counts as three visitors in a range that holds them, and rates that divide by visitors (goal rate, a source's conversion rate) are lower by the same factor. Revenue, goals and funnels cannot link a private visitor to an earlier day: a purchase is credited to the first source of the same day (often Direct), every converter looks like a first-visit converter, and funnel steps taken on different days are not joined, whatever the funnel's window. People who share an address and a browser version (an office, a school, a mobile carrier) are one visitor. A private id also changes when the visitor's address or browser changes during a visit, and for everyone when the server restarts (an update is a restart), so those people are counted again. The dashboard says how many visitors, purchases, converters and funnel starters this applies to; the API and MCP carry the same counts (`privateVisitors`, `privatePurchases`, `privateConverters`, `privateStarted`).
 - The server never sets `_t_id`; the script writes it. Safari clears script-written storage after 7 days without a visit, so a Safari visitor who returns after more than a week can count as new, including on same-site installs.
 - IPv6 visitors are keyed by their /64 network in the private-mode hash and the rate limit.
 - `trail.consent(false)` deletes `_t_id`, `_t_s`, `_t_u` and the queue, stops sending, and remembers the choice in `localStorage._t_c`.

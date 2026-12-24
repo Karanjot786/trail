@@ -179,7 +179,13 @@ export default function RevenueScreen() {
       {d.otherCurrencyPurchases > 0 && (
         <Method>
           {fmtInt(d.otherCurrencyPurchases)} {d.otherCurrencyPurchases === 1 ? 'purchase' : 'purchases'} in other currencies {d.otherCurrencyPurchases === 1 ? 'is' : 'are'} not
-          counted here. Trail adds up one currency per website: the most common one in this range ({cur}).
+          counted here. Trail adds up one currency per website: the one most of its purchases use ({cur}).
+        </Method>
+      )}
+      {(d.privatePurchases ?? 0) > 0 && (
+        <Method>
+          {fmtInt(d.privatePurchases ?? 0)} of {fmtInt(d.cur.purchases)} {d.cur.purchases === 1 ? 'purchase was' : 'purchases were'} made by visitors counted without a cookie. Trail
+          knows such a visitor for one day, so these are credited to the first source of that day (often Direct), not to the source that first brought the buyer.
         </Method>
       )}
       {w && (

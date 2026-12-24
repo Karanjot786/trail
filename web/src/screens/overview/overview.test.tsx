@@ -92,6 +92,40 @@ describe('KPI strip', () => {
     expect(kpiName(d.bounce, m.stats, basis, true, 'USD')).toContain('too little data')
   })
 
+  it('labels revenue with the currency the report names, and says how many visitors had no cookie', async () => {
+    m.stats = { ...m.stats, currency: 'EUR', privateVisitors: 300 } // the site list still says USD
+    const r = render(<OverviewScreen />)
+    expect(await r.findByRole('tab', { name: /^Net revenue €1,200/ })).toBeTruthy()
+    expect(r.getByTestId('private-note').textContent).toMatch(/^300 of 525 visitors were counted without a cookie/)
+  })
+
+  it('says next to Net revenue how many purchases in other currencies are left out, and links to Revenue', async () => {
+    m.stats = { ...m.stats, revenueMinor: 0, purchases: 0, otherCurrencyPurchases: 2 } // a filter that leaves only EUR purchases
+    const r = render(<OverviewScreen />)
+    await r.findByRole('tab', { name: /^Net revenue \$0/ })
+    const note = r.getByTestId('currency-note')
+    expect(note.textContent).toMatch(/^2 purchases in other currencies are not in Net revenue \(USD\)/)
+    expect(within(note).getByRole('link', { name: 'See Revenue' }).getAttribute('href')).toMatch(/^\/revenue\?/)
+    cleanup()
+    m.stats = { ...m.stats, otherCurrencyPurchases: 1, currency: 'EUR' }
+    invalidate()
+    const one = render(<OverviewScreen />)
+    expect((await one.findByTestId('currency-note')).textContent).toMatch(/^1 purchase in other currencies is not in Net revenue \(EUR\)/)
+  })
+
+  it('says nothing about other currencies when there are none, or when revenue is not shown', async () => {
+    const r = render(<OverviewScreen />)
+    await r.findByRole('tab', { name: /^Net revenue/ })
+    expect(r.queryByTestId('currency-note')).toBeNull() // a server from before the field, or no such purchases
+    cleanup()
+    history.replaceState(null, '', '/?site=docs&range=7d') // a site without revenue: no tile, no note
+    m.stats = { ...m.stats, otherCurrencyPurchases: 2 }
+    invalidate()
+    const docs = render(<OverviewScreen />)
+    await docs.findByRole('tab', { name: /^Visitors/ })
+    expect(docs.queryByTestId('currency-note')).toBeNull()
+  })
+
   it('hides the revenue tile when the site has no revenue', async () => {
     history.replaceState(null, '', '/?site=docs&range=7d')
     const r = render(<OverviewScreen />)

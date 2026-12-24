@@ -35,7 +35,7 @@ A bad parameter returns `400` with a plain-text reason. A report that takes long
 | Route | Extra parameters | Returns |
 |---|---|---|
 | `GET /api/v1/sites` | none | `[{id, domain, origins, created, lastEventAt, events24h}]` |
-| `GET /api/v1/stats` | | `{visitors, pageviews, bounce, prev:{...}, online}`. `bounce` is 0 to 1; `prev` is the previous range of the same length |
+| `GET /api/v1/stats` | | `{visitors, pageviews, bounce, prev:{...}, online}`. `bounce` is 0 to 1; `prev` is the previous range of the same length. With `range` (as the dashboard and MCP send it) a range that ends today is compared up to the same time of day, see [Compare](/dashboard/navigating#compare) |
 | `GET /api/v1/series` | `metric` = `visitors`, `pageviews` or `bounce` | `{bucket, points:[{t, v}]}`, hourly or daily |
 | `GET /api/v1/breakdown` | `dim`, optional `q` (substring) and `limit` (default 100, max 1000) | `[{key, visitors, pageviews, total}]`. `total` is filled for `dim=event` |
 | `GET /api/v1/visitors` | optional `q` and `limit` | `[{person, identified, firstSeen, lastSeen, visits, country, device, source}]` |
@@ -45,6 +45,8 @@ A bad parameter returns `400` with a plain-text reason. A report that takes long
 | `GET /api/v1/delivery` | | `{events, retried, retriedRate}` |
 | `POST /api/v1/goals` | JSON `{site, name, kind, match}`; write token | `201` with the goal |
 | `DELETE /api/v1/goals/{id}?site=` | write token | `204` |
+
+Money: every `revenueMinor`, `netMinor`, `aovMinor` and `amountMinor` is in minor units (cents) of the site's one currency, the currency most of its purchases use. `stats`, `revenue` and `goals/{id}/detail` name it in `currency`, `series` does when it carries money, and `sites` has it under `features.currency`. Purchases in any other currency are never added in: `stats` and `revenue` count them in `otherCurrencyPurchases`. See [One currency per site](/dashboard/revenue#currency).
 
 The site routes are in the next section.
 

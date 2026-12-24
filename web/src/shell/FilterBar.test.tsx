@@ -10,8 +10,9 @@ vi.mock('../api/client', async (orig) => {
 })
 
 import { FilterBar, clearFilters } from './FilterBar'
-import { AgentNote } from '../screens/overview/KpiStrip'
+import { AgentNote, PrivateNote } from '../screens/overview/KpiStrip'
 import { current, startRouter } from './router'
+import { win } from './testkit'
 import { invalidate } from '../api/useQuery'
 
 function visit(url: string) {
@@ -95,6 +96,17 @@ describe('KPI note', () => {
     expect(screen.getByText('Includes 1 AI agent session')).toBeTruthy()
     fireEvent.click(screen.getByRole('button', { name: 'Leave them out' }))
     expect(current().actor).toBe('human')
+  })
+
+  it('says how many visitors were counted without a cookie when the range adds up days', () => {
+    const { container, rerender } = render(<PrivateNote stats={{ visitors: 1200, privateVisitors: 900, window: win }} />)
+    expect(container.textContent).toMatch(/^900 of 1,200 visitors were counted without a cookie\. Each is one person on one day/)
+    rerender(<PrivateNote stats={{ visitors: 1200, privateVisitors: 900, window: { ...win, bucket: 'hour' } }} />)
+    expect(container.textContent).toBe('') // one day: nothing is added up
+    rerender(<PrivateNote stats={{ visitors: 1200, privateVisitors: 0, window: win }} />)
+    expect(container.textContent).toBe('')
+    rerender(<PrivateNote stats={{ visitors: 1200, window: win }} />)
+    expect(container.textContent).toBe('') // a server from before the field
   })
 
   it('nothing when there are no agent sessions', () => {

@@ -25,7 +25,7 @@ type Goal struct {
 	Match string `json:"match"`
 }
 
-// GoalPrev is a goal's numbers for the previous equal-length range.
+// GoalPrev is a goal's numbers for one period (GoalRow.Prev: the comparison period).
 type GoalPrev struct {
 	Conversions int     `json:"conversions"`
 	Visitors    int     `json:"visitors"`
@@ -138,16 +138,20 @@ func DeleteGoal(db DB, site string, id int64) error {
 	return nil
 }
 
-// GoalReport returns every goal of p.Site with conversions, visitors and rate for
-// the range and the previous equal-length range. It reuses the dashboard filters.
+// GoalReport returns every goal of p.Site with conversions, visitors and rate for the range and
+// for its comparison period: the window's own (the one Stats and GoalDetail compare with), or the
+// stretch of the same length just before when the window has none. It reuses the dashboard filters.
 func GoalReport(db DB, p Params) ([]GoalRow, error) {
 	goals, err := ListGoals(db, p.Site)
 	if err != nil {
 		return nil, err
 	}
 	out := make([]GoalRow, 0, len(goals))
-	prev := p
-	prev.From, prev.To = p.From-(p.To-p.From), p.From-1
+	prev, ok := prevParams(p)
+	if !ok { // cmp=none or no earlier data: the row still has a prev, as it always had
+		prev = p
+		prev.From, prev.To = p.From-(p.To-p.From), p.From-1
+	}
 	curTotal, err := allVisitors(db, p)
 	if err != nil {
 		return nil, err

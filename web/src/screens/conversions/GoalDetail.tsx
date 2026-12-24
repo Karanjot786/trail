@@ -125,7 +125,7 @@ export function GoalDetail({ id, share }: { id: number; share: boolean }) {
   const cmpOn = s.cmp !== 'none' && !!basis && !basis.none && prev != null
   const visits = byVisit.first + byVisit.second + byVisit.later
   const goalFiltered = s.filters.some((f) => f.dim === 'goal')
-  const currency = site?.features?.currency || 'USD'
+  const currency = d.data.currency || site?.features?.currency || 'USD'
 
   const remove = async () => {
     try {
@@ -279,6 +279,8 @@ export function GoalDetail({ id, share }: { id: number; share: boolean }) {
               People who reached {goal.name} {inWindow({ key: s.range })}, by the {tab === 'sources' ? 'source' : 'landing page'} of <b>their first visit ever</b> (first
               touch, the same model as revenue everywhere in Trail). The rate is converters ÷ visitors whose first visit came from that {tab === 'sources' ? 'source' : 'page'}.
               {goalFiltered && ' The goal filter is ignored here so rates stay meaningful.'}
+              {(d.data.privateConverters ?? 0) > 0 &&
+                ` ${fmtInt(d.data.privateConverters ?? 0)} of the ${fmtInt(d.data.cur.visitors)} were counted without a cookie: Trail knows them for one day, so for them it is the first visit of that day.`}
             </Lede>
             <FirstTouchTable
               key={tab}

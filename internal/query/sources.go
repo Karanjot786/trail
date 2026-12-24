@@ -2,7 +2,6 @@ package query
 
 import (
 	"database/sql"
-	"errors"
 	"fmt"
 	"strconv"
 	"strings"
@@ -192,8 +191,7 @@ func breakdown(db DB, p Params, dim, q string, limit int, conv map[string]int) (
 	case dimRow, dimClock:
 		expr := d.expr
 		if d.kind == dimClock {
-			expr = "CAST(" + d.expr + " AS TEXT)"
-			args = append(args, p.tzOffset())
+			expr = "CAST(" + p.clockExpr(d, "e.ts") + " AS TEXT)"
 		}
 		sqlText = cte + `SELECT k, count(DISTINCT person), sum(type='pageview'), count(*), count(DISTINCT session_id),
   count(DISTINCT CASE WHEN eng THEN session_id END), max(country), max(region)
@@ -212,8 +210,10 @@ FROM (SELECT CASE WHEN type='outbound' THEN '` + outboundKey + `' ELSE name END 
 WHERE k!=''` + search + order
 	case dimGoal:
 		args = append(args, p.Site)
-		sqlText = cte + `SELECT k, count(DISTINCT person), 0, count(*), count(DISTINCT session_id), 0, '', ''
-FROM (SELECT g.name AS k, x.person, x.session_id FROM ev x JOIN goals g ON g.site_id=? WHERE ` + goalHitCond + `)
+		// Visitors are the converters, total the conversions (see pvPeople).
+		sqlText = cte + `SELECT k, count(DISTINCT CASE WHEN visitor THEN person END), 0, count(*), count(DISTINCT session_id), 0, '', ''
+FROM (SELECT g.name AS k, x.person, x.session_id, x.person IN (SELECT person FROM ev WHERE type='pageview') AS visitor
+  FROM ev x JOIN goals g ON g.site_id=? WHERE ` + goalHitCond + `)
 WHERE k!=''` + search + order
 	}
 	rows := []Row{}
@@ -253,11 +253,14 @@ WHERE k!=''` + search + order
 	return rows, nil
 }
 
-// exitRows lists the last pageview paths of sessions with exits, views and exit rate.
+// exitRows lists the last pageview paths of sessions with exits, views and exit rate. It reads
+// sev, whole sessions, as the entry pages and the Sessions list do: under a page filter ev holds
+// only the filtered page's rows, so every session that viewed the page would end on it. The rows
+// are then the pages where those sessions left, each with its views in those sessions.
 func exitRows(db DB, cte string, args []any, search string, tail []any) ([]Row, error) {
 	sqlText := cte + `SELECT k, v.visitors, v.views, x.exits FROM
-  (SELECT exitp AS k, count(*) AS exits FROM (SELECT session_id, max(ts), path AS exitp FROM ev WHERE type='pageview' GROUP BY session_id) GROUP BY exitp) x
-  JOIN (SELECT path, count(DISTINCT person) AS visitors, count(*) AS views FROM ev WHERE type='pageview' GROUP BY path) v ON v.path=x.k
+  (SELECT exitp AS k, count(*) AS exits FROM (SELECT session_id, max(ts), path AS exitp FROM sev WHERE type='pageview' GROUP BY session_id) GROUP BY exitp) x
+  JOIN (SELECT path, count(DISTINCT person) AS visitors, count(*) AS views FROM sev WHERE type='pageview' GROUP BY path) v ON v.path=x.k
 WHERE k!=''` + search + ` ORDER BY 4 DESC, 2 DESC, 1 LIMIT ?`
 	rows := []Row{}
 	err := forRows(db, sqlText, append(args, tail...), func(r *sql.Rows) error {
@@ -305,29 +308,22 @@ func entryTopSources(db DB, cte string, args []any, rows []Row) error {
 	return nil
 }
 
-// mainCurrency is the most common purchase currency among p's rows ("" without purchases).
-func mainCurrency(db DB, cte string, args []any) (string, error) {
-	var cur string
-	err := db.QueryRow(cte+`SELECT `+currencyExpr+` FROM ev WHERE `+purchaseWhere+` GROUP BY 1 ORDER BY count(*) DESC, 1 LIMIT 1`, args...).Scan(&cur)
-	if errors.Is(err, sql.ErrNoRows) {
-		return "", nil
-	}
-	if err != nil {
-		return "", fmt.Errorf("currency: %w", err)
-	}
-	return cur, nil
-}
-
 // firstTouchColumns credits conversions and revenue of the people in range to their first
-// touch: convRate = converters / people whose first touch is the row's key (nil without a goal
-// or without such people), revenueMinor = their purchases in range in the main currency.
-// conv, when not nil and the site has a goal, receives every key's converting people (rows or not).
+// touch: convRate = converters / visitors whose first touch is the row's key (nil without a goal
+// or without such visitors; both are people with a pageview in the range, see pvPeople),
+// revenueMinor = the purchases in range, in the site's currency, of everyone with that first
+// touch, visitor of the range or not, as the Revenue screen credits them. A buyer who never
+// viewed a page has no first touch (a private visitor whose id changed before the purchase, or
+// a purchase sent from a server): by source and by channel that money goes to Direct, as on the
+// Revenue screen (firstTouch), and the other dims have no row for it. Such a person is no
+// visitor, so no rate changes.
+// conv, when not nil and the site has a goal, receives every key's converters (rows or not).
 func firstTouchColumns(db DB, p Params, cte string, args []any, col string, rows []Row, conv map[string]int) error {
 	goal, err := convGoal(db, p.Site, p.Conv)
 	if err != nil {
 		return err
 	}
-	cur, err := mainCurrency(db, cte, args)
+	cur, err := SiteCurrency(db, p.Site)
 	if err != nil {
 		return err
 	}
@@ -338,10 +334,15 @@ func firstTouchColumns(db DB, p Params, cte string, args []any, col string, rows
 		convExpr = "max(CASE WHEN " + where + " THEN 1 ELSE 0 END)"
 	}
 	ft, ftArgs := FirstTouch(db, p, "SELECT DISTINCT person FROM ev", nil)
-	q := cte + ", " + ft + `, pp AS (SELECT person, ` + convExpr + ` AS conv,
+	none := "''" // the key of a person without a first touch
+	if col == ftCols["source"] || col == ftCols["channel"] {
+		none = "'Direct'"
+	}
+	q := cte + ", " + ft + `, pp AS (SELECT person, ` + convExpr + ` AS conv, max(type='pageview') AS visitor,
   ` + sumMinor(`CASE WHEN `+purchaseWhere+` AND `+currencyExpr+`=? THEN `+amountMinorExpr+` END`) + ` AS rev
   FROM ev GROUP BY person)
-SELECT ` + col + `, count(*), sum(pp.conv), ` + sumMinor("pp.rev") + ` FROM ft JOIN pp USING(person) GROUP BY 1`
+SELECT CASE WHEN ft.person IS NULL THEN ` + none + ` ELSE ` + col + ` END, sum(pp.visitor), sum(pp.conv AND pp.visitor), ` + sumMinor("pp.rev") + `
+FROM pp LEFT JOIN ft USING(person) GROUP BY 1`
 	qargs := append(append(append(append([]any{}, args...), ftArgs...), gargs...), cur)
 	idx := map[string]int{}
 	for i, r := range rows {

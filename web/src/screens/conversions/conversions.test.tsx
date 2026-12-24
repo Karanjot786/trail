@@ -6,7 +6,7 @@ import { site, stats, win } from '../../shell/testkit'
 const m = vi.hoisted(() => ({ goalQ: [] as string[], createFunnel: 0, goalErr: null as null | Error, createGoalErr: null as null | Error }))
 
 export const goalRow: GoalRow = { id: 1, name: 'Signup', kind: 'event', match: 'Signup', conversions: 60, visitors: 50, rate: 0.1, prev: { conversions: 40, visitors: 40, rate: 0.08 } }
-const detail: GoalDetail = {
+const detail: GoalDetail & { privateConverters?: number } = {
   goal: { id: 1, name: 'Signup', kind: 'event', match: 'Signup' },
   cur: { conversions: 60, visitors: 50, rate: 0.1 },
   prev: { conversions: 40, visitors: 40, rate: 0.08 },
@@ -19,7 +19,7 @@ const detail: GoalDetail = {
   landings: [],
   byVisit: { first: 30, second: 10, later: 10 },
 }
-export const report: FunnelReport = {
+export const report: FunnelReport & { privateStarted?: number } = {
   funnel: { id: 7, name: 'Docs to signup', windowMs: 7 * 86_400_000, created: 0, steps: [
     { kind: 'page', match: '/docs/*', label: 'Any /docs page' },
     { kind: 'page', match: '/pricing', label: '/pricing' },
@@ -89,7 +89,11 @@ beforeEach(() => {
   m.createFunnel = 0
   m.createGoalErr = null
 })
-afterEach(cleanup)
+afterEach(() => {
+  cleanup()
+  delete detail.privateConverters
+  delete report.privateStarted
+})
 
 describe('Goals', () => {
   it('a goal filter is dropped from goal reports, so the rate is never 100% of converters', async () => {
@@ -115,6 +119,25 @@ describe('Goals', () => {
     expect(screen.getByText(/50 of 50 converters are listed/)).toBeTruthy()
     expect(within(table).getByText(/fewer than 20 visitors/)).toBeTruthy()
     expect(table.querySelector<HTMLElement>('[data-bar]')!.style.transform).toBe('scaleX(1)')
+  })
+
+  it('goal detail says how many converters were counted without a cookie, next to "first visit ever"', async () => {
+    detail.privateConverters = 12
+    visit('/conversions/goals/1?site=demo')
+    render(<Conversions />)
+    fireEvent.click(await screen.findByRole('tab', { name: 'Sources' }))
+    await screen.findByRole('table')
+    const lede = document.querySelector('.lede')!
+    expect(lede.textContent).toMatch(/their first visit ever/)
+    expect(lede.textContent).toMatch(/12 of the 50 were counted without a cookie: Trail knows them for one day, so for them it is the first visit of that day\./)
+  })
+
+  it('goal detail says nothing about cookies when every converter is known across days', async () => {
+    visit('/conversions/goals/1?site=demo')
+    render(<Conversions />)
+    fireEvent.click(await screen.findByRole('tab', { name: 'Sources' }))
+    await screen.findByRole('table')
+    expect(document.querySelector('.lede')!.textContent).not.toMatch(/cookie/)
   })
 
   it('an unknown goal id shows a calm stale state with a way back', async () => {
@@ -150,6 +173,21 @@ describe('Funnels', () => {
     expect(step.textContent).toContain('289 left after step 1')
     expect(step.textContent).toContain('reached Any /docs page, never /pricing')
     expect(within(step as HTMLElement).getByRole('button', { name: /See all 289/ })).toBeTruthy()
+  })
+
+  it('a funnel over several days says how many starters can be followed for one day only', async () => {
+    report.privateStarted = 300
+    visit('/conversions/funnels/7?site=demo')
+    render(<Conversions />)
+    await screen.findByTestId('biggest-drop')
+    expect(screen.getByText(/300 of the 364 who started were counted without a cookie/).textContent).toMatch(/a later step they took on another day is not counted/)
+  })
+
+  it('a funnel without such starters says nothing about cookies', async () => {
+    visit('/conversions/funnels/7?site=demo')
+    render(<Conversions />)
+    await screen.findByTestId('biggest-drop')
+    expect(screen.queryByText(/counted without a cookie/)).toBeNull()
   })
 
   it('step bars follow the one bar rule: reached / max reached', async () => {

@@ -54,7 +54,10 @@ func CrawlTotal(db DB, site string, from, to int64) (int, bool, error) {
 }
 
 // crawlWindow widens a single-day window to the last 7 days (crawlers visit too rarely for hourly
-// buckets), comparing with the 7 days before when the window had a comparison.
+// buckets), comparing with the 7 days before when the window had a comparison. When the window
+// ends inside its last day (Today ends at now), the comparison ends at the same time of day on
+// its own last day, as ResolveWindow does for every running range: 7 whole days against 6 days
+// and a morning showed a fall that shrank until midnight.
 func crawlWindow(p Params) Params {
 	if bucketKind(p) != "hour" {
 		return p
@@ -74,8 +77,16 @@ func crawlWindow(p Params) Params {
 	if hadPrev {
 		pf := dayAt(start, -7).UnixMilli()
 		pt := start.UnixMilli() - 1
+		text := "vs the previous 7 days"
+		if p.To < endMs(end) {
+			// Never before the comparison's last day begins (the clock time may not exist on a day
+			// that starts late), never past its end.
+			last := dayAt(start, -1)
+			pt = min(max(clockOn(last, end).UnixMilli(), last.UnixMilli()), pt)
+			text += " up to " + end.Format("15:04")
+		}
 		w.PrevFrom, w.PrevTo = &pf, &pt
-		w.Basis = Basis{Text: "vs the previous 7 days", Short: "vs previous 7 days", Why: "a single day is widened to the last 7 days"}
+		w.Basis = Basis{Text: text, Short: "vs previous 7 days", Why: "a single day is widened to the last 7 days"}
 	}
 	starts := bucketStarts(w.From, w.To, "day", loc)
 	w.LastBucket = max(bucketAt(starts, nowMs(p)), 0)

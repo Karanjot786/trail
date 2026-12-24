@@ -60,6 +60,20 @@ describe('Revenue', () => {
     expect(screen.getByText(/2 purchases in other currencies are not/)).toBeTruthy()
   })
 
+  it('says how many purchases came from visitors counted without a cookie, and what that does to their source', async () => {
+    m.rev = { ...full(), privatePurchases: 4 }
+    visit('/revenue?site=demo')
+    render(<RevenueScreen />)
+    await screen.findByTestId('revenue-caption')
+    expect(screen.getByText(/4 of 10 purchases were made by visitors counted without a cookie/).textContent).toMatch(/first source of that day/)
+    cleanup()
+    m.rev = full()
+    invalidate()
+    render(<RevenueScreen />)
+    await screen.findByTestId('revenue-caption')
+    expect(screen.queryByText(/counted without a cookie/)).toBeNull()
+  })
+
   it('zero revenue reads "no purchases", with no red pill', async () => {
     m.rev = { ...full(), cur: { netMinor: 0, purchases: 0, buyers: 0, aovMinor: 0 }, purchases: [], series: [{ t: 0, v: 0 }] }
     visit('/revenue?site=demo')

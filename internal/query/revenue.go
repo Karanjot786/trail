@@ -127,33 +127,6 @@ FROM ev WHERE `+purchaseWhere+` ORDER BY ts DESC, id DESC`, args, func(r *sql.Ro
 	return out, nil
 }
 
-// siteCurrency is the most common purchase currency in the window, else ever, else USD.
-func siteCurrency(db DB, p Params, inRange []sale) (string, error) {
-	n := map[string]int{}
-	for _, b := range inRange {
-		n[b.currency]++
-	}
-	best := ""
-	for c, k := range n {
-		if best == "" || k > n[best] || (k == n[best] && c < best) {
-			best = c
-		}
-	}
-	if best != "" {
-		return best, nil
-	}
-	q := `SELECT ` + currencyExpr + ` FROM events WHERE site_id=? AND ` + peopleOnly("events") + ` AND ` + purchaseWhere +
-		` GROUP BY 1 ORDER BY count(*) DESC, 1 LIMIT 1`
-	err := db.QueryRow(q, p.Site).Scan(&best)
-	switch {
-	case err == sql.ErrNoRows:
-		return "USD", nil
-	case err != nil:
-		return "", fmt.Errorf("currency: %w", err)
-	}
-	return best, nil
-}
-
 // money sums purchases in currency; other counts the purchases in any other currency.
 func money(list []sale, currency string) (m Money, other int) {
 	buyers := map[string]bool{}
@@ -173,7 +146,8 @@ func money(list []sale, currency string) (m Money, other int) {
 	return m, other
 }
 
-// Revenue returns the window's revenue as reported by the site's Purchase events, in the site currency:
+// Revenue returns the window's revenue as reported by the site's Purchase events, in the site's currency
+// (SiteCurrency; purchases in any other currency are counted in OtherCurrencyPurchases and left out):
 // totals for the window and the comparison window, the series and the 100 latest purchases.
 func Revenue(db DB, p Params) (RevenueResult, error) {
 	res := RevenueResult{Currency: "USD", Series: []Point{}, PrevSeries: []Point{}, Purchases: []Purchase{}}
@@ -187,10 +161,15 @@ func Revenue(db DB, p Params) (RevenueResult, error) {
 	if err != nil {
 		return res, err
 	}
-	if res.Currency, err = siteCurrency(db, p, list); err != nil {
+	if res.Currency, err = SiteCurrency(db, p.Site); err != nil {
 		return res, err
 	}
 	res.Cur, res.OtherCurrencyPurchases = money(list, res.Currency)
+	for _, b := range list {
+		if b.currency == res.Currency && privateID(b.person, b.identified) {
+			res.PrivatePurchases++
+		}
+	}
 	if pp, ok := p.Prev(); ok {
 		prevList, err := loadPurchases(db, pp)
 		if err != nil {
@@ -240,12 +219,18 @@ func Revenue(db DB, p Params) (RevenueResult, error) {
 	return res, nil
 }
 
-// visitsBefore counts the person's sessions that started before the session at (session, ts).
+// visitsBefore counts the person's visits that began before the visit of the event at (session, ts).
+// sessions are the person's visits, the sessions with a pageview.
+//
+// A session that is not among them has no pageview. That is an event sent from a page that stayed
+// open past the 30 minute idle limit (someone filling in a long form: the tracker sends nothing
+// while they type), which carries a new session id. It is not a visit on any screen, so the event
+// belongs to the last visit that began before it, and that visit is not one "before".
 func visitsBefore(sessions []touch, session string, ts int64) int {
-	start := ts
+	start, found := ts, false
 	for _, s := range sessions {
 		if s.session == session {
-			start = s.start
+			start, found = s.start, true
 		}
 	}
 	n := 0
@@ -253,6 +238,9 @@ func visitsBefore(sessions []touch, session string, ts int64) int {
 		if s.session != session && s.start < start {
 			n++
 		}
+	}
+	if !found && n > 0 {
+		n-- // the newest of them is the event's own visit
 	}
 	return n
 }
@@ -270,7 +258,7 @@ func RevenueBreakdown(db DB, p Params, dim string) ([]RevenueRow, error) {
 	if err != nil {
 		return nil, err
 	}
-	currency, err := siteCurrency(db, p, list)
+	currency, err := SiteCurrency(db, p.Site)
 	if err != nil {
 		return nil, err
 	}

@@ -17,7 +17,7 @@ export interface ColumnCtx {
 export function columnCatalog(ctx: ColumnCtx = {}): Record<string, ColumnDef> {
   const goal = ctx.goalName
   return {
-    visitors: { id: 'visitors', header: 'Visitors', value: (r) => r.row.visitors, kind: 'count', definition: 'People who visited at least once in this range.' },
+    visitors: { id: 'visitors', header: 'Visitors', value: (r) => r.row.visitors, kind: 'count', definition: 'People who visited at least once in this range. A visitor counted without a cookie counts once for each day they came.' },
     views: { id: 'views', header: 'Views', value: (r) => r.row.pageviews, kind: 'count', definition: 'Page views in this range, every visit counted.' },
     count: { id: 'count', header: 'Count', value: (r) => r.row.total, kind: 'count', definition: 'How many times the event was sent.' },
     share: {
