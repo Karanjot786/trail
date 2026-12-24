@@ -228,10 +228,12 @@ declare const MODE: string;
   w.__trail = send; // also the double-load guard; t.x.js reports through it
   off(); // a stored denial stops here and wipes what is left; a stored yes loads the identity
   w.trailq?.map(([m, ...x]: any) => api_[m]?.(...x));
-  // resend last page's failed events, after the queue so a queued consent(false) wins
+  // resend last page's failed events, after the queue so a queued consent(false) wins. At once,
+  // and out of storage: every tab opened before the answer would send its own copy
   if (MODE == 'full' && full)
     try {
-      fail(JSON.parse(ls('_t_q'))); // throws (null is not iterable) when there is none
+      post(JSON.parse(ls('_t_q'))); // throws (null has no map) when there is none
+      ls('_t_q', '');
     } catch {}
 
   d.addEventListener('visibilitychange', hide); // document, not window: Safari doesn't bubble it to window

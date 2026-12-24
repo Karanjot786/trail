@@ -403,6 +403,41 @@ test.describe('delivery: batching, beacon, retry', () => {
     expect(await page.evaluate(() => localStorage.getItem('_t_q'))).toBeNull();
   });
 
+  test('full mode: several tabs opened after a failure send the stored events once', async ({ page }) => {
+    const got: Ev[] = [];
+    let status = 503;
+    await page.context().route('**/_t/e', async (route) => {
+      if (status === 204) {
+        got.push(...[].concat(JSON.parse(route.request().postData() ?? 'null')));
+        await new Promise((r) => setTimeout(r, 300)); // the next tabs load before the answer
+      }
+      await route.fulfill({ status }).catch(() => {});
+    });
+    await page.goto('/full.html');
+    await expect.poll(() => page.evaluate(() => localStorage.getItem('_t_q'))).toContain('pageview');
+    const ctx = page.context();
+    await page.close();
+    status = 204;
+    const tabs: Page[] = [];
+    for (let i = 0; i < 3; i++) {
+      tabs.push(await ctx.newPage());
+      await tabs[i].goto('/index.html');
+    }
+    await expect.poll(() => got.filter((e) => !e.rc && e.t === 'pageview').length).toBe(3);
+    await tabs[2].waitForTimeout(2500); // past the first retry delay
+    expect(got.filter((e) => e.rc)).toMatchObject([{ t: 'pageview', rc: 1, u: expect.stringMatching(/full\.html$/) }]);
+    expect(await tabs[2].evaluate(() => localStorage.getItem('_t_q'))).toBeNull();
+  });
+
+  test('full mode: stored events the server refuses again stay stored', async ({ page }) => {
+    await page.route('**/_t/e', (r) => r.fulfill({ status: r.request().postData()!.includes('full.html') ? 503 : 204 }));
+    await page.goto('/full.html');
+    await expect.poll(() => page.evaluate(() => localStorage.getItem('_t_q'))).toContain('full.html');
+    await page.goto('/index.html'); // sends them, refused again
+    await page.waitForTimeout(500);
+    expect(await page.evaluate(() => localStorage.getItem('_t_q'))).toContain('full.html');
+  });
+
   test('full mode: resent _t_q events report their age', async ({ page }) => {
     await page.clock.install();
     await page.route('**/_t/e', (r) => r.abort());
