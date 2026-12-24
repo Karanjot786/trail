@@ -14,8 +14,8 @@ import * as T from './templates';
 export interface PlanFs {
   read(rel: string): string | null;
   isDir(rel: string): boolean;
-  /** `git check-ignore -q rel` exited 0. */
-  gitIgnored(rel: string): boolean;
+  /** What git says about its ignore rules for `rel`; undefined when it cannot say. */
+  gitIgnored(rel: string): boolean | undefined;
   /** `git ls-files --error-unmatch -- rel` exited 0. */
   gitTracked(rel: string): boolean;
   /** Entry names of a directory, [] on error. */
@@ -33,7 +33,7 @@ export interface Plan {
   install?: { cmd: string; args: string[]; cwd: string };
 }
 
-export function nodeFs(cwd: string, gitIgnored: (rel: string) => boolean, gitTracked: (rel: string) => boolean = () => false): PlanFs {
+export function nodeFs(cwd: string, gitIgnored: PlanFs['gitIgnored'], gitTracked: (rel: string) => boolean = () => false): PlanFs {
   return {
     read: (rel) => {
       try {
@@ -186,15 +186,16 @@ function planAstro(fs: PlanFs, p: Project, o: PlanOptions, out: Plan) {
   else if (after !== null) out.changes.push({ path: file, before, after });
 }
 
-/** Lines of a .gitignore that would ignore `name` (simple glob, no negation). */
+/** Whether a .gitignore ignores `name`, by its text (simple globs; the last line that matches decides, a `!` line includes again). */
 function ignoredByText(gitignore: string | null, name: string): boolean {
-  if (!gitignore) return false;
-  return gitignore.split(/\r?\n/).some((raw) => {
-    const l = raw.trim().replace(/^\//, '');
-    if (!l || l.startsWith('#') || l.startsWith('!')) return false;
+  let ignored = false;
+  for (const raw of (gitignore ?? '').split(/\r?\n/)) {
+    const [, not, l] = /^(!?)\/?(.*)$/.exec(raw.trim())!;
+    if (!l || l.startsWith('#')) continue;
     const re = new RegExp('^' + l.replace(/[.+^${}()|[\]\\]/g, '\\$&').replace(/\*/g, '.*').replace(/\?/g, '.') + '$');
-    return re.test(name);
-  });
+    if (re.test(name)) ignored = !not;
+  }
+  return ignored;
 }
 
 export const envFileFor = (p: Pick<Project, 'framework'>) => (p.framework === 'next' ? '.env.local' : '.env');
@@ -241,7 +242,7 @@ function planEnv(fs: PlanFs, p: Project, o: PlanOptions, out: Plan) {
   if (firstExisting(fs, CLOUDFLARE_FILES) || CLOUDFLARE_DEPS.some((d) => pkg.includes(`"${d}"`))) names.push('.dev.vars');
   const gi = fs.read('.gitignore');
   const ge = eolOf(gi);
-  const todo = names.filter((n) => !fs.gitIgnored(n) && !ignoredByText(gi, n));
+  const todo = names.filter((n) => !(fs.gitIgnored(n) ?? ignoredByText(gi, n)));
   if (todo.length) {
     const base = gi ?? '';
     out.changes.push({ path: '.gitignore', before: gi, after: base + (base === '' || base.endsWith('\n') ? '' : ge) + todo.join(ge) + ge });

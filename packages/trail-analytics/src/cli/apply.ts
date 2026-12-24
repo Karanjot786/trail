@@ -34,12 +34,14 @@ export function spawn(cmd: string, args: string[], opts: { cwd: string; shell: b
   });
 }
 
-export function gitIgnored(cwd: string): (rel: string) => boolean {
+/** Whether the ignore rules cover `rel`, also when git tracks it; undefined without git or outside a repository. */
+export function gitIgnored(cwd: string): (rel: string) => boolean | undefined {
   return (rel) => {
     try {
-      return spawnSync('git', ['check-ignore', '-q', rel], { cwd, stdio: 'ignore', shell: false }).status === 0;
+      const { status } = spawnSync('git', ['check-ignore', '-q', '--no-index', rel], { cwd, stdio: 'ignore', shell: false });
+      return status === 0 ? true : status === 1 ? false : undefined;
     } catch {
-      return false;
+      return undefined;
     }
   };
 }

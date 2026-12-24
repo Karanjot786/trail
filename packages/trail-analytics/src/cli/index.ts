@@ -18,7 +18,7 @@ export interface Io {
   /** The globally installed version of a package manager (tests inject it). */
   pmVersion?(pm: string): string | undefined;
   /** Overrides `git check-ignore` (tests). */
-  gitIgnored?(rel: string): boolean;
+  gitIgnored?(rel: string): boolean | undefined;
   /** Overrides `git ls-files --error-unmatch` (tests). */
   gitTracked?(rel: string): boolean;
   env: Record<string, string | undefined>;

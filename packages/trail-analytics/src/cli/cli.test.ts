@@ -1,5 +1,6 @@
 // @vitest-environment node
 import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { spawnSync } from 'node:child_process';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -36,7 +37,7 @@ function io(over: Partial<Io> = {}) {
     isTTY: false,
     ask: async () => false,
     spawn,
-    gitIgnored: () => false,
+    gitIgnored: () => undefined,
     gitTracked: () => false,
     env: {},
     readStdin: async () => '',
@@ -411,7 +412,7 @@ describe('init', () => {
     for (const name of ['next16-app', 'next15-app', 'next16-src-js', 'astro-ssr', 'astro-static']) {
       const d = fixture(name);
       expect((await run(d, ['--yes', '--no-install'])).code).toBe(0);
-      const p = plan(detect(d), { url: 'https://trail.example.com', site: 'shop', token: TOKEN }, nodeFs(d, () => false));
+      const p = plan(detect(d), { url: 'https://trail.example.com', site: 'shop', token: TOKEN }, nodeFs(d, () => undefined));
       expect(p.changes, name).toEqual([]);
       const again = await run(d, ['--yes', '--no-install']);
       expect(again.code).toBe(0);
@@ -511,8 +512,22 @@ describe('init', () => {
     const d = fixture('astro-ssr');
     await run(d, ['--yes', '--no-install']);
     expect(read(d, '.gitignore')).toContain('\n.env\n');
-    const p = plan(detect(d), { url: 'https://trail.example.com', site: 'shop', token: TOKEN }, nodeFs(d, () => false));
+    const p = plan(detect(d), { url: 'https://trail.example.com', site: 'shop', token: TOKEN }, nodeFs(d, () => undefined));
     expect(p.changes).toEqual([]);
+  });
+
+  it('ignores the env file again when .gitignore includes it after its pattern', async () => {
+    const git = (d: string, ...a: string[]) => spawnSync('git', a, { cwd: d, encoding: 'utf8' });
+    for (const repo of [true, false]) {
+      const d = fixture('next16-app');
+      writeFileSync(join(d, '.gitignore'), '.env*\n!.env.local\n');
+      if (repo) git(d, 'init', '-q');
+      const o = () => io(repo ? { gitIgnored: undefined, gitTracked: undefined } : {});
+      await run(d, ['--yes', '--no-install'], o());
+      expect(read(d, '.gitignore')).toBe('.env*\n!.env.local\n.env.local\n');
+      if (repo) git(d, 'add', '-f', '.env.local'); // a tracked file is still covered by the rule
+      expect((await run(d, ['--yes', '--no-install'], o())).text()).not.toContain('b/.gitignore');
+    }
   });
 
   it('rejects missing flags and prints help', async () => {
@@ -1031,7 +1046,7 @@ describe('init', () => {
         const d = fixture(name);
         const cwd = name === 'report-reelcn' ? join(d, 'apps/www') : d;
         await run(cwd, ['--yes', '--no-install']);
-        const p = plan(detect(cwd), { url: 'https://trail.example.com', site: 'shop', token: TOKEN }, nodeFs(cwd, () => false));
+        const p = plan(detect(cwd), { url: 'https://trail.example.com', site: 'shop', token: TOKEN }, nodeFs(cwd, () => undefined));
         expect(p.changes, name).toEqual([]);
       }
     });
