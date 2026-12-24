@@ -363,9 +363,13 @@ func TestFormSubmitIsAnEvent(t *testing.T) {
 	add("people ", err, st.EventPeople, " bounce ", st.Bounce)
 	js, err := Journey(db, "s", "A", []Goal{g})
 	add("journey ", err, len(js[0].Goals))
+	now := p
+	now.Now = time.UnixMilli(t0 + 3*minute)
+	lv, err := Live(db, now) // two pageviews and the two submits with a name
+	add("live ", err, len(lv.Stream), " ", lv.StreamTotal)
 	p.Filters = map[string]string{"event": "contact-form"}
 	add("filter ", nil, mustStats(t, db, p).Visitors)
-	want := "[events 1 row contact-form 2 1 detail 2 1 2 overview 1 goal 2 0.5 funnel 1 people 1 bounce 0 journey 1 filter 1]"
+	want := "[events 1 row contact-form 2 1 detail 2 1 2 overview 1 goal 2 0.5 funnel 1 people 1 bounce 0 journey 1 live 4 4 filter 1]"
 	if fmt.Sprint(got) != want {
 		t.Errorf("got  %v\nwant %s", got, want)
 	}
