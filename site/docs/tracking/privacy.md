@@ -115,9 +115,12 @@ When your [server hook](/add/ai-crawlers) sees a verified signed page request fr
 {
 	log default {
 		format filter {
-			request>remote_ip delete
-			request>client_ip delete
-			request>headers delete
+			wrap json
+			fields {
+				request>remote_ip delete
+				request>client_ip delete
+				request>headers delete
+			}
 		}
 	}
 }
