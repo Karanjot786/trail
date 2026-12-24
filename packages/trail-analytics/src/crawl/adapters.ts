@@ -57,6 +57,11 @@ const readBody = (req: any): Promise<Uint8Array> =>
   new Promise((ok, fail) => {
     if (typeof req.body === 'string') return ok(new TextEncoder().encode(req.body));
     if (req.body instanceof Uint8Array) return ok(req.body);
+    if (req.readableEnded) {
+      // Something before this middleware read the stream, and its end does not come again. A beacon is a JSON array.
+      if (Array.isArray(req.body)) return ok(new TextEncoder().encode(JSON.stringify(req.body)));
+      return fail(new Error('trail-analytics: the body of POST /t/e was read before express() ran; put app.use(express()) above your body parsers'));
+    }
     const chunks: Uint8Array[] = [];
     req.on('data', (c: Uint8Array) => chunks.push(c));
     req.on('end', () => {

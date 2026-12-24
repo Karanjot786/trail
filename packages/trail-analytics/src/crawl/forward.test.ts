@@ -326,4 +326,27 @@ describe('express() on a real Node server', () => {
     const p = parseProxy(got['x-trail-proxy']);
     expect(p.s).toBe(expectedSig('demo', p.t, '49.36.1.2', `BR||${city}`, 'cloudflare', 'shop.example', body));
   });
+
+  it('sends a beacon that a JSON parser read first, and reports one that is gone', async () => {
+    let got = '';
+    const trail = await listen(async (req, res) => {
+      for await (const c of req) got += c;
+      res.writeHead(202).end();
+    });
+    const mw = express({ ...opts, url: `http://127.0.0.1:${trail}` });
+    const post = async (keep: boolean) => {
+      const site = await listen(async (req, res) => {
+        let text = '';
+        for await (const c of req) text += c;
+        if (keep) (req as any).body = JSON.parse(text);
+        mw(req, res, (e) => res.writeHead(500).end(String(e)));
+      });
+      return fetch(`http://127.0.0.1:${site}/t/e`, { method: 'POST', body: '[{"s":"demo"}]', signal: AbortSignal.timeout(2000) });
+    };
+    expect((await post(true)).status).toBe(202);
+    expect(got).toBe('[{"s":"demo"}]');
+    const gone = await post(false);
+    expect(gone.status).toBe(500);
+    expect(await gone.text()).toContain('put app.use(express()) above your body parsers');
+  });
 });
