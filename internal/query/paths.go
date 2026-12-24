@@ -146,6 +146,7 @@ WHERE type='pageview' AND person IN (SELECT value FROM json_each(?)) ORDER BY ts
 		}
 		return strings.Join(a.Steps, "\x00") < strings.Join(b.Steps, "\x00")
 	})
+	res.RowsTotal = len(res.Rows)
 	if len(res.Rows) > maxPathRows {
 		res.Rows = res.Rows[:maxPathRows]
 	}

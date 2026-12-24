@@ -267,3 +267,59 @@ func TestOutboundRowKeepsItsOwnProperties(t *testing.T) {
 		t.Errorf("rows %v, want %v", got, want)
 	}
 }
+
+// Every list that is cut says how many entries there are (#293). Nothing told a reader of the API
+// or MCP that the 50 pages, 50 property values or 20 paths it got were not all.
+func TestCutListsCarryTheirTotal(t *testing.T) {
+	withCrawlerInfo(t)
+	var evs []store.Event
+	for i := range 60 {
+		id := fmt.Sprintf("p%02d", i)
+		page := landing(id, "s"+id, "/land/"+id, id+".example.org", t0+int64(i))
+		e := store.Event{Type: "event", Name: "Signup", AnonID: id, SessionID: "s" + id, Path: "/", TS: t0 + 1000 + int64(i),
+			Props: fmt.Sprintf(`{"plan":"%s","one":1,"k%d":1}`, id, i)}
+		evs = append(evs, page, e)
+	}
+	db := fixture(t, evs...)
+	for i := range 60 {
+		hit(t, db, t0, "GPTBot", fmt.Sprintf("/crawled/%d", i), 1)
+		if _, err := db.Exec(`INSERT INTO events(site_id, ts, type, anon_id, session_id, path, env, is_bot, agent, agent_via)
+VALUES('s',?,'pageview',?,?,?,'production',1,'chatgpt-agent','ua')`, t0, fmt.Sprint("ag", i), fmt.Sprint("ag", i), fmt.Sprint("/agent/", i)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	g := goalOf(t, db, "Signup", "event", "Signup")
+	p := thirtyDays()
+	ev, err := EventDetail(db, p, "Signup")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if ev.PropsTotal != 62 || len(ev.Props) != 20 { // plan, one and k0 to k59
+		t.Errorf("properties: %d of %d, want 20 of 62", len(ev.Props), ev.PropsTotal)
+	}
+	for _, pr := range ev.Props[:2] {
+		if want := map[string]int{"plan": 60, "one": 1}[pr.Key]; pr.Distinct != want || len(pr.Rows) != min(want, 50) {
+			t.Errorf("values of %s: %d of %d, want %d", pr.Key, len(pr.Rows), pr.Distinct, want)
+		}
+	}
+	gd, err := GoalDetail(db, p, g.ID)
+	if err != nil || len(gd.Sources) != 50 || gd.SourcesTotal != 60 || len(gd.Landings) != 50 || gd.LandingsTotal != 60 {
+		t.Errorf("goal: %d of %d sources, %d of %d landings, %v", len(gd.Sources), gd.SourcesTotal, len(gd.Landings), gd.LandingsTotal, err)
+	}
+	paths, err := PathsToGoal(db, p, g.ID)
+	if err != nil || len(paths.Rows) != 20 || paths.RowsTotal != 60 {
+		t.Errorf("paths: %d of %d, %v", len(paths.Rows), paths.RowsTotal, err)
+	}
+	cr, err := Crawlers(db, p)
+	if err != nil || len(cr.Pages) != 50 || cr.PagesTotal != 60 {
+		t.Errorf("crawled pages: %d of %d, %v", len(cr.Pages), cr.PagesTotal, err)
+	}
+	ag, err := Agents(db, p)
+	if err != nil || len(ag.Pages) != 50 || ag.PagesTotal != 60 || len(ag.Latest) != 50 || ag.Sessions != 60 {
+		t.Errorf("agents: %d of %d pages, %d of %d sessions, %v", len(ag.Pages), ag.PagesTotal, len(ag.Latest), ag.Sessions, err)
+	}
+	av, err := AIVisibility(db, p)
+	if err != nil || len(av.Pages) != 50 || av.PagesTotal != 60 {
+		t.Errorf("ai visibility: %d of %d pages, %v", len(av.Pages), av.PagesTotal, err)
+	}
+}

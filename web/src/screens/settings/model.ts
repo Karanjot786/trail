@@ -102,5 +102,6 @@ export function siteFromForm(id: string, domainInput: string): SiteForm {
     return { ok: false, field: 'domain', error: 'Enter a domain like example.com, without a path.' }
   const sid = id.trim() || suggestId(domain)
   if (!/^[a-z0-9][a-z0-9-]{0,39}$/.test(sid)) return { ok: false, field: 'id', error: 'Use lowercase letters, digits and dashes for the ID.' }
+  if (sid === 'all') return { ok: false, field: 'id', error: '“all” means every website. Choose another ID.' }
   return { ok: true, site: { id: sid, domain, origins: [] } }
 }

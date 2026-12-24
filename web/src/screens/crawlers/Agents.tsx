@@ -12,7 +12,7 @@ import { EmptyState, ErrorState, Skeleton } from '../../ui/states'
 import LazyTable from '../activity/LazyTable'
 import { BarCell, Lede, Method, Stat, StatStrip, maxOf, useReport } from '../conversions/kit'
 import { AgentBadge } from './AgentBadge'
-import { ago, monogram } from './util'
+import { ago, ignoredNote, monogram } from './util'
 
 /** Set from the agent-signature spike (plan I-1). Verdict pending: the server-hook copy. */
 export const CHATGPT_NOTE =
@@ -83,6 +83,7 @@ export function AgentsTab({ domain, setup }: { domain: string; setup: AISetup | 
       <Lede>
         AI browsing agents that loaded {domain} and ran your script {inWindow(w)}.{' '}
         {counted ? 'They are counted as visitors right now.' : 'They are left out of visitor numbers.'}
+        {ignoredNote(d.ignoredFilters, 'this report, which covers the whole site')}
       </Lede>
       <StatStrip n={4}>
         <Stat

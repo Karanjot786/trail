@@ -103,19 +103,16 @@ func CreateFunnel(db DB, site string, f Funnel) (Funnel, error) {
 	if err != nil {
 		return f, err
 	}
-	var n int
-	if err := db.QueryRow(`SELECT count(*) FROM funnels WHERE site_id=?`, site).Scan(&n); err != nil {
-		return f, fmt.Errorf("create funnel: %w", err)
-	}
-	if n >= maxFunnelsPerSite {
-		return f, fmt.Errorf("%w: at most %d funnels per site", ErrBadFunnel, maxFunnelsPerSite)
-	}
 	steps, _ := json.Marshal(f.Steps)
 	f.Created = time.Now().UnixMilli()
-	res, err := db.Exec(`INSERT INTO funnels(site_id, name, window_ms, steps, created) VALUES(?,?,?,?,?)`,
-		site, f.Name, f.WindowMs, string(steps), f.Created)
+	// One statement, so that requests sent together cannot all count before one of them inserts.
+	res, err := db.Exec(`INSERT INTO funnels(site_id, name, window_ms, steps, created) SELECT ?,?,?,?,?
+WHERE (SELECT count(*) FROM funnels WHERE site_id=?)<?`, site, f.Name, f.WindowMs, string(steps), f.Created, site, maxFunnelsPerSite)
 	if err != nil {
 		return f, uniqueErr(err, ErrBadFunnel, f.Name, "create funnel")
+	}
+	if n, _ := res.RowsAffected(); n == 0 {
+		return f, fmt.Errorf("%w: at most %d funnels per site", ErrBadFunnel, maxFunnelsPerSite)
 	}
 	if f.ID, err = res.LastInsertId(); err != nil {
 		return f, fmt.Errorf("create funnel: %w", err)

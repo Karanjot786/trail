@@ -2,7 +2,9 @@ package query
 
 import (
 	"database/sql"
+	"fmt"
 	"strconv"
+	"strings"
 	"testing"
 
 	"trail/internal/store"
@@ -455,6 +457,86 @@ func TestPageRowsAgreeWithTheirReport(t *testing.T) {
 		}
 		if _, ok := rowsByKey(t, rows)["/buy"]; ok {
 			t.Errorf("%s: /buy was never viewed", dim)
+		}
+	}
+}
+
+// offset pages through a breakdown and through the campaigns, and both say how many rows there
+// are (#277): offset was ignored, so every page was the first one.
+func TestBreakdownAndCampaignsPage(t *testing.T) {
+	var evs []store.Event
+	for i := range 7 {
+		for v := range i + 1 { // page /p6 has 7 visitors, /p0 one
+			e := landing(fmt.Sprintf("a%d-%d", i, v), fmt.Sprintf("s%d-%d", i, v), fmt.Sprintf("/p%d", i), "news.ycombinator.com", t0+int64(v))
+			e.UTMSource, e.UTMCampaign = "mail", fmt.Sprintf("c%d", i)
+			evs = append(evs, e)
+		}
+	}
+	db := fixture(t, evs...)
+	for name, page := range map[string]func(Params) ([]string, int, error){
+		"path": func(p Params) ([]string, int, error) { return breakdownKeys(BreakdownPage(db, p, "path", "")) },
+		// The filter keeps the 7 paths; the search is part of the total.
+		"entry": func(p Params) ([]string, int, error) { return breakdownKeys(BreakdownPage(db, p, "entry", "/P")) },
+		"exit":  func(p Params) ([]string, int, error) { return breakdownKeys(BreakdownPage(db, p, "exit", "/p")) },
+		"campaigns": func(p Params) ([]string, int, error) {
+			rows, total, err := CampaignsPage(db, p)
+			var keys []string
+			for _, r := range rows {
+				keys = append(keys, r.Campaign)
+			}
+			return keys, total, err
+		},
+	} {
+		var got []string
+		for offset := 0; offset < 9; offset += 3 {
+			p := around()
+			p.Limit, p.Offset = 3, offset
+			keys, total, err := page(p)
+			if err != nil || total != 7 {
+				t.Fatalf("%s from %d: total %d, %v; want 7", name, offset, total, err)
+			}
+			got = append(got, keys...)
+		}
+		if len(got) != 7 || !strings.HasSuffix(got[0], "6") || !strings.HasSuffix(got[3], "3") || !strings.HasSuffix(got[6], "0") {
+			t.Errorf("%s, three pages: %v, want 6 down to 0", name, got)
+		}
+		p := around()
+		p.Limit, p.Offset = 3, 50
+		if keys, total, err := page(p); err != nil || len(keys) != 0 || total != 7 {
+			t.Errorf("%s past the end: %v of %d, %v", name, keys, total, err)
+		}
+	}
+	p := around()
+	p.Limit = 3
+	if rows, total, err := BreakdownPage(db, p, "path", "no such page"); err != nil || rows == nil || len(rows) != 0 || total != 0 {
+		t.Errorf("no match: %v of %d, %v", rows, total, err)
+	}
+}
+
+func breakdownKeys(rows []Row, total int, err error) ([]string, int, error) {
+	var keys []string
+	for _, r := range rows {
+		keys = append(keys, r.Key)
+	}
+	return keys, total, err
+}
+
+// The q of a breakdown and of the visitors list ignores case for every letter, not only A to Z (#291).
+func TestSearchIgnoresCaseOfEveryLetter(t *testing.T) {
+	a, b := pv("Ärger@x.de", "s1", "/", t0), pv("B", "s2", "/", t0)
+	a.City, b.City = "São Paulo", "МОСКВА"
+	db := fixture(t, a, b)
+	for q, want := range map[string]string{"SÃO": "São Paulo", "são p": "São Paulo", "москва": "МОСКВА", "Paulo": "São Paulo"} {
+		if rows, err := Breakdown(db, around(), "city", q, 10); err != nil || len(rows) != 1 || rows[0].Key != want {
+			t.Errorf("city %q: %+v, %v; want %s", q, rows, err, want)
+		}
+	}
+	if rows, err := Breakdown(db, around(), "exit", "/", 10); err != nil || len(rows) != 1 {
+		t.Errorf("exit: %+v, %v", rows, err)
+	}
+	for _, q := range []string{"ÄRGER", "ärger", "ärGER@X"} {
+		if people, total, err := Visitors(db, around(), q); err != nil || total != 1 || len(people) != 1 || people[0].Person != "Ärger@x.de" {
+			t.Errorf("visitors %q: %+v of %d, %v", q, people, total, err)
 		}
 	}
 }

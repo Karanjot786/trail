@@ -5,9 +5,11 @@ import { Popover as PP } from 'radix-ui'
 import type { CmpKey } from '../api/types'
 import { navigate, useUrlState } from '../state/useUrlState'
 import { Menu, MenuLabel, MenuRadio, MenuRadioGroup, MenuSeparator } from '../ui/menu'
+import { todayIso } from '../lib/format'
 import { useLayer } from '../ui/layers'
 import { Button } from '../ui/button'
 import { rangeDays } from './router'
+import { useReportTz } from './useReportTz'
 import { useStats } from './useStats'
 
 export function CompareMenu() {
@@ -28,6 +30,9 @@ export function CompareMenu() {
   const mode = s.cmp === 'none' ? 'none' : s.cmp.startsWith('c:') ? 'custom' : 'prev'
   const label = mode === 'none' ? 'Compare' : basis ? (basis.none ? 'No earlier data' : `vs ${basis.short}`) : 'vs previous period'
   const days = rangeDays(s.range)
+  // The latest start whose comparison ends by today: the server cannot use a later one.
+  const tz = useReportTz()
+  const latest = new Date(Date.parse(`${todayIso(tz)}T12:00:00Z`) - (days - 1) * 86_400_000).toISOString().slice(0, 10)
   const [start, setStart] = useState(s.cmp.startsWith('c:') ? s.cmp.slice(2) : '')
 
   const submit = (e: FormEvent) => {
@@ -79,7 +84,7 @@ export function CompareMenu() {
           <form className="pop-form" onSubmit={submit}>
             <label>
               Compare with the {days} {days === 1 ? 'day' : 'days'} starting
-              <input className="input" type="date" required value={start} onChange={(e) => setStart(e.target.value)} />
+              <input className="input" type="date" required max={latest} value={start} onChange={(e) => setStart(e.target.value)} />
             </label>
             <Button type="submit" size="sm">
               Compare

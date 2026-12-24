@@ -22,27 +22,31 @@ func openDB(t *testing.T) *sql.DB {
 
 func TestNotesCRUDAndRange(t *testing.T) {
 	db := openDB(t)
-	for i, ts := range []int64{100, 200, 300} {
+	const at = 1_700_000_000_000 // a real time: AddNote refuses one in 1970 (#287)
+	for i, ts := range []int64{at + 100, at + 200, at + 300} {
 		n, err := AddNote(db, Note{Site: "s", TS: ts, Label: " Deploy " + string(rune('A'+i)) + " ", Kind: "deploy"})
 		if err != nil || n.ID == 0 || n.Label != "Deploy "+string(rune('A'+i)) {
 			t.Fatalf("add: %+v %v", n, err)
 		}
 	}
-	if _, err := AddNote(db, Note{Site: "other", TS: 150, Label: "x"}); err != nil {
+	if _, err := AddNote(db, Note{Site: "other", TS: at + 150, Label: "x"}); err != nil {
 		t.Fatal(err)
 	}
-	got, err := ListNotes(db, "s", 150, 300)
-	if err != nil || len(got) != 2 || got[0].TS != 200 || got[1].TS != 300 {
+	got, total, err := ListNotes(db, "s", at+150, at+300)
+	if err != nil || total != 2 || len(got) != 2 || got[0].TS != at+200 || got[1].TS != at+300 {
 		t.Fatalf("range: %+v %v", got, err)
 	}
-	if got, _ := ListNotes(db, "none", 0, 1000); got == nil || len(got) != 0 {
+	if got, _, _ := ListNotes(db, "none", 0, 1000); got == nil || len(got) != 0 {
 		t.Fatalf("empty list must be [] not nil: %#v", got)
 	}
 	for _, bad := range []Note{
-		{Site: "s", TS: 1, Label: ""},
-		{Site: "s", TS: 1, Label: strings.Repeat("x", 81)},
-		{Site: "s", TS: 1, Label: "x", Kind: "nope"},
+		{Site: "s", TS: at, Label: ""},
+		{Site: "s", TS: at, Label: strings.Repeat("x", 81)},
+		{Site: "s", TS: at, Label: "x", Kind: "nope"},
 		{Site: "s", TS: 0, Label: "x"},
+		{Site: "s", TS: at / 1000, Label: "x"}, // seconds: a day in January 1970
+		{Site: "s", TS: at * 1000, Label: "x"}, // microseconds
+		{Site: "s", TS: 1e18, Label: "x"},
 	} {
 		if _, err := AddNote(db, bad); !errors.Is(err, ErrInvalid) {
 			t.Errorf("%+v: %v, want ErrInvalid", bad, err)
@@ -53,6 +57,35 @@ func TestNotesCRUDAndRange(t *testing.T) {
 	}
 	if err := DeleteNote(db, "s", got[0].ID); err != nil {
 		t.Errorf("delete: %v", err)
+	}
+}
+
+// A list holds at most 1000 notes: the newest ones, and it says how many there are (#276). It kept
+// the oldest, so the latest deploys were missing from the charts without a word.
+func TestListNotesKeepsTheNewest(t *testing.T) {
+	db := openDB(t)
+	const at = 1_700_000_000_000
+	tx, err := db.Begin()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for i := range 1010 {
+		if _, err := tx.Exec(`INSERT INTO notes(site_id, ts, label, kind, created) VALUES('s',?,'x','other',0)`, at+i/2); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := tx.Commit(); err != nil {
+		t.Fatal(err)
+	}
+	got, total, err := ListNotes(db, "s", at, at+10_000)
+	if err != nil || total != 1010 || len(got) != 1000 {
+		t.Fatalf("%d of %d notes, %v; want 1000 of 1010", len(got), total, err)
+	}
+	if got[0].ID != 11 || got[999].ID != 1010 {
+		t.Errorf("notes %d..%d, want the newest, oldest first: 11..1010", got[0].ID, got[999].ID)
+	}
+	if got, total, err := ListNotes(db, "s", at, at+1); err != nil || total != 4 || len(got) != 4 || got[0].ID != 1 {
+		t.Errorf("a short range: %d of %d, %v", len(got), total, err)
 	}
 }
 

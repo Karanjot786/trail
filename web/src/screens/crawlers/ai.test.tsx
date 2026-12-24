@@ -135,6 +135,42 @@ describe('Crawlers tab', () => {
     render(<AIScreen />)
     expect(await screen.findByText(/Showing the last 7 days: crawler data is daily/)).toBeTruthy()
   })
+
+  it('counts every requested page, not only the 50 the table lists (#293)', async () => {
+    m.cr = { ...m.cr, prevTotal: null, pagesTotal: 1234 }
+    visit('/ai/crawlers?site=demo')
+    render(<AIScreen />)
+    expect(await screen.findByText('1,234 pages requested')).toBeTruthy()
+  })
+
+  it('a single day that is over names the days it shows, not the last 7 days (#280)', async () => {
+    const window = { ...m.cr.window, key: 'c:2026-11-25~2026-12-01', label: 'Nov 25 – Dec 1' }
+    m.cr = { ...m.cr, window }
+    m.vis = { ...m.vis, window }
+    for (const url of ['/ai/crawlers?site=demo&range=d:2026-12-01', '/ai?site=demo&range=d:2026-12-01']) {
+      visit(url)
+      render(<AIScreen />)
+      expect(await screen.findByText(/from Nov 25 to Dec 1.*Showing the 7 days up to that day/)).toBeTruthy()
+      expect(document.body.textContent).not.toMatch(/last 7 days/)
+      cleanup()
+    }
+  })
+})
+
+it('says which filters the AI reports do not apply (#272)', async () => {
+  m.cr = { ...m.cr, ignoredFilters: ['country'] }
+  m.vis = { ...m.vis, ignoredFilters: ['country', 'device'] }
+  m.ag = { ...m.ag, ignoredFilters: ['country', 'device', 'path'] }
+  for (const [url, text] of [
+    ['/ai/crawlers?site=demo&f=country:IN', /The Country filter does not apply to crawler requests/],
+    ['/ai?site=demo&f=country:IN&f=device:mobile', /The Country and Device filters do not apply to the Crawled and Fetched steps/],
+    ['/ai/agents?site=demo&f=country:IN&f=device:mobile&f=path:%2F', /The Country, Device and Page filters do not apply to this report/],
+  ] as const) {
+    visit(url)
+    render(<AIScreen />)
+    expect(await screen.findByText(text)).toBeTruthy()
+    cleanup()
+  }
 })
 
 describe('Funnel tab', () => {

@@ -139,9 +139,10 @@ func endMs(d time.Time) int64 { return dayAt(d, 1).UnixMilli() - 1 }
 // ResolveWindow turns a range key and a comparison key into a Window in loc (plan §0.3).
 // Single days compare with the day before; calendar presets compare one calendar step back;
 // rolling windows compare with the same number of days just before; cmp=c:YYYY-MM-DD picks the
-// comparison start. A window that is still running (it ends today, so at now) is compared up to
-// the same time of day: its last day is a part of a day, and so is the last day of the comparison.
-// Whole days against a running one would show a fall every morning that shrinks until midnight.
+// comparison start (CmpInvalid says why when it cannot be used). A window that is still running
+// (it ends today, so at now) is compared up to the same time of day: its last day is a part of a
+// day, and so is the last day of the comparison. Whole days against a running one would show a
+// fall every morning that shrinks until midnight.
 // dataStart (unix ms, 0 = unknown) is the site's first event: windows are clamped to it.
 func ResolveWindow(rangeKey, cmp string, now time.Time, loc *time.Location, dataStart int64) (Window, error) {
 	if loc == nil {
@@ -244,19 +245,21 @@ func ResolveWindow(rangeKey, cmp string, now time.Time, loc *time.Location, data
 	}
 
 	custom := false
-	if c, ok := strings.CutPrefix(cmp, "c:"); ok {
-		if d, ok := parseDay(c, loc); ok {
-			if latest := dayAt(today, -(n - 1)); d.After(latest) {
-				d = latest
+	d, chosen, reason := customCmp(cmp, loc)
+	if latest := dayAt(today, -(n - 1)); chosen && d.After(latest) {
+		chosen, reason = false, fmt.Sprintf("a comparison of %d days must start on or before %s to end by today", n, latest.Format(time.DateOnly))
+	}
+	w.CmpInvalid = reason
+	if chosen {
+		chose := "the period you chose"
+		if dataStart > 0 {
+			// Not when the window itself starts on that day: it would be compared with itself.
+			if ds := dayAt(time.UnixMilli(dataStart).In(loc), 0); d.Before(ds) && ds.Before(from) {
+				d, chose = ds, "the first days with data"
 			}
-			if dataStart > 0 {
-				if ds := dayAt(time.UnixMilli(dataStart).In(loc), 0); d.Before(ds) {
-					d = ds
-				}
-			}
-			if !sameDay(d, pf) {
-				custom, pf, pt, why = true, d, dayAt(d, n-1), "the period you chose"
-			}
+		}
+		if !sameDay(d, pf) {
+			custom, pf, pt, why = true, d, dayAt(d, n-1), chose
 		}
 	}
 	w.Basis.Custom = custom
@@ -305,6 +308,63 @@ func ResolveWindow(rangeKey, cmp string, now time.Time, loc *time.Location, data
 	return w, nil
 }
 
+// RangeKeys names every range key, for the errors of the API and MCP.
+const RangeKeys = "today, yesterday, wtd, mtd, lastmonth, 24h, 7d, 30d, 90d, 12mo, d:YYYY-MM-DD or c:YYYY-MM-DD~YYYY-MM-DD"
+
+// maxExactSpan caps an exact range (ms) so series bucketing stays bounded.
+const maxExactSpan = 400 * 24 * 60 * 60 * 1000
+
+// firstMs is 2000-01-01 (unix ms). No event is older, and a time given in seconds is before it.
+const firstMs = 946_684_800_000
+
+// CheckExact refuses an exact range that Trail cannot answer, or whose times are not in
+// milliseconds: seconds lie in 1970, micro- and nanoseconds far in the future.
+func CheckExact(from, to int64, now time.Time) error {
+	switch {
+	case from <= to && from >= 0 && (to < firstMs || from > now.Add(24*time.Hour).UnixMilli()): // a day for clocks that differ
+		return fmt.Errorf("%w: bad range: from and to are unix times in milliseconds, and this range ends before 2000 or begins in the future", ErrBadRequest)
+	case from < 0 || from > to || to-from > maxExactSpan:
+		return fmt.Errorf("%w: bad range: need 0 <= from <= to in unix milliseconds and at most 400 days", ErrBadRequest)
+	}
+	return nil
+}
+
+// Refused is the reason why w is not the window that was asked for, or nil. The dashboard shows w
+// anyway, with a notice; a script or an assistant would take its numbers for another period's.
+func (w Window) Refused() error {
+	switch {
+	case w.Invalid != "":
+		return fmt.Errorf("%w: bad range %q: want %s, not in the future and at most 3660 days", ErrBadRequest, w.Invalid, RangeKeys)
+	case w.CmpInvalid != "":
+		return fmt.Errorf("%w: %s", ErrBadRequest, w.CmpInvalid)
+	}
+	return nil
+}
+
+// LoadZone is the time zone a caller names. "Local" is Go's word for the server's own zone and no
+// IANA name: it would answer in a zone the caller does not know.
+func LoadZone(name string) (*time.Location, error) {
+	loc, err := time.LoadLocation(name)
+	if err != nil || name == "Local" || len(name) > 64 {
+		return nil, fmt.Errorf("%w: bad tz %q: want an IANA name like Europe/Berlin", ErrBadRequest, name)
+	}
+	return loc, nil
+}
+
+// customCmp reads a comparison key: chosen says that it names a start day, d. reason is not empty
+// when the key is none that Trail knows ("" is the same as prev).
+func customCmp(cmp string, loc *time.Location) (d time.Time, chosen bool, reason string) {
+	if c, ok := strings.CutPrefix(cmp, "c:"); ok {
+		d, chosen = parseDay(c, loc)
+	} else if cmp == "" || cmp == "prev" || cmp == "none" {
+		return d, false, ""
+	}
+	if !chosen {
+		reason = fmt.Sprintf("bad cmp %q: want prev, none or c:YYYY-MM-DD", cmp)
+	}
+	return d, chosen, reason
+}
+
 // DataStart is the site's first event (unix ms), 0 when it has none. min(ts) on the
 // events_site_ts prefix is O(log n).
 func DataStart(db DB, site string) (int64, error) {
@@ -321,7 +381,7 @@ const exactHourSpan = 48 * time.Hour
 // ExactWindow builds the window of an exact {from,to} range (and the MCP/API "24h"): the
 // times are kept as given, never rounded to days or clamped to dataStart. The comparison is
 // the span just before from (same formula as prevParams), or cmp=c:YYYY-MM-DD, which starts
-// that day at from's wall clock and must end before from. Windows up to 48 h bucket by hour.
+// that day at from's wall clock and must end before from (CmpInvalid otherwise). Windows up to 48 h bucket by hour.
 func ExactWindow(from, to int64, cmp string, now time.Time, loc *time.Location, dataStart int64) Window {
 	if loc == nil {
 		loc = time.UTC
@@ -344,12 +404,13 @@ func ExactWindow(from, to int64, cmp string, now time.Time, loc *time.Location, 
 		return w
 	}
 	pf, pt, custom := from-span, from-1, false
-	if c, ok := strings.CutPrefix(cmp, "c:"); ok {
-		if d, ok := parseDay(c, loc); ok {
-			cf := clockOn(d, f).UnixMilli()
-			if cf+span-1 < from {
-				pf, pt, custom = cf, cf+span-1, true
-			}
+	d, chosen, reason := customCmp(cmp, loc)
+	w.CmpInvalid = reason
+	if chosen {
+		if cf := clockOn(d, f).UnixMilli(); cf+span-1 < from {
+			pf, pt, custom = cf, cf+span-1, true
+		} else {
+			w.CmpInvalid = "with exact times the comparison must end before the range begins: choose an earlier start"
 		}
 	}
 	if dataStart > 0 && pt < dataStart {

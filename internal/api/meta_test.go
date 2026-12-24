@@ -6,6 +6,8 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"strings"
+	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -32,9 +34,29 @@ func TestNotesRoutes(t *testing.T) {
 	if len(list) != 1 {
 		t.Fatalf("list %s", w.Body)
 	}
-	for _, body := range []string{`{"site":"s","ts":1,"label":""}`, `{"site":"x","ts":1,"label":"a"}`, `{"site":"s","ts":1,"label":"a","kind":"bad"}`} {
+	for _, body := range []string{`{"site":"s","label":""}`, `{"site":"x","label":"a"}`, `{"site":"s","label":"a","kind":"bad"}`} {
 		if w := send(h, http.MethodPost, "/api/notes", body); w.Code != http.StatusBadRequest {
 			t.Errorf("%s: %d", body, w.Code)
+		}
+	}
+	if got := w.Header().Get("X-Total-Count"); got != "1" {
+		t.Errorf("X-Total-Count %q, want 1", got)
+	}
+	// Without ts a note is about now, as with add_note over MCP; a time in seconds is refused (#287).
+	before := time.Now().UnixMilli()
+	w = send(h, http.MethodPost, "/api/notes", `{"site":"s","label":"No time"}`)
+	var dated meta.Note
+	if w.Code != http.StatusCreated {
+		t.Fatalf("without ts: %d %s", w.Code, w.Body)
+	}
+	decodeStrict(t, w.Body.Bytes(), &dated)
+	if dated.TS < before || dated.TS > time.Now().UnixMilli() {
+		t.Errorf("without ts: %d, want now", dated.TS)
+	}
+	for _, ts := range []int64{0, -5, now / 1000, now * 1000} {
+		w := send(h, http.MethodPost, "/api/notes", fmt.Sprintf(`{"site":"s","ts":%d,"label":"x"}`, ts))
+		if w.Code != http.StatusBadRequest || !strings.Contains(w.Body.String(), "milliseconds") {
+			t.Errorf("ts %d: %d %s", ts, w.Code, w.Body)
 		}
 	}
 	if w := send(h, http.MethodDelete, fmt.Sprintf("/api/notes/%d?site=b", n.ID), ""); w.Code != http.StatusNotFound {
@@ -152,5 +174,45 @@ func TestDeleteViewTokenSiteScope(t *testing.T) {
 	}
 	if c := del("b"); c != http.StatusNoContent {
 		t.Fatalf("own site's token: %d", c)
+	}
+}
+
+// Requests sent together cannot get past the limits on goals, funnels and saved views (#285): the
+// count and the insert were two steps, and everyone counted before anyone inserted.
+func TestLimitsHoldForRequestsSentTogether(t *testing.T) {
+	h := setup(t)
+	for _, c := range []struct {
+		list, create string
+		body         string // %d makes the name unique
+		most         int
+	}{
+		{"/api/goals?site=s", "/api/goals", `{"site":"s","name":"G%d","kind":"page","match":"/"}`, 50},
+		{"/api/funnels?site=s", "/api/funnels", `{"site":"s","name":"F%d","windowMs":3600000,"steps":[{"kind":"page","match":"/"},{"kind":"page","match":"/x"}]}`, 20},
+		{"/api/views", "/api/views", `{"name":"V%d","site":null,"state":"range=7d"}`, 50},
+	} {
+		var wg sync.WaitGroup
+		var made atomic.Int32
+		start := make(chan struct{})
+		for i := range c.most + 30 {
+			wg.Go(func() {
+				<-start
+				switch w := send(h, http.MethodPost, c.create, fmt.Sprintf(c.body, i)); w.Code {
+				case http.StatusCreated:
+					made.Add(1)
+				case http.StatusBadRequest:
+					if !strings.Contains(w.Body.String(), fmt.Sprintf("at most %d", c.most)) {
+						t.Errorf("%s: %s", c.create, w.Body)
+					}
+				default:
+					t.Errorf("%s: %d %s", c.create, w.Code, w.Body)
+				}
+			})
+		}
+		close(start)
+		wg.Wait()
+		var rows []json.RawMessage
+		if err := json.Unmarshal(get(h, c.list).Body.Bytes(), &rows); err != nil || len(rows) != c.most || int(made.Load()) != c.most {
+			t.Errorf("%s: %d rows and %d created, want %d (%v)", c.create, len(rows), made.Load(), c.most, err)
+		}
 	}
 }
