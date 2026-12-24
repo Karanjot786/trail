@@ -107,7 +107,8 @@ declare const MODE: string;
       : (0 as any);
   // The choice lives in storage, not in this page: a denial or a yes given in another tab, or
   // while this page sat in the back/forward cache, counts here too. Every path that sends or
-  // stores asks first.
+  // stores asks first. A page that is stopped does not ask again (that did not fit in the
+  // budget): after a denial, a yes given in another tab counts here from the next load.
   const off = () => {
     // null (no choice made) equals neither
     if (MODE == 'full' && st && !stop) ls('_t_c') == 0 ? deny() : (full || ls('_t_c') == 1) && on();

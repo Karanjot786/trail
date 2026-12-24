@@ -1047,6 +1047,68 @@ test.describe('a denial reaches every open page (#37)', () => {
     await expect.poll(() => c.of('pageview').length).toBe(2);
     expect(c.of('pageview')[1]).toMatchObject({ m: 'f', a: id });
   });
+
+  // The visitor says no in one tab and yes in this one, which has not sent anything since and so
+  // has not seen the no. The yes must not carry on with what the no covered: the old id, the
+  // signed-in user and the events still waiting here.
+  for (const [mode, url] of [['full', '/full.html'], ['default', '/default.html']] as const)
+    test(`${mode} mode: consent(true) after a denial in another tab starts clean`, async ({ page }) => {
+      const c = await capture(page);
+      await page.goto(url);
+      await expect.poll(() => c.of('pageview').length).toBe(1);
+      await trail(page, 'consent', true); // default mode: full from here on
+      await trail(page, 'identify', 'userA');
+      await hide(page);
+      await expect.poll(() => c.of('identify').length).toBe(1);
+      const old = c.of('identify')[0].a;
+      expect(old).toMatch(/^[0-9a-f]+\d+$/);
+      const sent = c.events.length;
+      await page.evaluate(() => {
+        delete (document as any).visibilityState;
+        delete (document as any).hidden;
+        document.dispatchEvent(new Event('visibilitychange'));
+      });
+      await trail(page, 'track', 'before the no'); // waits in this tab's queue
+      await deniedElsewhere(page, url);
+      expect((await state(page)).ls).toEqual({ _t_c: '0' });
+
+      await trail(page, 'consent', true);
+      await page.evaluate(() => history.pushState({}, '', '/after-yes'));
+      await expect.poll(() => c.of('pageview').length).toBe(2);
+      const pv = c.of('pageview')[1];
+      expect(pv.m).toBe('f');
+      expect(pv.a).toMatch(/^[0-9a-f]+\d+$/);
+      expect(pv.a).not.toBe(old);
+      expect(pv.uid).toBeUndefined();
+      await hide(page);
+      await page.waitForTimeout(300);
+      expect(c.events.filter((e) => e.n === 'before the no')).toEqual([]);
+      expect(c.events.slice(sent).filter((e) => e.a === old || e.uid)).toEqual([]);
+      const st = await state(page);
+      expect(st.ls._t_c).toBe('1');
+      expect(st.ls._t_id).toBe(pv.a);
+      expect(st.ls._t_u).toBeUndefined();
+      expect(st.cookie).toContain('_t_id=' + pv.a);
+    });
+
+  // A tab that has seen the no stays stopped when the yes is given in another tab: reading the
+  // choice again on a stopped page did not fit in t.js. Its next load starts in full mode.
+  test('after a no and then a yes in another tab, this tab records again from its next load', async ({ page }) => {
+    const c = await capture(page);
+    await page.goto('/full.html');
+    await expect.poll(() => c.of('pageview').length).toBe(1);
+    const other = await page.context().newPage();
+    await other.goto('/full.html');
+    await other.evaluate(() => (window as any).trail.consent(false));
+    await trail(page, 'track', 'x'); // this tab sees the no
+    expect((await state(page)).ls).toEqual({ _t_c: '0' });
+    await other.evaluate(() => (window as any).trail.consent(true));
+    const id = await other.evaluate(() => localStorage.getItem('_t_id'));
+    await other.close();
+    await page.reload();
+    await expect.poll(() => c.of('pageview').length).toBe(2);
+    expect(c.of('pageview')[1]).toMatchObject({ m: 'f', a: id });
+  });
 });
 
 test.describe('two tabs, one identity (#36)', () => {
