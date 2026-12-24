@@ -41,12 +41,15 @@ export function CodeBlock({ code, lang, filename }: CodeBlockProps) {
   return (
     <figure className="codeblock">
       {filename && <figcaption className="mono">{filename}</figcaption>}
-      <pre className="code" data-lang={lang} tabIndex={0} aria-label={filename ? `${filename} code` : 'Code'}>
-        <code>{code}</code>
+      {/* Only the text scrolls, so the button never covers it or scrolls away. */}
+      <div className="code">
+        <pre data-lang={lang} tabIndex={0} aria-label={filename ? `${filename} code` : 'Code'}>
+          <code>{code}</code>
+        </pre>
         <span className="copy-slot">
           <CopyButton text={code} label={filename ? `Copy ${filename}` : 'Copy code'} />
         </span>
-      </pre>
+      </div>
     </figure>
   )
 }

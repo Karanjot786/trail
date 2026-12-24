@@ -1,12 +1,12 @@
 // Live (plan Task F3-6): who is on the site now. Polls every 5 s (paused while the tab is hidden, while
 // offline, or by the Pause button). Offline: "as of 10:05, not updating", Pause disabled, every dot grey.
-import { useMemo, useRef, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { Pause, Play, Zap } from 'lucide-react'
 import { api } from '../../api/client'
 import type { Live } from '../../api/types'
 import { useQuery } from '../../api/useQuery'
 import { bar } from '../../lib/bar'
-import { fmtInt } from '../../lib/format'
+import { countryName, fmtInt } from '../../lib/format'
 import { rel } from '../../lib/journey'
 import { navigate } from '../../state/useUrlState'
 import { useOnline } from '../../shell/useOnline'
@@ -20,24 +20,9 @@ import { reportSite } from '../../state/url'
 import { Globe } from './Globe'
 import './live.css'
 
-const regions = (() => {
-  try {
-    return new Intl.DisplayNames(['en'], { type: 'region' })
-  } catch {
-    return null
-  }
-})()
-/** "IN" → "India" (the code is shown beside it). */
-function countryName(code: string): string {
-  if (!code) return 'Unknown'
-  try {
-    return regions?.of(code) ?? code
-  } catch {
-    return code
-  }
-}
-
 export const POLL_MS = 5000
+/** Three polls without an answer: the numbers are no longer live. */
+const LATE_MS = 3 * POLL_MS
 const STREAM_CAP = 50
 type Side = 'country' | 'source' | 'page'
 const SIDE_LABEL: Record<Side, string> = { country: 'Countries', source: 'Sources', page: 'Pages' }
@@ -58,7 +43,14 @@ export default function LiveScreen() {
   const seenSite = useRef(s.site)
   const d = live.data
   const off = !online
-  const frozen = off || paused
+  // A poll that nobody answers brings neither data nor an error, so the age of the numbers decides.
+  const [now, setNow] = useState(() => Date.now())
+  useEffect(() => {
+    const id = window.setInterval(() => setNow(Date.now()), POLL_MS)
+    return () => window.clearInterval(id)
+  }, [])
+  const late = !paused && live.updatedAt != null && now - live.updatedAt > LATE_MS
+  const frozen = off || paused || late
 
   const shown = useMemo(() => {
     const t = query.trim().toLowerCase()
@@ -109,14 +101,14 @@ export default function LiveScreen() {
       <div className="live-top">
         <section className="live-hero" aria-label="Active visitors">
           <span className="k">
-            <StatusDot tone={off ? 'off' : 'live'} />
+            <StatusDot tone={off || late ? 'off' : 'live'} />
             Active visitors
           </span>
           <span className="v" data-testid="live-active">
             {fmtInt(d.active)}
           </span>
           <span className="upd" data-testid="live-updated">
-            in the last 5 minutes · {off ? `as of ${asOf}, not updating` : live.error ? `update failed, as of ${asOf}` : paused ? `paused, as of ${asOf}` : 'updated just now'}
+            in the last 5 minutes · {off || late ? `as of ${asOf}, not updating` : live.error ? `update failed, as of ${asOf}` : paused ? `paused, as of ${asOf}` : 'updated just now'}
           </span>
           <Globe points={d.countries.map((c) => ({ code: c.key, n: c.count }))} frozen={frozen} />
         </section>
@@ -142,7 +134,7 @@ export default function LiveScreen() {
           <div className="live-stats">
             <div>
               <span className="sk2">Events, last 5 min</span>
-              <span className="sv">{fmtInt(d.events5m)}</span>
+              <span className="sv">{fmtInt(d.streamTotal)}</span>
             </div>
             <div>
               <span className="sk2">Countries now</span>
@@ -159,7 +151,7 @@ export default function LiveScreen() {
                 <li key={x.key}>
                   <span className="lab">
                     {side === 'country' && <CountryCode code={x.key} />}
-                    <span className={`name${side === 'page' ? ' mono' : ''}`}>{side === 'source' ? sourceText(x.key).replace(/^Came from /, '') : side === 'country' ? countryName(x.key) : x.key || 'Unknown'}</span>
+                    <span className={`name${side === 'page' ? ' mono' : ''}`}>{side === 'source' ? sourceText(x.key).replace(/^Came from /, '') : (side === 'country' ? countryName(x.key) : x.key) || 'Unknown'}</span>
                   </span>
                   <span className="track" aria-hidden="true">
                     <i data-bar="" style={{ transform: `scaleX(${bar(x.count, max)})` }} />
@@ -185,16 +177,18 @@ export default function LiveScreen() {
 
       <div className="sec-h">
         <h2>Live events</h2>
-        <p data-testid="live-stream-copy">
-          {streamCopy(d.stream.length, d.streamTotal)} from the last 5 minutes, newest first. Select one to open the visitor’s journey.
-        </p>
+        {d.stream.length > 0 && (
+          <p data-testid="live-stream-copy">
+            {streamCopy(d.stream.length, d.streamTotal)} from the last 5 minutes, newest first. Select one to open the visitor’s journey.
+          </p>
+        )}
       </div>
       <section className="live-feed" aria-label="Live events">
         <div className="tool">
           <span className="count">
             <StatusDot tone={frozen ? 'off' : 'live'} />
             <span>
-              <b>{fmtInt(shown.length)}</b> events · {off ? `paused while offline, as of ${asOf}` : paused ? 'paused' : 'refreshes every 5 seconds'}
+              <b>{fmtInt(shown.length)}</b> events · {off ? `paused while offline, as of ${asOf}` : paused ? 'paused' : late ? `not updating, as of ${asOf}` : 'refreshes every 5 seconds'}
             </span>
           </span>
           <span className="spacer" />

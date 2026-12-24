@@ -316,6 +316,7 @@ func crawlPages(db DB, p Params, total int) ([]CrawlPage, int, error) {
 			return cmp.Or(b.n-a.n, strings.Compare(a.bot, b.bot))
 		})
 		pg.Crawler = top.bot
+		pg.Crawlers = len(byPath[pg.Path].bots)
 		pg.Provider, pg.Category = crawlerInfo(top.bot)
 	}
 	return out, len(byPath), nil

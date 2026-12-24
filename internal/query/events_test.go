@@ -323,3 +323,50 @@ VALUES('s',?,'pageview',?,?,?,'production',1,'chatgpt-agent','ua')`, t0, fmt.Spr
 		t.Errorf("ai visibility: %d of %d pages, %v", len(av.Pages), av.PagesTotal, err)
 	}
 }
+
+// A submitted form (data-forms) is an event named by its id, on every screen (#148).
+func TestFormSubmitIsAnEvent(t *testing.T) {
+	form := func(anon, name string, ts int64) store.Event {
+		return store.Event{Type: "form", AnonID: anon, SessionID: anon, Name: name, Path: "/contact", TS: ts}
+	}
+	db := fixture(t,
+		pv("A", "A", "/contact", t0), form("A", "contact-form", t0+minute), form("A", "contact-form", t0+2*minute),
+		pv("B", "B", "/contact", t0), form("B", "", t0+minute), // a form without id and name is no event
+	)
+	p := winParams(t, "7d", "prev")
+	g := mustGoal(t, db, Goal{Name: "Asked", Kind: "event", Match: "contact-form"})
+	f, err := CreateFunnel(db, "s", Funnel{Name: "F", WindowMs: day, Steps: []FunnelStep{{Kind: "page", Match: "/contact"}, {Kind: "event", Match: "contact-form"}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var got []string
+	add := func(what string, err error, v ...any) {
+		if err != nil {
+			t.Fatal(what, err)
+		}
+		got = append(got, what+fmt.Sprint(v...))
+	}
+	cat, err := EventCatalogue(db, p)
+	add("events ", err, len(cat))
+	if len(cat) == 1 {
+		add("row ", nil, cat[0].Name, " ", cat[0].Count, " ", cat[0].People)
+	}
+	d, err := EventDetail(db, p, "contact-form")
+	add("detail ", err, d.Count, " ", d.People, " ", len(d.Latest))
+	bd, err := Breakdown(db, p, "event", "", 10)
+	add("overview ", err, len(bd))
+	goals, err := GoalReport(db, p)
+	add("goal ", err, goals[0].Conversions, " ", goals[0].Rate)
+	fr, err := FunnelReport(db, p, f.ID)
+	add("funnel ", err, fr.Steps[1].Reached)
+	st, err := Stats(db, p)
+	add("people ", err, st.EventPeople, " bounce ", st.Bounce)
+	js, err := Journey(db, "s", "A", []Goal{g})
+	add("journey ", err, len(js[0].Goals))
+	p.Filters = map[string]string{"event": "contact-form"}
+	add("filter ", nil, mustStats(t, db, p).Visitors)
+	want := "[events 1 row contact-form 2 1 detail 2 1 2 overview 1 goal 2 0.5 funnel 1 people 1 bounce 0 journey 1 filter 1]"
+	if fmt.Sprint(got) != want {
+		t.Errorf("got  %v\nwant %s", got, want)
+	}
+}

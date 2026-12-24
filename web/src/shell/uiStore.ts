@@ -10,24 +10,30 @@ export interface ShellUi {
   addSite: boolean
   drawer: boolean
   collapsed: boolean
+  /** Single-key shortcuts (WCAG 2.1.4: they can be turned off). ⌘K works either way. */
+  keys: boolean
 }
 
-function readCollapsed(): boolean {
+const STORED = { collapsed: 'trail.rail', keys: 'trail.keys' } as const
+function read(k: keyof typeof STORED, fallback: boolean): boolean {
   try {
-    return localStorage.getItem('trail.rail') === '1'
+    const v = localStorage.getItem(STORED[k])
+    return v == null ? fallback : v === '1'
   } catch {
-    return false
+    return fallback
   }
 }
+const initial = (): ShellUi => ({ palette: null, shortcuts: null, saveView: false, share: false, addSite: false, drawer: false, collapsed: read('collapsed', false), keys: read('keys', true) })
 
-let ui: ShellUi = { palette: null, shortcuts: null, saveView: false, share: false, addSite: false, drawer: false, collapsed: readCollapsed() }
+let ui: ShellUi = initial()
 const listeners = new Set<() => void>()
 
 export function setUi(patch: Partial<ShellUi>): void {
   ui = { ...ui, ...patch }
-  if ('collapsed' in patch) {
+  for (const k of ['collapsed', 'keys'] as const) {
+    if (!(k in patch)) continue
     try {
-      localStorage.setItem('trail.rail', patch.collapsed ? '1' : '0')
+      localStorage.setItem(STORED[k], patch[k] ? '1' : '0')
     } catch {
       /* storage blocked: lasts for this page only */
     }
@@ -45,6 +51,6 @@ export function useUi(): ShellUi {
   )
 }
 export function resetUi(): void {
-  ui = { palette: null, shortcuts: null, saveView: false, share: false, addSite: false, drawer: false, collapsed: readCollapsed() }
+  ui = initial()
   listeners.forEach((f) => f())
 }

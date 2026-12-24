@@ -37,6 +37,14 @@ for (const theme of ['dark', 'light'] as const) {
       })
     }
 
+    test(`axe: the question before a website is removed (${theme})`, async ({ app }) => {
+      await app.goto('/settings/sites')
+      await app.page.locator('.srow button', { hasText: 'Remove' }).first().click()
+      await expect(app.page.locator('.dialog .btn-danger')).toBeVisible()
+      const r = await new AxeBuilder({ page: app.page }).include('.dialog').analyze()
+      expect(r.violations.map((v) => `${v.impact} ${v.id} ${v.nodes[0]?.target.join(' ')}`)).toEqual([])
+    })
+
     for (const tab of ['funnel', 'crawlers', 'agents']) {
       test(`axe: /ai/${tab} (${theme})`, async ({ app }) => {
         await app.goto(`/ai/${tab}`)
@@ -52,12 +60,12 @@ for (const theme of ['dark', 'light'] as const) {
 
       test(`axe: agent journey and the unlock card with its command (${theme})`, async ({ app }, info) => {
         const { page } = app
-        // Tests share one server and the card names tokens per minute: tag the name so parallel runs never collide.
+        // Tests share one server and the card names tokens per minute: tag the name so parallel runs never collide. Short: a name has 60 characters at most.
         await page.route('**/api/tokens', (route) => {
           const req = route.request()
           if (req.method() !== 'POST') return route.continue()
           const body = req.postDataJSON()
-          return route.continue({ postData: JSON.stringify({ ...body, name: `${body.name} ${info.project.name} ${theme} a11y ${info.retry}` }) })
+          return route.continue({ postData: JSON.stringify({ ...body, name: `${body.name} ${info.project.name[0]}${theme[0]}${info.retry}` }) })
         })
         await app.goto('/ai/agents')
         // CSS locators only before axe, not getByRole with a name: see the Firefox note on the command palette test.

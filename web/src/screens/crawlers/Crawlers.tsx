@@ -11,7 +11,7 @@ import { EmptyState, ErrorState, Skeleton } from '../../ui/states'
 import LazyTable from '../activity/LazyTable'
 import { BarCell, Lede, Method, Stat, StatStrip, maxOf, useReport } from '../conversions/kit'
 import { UnlockCard } from './UnlockCard'
-import { ago, ignoredNote, monogram } from './util'
+import { ago, ignoredNote, monogram, widenedDay } from './util'
 
 export const CATS: { key: CrawlCategory; label: string; color: string; def: string }[] = [
   { key: 'fetch', label: 'AI fetches', color: 'var(--chart-1)', def: 'An assistant fetched a page live because a person asked it something.' },
@@ -20,7 +20,6 @@ export const CATS: { key: CrawlCategory; label: string; color: string; def: stri
   { key: 'general', label: 'General crawling', color: 'var(--chart-4)', def: 'Broad crawlers from large platforms whose purpose is not stated more precisely.' },
 ]
 const cat = (k: CrawlCategory) => CATS.find((c) => c.key === k) ?? CATS[3]
-const SINGLE_DAY = /^(today|yesterday|d:)/
 
 type PageRow = Crawlers['pages'][number]
 
@@ -44,7 +43,7 @@ export function CrawlersTab({ domain, setup }: { domain: string; setup: AISetup 
   const w = d.window
   const basis = w.basis
   const cmpOn = s.cmp !== 'none' && !basis.none && d.prevTotal != null
-  const widened = SINGLE_DAY.test(s.range)
+  const widened = widenedDay(s.range, w.key)
   const max = maxOf(d.pages, (p) => p.requests)
   const byCat = new Map(d.categories.map((c) => [c.key, c]))
   const pages = d.pagesTotal ?? d.pages.length
@@ -134,7 +133,7 @@ export function CrawlersTab({ domain, setup }: { domain: string; setup: AISetup 
       <LazyTable<PageRow>
         noun="pages"
         nounOne="page"
-        caption="Requested pages, by crawler"
+        caption="Requested pages, with the crawler that asked most"
         data={d.pages}
         initialSort={{ id: 'req', desc: true }}
         getSearchText={(x) => `${x.path} ${x.provider} ${x.crawler}`}
@@ -154,7 +153,18 @@ export function CrawlersTab({ domain, setup }: { domain: string; setup: AISetup 
               </span>
             ),
           },
-          { id: 'ua', header: 'Crawler', accessorFn: (x) => x.crawler, meta: { hideSm: true }, cell: (x) => <span className="mono">{x.crawler}</span> },
+          {
+            id: 'ua',
+            header: 'Crawler',
+            accessorFn: (x) => x.crawler,
+            meta: { hideSm: true, definition: 'The crawler that asked for the page most often. Provider and Purpose are its; Requests adds up all crawlers.' },
+            cell: (x) => (
+              <span>
+                <span className="mono">{x.crawler}</span>
+                {(x.crawlers ?? 1) > 1 && <span className="muted"> and {fmtInt(x.crawlers! - 1)} more</span>}
+              </span>
+            ),
+          },
           { id: 'last', header: 'Last seen', accessorFn: (x) => x.lastSeen, meta: { align: 'r', hideSm: true }, cell: (x) => <span className="muted">{ago(x.lastSeen)}</span> },
           { id: 'req', header: 'Requests', accessorFn: (x) => x.requests, meta: { align: 'r' }, cell: (x) => fmtInt(x.requests) },
           {

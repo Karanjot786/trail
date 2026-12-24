@@ -55,9 +55,9 @@ export function MenuItem({ children, onSelect, end, disabled }: { children: Reac
 }
 
 /** A single-choice item with a check when chosen. Group them in MenuRadioGroup. */
-export function MenuRadio({ value, children, end, onSelect }: { value: string; children: ReactNode; end?: ReactNode; onSelect?: (e: Event) => void }) {
+export function MenuRadio({ value, children, end, disabled, onSelect }: { value: string; children: ReactNode; end?: ReactNode; disabled?: boolean; onSelect?: (e: Event) => void }) {
   return (
-    <DM.RadioItem className="mi" value={value} onSelect={onSelect}>
+    <DM.RadioItem className="mi" value={value} disabled={disabled} onSelect={onSelect}>
       <span className="chk">
         <DM.ItemIndicator>
           <Check size={14} aria-hidden="true" />
@@ -113,14 +113,29 @@ export interface PopoverProps {
   open?: boolean
   onOpenChange?: (open: boolean) => void
   role?: 'dialog'
+  /** Stay inside the window even when the trigger is outside it (the closed drawer). */
+  sticky?: boolean
 }
-export function Popover({ trigger, label, children, align = 'start', side = 'bottom', open, onOpenChange, role }: PopoverProps) {
+export function Popover({ trigger, label, children, align = 'start', side = 'bottom', open, onOpenChange, role, sticky }: PopoverProps) {
   const [o, setO] = useOpen(open, onOpenChange)
   return (
     <PP.Root open={o} onOpenChange={setO}>
       <PP.Trigger asChild>{trigger}</PP.Trigger>
       <PP.Portal>
-        <PP.Content className="pop" role={role} aria-label={label} align={align} side={side} sideOffset={6} collisionPadding={8}>
+        <PP.Content
+          className="pop"
+          role={role}
+          aria-label={label}
+          align={align}
+          side={side}
+          sideOffset={6}
+          collisionPadding={8}
+          sticky={sticky ? 'always' : undefined}
+          onInteractOutside={(e) => {
+            // The sign-in that covers the page when the session ends (shell/Login) takes the focus; a form in here stays.
+            if (e.target instanceof Element && e.target.closest('.login-over')) e.preventDefault()
+          }}
+        >
           {children}
         </PP.Content>
       </PP.Portal>

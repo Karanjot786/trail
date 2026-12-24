@@ -36,9 +36,10 @@ function FullReport({ panel, tab: tabId }: { panel: string; tab: string }) {
   const tab = tabs.find((t) => t.value === tabId) ?? tabs[0]
   const isShare = s.prefix.startsWith('/share/')
   const q = apiQuery(s)
-  const r = useQuery(`breakdown-all|${tab?.dim}|${q}|${s.prefix}`, async (sig) => api.breakdown(q, tab.dim, { limit: 1000 }, sig), { enabled: !!tab, report: true })
+  const r = useQuery(`breakdown-all|${tab?.dim}|${q}|${s.prefix}`, async (sig) => ({ ...(await api.breakdown(q, tab.dim, { limit: 1000 }, sig)), dim: tab.dim }), { enabled: !!tab, report: true })
   if (!tab) return null
-  const rows = toRows(r.data?.rows ?? [], tab.dim, tab.columns[0], stats.data?.visitors ?? null)
+  const list = r.data?.dim === tab.dim ? r.data : undefined // not the last tab's rows while this one loads
+  const rows = toRows(list?.rows ?? [], tab.dim, tab.columns[0], stats.data?.visitors ?? null)
   const columns: TableColumn<BarRowModel>[] = [
     {
       id: 'name',
@@ -70,11 +71,12 @@ function FullReport({ panel, tab: tabId }: { panel: string; tab: string }) {
         />
       )}
       <LazyTable<BarRowModel>
+        key={tab.value} // the sort, search and page belong to one tab
         columns={columns}
         data={rows}
-        total={r.data?.total}
-        loading={r.loading && !r.data}
-        error={r.data ? null : r.error}
+        total={list?.total}
+        loading={r.loading && !list}
+        error={list ? null : r.error}
         onRetry={r.refetch}
         getSearchText={(row) => row.label}
         initialSort={{ id: tab.columns[0]?.id ?? 'name', desc: true }}

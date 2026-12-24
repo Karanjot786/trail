@@ -21,7 +21,7 @@ export interface Window {
 }
 
 export interface Features { revenue: boolean; crawlers: boolean; currency: string }
-export interface Site { id: string; domain: string; origins: string[]; created: number; lastEventAt: number | null; events24h: number; features: Features }
+export interface Site { id: string; domain: string; origins: string[]; created: number; lastEventAt: number | null; events24h: number; rejected24h?: number; features: Features }
 export interface SiteStatus {
   lastEventAt: number | null; events24h: number; rejected24h: number
   geo: { source: 'db' | 'vercel' | 'cloudflare' | 'netlify'; share: number } | null // dominant location source over 24 h
@@ -135,7 +135,8 @@ export interface FunnelReport {
 }
 export interface DropoffPerson { person: string; label: string; lastVisit: number; exitPage: string; source: string }
 
-export interface Money { netMinor: number; purchases: number; buyers: number; aovMinor: number }
+/** A refund lowers netMinor and is in no other number here. */
+export interface Money { netMinor: number; purchases: number; refunds?: number; buyers: number; aovMinor: number }
 export interface Purchase { ts: number; person: string; label: string; sessionId: string; amountMinor: number; plan: string; visitsBefore: number }
 export interface Revenue {
   currency: string; otherCurrencyPurchases: number; cur: Money; prev: Money | null; series: Point[]; prevSeries: Point[]; purchases: Purchase[]
@@ -149,7 +150,8 @@ export interface Crawlers {
   categories: { key: CrawlCategory; requests: number; prev: number | null }[]
   providers: { provider: string; crawlers: { name: string; category: CrawlCategory; requests: number; prev: number | null }[] }[]
   series: { t: number; training: number; indexing: number; fetch: number; general: number }[]
-  pages: { path: string; provider: string; crawler: string; category: CrawlCategory; requests: number; lastSeen: number; share: number }[]
+  /** requests and share are of all `crawlers` that asked for the page; crawler, provider and category name the busiest. */
+  pages: { path: string; provider: string; crawler: string; crawlers?: number; category: CrawlCategory; requests: number; lastSeen: number; share: number }[]
   pagesTotal?: number                   // pages in all; pages holds 50
   ignoredFilters?: string[]             // filters a crawler request has no value for (all but path); absent when none
 }

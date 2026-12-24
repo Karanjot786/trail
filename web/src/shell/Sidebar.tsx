@@ -11,7 +11,7 @@ import { RouteLink } from './RouteLink'
 import { SiteSwitcher } from './SiteSwitcher'
 import { SavedViews } from './SavedViews'
 import { useShowRevenue } from './useSite'
-import { useStats } from './useStats'
+import { useOnlineNow } from './useStats'
 import { useTheme, toggleTheme } from './theme'
 import { logOut } from './logout'
 import { setUi, useUi } from './uiStore'
@@ -43,7 +43,6 @@ export function Sidebar() {
   const { theme } = useTheme()
   const nav = useNavScreens()
   const share = s.prefix.startsWith('/share/')
-  const stats = useStats()
   const { mode } = useDataMode()
   const demo = s.prefix === '/demo' || mode === 'fixtures'
   const ref = useRef<HTMLElement>(null)
@@ -98,7 +97,7 @@ export function Sidebar() {
   const closeDrawer = () => {
     if (ui.drawer) window.setTimeout(() => setUi({ drawer: false }), 0)
   }
-  const online = stats.data?.online
+  const online = useOnlineNow()
   const live = online != null && s.site !== 'all' ? online : null
 
   return (

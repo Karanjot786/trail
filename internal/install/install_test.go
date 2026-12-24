@@ -589,7 +589,7 @@ func TestCheckRobots(t *testing.T) {
 	}{
 		{"blocks ai", pathFetch{fakeFetch{page: html(goodTag)}, Page{Status: 200, Header: http.Header{}, Body: cf}, nil}, "warn", CodeRobotsBlocksAI},
 		{"404", pathFetch{fakeFetch{page: html(goodTag)}, Page{Status: 404, Header: http.Header{}}, nil}, "pass", CodeOK},
-		{"error", pathFetch{fakeFetch{page: html(goodTag)}, Page{}, errors.New("boom")}, "pass", CodeOK},
+		{"error", pathFetch{fakeFetch{page: html(goodTag)}, Page{}, errors.New("boom")}, "pending", CodeFetchFailed},
 		{"not a path fetcher", fakeFetch{page: html(goodTag)}, "pass", CodeOK},
 	} {
 		t.Run(c.name, func(t *testing.T) {

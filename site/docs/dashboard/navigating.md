@@ -23,7 +23,7 @@ Up to v0.2.0 the last 7, 30 and 90 days and 12 months were compared with whole d
 
 ## Filter
 
-Click a row in any panel or table to filter every screen by it. Filters show as chips under the header; remove a chip to widen the view, or **Clear all**. You can filter by page, source, country, device, event and campaign.
+Click a row in any panel or table to filter every screen by it. (On [AI visibility](/dashboard/ai-visibility), crawler requests and agent sessions are not filtered.) Filters show as chips under the header; remove a chip to widen the view, or **Clear all**. You can filter by page, source, country, device, event and campaign.
 
 The [AI visibility](/dashboard/ai-visibility#filters) screens are the exception: of a crawler's request Trail knows only the page, and the Agents tab always covers the whole site. A line on those screens names the filters that do not apply.
 
@@ -37,19 +37,20 @@ Press `F` to add a filter from the keyboard, and `Shift X` to clear them all. Br
 
 - jump to a screen or tab (`G` then a letter also works, for example `G L` for Live);
 - switch site or range;
+- open a goal, or a visitor by name or ID;
 - filter by a page, source, country, device, event or campaign;
 - open a saved view;
 - run an action: share a link, save the view, add a website, switch theme, collapse the sidebar.
 
-`?` opens the full list of shortcuts.
+`?` opens the full list of shortcuts. If you dictate, or often press a key by accident, turn the single-key ones off in **Settings → Config and appearance**; `⌘K` keeps working.
 
 ## Saved views
 
-Press `S` (or the **+** under the sidebar entries) to save the current filters as a named view. It appears in the sidebar and applies those filters on the current screen when clicked. A view never includes an open sheet.
+Press `S` (or the **+** under the sidebar entries) to save the current filters as a named view. It appears in the sidebar and applies those filters on the current screen when clicked; from Settings it opens the Overview. Removing a view asks first. A view never includes an open sheet.
 
 ## Share a read-only link
 
-Open **Share a read-only link…** from `⌘K`. Anyone with the link can open that view, read-only: the site, range, comparison and filters are fixed. A visitor's journey shows only what they did inside the range and filters. You choose:
+Open **Share a read-only link…** from `⌘K`. Anyone with the link can open that view, read-only, and pass the link on. It opens on the screen, chart metric and panel tabs you made it on. The site, range, comparison and filters are fixed; the rest the viewer can change. A visitor's journey shows only what they did inside the range and filters. You choose:
 
 - **Expires after**: 1 day, 7 days, 30 days or never.
 - **Hide revenue**: removes Revenue everywhere in the shared view.

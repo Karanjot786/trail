@@ -140,6 +140,16 @@ export default function Config() {
           </Button>
         }
       >
+        <div className="form-row">
+          <div className="l">
+            <b>Single-key shortcuts</b>
+            <span>Letters, digits, ? and [ ]</span>
+          </div>
+          <div className="set-acts">
+            <Switch checked={ui.keys} onChange={(v) => setUi({ keys: v })} label="Single-key shortcuts" />
+            <span className="muted">Turn them off if you dictate or often press a key by accident. ⌘ K keeps working.</span>
+          </div>
+        </div>
         <div className="scard-b muted">
           <Kbd>⌘ K</Kbd> search and jump · <Kbd>F</Kbd> add a filter · <Kbd>Shift X</Kbd> clear filters · <Kbd>Esc</Kbd> close · <Kbd>G O</Kbd> go to Overview
         </div>

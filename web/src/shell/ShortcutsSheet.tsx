@@ -19,6 +19,7 @@ export function ShortcutsSheet() {
   const open = ui.shortcuts != null
   return (
     <Dialog open={open} onOpenChange={(o) => setUi({ shortcuts: o ? (ui.shortcuts ?? { instant: false }) : null })} title="Keyboard shortcuts" size="wide" instant={ui.shortcuts?.instant}>
+      {!ui.keys && <p className="muted">Single-key shortcuts are off in this browser. Turn them on in Settings, under Config and appearance.</p>}
       <div className="sc-cols">
         <div>
           <div className="sc-h">Anywhere</div>

@@ -6,6 +6,7 @@ import { ArrowDownUp, ArrowUpRight, Flag, LogOut, UserCheck, Zap } from 'lucide-
 import { api } from '../api/client'
 import type { JourneySession, SessionRow, Step } from '../api/types'
 import { useQuery } from '../api/useQuery'
+import { serverNow } from '../lib/clock'
 import { countryName, fmtDur, fmtInt, fmtShortDay } from '../lib/format'
 import { foldSteps, gapText, goalBadge, goalMatches, hitsAt, sessionEnd, spanDays, stripLayout, visitNo, visitsPhrase } from '../lib/journey'
 import { CountryCode, dayTime, hm, sourceText, useAq } from '../screens/activity/shared'
@@ -104,7 +105,7 @@ export function Journey({ person, session, row, label }: { person: string; sessi
     return (
       <EmptyState
         title="No journey for this visitor"
-        body="This person no longer exists or has no visits in the last 180 days. The link may be from a deleted site or an old export."
+        body="This person no longer exists or has no visits. The link may be from a deleted site or an old export."
       />
     )
   }
@@ -120,7 +121,7 @@ export function Journey({ person, session, row, label }: { person: string; sessi
   const days = spanDays(sessions, tz)
   const matches = goalMatches(sessions)
   const badge = goalBadge(sessions)
-  const now = Date.now()
+  const now = serverNow()
   const outside = sessions.filter((x) => !inRange(x)).length
   const shown = newestFirst ? [...sessions].reverse() : sessions
   const strip = stripLayout(
@@ -285,8 +286,8 @@ export function Journey({ person, session, row, label }: { person: string; sessi
         return <Visit key={x.sessionId} s={x} skipped={skipped} i={i} gap={gap} out={!inRange(x)} tz={tz} current={x.sessionId === session} />
       })}
       <p className="jnote">
-        {share ? 'What this person did inside the range and filters of this link' : 'Everything this person did in the last 180 days'}, {tz.split('/').pop()?.replace(/_/g, ' ')} time. Time on a page is the gap until the next step; the last page of a visit counts until the
-        tab was hidden.{!share && ' Filters do not hide steps here.'}
+        {share ? 'What this person did inside the range and filters of this link' : 'Everything this person did, from their first visit on'}, {tz.split('/').pop()?.replace(/_/g, ' ')} time. Time on a page is how long the page was visible, so it can be
+        shorter than the gap until the next step.{!share && ' Filters do not hide steps here.'}
       </p>
     </div>
   )
@@ -365,6 +366,12 @@ function PropChips({ props, max = 3 }: { props: Step['props']; max?: number }) {
   )
 }
 
+/** Where an outbound click went, without the scheme and the query string. Demo data of older versions has it as the name. */
+function outTarget(st: Step): string {
+  const url = st.name || (typeof st.props?.url === 'string' ? st.props.url : '')
+  return url.replace(/^https?:\/\//, '').replace(/[?#].*$/, '') || 'another website'
+}
+
 function StepRow({ s, st, landed, tz }: { s: JourneySession; st: Step; landed: boolean; tz: string }) {
   const hits = hitsAt(s, st)
   if (st.type === 'pageview') {
@@ -393,7 +400,8 @@ function StepRow({ s, st, landed, tz }: { s: JourneySession; st: Step; landed: b
       </li>
     )
   }
-  if (st.type === 'event' && hits.length) {
+  const form = st.type === 'form' // a submit, named by the form's id or name
+  if ((st.type === 'event' || (form && st.name)) && hits.length) {
     return (
       <li className="step goal">
         <div className="p">
@@ -402,16 +410,16 @@ function StepRow({ s, st, landed, tz }: { s: JourneySession; st: Step; landed: b
           <PropChips props={st.props} max={6} />
         </div>
         <span className="t">{hm(st.ts, tz)}</span>
-        <div className="sub">Event “{st.name}” · this is the moment the visit counted as a conversion</div>
+        <div className="sub">{form ? 'Form' : 'Event'} “{st.name}” · this is the moment the visit counted as a conversion</div>
       </li>
     )
   }
-  if (st.type === 'event') {
+  if (st.type === 'event' || form) {
     return (
       <li className="step ev">
         <div className="p">
           <Zap aria-hidden="true" size={14} />
-          <span>{st.name}</span>
+          <span>{form ? `Submitted ${st.name ? `the form ${st.name}` : 'a form'}` : st.name}</span>
           <PropChips props={st.props} />
           {hits.map((g) => (
             <span key={g.id} className="goal-chip">
@@ -429,7 +437,7 @@ function StepRow({ s, st, landed, tz }: { s: JourneySession; st: Step; landed: b
         <div className="p">
           <ArrowUpRight aria-hidden="true" size={14} />
           <span>
-            Clicked out to <span className="mono">{st.name || st.path}</span>
+            Clicked out to <span className="mono">{outTarget(st)}</span>
           </span>
         </div>
         <span className="t">{hm(st.ts, tz)}</span>
@@ -442,7 +450,7 @@ function StepRow({ s, st, landed, tz }: { s: JourneySession; st: Step; landed: b
         <div className="p">
           <UserCheck aria-hidden="true" size={14} />
           <span>
-            Identified as <b>{st.name}</b>
+            {st.name ? <>Identified as <b>{st.name}</b></> : 'Identified by the website'}
           </span>
         </div>
         <span className="t">{hm(st.ts, tz)}</span>

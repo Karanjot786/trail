@@ -1,6 +1,6 @@
 // Pure helpers for Settings: share expiry wording, MCP client setups, token scope wording, the add-website form.
 import type { TokenScope } from '../../api/types'
-import { normalizeDomain, suggestId } from '../../lib/install'
+import { isHost, normalizeDomain, suggestId } from '../../lib/install'
 
 export const SHARE_TTLS = [
   { value: '24h', label: '1 day' },
@@ -93,13 +93,9 @@ export type SiteForm =
   | { ok: true; site: { id: string; domain: string; origins: string[] } }
   | { ok: false; field: 'id' | 'domain'; error: string }
 
-// Mirrors the server's host check (internal/sites reHost): dotted labels, or localhost; IPv4 hosts match too.
-const RE_HOST = /^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?(\.[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?)*$/
-
 export function siteFromForm(id: string, domainInput: string): SiteForm {
   const domain = normalizeDomain(domainInput)
-  if (domain.length > 253 || !RE_HOST.test(domain) || (domain !== 'localhost' && !domain.includes('.')))
-    return { ok: false, field: 'domain', error: 'Enter a domain like example.com, without a path.' }
+  if (!isHost(domain)) return { ok: false, field: 'domain', error: 'Enter a domain like example.com, without a path.' }
   const sid = id.trim() || suggestId(domain)
   if (!/^[a-z0-9][a-z0-9-]{0,39}$/.test(sid)) return { ok: false, field: 'id', error: 'Use lowercase letters, digits and dashes for the ID.' }
   if (sid === 'all') return { ok: false, field: 'id', error: '“all” means every website. Choose another ID.' }

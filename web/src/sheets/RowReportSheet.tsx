@@ -4,6 +4,7 @@
 import { api } from '../api/client'
 import type { Dim, Person, Series, Stats } from '../api/types'
 import { useQuery } from '../api/useQuery'
+import { alignPrev } from '../charts/geometry'
 import { LineChart } from '../charts/LineChart'
 import { BarList } from '../data/BarList'
 import { columnCatalog, toRows } from '../data/columns'
@@ -112,7 +113,7 @@ function RowReport({ dim, rowKey }: { dim: Dim; rowKey: string }) {
         {series.data ? (
           <LineChart
             points={series.data.points}
-            prev={series.data.window.basis.none ? undefined : series.data.prev}
+            prev={series.data.window.basis.none ? undefined : alignPrev(series.data.points, series.data.prev, series.data.window)}
             window={series.data.window}
             color="var(--chart-1)"
             height={180}
@@ -159,7 +160,8 @@ function RowReport({ dim, rowKey }: { dim: Dim; rowKey: string }) {
 }
 
 function Related({ dim, label, q, qkey }: { dim: Dim; label: string; q: URLSearchParams; qkey: string }) {
-  const r = useQuery(`breakdown|${dim}|${qkey}`, async (sig) => api.breakdown(q, dim, { limit: 5 }, sig), { keepPrevious: false, report: true })
+  const r = useQuery(`breakdown5|${dim}|${qkey}`, // not the panels' key: they need more rows
+    async (sig) => api.breakdown(q, dim, { limit: 5 }, sig), { keepPrevious: false, report: true })
   const cat = columnCatalog()
   const rows = toRows((r.data?.rows ?? []).slice(0, 5), dim, cat.visitors, null)
   return (

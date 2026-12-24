@@ -99,6 +99,26 @@ func TestBreakdownSourceColumns(t *testing.T) {
 	}
 }
 
+// A source whose visitors all first came from elsewhere has nobody to be a share of: no rate, not 0%.
+func TestRateWithoutFirstTouchPeople(t *testing.T) {
+	db := fixture(t,
+		ref(pv("A", "s1", "/", t0-40*day), "google.com"),
+		utm(pv("A", "s2", "/", t0), "partner", "email", "winter"), custom("A", "s2", "Signup", t0+10),
+	)
+	goalOf(t, db, "Signup", "event", "Signup")
+	rows, err := Breakdown(db, around(), "source", "", 10)
+	if err != nil || len(rows) != 1 || rows[0].Visitors != 1 {
+		t.Fatalf("%+v %v", rows, err)
+	}
+	if r := rows[0]; r.ConvRate != nil || r.RevenueMinor == nil || *r.RevenueMinor != 0 {
+		t.Fatalf("partner: rate %v, revenue %v; want none and 0", r.ConvRate, r.RevenueMinor)
+	}
+	cs, err := Campaigns(db, around())
+	if err != nil || len(cs) != 1 || cs[0].ConvRate != nil {
+		t.Fatalf("campaigns %+v %v", cs, err)
+	}
+}
+
 func TestBreakdownFirstTouchRevenue(t *testing.T) {
 	db := fixture(t,
 		ref(pv("A", "s1", "/", t0), "google.com"), purchase("A", "s1", t0+1, 49, ""),
@@ -538,5 +558,37 @@ func TestSearchIgnoresCaseOfEveryLetter(t *testing.T) {
 		if people, total, err := Visitors(db, around(), q); err != nil || total != 1 || len(people) != 1 || people[0].Person != "Ärger@x.de" {
 			t.Errorf("visitors %q: %+v of %d, %v", q, people, total, err)
 		}
+	}
+}
+
+// One source written in two ways is one row, and a filter finds it however it is written (U11).
+func TestSourceSpellingsAreOneRow(t *testing.T) {
+	visit := func(anon, host, utm string) store.Event {
+		e := ref(pv(anon, anon, "/", t0), host)
+		e.UTMSource = utm
+		return e
+	}
+	db := fixture(t, visit("A", "www.google.com", ""), visit("B", "", "google"), visit("C", "", "Newsletter"), visit("D", "", "newsletter"),
+		visit("E", "", "ChatGPT.com"), visit("F", "chatgpt.com", ""))
+	rows, err := Breakdown(db, around(), "source", "", 50)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := map[string]int{}
+	for _, r := range rows {
+		got[r.Key] = r.Visitors
+	}
+	if fmt.Sprint(got) != "map[ChatGPT:2 Google:2 newsletter:2]" {
+		t.Errorf("sources %v", got)
+	}
+	for _, v := range []string{"Google", "google", "Newsletter", "newsletter", "ChatGPT"} {
+		p := around()
+		p.Filters = map[string]string{"source": v}
+		if n := mustStats(t, db, p).Visitors; n != 2 {
+			t.Errorf("source=%s keeps %d visitors, want 2", v, n)
+		}
+	}
+	if tags, err := Breakdown(db, around(), "utm_source", "", 50); err != nil || len(tags) != 4 {
+		t.Errorf("the tags are kept as sent: %d rows, %v", len(tags), err)
 	}
 }

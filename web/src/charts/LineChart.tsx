@@ -2,12 +2,12 @@
 // dotted, nulls not drawn, note diamonds and a signup lane. See TimeChart for the shared core.
 import type { ReactNode } from 'react'
 import type { Note, Point, Window } from '../api/types'
-import { fmtValue } from './labels'
+import { fmtTick } from './labels'
 import { TimeChart } from './TimeChart'
 
 export interface LineChartProps {
   points: Point[]
-  prev?: Point[]
+  prev?: (Point | null)[]
   window: Window
   color: string
   height: number
@@ -24,5 +24,5 @@ export interface LineChartProps {
 }
 
 export function LineChart({ kind, ...p }: LineChartProps) {
-  return <TimeChart mode="line" {...p} integer={kind === 'count'} fmtAxis={(v) => fmtValue(v, kind)} />
+  return <TimeChart mode="line" {...p} integer={kind === 'count'} minStep={kind === 'duration' ? 1000 : undefined} fmtAxis={(v, step) => fmtTick(v, step, kind)} />
 }

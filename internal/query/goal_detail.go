@@ -61,10 +61,14 @@ func firstHits(db DB, p Params, g Goal) ([]convHit, int, error) {
 		return nil, 0, err
 	}
 	where, wargs := goalWhere(g)
+	order := "ts, "
+	if g.Kind == "event" {
+		order = "+ts, +" // an event by name comes from events_site_name_ts, not from the whole range in order of time
+	}
 	out := []convHit{}
 	seen := map[string]bool{}
 	n := 0
-	err = forRows(db, cte+`SELECT person, session_id, ts, ident, `+pvPeople+` FROM ev WHERE (`+where+`) ORDER BY ts, id`, append(args, wargs...), func(r *sql.Rows) error {
+	err = forRows(db, cte+`SELECT person, session_id, ts, ident, `+pvPeople+` FROM ev WHERE (`+where+`) ORDER BY `+order+`id`, append(args, wargs...), func(r *sql.Rows) error {
 		var h convHit
 		var visitor bool
 		if err := r.Scan(&h.person, &h.session, &h.ts, &h.ident, &visitor); err != nil {

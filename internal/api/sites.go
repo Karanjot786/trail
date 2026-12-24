@@ -82,6 +82,7 @@ func (s *server) listSites(w http.ResponseWriter, r *http.Request) {
 		if !ok {
 			return
 		}
+		o.Rejected24h = s.sites.Rejected24h(site.ID)
 		out = append(out, o)
 	}
 	writeJSON(w, out)

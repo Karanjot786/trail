@@ -104,18 +104,37 @@ func ruleMatch(r sourceRule) string {
 		for i, u := range utm {
 			utm[i] = sqlStr(u)
 		}
-		c = "(" + c + " OR (referrer_host='' AND utm_source IN (" + strings.Join(utm, ",") + ")))"
+		c = "(" + c + " OR (referrer_host='' AND lower(utm_source) IN (" + strings.Join(utm, ",") + ")))"
 	}
 	return c
 }
 
+func sourceNames() []string {
+	out := make([]string, 0, len(sourceRules))
+	for _, r := range sourceRules {
+		out = append(out, r.Name)
+	}
+	return out
+}
+
+// buildSourceName names a session's source. A utm_source is typed by hand, so its case says nothing:
+// "google" and "Google" are the source that the referrer names Google, and "Newsletter" is
+// "newsletter". The utm_source dimension and the campaigns keep the tag as it was sent.
 func buildSourceName() string {
 	var b strings.Builder
 	b.WriteString("(CASE")
 	for _, r := range sourceRules {
 		b.WriteString(" WHEN " + ruleMatch(r) + " THEN " + sqlStr(r.Name))
 	}
-	b.WriteString(" WHEN referrer_host!='' THEN referrer_host WHEN utm_source!='' THEN utm_source ELSE 'Direct' END)")
+	b.WriteString(" WHEN referrer_host!='' THEN referrer_host WHEN utm_source!='' THEN CASE lower(utm_source)")
+	seen := map[string]bool{}
+	for _, name := range append(sourceNames(), "Direct") {
+		if k := strings.ToLower(name); !seen[k] {
+			seen[k] = true
+			b.WriteString(" WHEN " + sqlStr(k) + " THEN " + sqlStr(name))
+		}
+	}
+	b.WriteString(" ELSE lower(utm_source) END ELSE 'Direct' END)")
 	return b.String()
 }
 
@@ -237,7 +256,7 @@ FROM (SELECT ` + sessCols[dim] + ` AS k, person, pv, eng FROM ss) WHERE k!=''` +
 	case dimEvent:
 		sqlText = cte + `SELECT k, count(DISTINCT person), 0, count(*), count(DISTINCT session_id), 0, '', '', count(*) OVER ()
 FROM (SELECT CASE WHEN type='outbound' THEN '` + outboundKey + `' ELSE name END AS k, person, session_id
-  FROM ev WHERE type<>'pageview' AND type IN ('outbound','event') AND (type='outbound' OR name!=''))
+  FROM ev WHERE type<>'pageview' AND type IN ('outbound','event','form') AND (type='outbound' OR name!=''))
 WHERE k!=''` + search + order
 	case dimGoal:
 		args = append(args, p.Site)
@@ -389,11 +408,7 @@ FROM pp LEFT JOIN ft USING(person) GROUP BY 1`
 	idx := map[string]int{}
 	for i, r := range rows {
 		idx[r.Key] = i
-		zero, z := int64(0), 0.0
-		rows[i].RevenueMinor = &zero
-		if goal != nil {
-			rows[i].ConvRate = &z
-		}
+		rows[i].RevenueMinor = new(int64) // the rate stays nil until someone's first touch is this key
 	}
 	err = forRows(db, q, qargs, func(r *sql.Rows) error {
 		var key string

@@ -447,7 +447,15 @@ func TestServeMarksTheDatabase(t *testing.T) {
 	if !other {
 		t.Error("a second server is not noticed")
 	}
+	// The first of two servers ends, as in an overlapping restart: the other one takes over the mark.
+	second, _ := Serve(path)
 	release()
+	for end := time.Now().Add(10 * time.Second); !Served(path); time.Sleep(50 * time.Millisecond) {
+		if time.Now().After(end) {
+			t.Fatal("the server that is left does not mark the database")
+		}
+	}
+	second()
 	if Served(path) {
 		t.Error("still served after the end")
 	}

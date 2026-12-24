@@ -125,11 +125,13 @@ export function StatStrip({ items, cols }: { items: { k: ReactNode; v: ReactNode
   )
 }
 
-/** The CSV export link for a list route, or undefined on share links (and when the client cannot build one). */
-export function csvHref(path: string, q: URLSearchParams, share: boolean): string | undefined {
+/** The CSV export link for a list route, in the order of the table, or undefined on share links (and when the client cannot build one). */
+export function csvHref(path: string, q: URLSearchParams, share: boolean, sort = ''): string | undefined {
   if (share) return undefined
   try {
-    return api.exportUrl(path, q, 'csv')
+    const p = new URLSearchParams(q)
+    if (sort) p.set('sort', sort)
+    return api.exportUrl(path, p, 'csv')
   } catch {
     return undefined
   }

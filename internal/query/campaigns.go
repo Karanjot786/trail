@@ -82,10 +82,6 @@ FROM ss WHERE `+utmAny+` GROUP BY 1, 2, 3, 4, 5 ORDER BY 6 DESC, 7 DESC, 3, 1, 2
 		var where string
 		where, gargs = goalWhere(*goal)
 		convExpr = "max(CASE WHEN " + where + " THEN 1 ELSE 0 END)"
-		for i := range out {
-			z := 0.0
-			out[i].ConvRate = &z
-		}
 	}
 	ftc, ftArgs := firstTouchCTE(p, "fc", utmCols, "f.utm_source AS utm_source, f.utm_medium AS utm_medium, "+
 		"f.utm_campaign AS utm_campaign, f.utm_term AS utm_term, f.utm_content AS utm_content", "SELECT DISTINCT person FROM ev", nil)

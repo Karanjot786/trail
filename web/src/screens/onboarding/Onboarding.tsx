@@ -9,7 +9,7 @@ import type { NewToken, Site } from '../../api/types'
 import { invalidate, useQuery } from '../../api/useQuery'
 import { snippet } from '../../lib/install'
 import { allowedStep, checkDomain, checkId, idFor, skip, STEP_LABEL, unskip, type Step } from '../../lib/onboarding'
-import { initCommand, tokenName } from '../crawlers/UnlockCard'
+import { initCommand, mintCrawlToken } from '../crawlers/UnlockCard'
 import { Checklist } from '../settings/Checklist'
 import { Mark } from '../../shell/Mark'
 import { RouteLink } from '../../shell/RouteLink'
@@ -191,10 +191,11 @@ function AddSite({ heading, first, onCreated }: { heading: RefObject<HTMLHeading
     try {
       onCreated(await api.createSite({ id: sid, domain: d.domain, origins: [] }))
     } catch (e) {
-      if (e instanceof HttpError && e.status === 409) {
+      // A 409 with Retry-After: the data of a deleted website with this ID is still being removed. The ID is free again soon.
+      if (e instanceof HttpError && e.status === 409 && !e.retryAfter) {
         setErr({ field: 'id', text: `That ID is taken. Try ${sid}-2.` })
         idRef.current?.focus()
-      } else if (e instanceof HttpError && e.status === 400) setErr({ field: 'form', text: e.message })
+      } else if (e instanceof HttpError && (e.status === 400 || e.status === 409)) setErr({ field: 'form', text: e.message })
       else writeFailed(e)
     } finally {
       setBusy(false)
@@ -298,16 +299,6 @@ const METHODS: { value: Method; label: string }[] = [
   { value: 'next', label: 'Next.js / Astro' },
   { value: 'npm', label: 'Other / npm' },
 ]
-
-async function mintCrawlToken(domain: string, site: string): Promise<NewToken> {
-  const name = tokenName(domain)
-  try {
-    return await api.createToken({ name, scope: 'crawl', site })
-  } catch (e) {
-    if (e instanceof HttpError && e.status === 409) return api.createToken({ name: `${name} (2)`, scope: 'crawl', site })
-    throw e
-  }
-}
 
 function Install({ heading, site }: { heading: RefObject<HTMLHeadingElement | null>; site: Site }) {
   const [method, setMethod] = useState<Method>('script')

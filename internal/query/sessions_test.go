@@ -252,7 +252,7 @@ func TestJourneyEquivalence(t *testing.T) {
 	}
 }
 
-func TestKeepSessions(t *testing.T) {
+func TestJourneyWithin(t *testing.T) {
 	db := fixture(t,
 		pv("A", "sa", "/", t0),
 		store.Event{Type: "pageview", AnonID: "A", SessionID: "sb", Path: "/x", Country: "US", TS: t0 + hour},
@@ -262,33 +262,40 @@ func TestKeepSessions(t *testing.T) {
 		t.Fatalf("%v %+v", err, js)
 	}
 	p := around()
-	p.Filters = map[string]string{"country": "IN"}
-	got, err := KeepSessions(db, p, js)
-	if err != nil || len(got) != 1 || got[0].SessionID != "sa" {
-		t.Fatalf("%v %+v", err, got)
+	lim := DefaultJourney
+	lim.Within = &p
+	for country, want := range map[string]string{"IN": "sa", "US": "sb"} {
+		p.Filters = map[string]string{"country": country}
+		got, err := JourneyPart(db, "s", "A", nil, lim)
+		if err != nil || len(got) != 1 || got[0].SessionID != want {
+			t.Fatalf("%s: %v %+v", country, err, got)
+		}
 	}
-	empty, err := KeepSessions(db, p, []JourneySession{})
-	if err != nil || empty == nil || len(empty) != 0 {
-		t.Fatalf("empty: %v %#v", err, empty)
+	p.Filters = map[string]string{"country": "FR"}
+	if got, err := JourneyPart(db, "s", "A", nil, lim); err != nil || got == nil || len(got) != 0 {
+		t.Fatalf("empty: %v %#v", err, got)
 	}
 }
 
 // The counts of what a long journey leaves out tell of visits and steps outside a link's range (#369).
-func TestKeepSessionsOfALongJourney(t *testing.T) {
+func TestJourneyWithinOfALongOne(t *testing.T) {
 	var evs []store.Event
 	for i := range int64(6) {
 		evs = append(evs, pv("A", "early", fmt.Sprint("/", i), t0-5*hour+i*minute), pv("A", "in", fmt.Sprint("/", i), t0+i*minute), pv("A", "late", fmt.Sprint("/", i), t0+4*hour+i*minute))
 	}
 	db := fixture(t, append(evs, pv("A", "first", "/", t0-9*hour))...)
-	js, err := JourneyPart(db, "s", "A", nil, JourneyLimit{Sessions: 3, Steps: 100, PerVisit: 4})
+	lim := JourneyLimit{Sessions: 3, Steps: 100, PerVisit: 4}
+	js, err := JourneyPart(db, "s", "A", nil, lim)
 	if err != nil || len(js) != 3 || js[1].SessionID != "in" || js[1].Skipped != 1 || js[2].MoreSteps != 2 {
 		t.Fatalf("%v %+v", err, js)
 	}
-	got, err := KeepSessions(db, params(t0-hour, t0+4*hour+2*minute), js)
+	p := params(t0-hour, t0+4*hour+2*minute-1)
+	lim.Within = &p
+	got, err := JourneyPart(db, "s", "A", nil, lim)
 	if err != nil || len(got) != 2 {
 		t.Fatalf("%v %+v", err, got)
 	}
-	if got[0].Skipped != 0 || got[0].MoreSteps != 2 || got[1].MoreSteps != 0 || len(got[1].Steps) != 2 {
+	if got[0].Visit != 1 || got[0].Skipped != 0 || got[0].MoreSteps != 2 || got[1].MoreSteps != 0 || len(got[1].Steps) != 2 {
 		t.Errorf("%+v", got)
 	}
 }
@@ -373,5 +380,13 @@ func TestSessionsSearch(t *testing.T) {
 	p.Search = "direct"
 	if rows, total, err := Sessions(db, p, "A1"); err != nil || total != 10 || len(rows) != 10 {
 		t.Errorf("with a person: %d rows, total %d, %v", len(rows), total, err)
+	}
+}
+
+// identify() carries the user id and no name; the step shows who the visitor was identified as (#147).
+func TestJourneyNamesTheIdentifiedUser(t *testing.T) {
+	js, err := Journey(fixture(t, pv("A", "a1", "/", t0), store.Event{Type: "identify", AnonID: "A", SessionID: "a1", UserID: "user-42", TS: t0 + minute}), "s", "user-42", nil)
+	if err != nil || len(js) != 1 || len(js[0].Steps) != 2 || js[0].Steps[1].Name != "user-42" {
+		t.Errorf("%v %+v", err, js)
 	}
 }

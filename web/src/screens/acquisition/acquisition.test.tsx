@@ -120,6 +120,14 @@ describe('Acquisition', () => {
     expect(within(table).getByRole('button', { name: 'Filter by UTM medium email' })).toBeTruthy()
   })
 
+  it('a row without a campaign opens the report of its first tag (#494)', async () => {
+    vi.mocked(api.campaigns).mockResolvedValue({ rows: [{ ...camp, campaign: '', source: 'x', medium: 'social', term: '', content: '' }], total: 1 })
+    visit('/acquisition/campaigns?site=demo')
+    render(<Acquisition />)
+    fireEvent.click(await screen.findByText('(no campaign)'))
+    expect(new URLSearchParams(location.search).get('dr')).toBe('utm_source|x')
+  })
+
   it('failed totals are not presented as a site without goals', async () => {
     vi.mocked(api.stats).mockRejectedValue(new HttpError(500, 'internal error'))
     vi.mocked(api.breakdown).mockImplementation(async () => ({ rows: [rows[0], { ...rows[1], convRate: null }], total: 2 }))

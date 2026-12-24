@@ -39,13 +39,16 @@ export function StackedBars({ series, keys, window: w, height: H, ariaLabel, onH
   const [floating, setFloating] = useState(false)
   const id = 'sb' + useId().replace(/[^a-zA-Z0-9]/g, '')
 
+  // Hours that have not come yet are drawn empty, but there is nothing to read in them.
+  const maxI = w.elapsed && w.lastBucket >= 0 ? Math.min(n - 1, w.lastBucket) : n - 1
+  const when = (i: number) => bucketLabel(series[i].t, w) + (w.elapsed && i === w.lastBucket ? ' so far' : '')
   const set = (i: number) => {
     if (i < 0 || !n) {
       setActive(-1)
       onHover?.(null)
       return
     }
-    const k = Math.max(0, Math.min(n - 1, i))
+    const k = Math.max(0, Math.min(maxI, i))
     setActive(k)
     setFloating(!noFloatingCard())
     onHover?.(k)
@@ -53,19 +56,19 @@ export function StackedBars({ series, keys, window: w, height: H, ariaLabel, onH
   const onKey = (e: KeyboardEvent) => {
     if (e.key === 'ArrowRight' || e.key === 'ArrowLeft') {
       e.preventDefault()
-      set(active < 0 ? n - 1 : active + (e.key === 'ArrowRight' ? 1 : -1))
+      set(active < 0 ? maxI : active + (e.key === 'ArrowRight' ? 1 : -1))
     } else if (e.key === 'Home') {
       e.preventDefault()
       set(0)
     } else if (e.key === 'End') {
       e.preventDefault()
-      set(n - 1)
+      set(maxI)
     } else if (e.key === 'Escape' && active >= 0) set(-1)
   }
   const tickN = Math.min(n, W < 520 ? 4 : 7)
   const xTicks = Array.from({ length: tickN }, (_, t) => Math.round((t / (tickN - 1 || 1)) * (n - 1)))
   const say = (i: number) =>
-    `${bucketLabel(series[i].t, w)}: ${fmtInt(totals[i])} in all, ` + keys.map((k) => `${k.label} ${fmtInt(series[i].values[k.key] || 0)}`).join(', ')
+    `${when(i)}: ${fmtInt(totals[i])} in all, ` + keys.map((k) => `${k.label} ${fmtInt(series[i].values[k.key] || 0)}`).join(', ')
   const place = active >= 0 ? placeCard(padL + (active + 0.5) * bw, CARD_W, W) : null
 
   return (
@@ -136,7 +139,7 @@ export function StackedBars({ series, keys, window: w, height: H, ariaLabel, onH
       {active >= 0 && floating && place && (
         <div className="ctip" data-testid="chart-card" data-side={place.side} aria-hidden="true" style={{ transform: `translate(${Math.round(place.left)}px, 0px)` }}>
           <ChartCard
-            title={bucketLabel(series[active].t, w)}
+            title={when(active)}
             rows={[
               ...keys.map((k) => ({ key: k.key, label: k.label, value: fmtInt(series[active].values[k.key] || 0), color: k.color })),
               { key: '_total', label: 'All', value: fmtInt(totals[active]) },

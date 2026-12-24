@@ -161,3 +161,46 @@ func TestRevenueSeriesCountsEveryPurchase(t *testing.T) {
 		t.Fatalf("sum %d, prev %+v", sum, r.PrevSeries[0])
 	}
 }
+
+// A refund is a Purchase with a negative amount. It lowers the revenue, and no screen counts it as a
+// purchase or a buyer or lets it lower the average order.
+func TestRefundIsNoPurchase(t *testing.T) {
+	db := fixture(t,
+		landing("A", "a1", "/", "x.com", t0), buy("A", "a1", "19", "USD", t0+minute), buy("A", "a1", "49.5", "USD", t0+2*minute),
+		landing("B", "b1", "/", "x.com", t0), buy("B", "b1", "49.5", "USD", t0+minute),
+		landing("C", "c1", "/", "x.com", t0), buy("C", "c1", "-19", "USD", t0+minute), buy("C", "c1", "-5", "EUR", t0+minute),
+	)
+	p := winParams(t, "7d", "prev")
+	r, err := Revenue(db, p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := (Money{NetMinor: 9900, Purchases: 3, Refunds: 1, Buyers: 2, AovMinor: 3933}); r.Cur != want || r.OtherCurrencyPurchases != 0 || len(r.Purchases) != 4 {
+		t.Errorf("revenue %+v, %d in other currencies, %d listed; want %+v, 0 and 4", r.Cur, r.OtherCurrencyPurchases, len(r.Purchases), want)
+	}
+	if st := mustStats(t, db, p); st.RevenueMinor != 9900 || st.Purchases != 3 || st.OtherCurrencyPurchases != 0 {
+		t.Errorf("stats: %d in %d purchases, %d in other currencies", st.RevenueMinor, st.Purchases, st.OtherCurrencyPurchases)
+	}
+	rows, err := RevenueBreakdown(db, p, "source")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(rows) != 1 || rows[0].RevenueMinor != 9900 || rows[0].Purchases != 3 || rows[0].Buyers != 2 {
+		t.Errorf("by source %+v", rows)
+	}
+	n := func(pts []Point) (n int) {
+		for _, pt := range pts {
+			if pt.N != nil {
+				n += *pt.N
+			}
+		}
+		return n
+	}
+	ser, err := Series(db, p, "revenue", false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if n(r.Series) != 3 || n(ser.Points) != 3 {
+		t.Errorf("the charts count %d and %d purchases, want 3", n(r.Series), n(ser.Points))
+	}
+}

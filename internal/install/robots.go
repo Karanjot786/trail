@@ -76,7 +76,8 @@ func rootRule(v string) int {
 }
 
 // robotsCheck warns when robots.txt turns AI crawlers away. It never fails:
-// a missing file, an error or a fetcher without path support all read as "no rules".
+// a missing file or a fetcher without path support read as "no rules". A site that does not answer
+// says nothing about its rules, so that is not a pass.
 func robotsCheck(ctx context.Context, f Fetcher, host string) CheckItem {
 	ok := item("robots", robotsLabel, "pass", CodeOK, "No robots.txt rules for AI crawlers found.", "")
 	pf, can := f.(PathFetcher)
@@ -84,7 +85,10 @@ func robotsCheck(ctx context.Context, f Fetcher, host string) CheckItem {
 		return ok
 	}
 	p, err := pf.FetchPath(ctx, host, "/robots.txt")
-	if err != nil || p.Status != 200 {
+	if err != nil {
+		return item("robots", robotsLabel, "pending", CodeFetchFailed, "Could not read https://"+host+"/robots.txt.", "")
+	}
+	if p.Status != 200 {
 		return ok
 	}
 	blocked := robotsBlocked(string(p.Body), crawlers.Names())

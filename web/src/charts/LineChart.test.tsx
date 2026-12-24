@@ -130,7 +130,56 @@ describe('BarsChart', () => {
   })
 })
 
+describe('BarsChart with refunds (#482)', () => {
+  it('draws a negative day down from the zero line, inside the chart', () => {
+    const { container } = render(
+      <BarsChart points={pts([5000, -8000, 0])} prev={pts([-9000, 1000, 0])} window={win({ lastBucket: 2 })} color="var(--chart-bar)" height={200} ariaLabel="Net revenue per day" money="USD" />,
+    )
+    const num = (el: Element, a: string) => Number(el.getAttribute(a))
+    const [up, down] = [...container.querySelectorAll('.vbar')]
+    const zero = num(up, 'y') + num(up, 'height')
+    expect(num(down, 'y')).toBeCloseTo(zero, 5)
+    expect(num(down, 'height')).toBeGreaterThan(num(up, 'height'))
+    expect(zero + num(down, 'height')).toBeLessThanOrEqual(178) // the axis labels start there
+    for (const l of container.querySelectorAll('line.ptick')) expect(num(l, 'y1')).toBeLessThanOrEqual(178)
+    expect([...container.querySelectorAll('.ax text')].map((x) => x.textContent)).toContain('-$100')
+  })
+})
+
+describe('the goal lane', () => {
+  const lane = (name: string) =>
+    render(
+      <LineChart points={pts([3, 5, 8])} window={win({ lastBucket: 2 })} color="var(--chart-1)" height={240} ariaLabel="Visitors per day" kind="count" lane={[{ t: T0, count: 2 }]} laneLabel={name} />,
+    ).container.querySelector('.lane-label')!
+  it('is named after the goal, and cuts a name that does not fit (#224)', () => {
+    expect(lane('Signup').textContent).toBe('Signup')
+    const long = lane('Visited the pricing page twice')
+    expect(long.textContent).toMatch(/^Visited.*…$/)
+    expect(long.textContent!.length * 6).toBeLessThanOrEqual(Number(long.getAttribute('x')))
+  })
+})
+
 describe('StackedBars', () => {
+  it('stops at the running hour and says "so far" (#501)', () => {
+    const H = 3_600_000
+    const { container, getByRole } = render(
+      <StackedBars
+        series={Array.from({ length: 24 }, (_, i) => ({ t: T0 + i * H, values: { a: i <= 15 ? 1 : 0 } }))}
+        keys={[{ key: 'a', label: 'Verified', color: 'var(--chart-1)' }]}
+        window={win({ bucket: 'hour', elapsed: true, lastBucket: 15 })}
+        height={200}
+        ariaLabel="Agent sessions per hour"
+      />,
+    )
+    const live = () => container.querySelector('[aria-live]')!.textContent
+    fireEvent.keyDown(getByRole('figure'), { key: 'End' })
+    expect(live()).toMatch(/^15:00 so far: 1 in all/)
+    fireEvent.keyDown(getByRole('figure'), { key: 'ArrowRight' })
+    expect(live()).toMatch(/^15:00/)
+    fireEvent.keyDown(getByRole('figure'), { key: 'Escape' })
+    fireEvent.keyDown(getByRole('figure'), { key: 'ArrowLeft' })
+    expect(live()).toMatch(/^15:00/)
+  })
   it('stacks one segment per non-zero key, in key order', () => {
     const { container } = render(
       <StackedBars
@@ -156,6 +205,12 @@ describe('StackedBars', () => {
 })
 
 describe('Sparkline', () => {
+  it('keeps a day below zero inside its box (#482)', () => {
+    const { container } = render(<Sparkline values={[3, -80, 5]} height={20} />)
+    const ys = [...container.querySelector('path.spark-line')!.getAttribute('d')!.matchAll(/[ML] ?[\d.]+[ ,](-?[\d.]+)/g)].map((m) => Number(m[1]))
+    expect(ys).toHaveLength(3)
+    for (const y of ys) expect(y >= 0 && y <= 20, String(y)).toBe(true)
+  })
   it('breaks at nulls and is hidden from screen readers', () => {
     const { container } = render(<Sparkline values={[1, 3, null, 2, 4]} />)
     const svg = container.querySelector('svg')!

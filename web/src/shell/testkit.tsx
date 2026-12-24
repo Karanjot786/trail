@@ -1,6 +1,6 @@
 // Test helpers for the shell: a mocked API and a URL reset. Used by *.test.tsx only.
 import { vi } from 'vitest'
-import type { Basis, Row, SavedView, Site, Stats, Window } from '../api/types'
+import type { Basis, Goal, Row, SavedView, Site, Stats, Window } from '../api/types'
 
 export const basis: Basis = { text: 'vs Sep 22 – Oct 21 (the previous 30 days)', short: 'prev. 30 days', why: '', dates: 'Sep 22 – Oct 21', custom: false, none: false }
 export const win: Window = {
@@ -23,12 +23,14 @@ export const mockState = {
   sites: [site('demo', false), site('docs', true)] as Site[],
   views: [] as SavedView[],
   breakdown: {} as Record<string, Row[]>,
+  goals: [] as Goal[],
   shareMeta: null as null | { site: Site; state: string; hideRevenue: boolean; expires: number | null } | Error,
 }
 
 export function apiMock() {
   return {
     sites: vi.fn(async () => mockState.sites),
+    login: vi.fn(async () => true),
     logout: vi.fn(async () => undefined),
     stats: vi.fn(async () => stats()),
     views: vi.fn(async () => mockState.views),
@@ -37,7 +39,10 @@ export function apiMock() {
       mockState.views = [...mockState.views, sv]
       return sv
     }),
-    deleteView: vi.fn(async () => undefined),
+    deleteView: vi.fn(async (id: number) => {
+      mockState.views = mockState.views.filter((v) => v.id !== id)
+    }),
+    goals: vi.fn(async () => mockState.goals),
     breakdown: vi.fn(async (_q: URLSearchParams, dim: string) => {
       const rows = mockState.breakdown[dim] ?? []
       return { rows, total: rows.length }

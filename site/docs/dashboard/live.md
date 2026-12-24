@@ -9,7 +9,7 @@ description: Who is on your site right now, and the events as they arrive.
 
 - A globe and a list show active visitors by place.
 - **Live events** is the stream of the last 5 minutes. Filters apply to it.
-- **Pause** stops updating. The screen also pauses while the browser tab is hidden. When you are offline it says "as of" the last update and does not refresh.
+- **Pause** stops updating. The screen also pauses while the browser tab is hidden. When you are offline, or the server has not answered for 15 seconds, it says "as of" the last update.
 
 Click a visitor to open their [journey](/dashboard/activity#journeys).
 

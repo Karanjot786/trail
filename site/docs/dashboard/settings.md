@@ -35,7 +35,7 @@ Create, list and revoke tokens. A token has a name, a scope and a site. See [Key
 
 ## Sharing
 
-Every active [read-only link](/dashboard/navigating#share-a-read-only-link), for all sites, with when it was created, when it expires and when it was last opened. **Revoke** stops a link at once.
+Every active [read-only link](/dashboard/navigating#share-a-read-only-link), for all sites, with when it was created, when it expires and when it was last opened. **Revoke** asks, then stops a link at once.
 
 ## Data
 
@@ -43,7 +43,7 @@ Export every page view and event of a site as gzipped NDJSON. The download has n
 
 ## Config and appearance
 
-The effective configuration the server runs with, and where each value comes from. Secrets are never shown. Also: the current view as an API call, the theme (stored in this browser only), and the keyboard shortcuts.
+The effective configuration the server runs with, and where each value comes from. Secrets are never shown. Also: the current view as an API call, the theme (stored in this browser only), and the keyboard shortcuts, with a switch that turns the single-key ones off in this browser.
 
 ## Next
 

@@ -1,9 +1,11 @@
 // The password gate. The server keeps the security (a delay on a wrong password, an HttpOnly SameSite=Strict
 // cookie); this screen tells a wrong password apart from a server it cannot reach, and says where the password lives.
 import { useId, useRef, useState } from 'react'
+import { Dialog as DP } from 'radix-ui'
 import { Eye, EyeOff } from 'lucide-react'
 import { api, HttpError } from '../api/client'
 import { Button } from '../ui/button'
+import { useLayer } from '../ui/layers'
 import { Mark } from './Mark'
 
 export const DOCS_FIRST_RUN = 'https://trail.karanjot.co.in/docs/dashboard/first-run#where-is-my-password'
@@ -29,7 +31,24 @@ const MESSAGE: Record<LoginError, string> = {
   other: 'Signing in failed. Reload the page and try again.',
 }
 
-export function Login({ onDone }: { onDone: () => void }) {
+/** The session ended while the dashboard was open. The sign-in covers it and keeps it mounted, so a half-written
+ *  goal or funnel is still there afterwards. Opaque: the numbers must not show without a session. */
+export function LoginAgain({ onDone }: { onDone: () => void }) {
+  useLayer(true, () => {}) // Esc must not close what is underneath
+  const stay = (e: Event) => e.preventDefault()
+  return (
+    <DP.Root open>
+      <DP.Portal>
+        <DP.Content className="login-over" aria-describedby={undefined} onEscapeKeyDown={stay} onInteractOutside={stay} onKeyDown={(e) => e.stopPropagation()}>
+          <DP.Title className="sr-only">Your session has ended</DP.Title>
+          <Login onDone={onDone} again />
+        </DP.Content>
+      </DP.Portal>
+    </DP.Root>
+  )
+}
+
+export function Login({ onDone, again }: { onDone: () => void; again?: boolean }) {
   const uid = useId()
   const [pw, setPw] = useState('')
   const [show, setShow] = useState(false)
@@ -37,6 +56,7 @@ export function Login({ onDone }: { onDone: () => void }) {
   const [busy, setBusy] = useState(false)
   const input = useRef<HTMLInputElement>(null)
   const errId = `${uid}-err`
+  const Page = again ? 'div' : 'main' // the page underneath has the main landmark
 
   const submit = async () => {
     if (busy) return
@@ -55,7 +75,7 @@ export function Login({ onDone }: { onDone: () => void }) {
   }
 
   return (
-    <main className="center-screen auth">
+    <Page className="center-screen auth">
       <form
         className="login"
         noValidate
@@ -70,7 +90,7 @@ export function Login({ onDone }: { onDone: () => void }) {
         </span>
         <div className="login-head">
           <h1 id={`${uid}-h`}>Sign in to Trail</h1>
-          <p className="muted">Enter the dashboard password for this server.</p>
+          <p className="muted">{again ? 'Your session has ended. Sign in and go on where you were.' : 'Enter the dashboard password for this server.'}</p>
         </div>
         <div className="login-field">
           <label htmlFor={`${uid}-pw`}>Password</label>
@@ -142,6 +162,6 @@ export function Login({ onDone }: { onDone: () => void }) {
           </div>
         </details>
       </form>
-    </main>
+    </Page>
   )
 }

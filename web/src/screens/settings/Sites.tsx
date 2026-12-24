@@ -4,6 +4,7 @@ import { Check, Clock, Globe, Plus, Shield } from 'lucide-react'
 import { api } from '../../api/client'
 import type { Site } from '../../api/types'
 import { invalidate } from '../../api/useQuery'
+import { fmtInt } from '../../lib/format'
 import { parseOrigins, silence } from '../../lib/install'
 import { useSitesQuery } from '../../shell/useSite'
 import { setUi } from '../../shell/uiStore'
@@ -15,7 +16,9 @@ import { Dialog } from '../../ui/dialog'
 import { Badge } from '../../ui/small'
 import { EmptyState, ErrorState, Skeleton } from '../../ui/states'
 import { toast } from '../../ui/toast'
-import { Card, fmtDate } from './parts'
+import { ago, Card, fmtDate } from './parts'
+
+const plural = (n: number, w: string) => `${fmtInt(n)} ${w}${n === 1 ? '' : 's'}`
 
 export default function Sites() {
   const { site: selected } = useUrlState()
@@ -85,6 +88,7 @@ function SiteRow({ site, selected, editing, onEdit, onDone, onRemove }: { site: 
           <span>
             <span className="mono">{site.id}</span> · added {fmtDate(site.created)}
             {site.origins.length > 0 && ` · ${site.origins.length} more ${site.origins.length === 1 ? 'origin' : 'origins'}`}
+            {site.lastEventAt != null && ` · ${plural(site.events24h, 'event')} in 24 hours, last ${ago(site.lastEventAt)}`}
           </span>
         </span>
         <span className="spacer" />
@@ -109,6 +113,12 @@ function SiteRow({ site, selected, editing, onEdit, onDone, onRemove }: { site: 
           Remove
         </Button>
       </div>
+      {!!site.rejected24h && (
+        <p className="srow-warn">
+          {plural(site.rejected24h, 'event')} refused in about the last 24 hours: they came from an address this website does not allow. If it is yours, add it under Origins.{' '}
+          <b>Install and check</b> names it.
+        </p>
+      )}
       {editing && <OriginsEditor site={site} onDone={onDone} />}
     </>
   )

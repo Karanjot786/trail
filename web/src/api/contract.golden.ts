@@ -106,6 +106,7 @@ export const site = {
   "created": 1,
   "lastEventAt": 1,
   "events24h": 1,
+  "rejected24h": 1,
   "features": {
     "revenue": true,
     "crawlers": true,
@@ -859,6 +860,7 @@ export const dropoffPerson = {
 export const money = {
   "netMinor": 1,
   "purchases": 1,
+  "refunds": 1,
   "buyers": 1,
   "aovMinor": 1
 } satisfies Money
@@ -879,12 +881,14 @@ export const revenue = {
   "cur": {
     "netMinor": 1,
     "purchases": 1,
+    "refunds": 1,
     "buyers": 1,
     "aovMinor": 1
   },
   "prev": {
     "netMinor": 1,
     "purchases": 1,
+    "refunds": 1,
     "buyers": 1,
     "aovMinor": 1
   },
@@ -984,6 +988,7 @@ export const crawlers = {
       "path": "x",
       "provider": "x",
       "crawler": "x",
+      "crawlers": 1,
       "category": "training",
       "requests": 1,
       "lastSeen": 1,
@@ -1293,6 +1298,7 @@ export const shareMeta = {
     "created": 1,
     "lastEventAt": 1,
     "events24h": 1,
+    "rejected24h": 1,
     "features": {
       "revenue": true,
       "crawlers": true,

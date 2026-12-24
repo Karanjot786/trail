@@ -3,6 +3,7 @@ package api
 import (
 	"database/sql"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
@@ -11,6 +12,7 @@ import (
 	"time"
 
 	"trail/internal/meta"
+	"trail/internal/query"
 	"trail/internal/share"
 	"trail/internal/sites"
 	"trail/internal/store"
@@ -202,6 +204,28 @@ func TestShareJourneyAcceptsOpaqueId(t *testing.T) {
 	}
 }
 
+// The AI visibility screen reads three reports of its own; a link that opens there needs them all (#171).
+func TestShareAIReports(t *testing.T) {
+	f := newShareFixtureWith(t, store.Event{Type: "pageview", AnonID: "anonAgent", SessionID: "sg", Path: "/docs", Agent: "claude-agent", AgentVia: "ua"})
+	_, tok := f.share(t, "range=7d", true, 0)
+	for _, r := range []string{"ai-visibility", "ai-setup", "agents"} {
+		w := f.get(tok, r+"?site=o")
+		if w.Code != 200 || strings.Contains(w.Body.String(), "anon") || strings.Contains(w.Body.String(), "/other") {
+			t.Errorf("%s: %d %s", r, w.Code, w.Body)
+		}
+	}
+	var a struct {
+		Latest []struct{ Person, Entry string }
+	}
+	w := f.get(tok, "agents")
+	if err := json.Unmarshal(w.Body.Bytes(), &a); err != nil || len(a.Latest) != 1 || a.Latest[0].Entry != "/docs" {
+		t.Fatalf("agents: %v %s", err, w.Body)
+	}
+	if w := f.get(tok, "journey?person="+a.Latest[0].Person); w.Code != 200 || !strings.Contains(w.Body.String(), "/docs") {
+		t.Errorf("journey of an agent: %d %s", w.Code, w.Body)
+	}
+}
+
 func TestShareHideRevenue(t *testing.T) {
 	f := newShareFixture(t)
 	_, tok := f.share(t, "", true, 0)
@@ -381,6 +405,36 @@ func TestShareCreditNamesNoPageFromOutsideTheRange(t *testing.T) {
 		if body := w.Body.String(); w.Code != 200 || !strings.Contains(body, c.want) || strings.Contains(body, c.not) {
 			t.Errorf("%s: %d, want %s and not %s: %s", c.route, w.Code, c.want, c.not, body)
 		}
+	}
+}
+
+// A long journey is cut to the latest visits. For a share link those are the latest ones that it may show, and what it
+// leaves out is counted in them too.
+func TestShareJourneyIsCutAfterTheFilter(t *testing.T) {
+	var evs []store.Event
+	now := time.Now().Add(-1000 * time.Hour).UnixMilli()
+	for i := range 700 { // 250 visits from India, then 450 from the US
+		e := store.Event{Type: "pageview", AnonID: "anonC", SessionID: fmt.Sprintf("v%d", i), Path: "/", Country: "IN", TS: now + int64(i)*3_600_000}
+		if i >= 250 {
+			e.Country = "US"
+		}
+		evs = append(evs, e)
+	}
+	f := newShareFixtureWith(t, evs...)
+	_, tok := f.share(t, "range=90d&f=country:IN", false, 0)
+	_, key, _ := meta.LookupShare(f.db, tok, time.Now())
+	opaque, _ := share.Pseudonym(key, "anonC")
+	last, _ := share.Pseudonym(key, "v249")
+	var js []query.JourneySession
+	if err := json.Unmarshal(f.get(tok, "journey?person="+opaque).Body.Bytes(), &js); err != nil {
+		t.Fatal(err)
+	}
+	total := 0
+	for _, j := range js {
+		total += 1 + j.Skipped
+	}
+	if len(js) != 200 || total != 250 || js[199].SessionID != last || js[199].Visit != 250 {
+		t.Errorf("%d visits listed of %d, want 200 of 250", len(js), total)
 	}
 }
 

@@ -102,10 +102,11 @@ export function fmtShortDay(ms: number, tz: string): string {
   return dtf(tz, { month: 'short', day: 'numeric' }, 'short').format(ok(ms))
 }
 
-/** "Nov 9 – Nov 13", or "Nov 9" when both ends fall on the same day. */
+/** "Nov 9 – Nov 13", or "Nov 9" when both ends fall on the same day; "Dec 24, 2025 – Dec 23, 2026" across years. */
 export function fmtRange(from: number, to: number, tz: string): string {
-  const a = fmtShortDay(from, tz)
-  const b = fmtShortDay(to, tz)
+  const [ya, yb] = [dayIso(from, tz).slice(0, 4), dayIso(to, tz).slice(0, 4)]
+  const [a, b] = [fmtShortDay(from, tz), fmtShortDay(to, tz)]
+  if (ya !== yb) return `${a}, ${ya} – ${b}, ${yb}`
   return a === b ? a : `${a} – ${b}`
 }
 

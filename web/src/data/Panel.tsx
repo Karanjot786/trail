@@ -69,8 +69,11 @@ export function Panel({ id, title, tabs, definition }: PanelProps) {
   const [exitSort, setExitSort] = useState<'exits' | 'rate'>('exits')
   const headingId = `panel-${id}-h`
 
-  const rowsQ = useQuery(`breakdown|${tab?.dim}|${qs}|${state.prefix}`, async (signal) => api.breakdown(q, tab.dim, { limit: 100 }, signal), { enabled: reportSite(state), report: true })
+  const rowsQ = useQuery(`breakdown|${tab?.dim}|${qs}|${state.prefix}`, async (signal) => ({ ...(await api.breakdown(q, tab.dim, { limit: 100 }, signal)), dim: tab.dim }), { enabled: reportSite(state), report: true })
   const statsQ = useStats()
+  // While a tab loads the hook still holds the last tab's rows; those are not shown under this tab's name.
+  const list = rowsQ.data?.dim === tab?.dim ? rowsQ.data : undefined
+  const noGoals = !!statsQ.data && !statsQ.data.conv
 
   const allCols = tab?.columns ?? []
   const visibleIds = allCols.map((c) => c.id).filter((c) => !(hidden[tab?.value] ?? []).includes(c))
@@ -79,10 +82,10 @@ export function Panel({ id, title, tabs, definition }: PanelProps) {
   const barCol = isExit && exitSort === 'rate' ? allCols.find((c) => c.id === 'exitRate') : cols[0]
 
   const rows = useMemo(() => {
-    const r = toRows(rowsQ.data?.rows ?? [], tab.dim, barCol, statsQ.data?.visitors ?? null)
+    const r = toRows(list?.rows ?? [], tab.dim, barCol, statsQ.data?.visitors ?? null)
     return isExit && exitSort === 'rate' ? losesMost(r) : r
-  }, [rowsQ.data, statsQ.data, tab?.dim, barCol, isExit, exitSort])
-  const total = rowsQ.data?.total ?? rows.length
+  }, [list, statsQ.data, tab?.dim, barCol, isExit, exitSort])
+  const total = list?.total ?? rows.length
   const shown = rows.slice(0, PANEL_ROWS)
   const overlap = cols.some((c) => c.id === 'share') ? overlapNoteFor(tab.dim, rows) : undefined
 
@@ -162,16 +165,16 @@ export function Panel({ id, title, tabs, definition }: PanelProps) {
         </div>
       )}
       <div className="panel-body" role={tabs.length > 1 ? 'tabpanel' : undefined} aria-labelledby={headingId}>
-        {rowsQ.error && !rowsQ.data ? (
+        {rowsQ.error && !list ? (
           <ErrorState onRetry={rowsQ.refetch} />
-        ) : rowsQ.loading && !rowsQ.data ? (
+        ) : !list ? (
           <>
             {Array.from({ length: 5 }, (_, i) => (
               <Skeleton key={i} height={32} />
             ))}
           </>
         ) : shown.length === 0 ? (
-          <EmptyState title={emptyTitle(tab.value)} body={emptyBody(tab.value)} />
+          <EmptyState title={emptyTitle(tab.value, noGoals)} body={emptyBody(tab.value, noGoals)} />
         ) : (
           <BarList
             rows={shown}
@@ -194,13 +197,14 @@ export function Panel({ id, title, tabs, definition }: PanelProps) {
   )
 }
 
-function emptyTitle(tab: string): string {
+function emptyTitle(tab: string, noGoals: boolean): string {
   if (tab === 'campaigns') return 'No tagged campaigns in this range'
   if (tab === 'ai') return 'No AI referrals in this range'
-  if (tab === 'goals') return 'No goals reached in this range'
+  if (tab === 'goals') return noGoals ? 'No goals yet' : 'No goals reached in this range'
   return 'Nothing in this range'
 }
-function emptyBody(tab: string): string {
+function emptyBody(tab: string, noGoals: boolean): string {
+  if (tab === 'goals' && noGoals) return 'Add a goal under Conversions, such as a page or an event, to see here how many people reach it.'
   if (tab === 'campaigns') return 'Add utm_source, utm_medium and utm_campaign to links you share, and they appear here.'
   if (tab === 'ai') return 'Visits from ChatGPT, Perplexity, Claude, Gemini and Copilot appear here when the assistant sends a referrer.'
   return 'Try a longer range or remove a filter.'

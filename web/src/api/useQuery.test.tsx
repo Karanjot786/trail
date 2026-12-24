@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { act, cleanup, render } from '@testing-library/react'
-import { CACHE_MAX, invalidate, onGone, onUnauthorized, onUpdate, refreshReports, reportsAsOf, reportsBehind, retryDelay, useQuery, type QueryOpts, type QueryResult } from './useQuery'
+import { CACHE_MAX, invalidate, onGone, onUnauthorized, onUpdate, POLL_TIMEOUT_MS, refreshReports, reportsAsOf, reportsBehind, retryDelay, useQuery, type QueryOpts, type QueryResult } from './useQuery'
 import { navigate } from '../state/useUrlState'
 import { Gone, HttpError, Unauthorized } from './client'
 
@@ -315,6 +315,24 @@ describe('useQuery', () => {
     render(<Probe k="final" fn={fn} out={{}} />)
     await tick(300_000)
     expect(fn).toHaveBeenCalledTimes(1)
+  })
+
+  it('gives up on a poll that nobody answers, and polls again (#179)', async () => {
+    vi.useFakeTimers()
+    setHidden(false)
+    let stuck = true
+    const signals: AbortSignal[] = []
+    const fn = vi.fn((s: AbortSignal) => (signals.push(s), stuck ? new Promise<string>(() => {}) : Promise.resolve('back')))
+    const out: { r?: QueryResult<string> } = {}
+    render(<Probe k="stalled" fn={fn} poll={5000} out={out} />)
+    await tick(60_000)
+    expect(fn).toHaveBeenCalledTimes(1) // a slow answer may still come
+    stuck = false
+    await tick(POLL_TIMEOUT_MS - 60_000)
+    expect(signals[0].aborted).toBe(true)
+    await tick(5_000)
+    expect(out.r!.data).toBe('back')
+    expect(out.r!.error).toBeNull()
   })
 
   it('hooks that poll the same key share one request per interval, whenever they mounted (#170)', async () => {

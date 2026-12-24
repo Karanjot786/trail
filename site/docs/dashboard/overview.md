@@ -40,7 +40,7 @@ The whole state of the screen, including the open sheet, is in the address, so a
 |---|---|
 | Visitors | Distinct people with at least one non-bot pageview in the range. Someone whose only activity in the range is an event, for example from a tab opened before it began, is not a visitor of that range. The chart, the heatmap and What changed count the same way. A person is the id from `identify` if there is one, otherwise the anonymous id. A person with a cookie (full mode, after consent, after `identify`) is counted once however many days they come. A private visitor, counted without a cookie, is a new visitor each day: over several days that part of the number adds up the daily visitors |
 | Page Views | Pageview events in the range, including single-page-app navigations |
-| Bounce Rate | `1 - engaged sessions / sessions`. A session is engaged after 10 s of visible time, 2 or more pageviews, or any custom event or identify |
+| Bounce Rate | `1 - engaged sessions / sessions`. A session is engaged after 10 s of visible time, 2 or more pageviews, or any custom event, submitted form or identify |
 
 Each shows the change against the comparison period. Click one to chart it.
 
@@ -54,7 +54,7 @@ The tracker sends nothing while someone fills in a form, so a page can stay open
 
 - **Key numbers and chart.** Hover for a day's numbers against the comparison. Chart notes (for example "deployed v2") appear on the day they were added.
 - **What changed.** The few biggest changes against the comparison period. Its **How it's worked out** link explains the method.
-- **When people visit.** A heatmap of weekday and hour.
+- **When people visit.** A heatmap of weekday and hour, the average of one week. It covers the 28 days that end with the range, today so far included; the dates are beside the title.
 - **Recent journeys.** The latest visitors; click one to open the [journey](/dashboard/activity#journeys).
 - **Panels.** Pages, Sources, Location, Devices, Events and Goals, each with tabs for other views of the same data. Click a row to filter the whole dashboard by it. Source filters (referrer and UTM) keep whole sessions that arrived from that source, so the pages those visitors went on to read stay in view.
 

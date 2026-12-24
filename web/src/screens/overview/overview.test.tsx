@@ -41,6 +41,7 @@ import { navigate } from '../../state/useUrlState'
 import { describeItem } from './WhatChanged'
 import { kpiName } from './KpiStrip'
 import { metricDefs } from './metrics'
+import { columnCatalog } from '../../data/columns'
 
 function setup() {
   m.sites = [site('demo', true), site('docs', false)]
@@ -180,6 +181,22 @@ describe('main chart', () => {
     expect(queryByText('Signups (count above)')).toBeNull()
   })
 
+  // A filter keeps the window and the bucket, so those do not say which numbers a series holds.
+  it('does not put the sources and visitors of the old filter next to the new points', async () => {
+    history.replaceState(null, '', '/?site=demo&range=7d&metric=pageviews')
+    const r = render(<OverviewScreen />)
+    await r.findByText('Signups (count above)')
+    api.series = vi.fn(async (_q: URLSearchParams, metric: string) => (metric === 'visitors' ? new Promise(() => {}) : { ...series(metric, false), points: series(metric).points.map((p) => ({ ...p, v: 1 })) }))
+    act(() => navigate({ filters: [{ dim: 'source', value: 'ChatGPT' }] }))
+    const fig = await r.findByRole('figure', { name: 'Page views per day' })
+    await waitFor(() => {
+      act(() => void fireEvent.keyDown(fig, { key: 'Home' }))
+      expect(r.getByTestId('chart-card').textContent).toMatch(/Page views1/)
+    })
+    expect(r.getByTestId('chart-card').textContent).not.toContain('Google')
+    expect(r.getByTestId('chart-card').textContent).not.toContain('Visitors30')
+  })
+
   it('names the figure, zooms into a picked day, and compares with the dashed series', async () => {
     const r = render(<OverviewScreen />)
     const fig = await r.findByRole('figure', { name: 'Visitors per day' })
@@ -229,6 +246,65 @@ describe('main chart', () => {
     expect(rows[2].textContent).toMatch(/too little data/)
   })
 
+  const day = async (r: ReturnType<typeof render>, keys: string[], name = 'Visitors per day') => {
+    const fig = await r.findByRole('figure', { name })
+    for (const key of keys) fireEvent.keyDown(fig, { key })
+    return { card: () => r.getByTestId('chart-card').textContent!, said: () => fig.querySelector('[aria-live]')!.textContent! }
+  }
+  const third = ['Home', 'ArrowRight', 'ArrowRight']
+
+  it('shows every note of a day: in the card, the spoken text and the table (#487)', async () => {
+    api.notes = vi.fn(async () => ['Deploy A', 'Campaign B'].map((label, i) => ({ id: i, site: 'demo', ts: T0 + 2 * DAY + (8 + 8 * i) * 3_600_000, label, kind: 'deploy' })))
+    const r = render(<OverviewScreen />)
+    await waitFor(() => expect(r.container.querySelectorAll('.note-m')).toHaveLength(2))
+    const d = await day(r, third)
+    expect(d.card()).toContain('Deploy A · Campaign B')
+    expect(d.said()).toContain('Note: Deploy A · Campaign B')
+    fireEvent.click(r.getByRole('button', { name: 'Show as a table' }))
+    expect(r.getByRole('table', { name: 'Visitors by day' }).textContent).toContain('Deploy A · Campaign B')
+  })
+
+  it('writes the goal’s name as it is (#224)', async () => {
+    m.stats = { ...m.stats, conv: { goalId: 1, name: 'Visited docs' } }
+    const r = render(<OverviewScreen />)
+    const d = await day(r, ['Home', 'ArrowRight'])
+    expect(d.card()).toContain('Visited docs: 1')
+    expect(d.said()).toContain('Visited docs: 1')
+    expect(r.container.textContent).not.toMatch(/docss/i)
+  })
+
+  it('a day without an earlier partner has no empty bracket, and no line runs past the chart (#497, #498)', async () => {
+    api.series = vi.fn(async (_q: URLSearchParams, metric: string) => {
+      const s = series(metric)
+      return { ...s, prev: metric === 'visitors' ? s.prev.slice(0, 5) : [...s.prev, { t: T0, v: 9 }] }
+    })
+    const r = render(<OverviewScreen />)
+    const d = await day(r, ['End'])
+    expect(d.said()).toMatch(/^Fri, Nov 20: 60 visitors, 6 page views/)
+    expect(d.said()).not.toContain('n/a')
+    cleanup()
+    invalidate()
+    history.replaceState(null, '', '/?site=demo&range=7d&metric=sessions')
+    const r2 = render(<OverviewScreen />)
+    await day(r2, [], 'Sessions per day')
+    const xs = [...r2.container.querySelector('path.prev')!.getAttribute('d')!.matchAll(/[ML](\d+\.\d)/g)].map((x) => Number(x[1]))
+    expect(xs).toHaveLength(7)
+    expect(Math.max(...xs)).toBeLessThanOrEqual(640)
+  })
+
+  it('draws on the revenue chart what its legend names (#489)', async () => {
+    m.stats = { ...m.stats, window: { ...win, elapsed: true } }
+    history.replaceState(null, '', '/?site=demo&range=7d&metric=revenue')
+    const r = render(<OverviewScreen />)
+    await day(r, [], 'Net revenue per day')
+    await waitFor(() => expect(r.container.querySelectorAll('.note-m')).toHaveLength(1))
+    expect(r.container.querySelectorAll('[data-goal-mark]').length).toBeGreaterThan(0)
+    const legend = r.getByTestId('chart-legend').textContent!
+    expect(legend).toContain('Note')
+    expect(legend).toContain('Signup (count above)')
+    expect(legend).not.toContain('Today so far')
+  })
+
   it('names the chart and the dashed period in the readout and legend', async () => {
     const r = render(<OverviewScreen />)
     // The readout renders before every query has settled; wait for the content, not a fixed moment.
@@ -246,6 +322,21 @@ describe('What changed', () => {
     expect(new URLSearchParams(location.search).get('metric')).toBe('bounce')
     fireEvent.click(within(wc).getByRole('button', { name: /Biggest jump/ }))
     expect(new URLSearchParams(location.search).get('range')).toBe('d:2026-11-18')
+  })
+
+  it('separates thousands (#508) and says what a change is against (#226)', async () => {
+    m.changes = { items: [
+      { kind: 'day', day: '2026-11-18', cur: 4100, prev: 2200, added: 1900, source: null, basis: 'vs the day before' },
+      { kind: 'source', key: 'Google', cur: 60, prev: 28, basis: 'vs Oct 25 – Nov 23 (the previous 30 days)' },
+      { kind: 'rate', metric: 'bounce', cur: 0.45, prev: 0.4, n: 50, basis: 'vs Tue, Nov 17 (the day before)' },
+    ] }
+    const r = render(<OverviewScreen />)
+    const wc = await r.findByRole('region', { name: 'What changed' })
+    const texts = within(wc).getAllByRole('button').map((b) => b.textContent)
+    expect(texts[0]).toContain('4,100 vs 2,200 the day before')
+    expect(texts[1]).toMatch(/\+32 visitors.*vs prev\. 30 days/)
+    expect(texts[2]).toMatch(/40% → 45%, vs the day before/)
+    expect(describeItem(m.changes.items[0]).name).toContain('4,100 vs 2,200')
   })
 
   it('writes the day item with its basis', () => {
@@ -278,6 +369,14 @@ describe('heatmap wrapper', () => {
     expect(r.container.querySelector('.hm-legend')!.textContent).toMatch(/^011\.5/)
   })
 
+  it('names the days it covers (#509)', async () => {
+    m.heatmap = { ...m.heatmap, from: T0 - 21 * DAY, to: T0 + 7 * DAY - 1 }
+    const r = render(<OverviewScreen />)
+    const region = (await r.findByRole('grid')).closest('section')!
+    expect(region.querySelector('.heat-sub')!.textContent).toBe('Oct 24 – Nov 20 · UTC time')
+    expect(region.textContent).not.toMatch(/last 4/i)
+  })
+
   it('shows the count so far when data is sparse', async () => {
     m.heatmap = { ...m.heatmap, status: 'sparse', total: 9 }
     const r = render(<OverviewScreen />)
@@ -292,6 +391,44 @@ describe('Overview', () => {
     for (const n of ['Pages', 'Sources', 'Location', 'Events', 'Devices', 'Goals']) expect(await r.findByRole('region', { name: n })).toBeTruthy()
     expect(await r.findByRole('grid', { name: 'Visitors by weekday and hour' })).toBeTruthy()
     expect(await r.findByTestId('journey-label')).toBeTruthy()
+  })
+
+  it('the full report starts afresh on every tab, and never shows the rows of the last one (#195)', async () => {
+    history.replaceState(null, '', '/?site=demo&range=7d&rep=pages:pages')
+    const r = render(<FullReportSheet />)
+    const search = (await r.findByRole('searchbox')) as HTMLInputElement
+    fireEvent.change(search, { target: { value: '/p3' } })
+    let answer = () => {}
+    api.breakdown = vi.fn(() => new Promise((ok) => (answer = () => ok({ rows: [{ key: 'docs.trail.dev', visitors: 5, pageviews: 9, total: 0 }], total: 1 }))))
+    fireEvent.click(r.getByRole('tab', { name: 'Hosts' }))
+    await waitFor(() => expect((r.getByRole('searchbox') as HTMLInputElement).value).toBe(''))
+    expect(r.queryByText('/p3')).toBeNull()
+    await act(async () => answer())
+    expect(await r.findByText('docs.trail.dev')).toBeTruthy()
+    expect(r.getByRole('columnheader', { name: /Visitors/ }).getAttribute('aria-sort')).toBe('descending')
+  })
+
+  it('the goal rate says whose share it is: not of the visitors in the row (#496)', () => {
+    const text = columnCatalog({ goalName: 'Signup' }).conv.definition
+    expect(text).toContain('whose first visit ever came from this source')
+    expect(text).not.toContain('the visitors in this row')
+  })
+
+  it('a panel does not show the rows of its last tab under the next tab’s name (#188)', async () => {
+    const r = render(<OverviewScreen />)
+    const pages = await r.findByRole('region', { name: 'Pages' })
+    await within(pages).findByRole('button', { name: '/p1' })
+    api.breakdown = vi.fn(() => new Promise(() => {}))
+    fireEvent.click(within(pages).getByRole('tab', { name: 'Hosts' }))
+    expect(within(pages).queryByRole('button', { name: '/p1' })).toBeNull()
+  })
+
+  it('recent journeys on a share link name the goal (#480)', async () => {
+    history.replaceState(null, '', '/share/shr_x/?site=demo&range=7d')
+    api.shareMeta = vi.fn(async () => ({ site: site('demo', true), state: 'range=7d', hideRevenue: false, expires: null }))
+    const r = render(<OverviewScreen />)
+    const jr = await r.findByRole('region', { name: /Recent journeys/ })
+    await waitFor(() => expect(jr.textContent).toContain('reached Signup'))
   })
 
   it('a row opens its report (dr=) and its Filter button adds f=', async () => {

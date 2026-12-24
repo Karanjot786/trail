@@ -70,7 +70,7 @@ chk(66, 'MCP: a site-scoped token chosen at creation; test connection succeeds a
   await goto('/settings/assistants')
   await page.getByRole('button', { name: /test connection/i }).click()
   await expect(page.getByRole('status').filter({ hasText: /no token yet/i })).toBeVisible()
-  await page.getByRole('checkbox', { name: /docs/ }).check()
+  await page.getByRole('radio', { name: /docs/ }).check()
   await page.getByLabel(/token name/i).fill(tokenName('docs only'))
   await page.getByRole('button', { name: /create token/i }).click()
   await expect(page.getByRole('main')).toContainText(/docs\.trail\.dev only/)

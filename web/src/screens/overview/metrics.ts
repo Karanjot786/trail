@@ -14,8 +14,8 @@ export interface MetricDef {
   color: string
   /** null when there is nothing to measure: an average or a rate of no visits is not 0. */
   value: (t: Totals) => number | null
-  /** The size of the earlier period behind a rate, an average or money; undefined for counts. */
-  n?: (prev: Totals) => number
+  /** The size of a period behind a rate, an average or money; undefined for counts. */
+  n?: (t: Totals) => number
 }
 
 export const METRIC_ORDER: Metric[] = ['visitors', 'pageviews', 'sessions', 'duration', 'bounce', 'conversion', 'revenue']

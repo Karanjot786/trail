@@ -78,7 +78,7 @@ func TestCrawlersByCategoryAndProvider(t *testing.T) {
 		*c.Providers[0].Crawlers[0].Prev != 4 || c.Providers[2].Provider != "WeirdBot" {
 		t.Fatalf("providers %+v", c.Providers)
 	}
-	if c.Pages[0].Path != "/docs" || c.Pages[0].Requests != 13 || c.Pages[0].Crawler != "GPTBot" || c.Pages[0].Provider != "OpenAI" ||
+	if c.Pages[0].Path != "/docs" || c.Pages[0].Requests != 13 || c.Pages[0].Crawler != "GPTBot" || c.Pages[0].Crawlers != 2 || c.Pages[0].Provider != "OpenAI" ||
 		c.Pages[0].LastSeen != t0+hour+minute {
 		t.Fatalf("pages %+v", c.Pages)
 	}

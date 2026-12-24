@@ -11,7 +11,7 @@ import (
 
 // sessionAgg aggregates ev (from base) into one row per session. Run a statement that groups by session through groupFor.
 const sessionAgg = `SELECT session_id, min(ts) AS start, max(` + activeEnd + `) AS end, max(` + activeEnd + `)-min(ts) AS dur,
-  sum(type='pageview') AS pv, max(engaged_ms) AS em, max(type IN ('event','identify')) AS ce
+  sum(type='pageview') AS pv, max(engaged_ms) AS em, max(type IN ('event','form','identify')) AS ce
 FROM sev GROUP BY session_id HAVING pv>0`
 
 // shortShare is the part of a site's history up to which a range is read by itself and then sorted by session. The
@@ -363,11 +363,11 @@ FROM anons CROSS JOIN events e INDEXED BY events_site_anon_ts LEFT JOIN idm USIN
 WHERE e.site_id=? AND e.anon_id=anons.anon_id AND ` + journeyCond
 
 // journeyListSQL is a person's sessions, oldest first, each with its number of steps.
-var journeyListSQL = journeyCTE + `SELECT e.session_id, sum(e.type<>'engage')` + journeyFrom + `
+var journeyListSQL = journeyCTE + `SELECT e.session_id, sum(e.type<>'engage'), min(e.ts), max(e.ts)` + journeyFrom + `
 GROUP BY e.session_id ORDER BY min(e.ts), min(e.id)`
 
 // journeySQL is the rows of the sessions in a JSON list.
-var journeySQL = journeyCTE + `SELECT e.session_id, e.ts, e.type, e.path, e.name, e.engaged_ms, e.scroll_pct, e.props, ` + sourceNameExpr + `,
+var journeySQL = journeyCTE + `SELECT e.session_id, e.ts, e.type, e.path, CASE WHEN e.type='identify' THEN e.user_id ELSE e.name END, e.engaged_ms, e.scroll_pct, e.props, ` + sourceNameExpr + `,
   e.country, e.city, e.device, e.agent, e.agent_via, e.dwell_ms` + journeyFrom + ` AND e.session_id IN (SELECT value FROM json_each(?))
 ORDER BY e.ts, e.id`
 
@@ -378,6 +378,10 @@ type JourneyLimit struct {
 	Steps    int    // steps of all of them together: sessions are left out until they fit
 	PerVisit int    // steps of one session
 	Session  string // this one too, however old
+	// Within, when set, leaves what a share link may show: the sessions with at least one row inside its range, env and
+	// filters, without what happened outside the range. That comes before the cut and the numbers: a link then shows the
+	// latest visits it may show, and nothing tells of another one.
+	Within *Params
 }
 
 // DefaultJourney is the limit for the dashboard and the API.
@@ -391,16 +395,33 @@ func journeyPick(db DB, site, person string, lim JourneyLimit) (ids []string, vi
 		steps int
 	}
 	all := []row{}
+	var from, to int64
 	err = forRows(db, journeyListSQL, []any{site, site, person, person, person, site}, func(r *sql.Rows) error {
 		var s row
-		if err := r.Scan(&s.id, &s.steps); err != nil {
+		var first, last int64
+		if err := r.Scan(&s.id, &s.steps, &first, &last); err != nil {
 			return err
 		}
+		if len(all) == 0 {
+			from = first
+		}
+		to = max(to, last)
 		all = append(all, s)
 		return nil
 	})
 	if err != nil {
 		return nil, nil, nil, err
+	}
+	if lim.Within != nil && len(all) > 0 {
+		list := make([]string, len(all))
+		for i, s := range all {
+			list[i] = s.id
+		}
+		in, err := sessionsWithin(db, *lim.Within, list, from, to)
+		if err != nil {
+			return nil, nil, nil, err
+		}
+		all = slices.DeleteFunc(all, func(s row) bool { return !in[s.id] })
 	}
 	keep := make([]bool, len(all))
 	left, steps := lim.Sessions, lim.Steps
@@ -522,54 +543,45 @@ func JourneyPart(db DB, site, person string, goals []Goal, lim JourneyLimit) ([]
 	if err != nil {
 		return nil, fmt.Errorf("journey: %w", err)
 	}
+	if lim.Within != nil {
+		insideRange(out, *lim.Within)
+	}
 	return out, nil
 }
 
-// KeepSessions is js as a share link may show it: the sessions with at least one row inside p's
-// range, env and filters (the same rows base(p) keeps), without what happened outside the range,
-// and numbered among themselves, so that nothing tells of a visit before it. Agents are not
+// sessionsWithin returns which of the sessions ids, a person's from from to to, have at least one row inside p's range,
+// env and filters (the same rows base(p) keeps). Of the range only the part from from to to is read. Agents are not
 // excluded: a journey is one actor's history (journeyCond), so the actor is not narrowed again here.
-func KeepSessions(db DB, p Params, js []JourneySession) ([]JourneySession, error) {
-	if len(js) == 0 {
-		return js, nil
-	}
-	lp := p
-	lp.Actor = ActorAll
-	end := js[0].Start
-	ids := make([]any, 0, len(js))
-	for _, j := range js {
-		end = max(end, j.Start+j.DurationMs)
-		ids = append(ids, j.SessionID)
-	}
-	// Of the link's range only the part this person was here in: the scan stays bounded by it.
-	lp.From, lp.To = max(p.From, js[0].Start), min(p.To, end)
-	cte, args, err := base(lp)
+func sessionsWithin(db DB, p Params, ids []string, from, to int64) (map[string]bool, error) {
+	p.Actor, p.From, p.To = ActorAll, max(p.From, from), min(p.To, to)
+	cte, args, err := base(p)
 	if err != nil {
 		return nil, err
 	}
-	keep := map[string]bool{}
-	err = forRows(db, cte+"SELECT DISTINCT session_id FROM ev WHERE session_id IN (?"+strings.Repeat(",?", len(ids)-1)+")",
-		append(args, ids...), func(r *sql.Rows) error {
+	list, err := json.Marshal(ids)
+	if err != nil {
+		return nil, err
+	}
+	in := map[string]bool{}
+	err = forRows(db, cte+"SELECT DISTINCT session_id FROM ev WHERE session_id IN (SELECT value FROM json_each(?))",
+		append(args, string(list)), func(r *sql.Rows) error {
 			var sid string
 			if err := r.Scan(&sid); err != nil {
 				return err
 			}
-			keep[sid] = true
+			in[sid] = true
 			return nil
 		})
-	if err != nil {
-		return nil, err
-	}
-	out := make([]JourneySession, 0, len(js))
-	for _, j := range js {
-		if !keep[j.SessionID] {
-			continue
-		}
-		outside := func(ts int64) bool { return ts < p.From || ts >= p.To }
+	return in, err
+}
+
+// insideRange leaves out of the sessions in js what happened outside p's range, so that nothing tells of it (Within).
+func insideRange(js []JourneySession, p Params) {
+	outside := func(ts int64) bool { return ts < p.From || ts > p.To }
+	for i := range js {
+		j := &js[i]
 		end := min(j.Start+j.DurationMs, p.To)
-		// What a long journey leaves out is counted over the whole history. A link gives a count only
-		// when it is of steps inside its range, and none of visits.
-		j.Skipped = 0
+		// The steps that a long visit leaves out are its last ones. They count only when all of them are inside.
 		if len(j.Steps) > 0 && outside(j.Steps[len(j.Steps)-1].TS) || end == p.To {
 			j.MoreSteps = 0
 		}
@@ -582,8 +594,5 @@ func KeepSessions(db DB, p Params, js []JourneySession) ([]JourneySession, error
 			}
 		}
 		j.DurationMs = max(end-j.Start, 0)
-		j.Visit = len(out) + 1
-		out = append(out, j)
 	}
-	return out, nil
 }

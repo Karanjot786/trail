@@ -1,7 +1,7 @@
 // Panel columns, panel tabs and the row helpers behind BarList (Task F2-2).
 // The one bar rule lives in lib/bar.ts; this file only picks which value the bar follows.
 import type { Dim, Row } from '../api/types'
-import { fmtInt, fmtMoney, fmtPct } from '../lib/format'
+import { countryName, fmtInt, fmtMoney, fmtPct } from '../lib/format'
 import type { BarRowModel, ColumnDef } from './BarList'
 import type { PanelTab } from './Panel'
 
@@ -42,7 +42,7 @@ export function columnCatalog(ctx: ColumnCtx = {}): Record<string, ColumnDef> {
       kind: 'rate',
       muted: true,
       naReason: noGoalRate(goal),
-      definition: 'Visitors who reached the goal, of the visitors in this row (first touch).',
+      definition: 'Visitors who reached the goal, of those whose first visit ever came from this source or started on this page (first touch).',
     },
     revenue: {
       id: 'revenue',
@@ -117,28 +117,13 @@ export function panelTabs(panel: string, ctx: ColumnCtx = {}): PanelTab[] {
   return (TABS[panel] ?? []).map((t) => ({ value: t.value, label: t.label, dim: t.dim, columns: t.cols.map((c) => cat[c]), definition: t.definition }))
 }
 
-const regionNames = (() => {
-  try {
-    return new Intl.DisplayNames(['en'], { type: 'region' })
-  } catch {
-    return null
-  }
-})()
-
 /** outsideLink in internal/query/revenue.go: in a share link, the landing page of a first visit that the link does not show. */
 export const OUTSIDE_LINK = '(outside this link)'
 
 /** The visible label of a row key. */
 export function rowLabel(dim: Dim, key: string): string {
   if (!key) return dim === 'source' || dim === 'referrer' || dim === 'channel' ? 'Came directly' : '(none)'
-  if (dim === 'country' && /^[A-Z]{2}$/.test(key)) {
-    try {
-      return regionNames?.of(key) ?? key
-    } catch {
-      return key
-    }
-  }
-  return key
+  return dim === 'country' ? countryName(key) : key
 }
 
 /** Paths, URLs and tags read in Geist Mono. */

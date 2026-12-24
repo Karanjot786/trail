@@ -25,6 +25,7 @@ export function Funnels({ id, share }: { id: number | null; share: boolean }) {
   const list = useFunnels()
   const [dialog, setDialog] = useState<'new' | 'edit' | null>(null)
   const [deleting, setDeleting] = useState(false)
+  const [busy, setBusy] = useState(false)
 
   if (list.error && !list.data) return <ErrorState onRetry={list.refetch} />
   if (!list.data) return <Skeleton height={240} />
@@ -34,6 +35,7 @@ export function Funnels({ id, share }: { id: number | null; share: boolean }) {
 
   const remove = async () => {
     if (!cur) return
+    setBusy(true)
     try {
       await api.deleteFunnel(s.site, cur.id)
       invalidate('f4|')
@@ -41,6 +43,8 @@ export function Funnels({ id, share }: { id: number | null; share: boolean }) {
       navigate({ screen: 'conversions', tab: 'funnels', id: null, sheet: null })
     } catch (e) {
       writeFailed(e)
+    } finally {
+      setBusy(false)
     }
   }
 
@@ -119,7 +123,7 @@ export function Funnels({ id, share }: { id: number | null; share: boolean }) {
           <Dialog open={deleting} onOpenChange={setDeleting} title={`Delete ${cur?.name ?? 'funnel'}?`} description="Only the funnel definition goes away; the events it counted stay." size="sm">
             <div className="f4-acts">
               <Button onClick={() => setDeleting(false)}>Cancel</Button>
-              <Button variant="danger" onClick={() => void remove()}>
+              <Button variant="danger" disabled={busy} onClick={() => void remove()}>
                 Delete funnel
               </Button>
             </div>

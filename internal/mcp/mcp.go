@@ -268,7 +268,7 @@ func New(db *sql.DB, reg *sites.Registry, tz *time.Location, opts ...Option) htt
 			rows, _, err := query.FunnelDropoff(db, p, in.ID, in.Step)
 			return rows, err
 		})
-	report(srv, s, "get_revenue", "Revenue reported by the site (Purchase events): net, purchases, buyers, average order, series and the latest 100 purchases, in the site's currency (currency). Purchases in other currencies are counted in otherCurrencyPurchases and not added. "+
+	report(srv, s, "get_revenue", "Revenue reported by the site (Purchase events): net, purchases, refunds, buyers, average order, series and the latest 100 purchases and refunds, in the site's currency (currency). A refund is a Purchase with a negative amount: it lowers the net, and is not in purchases, buyers or the average order. Purchases in other currencies are counted in otherCurrencyPurchases and not added. "+
 		"Revenue is credited to the buyer's first source; privatePurchases is how many purchases were made by visitors counted without a cookie, which are credited to the first source of the same day (often Direct).",
 		func(db query.DB, p query.Params, _ Scope) (any, error) { return query.Revenue(db, p) })
 	report(srv, s, "get_heatmap", "Visitors by weekday and hour, with the busiest hours: always the four weeks up to the end of the range, without a comparison.",

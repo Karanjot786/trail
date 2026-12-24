@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import { current, go, linkTo, navigate, startRouter } from './router'
+import { setReportTz } from '../lib/reportTz'
+import { current, go, linkTo, navigate, rangeDays, startRouter } from './router'
 
 function visit(url: string) {
   history.replaceState(null, '', url)
@@ -29,6 +30,28 @@ describe('router', () => {
     visit('/?site=demo&range=d:2026-11-12&cmp=c:2026-07-01')
     navigate({ range: 'yesterday' })
     expect(current().cmp).toBe('c:2026-07-01')
+  })
+
+  it('counts the days of This month where the server is, not where the browser is (#486)', () => {
+    // 02:00 UTC on Tuesday, Dec 1 is still Monday, Nov 30 in Pago Pago.
+    vi.useFakeTimers({ now: Date.UTC(2026, 11, 1, 2) })
+    setReportTz('Pacific/Pago_Pago')
+    try {
+      expect(rangeDays('mtd')).toBe(30)
+      expect(rangeDays('wtd')).toBe(1)
+      expect(rangeDays('lastmonth')).toBe(31)
+    } finally {
+      setReportTz('UTC')
+      vi.useRealTimers()
+    }
+  })
+
+  it('a goal id does not follow to another site, but survives when the first site is filled in (#184)', () => {
+    visit('/conversions/goals/3?site=demo')
+    expect(linkTo({ site: 'docs' })).toBe('/conversions/goals?site=docs')
+    expect(linkTo({ site: 'demo' })).toBe('/conversions/goals/3?site=demo')
+    visit('/conversions/goals/3')
+    expect(linkTo({ site: 'demo' })).toBe('/conversions/goals/3?site=demo')
   })
 
   it('current() does not touch history', () => {

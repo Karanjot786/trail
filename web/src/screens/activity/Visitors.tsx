@@ -107,6 +107,7 @@ export function useServerList<T>(name: string, fetch: (q: URLSearchParams, o: As
     total,
     /** The answer is for the whole list, not for a search. */
     whole: !res.data?.search,
+    sort,
     setSort,
     searchProps,
     more: (
@@ -150,7 +151,7 @@ function MoreRows({ loaded, next, total, end, busy, onMore, onReload }: { loaded
 export default function Visitors() {
   const { s, q, share } = useAq()
   const stats = useStats()
-  const { res, rows, total, whole, setSort, searchProps, more } = useServerList<Person>('visitors', (q, o, sig) => api.visitors(q, o, sig), (p) => p.person, '-last')
+  const { res, rows, total, whole, sort, setSort, searchProps, more } = useServerList<Person>('visitors', (q, o, sig) => api.visitors(q, o, sig), (p) => p.person, '-last')
   const w = stats.data?.window
 
   const columns: TableColumn<Person>[] = [
@@ -215,7 +216,7 @@ export default function Visitors() {
         getSearchText={(p) => `${p.label} ${p.city} ${p.country} ${countryName(p.country)} ${p.source} ${p.device} ${p.browser}`}
         getRowLabel={(p) => `Open the journey of ${p.label}`}
         onRowOpen={(p) => navigate({ sheet: { kind: 'journey', person: p.person } })}
-        exportHref={csvHref('/visitors', q, share)}
+        exportHref={csvHref('/visitors', q, share, sort)}
         pageSize={PAGE}
         emptyState={
           <EmptyState

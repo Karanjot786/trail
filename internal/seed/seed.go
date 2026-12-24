@@ -525,7 +525,7 @@ func (g *gen) person(site string, starts []int64, forceRef string, live bool) {
 					extra.Type, extra.Name = "error", "TypeError"
 					extra.Props = mustJSON(map[string]any{"message": "Cannot read properties of undefined (reading 'map')"})
 				case r < 10:
-					extra.Type, extra.Name = "outbound", "https://github.com/"
+					extra.Type = "outbound"
 					extra.Props = mustJSON(map[string]any{"url": "https://github.com/ksd/trail"})
 				case r < 16:
 					extra.Type, extra.Name = "event", customEvents[rng.IntN(len(customEvents))]

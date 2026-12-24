@@ -10,9 +10,9 @@ import (
 )
 
 // goalHitCond is true when events row x is a hit of goals row g: an event goal matches the
-// event name ("Outbound link" is every outbound click, as in the Events list), a page goal the exact path or, when it ends in *, the path prefix (case-sensitive).
+// name of an event or of a submitted form (data-forms; "Outbound link" is every outbound click, as in the Events list), a page goal the exact path or, when it ends in *, the path prefix (case-sensitive).
 const goalHitCond = `((g.kind='event' AND CASE WHEN g.match='` + outboundName + `' THEN x.type='outbound'
-    ELSE x.type='event' AND x.name<>'' AND x.name=g.match END) OR
+    ELSE x.type IN ('event','form') AND x.name<>'' AND x.name=g.match END) OR
   (g.kind='page' AND x.type='pageview' AND (CASE WHEN substr(g.match,-1)='*'
     THEN substr(x.path,1,length(g.match)-1)=substr(g.match,1,length(g.match)-1) ELSE x.path=g.match END)))`
 

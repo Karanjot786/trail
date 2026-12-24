@@ -37,6 +37,8 @@ b, strong { font-weight: 600; }
 .btn-ghost { background: transparent; border-color: transparent; color: var(--muted); }
 .btn-primary { background: var(--primary); border-color: var(--primary); color: var(--on-primary); }
 .btn-danger { background: var(--danger-bg); border-color: transparent; color: var(--danger); }
+/* On a dialog the light tint leaves the text at 4.4:1; a thinner one keeps it above 4.5:1. */
+[data-theme="light"] .btn-danger { background: color-mix(in srgb, var(--danger) 5%, transparent); }
 .btn-sm { height: var(--layout-control-sm); padding: 0 10px; font-size: 12px; }
 .btn[data-static] { cursor: default; }
 .btn[aria-pressed="true"], .btn[data-on="true"] { background: var(--accent-soft); border-color: var(--accent-line); color: var(--fg); }
@@ -158,6 +160,9 @@ b, strong { font-weight: 600; }
 @keyframes sheet-out { to { transform: translateX(calc(100% + 16px)); } }
 .sheet-h { display: flex; align-items: flex-start; gap: 12px; padding: 16px 16px 14px 20px; border-bottom: 1px solid var(--border); background: var(--surface); }
 .sheet-h h2 { font: var(--type-title); }
+/* A path or a name without spaces breaks inside the title instead of pushing the close button out. */
+.sheet-h h2, .dialog-h h2 { min-width: 0; overflow-wrap: anywhere; }
+.sheet-h .icon-btn, .dialog-h .icon-btn { flex: none; }
 .sheet-h h2:focus-visible { outline: none; text-decoration: underline; text-decoration-color: var(--ring); }
 .sheet-b { flex: 1; overflow-y: auto; padding: 0 20px 32px; overscroll-behavior: contain; }
 .sheet-grab { display: none; }
@@ -195,10 +200,14 @@ b, strong { font-weight: 600; }
 .empty p { color: var(--muted); font-size: 13px; max-width: 56ch; text-wrap: pretty; }
 .empty .acts { display: flex; gap: 8px; flex-wrap: wrap; position: relative; z-index: 1; }
 
+/* A segmented control with more choices than fit: it scrolls, not the page. */
+.seg-scroll { max-width: 100%; min-width: 0; overflow-x: auto; scrollbar-width: none; }
+
 /* ---------- code ---------- */
 .codeblock { margin: 0; display: flex; flex-direction: column; gap: 6px; }
 .codeblock figcaption { color: var(--muted); font: var(--type-caption); }
-.code { position: relative; margin: 0; padding: 14px 48px 14px 14px; border-radius: 12px; background: var(--code-bg); color: var(--code-fg); font: var(--type-code); overflow-x: auto; white-space: pre; border: 1px solid var(--border); }
+.code { position: relative; padding: 14px 48px 14px 14px; border-radius: 12px; background: var(--code-bg); color: var(--code-fg); border: 1px solid var(--border); }
+.code pre { margin: 0; font: var(--type-code); overflow-x: auto; white-space: pre; }
 .code .copy-slot { position: absolute; top: 8px; right: 8px; }
 .copy { position: relative; }
 .copy .sw { position: absolute; inset: 0; display: grid; place-items: center; transition: opacity 200ms var(--ease-out), scale 200ms var(--ease-out), filter 200ms var(--ease-out); }
@@ -317,6 +326,7 @@ b, strong { font-weight: 600; }
 .fpill button:focus-visible { outline-offset: -2px; }
 @media (hover: hover) and (pointer: fine) { .fpill button:hover { color: var(--fg); background: var(--accent-soft); } }
 @media (pointer: coarse) { .fpill button { width: 44px; } }
+.fbar .note { color: var(--muted); font-size: 12px; }
 .fbar .clear { color: var(--muted); font-size: 12px; display: inline-flex; gap: 6px; align-items: center; padding: 0 6px; height: 30px; border-radius: var(--radius-control); }
 @media (hover: hover) and (pointer: fine) { .fbar .clear:hover { color: var(--fg); background: var(--hover); } }
 
@@ -331,6 +341,8 @@ b, strong { font-weight: 600; }
 .range-note { display: flex; gap: 8px; align-items: center; margin: 0 0 10px; padding: 8px 12px; border-radius: 10px; background: var(--warn-bg); color: var(--fg); font-size: 13px; }
 .range-note svg { color: var(--warn); }
 .stale-wrap { filter: grayscale(1); }
+/* The last range's numbers while the new range loads. A fast answer comes before the fade starts. */
+.page[aria-busy="true"] { opacity: .5; transition: opacity 150ms linear 250ms; }
 .fresh { display: flex; align-items: center; flex-wrap: wrap; gap: 4px 8px; margin: 0 0 10px; color: var(--muted); font-size: 12px; font-variant-numeric: tabular-nums; }
 .fresh .sdot { width: 6px; height: 6px; }
 .fresh .sep { color: var(--subtle); }
@@ -372,6 +384,8 @@ b, strong { font-weight: 600; }
 .auth-mark svg { width: 16px; height: 16px; }
 .auth-mark-lg { width: 44px; height: 44px; border-radius: 12px; }
 .auth-mark-lg svg { width: 24px; height: 24px; }
+/* Over everything that can be open when the session ends. */
+.login-over { position: fixed; inset: 0; z-index: var(--z-toast); overflow-y: auto; background: var(--bg); outline: none; }
 .login { width: min(380px, 100%); display: flex; flex-direction: column; gap: 16px; text-align: left; padding: 28px; border: 1px solid var(--border); border-radius: var(--radius-panel); background: var(--surface); }
 .login-head { display: flex; flex-direction: column; gap: 4px; }
 .login h1 { font: var(--type-heading-lg, var(--type-heading)); letter-spacing: -.01em; }
@@ -454,6 +468,9 @@ b, strong { font-weight: 600; }
   /* Phones: the pill shows the count only; "online" stays in its name. */
   .live-pill .lp-word { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
   .top .ctrls .btn { padding: 0 9px; }
+  /* The title says where you are, so it goes last: first the picture on the date button, then the count of people
+     online, which the menu has too. */
+  .top .range-btn > svg:first-child { display: none; }
   .top .ctrls .btn > svg:last-child:not(:first-child) { display: none; }
   .fbar { padding: 0 16px 8px; }
   .banners { padding: 0 16px; }
@@ -464,6 +481,9 @@ b, strong { font-weight: 600; }
   .cmdk { max-height: calc(100dvh - 16px); }
   .cmdk-f { display: none; }
 }
+
+@media (max-width: 375px) { .top .title-extra { display: none; } }
+@media (max-width: 440px) { .top:has(.range-btn[data-dates]) .title-extra { display: none; } }
 
 @media (prefers-reduced-motion: reduce) {
   .side, .main, .drawer-open .main, .side-anim .clabel { transition: none !important; }
