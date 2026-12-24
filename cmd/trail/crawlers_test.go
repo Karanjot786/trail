@@ -433,7 +433,11 @@ func TestInterruptedFileImportFails(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer w.Close()
-	_, _ = io.WriteString(w, accessLog)
+	// After the log, more ordinary visits than a pipe holds: the write returns only once the import reads, so the
+	// interrupt cannot come before the import has opened its database, which takes longer than any fixed wait
+	// on a busy machine (the test then found 0 requests stored).
+	visit := strings.Split(accessLog, "\n")[1] + "\n"
+	_, _ = io.WriteString(w, accessLog+strings.Repeat(visit, 4000))
 	time.Sleep(100 * time.Millisecond)
 	if err := syscall.Kill(os.Getpid(), syscall.SIGINT); err != nil {
 		t.Fatal(err)
