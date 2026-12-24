@@ -63,7 +63,7 @@ func WithReportGate(g *query.Gate) Option { return func(s *server) { s.gate = g 
 const (
 	rangeDoc = "today, yesterday, wtd, mtd, lastmonth, 7d, 30d (default), 90d, 12mo, d:YYYY-MM-DD, c:YYYY-MM-DD~YYYY-MM-DD; also 24h or {from,to} in unix ms"
 	// moneyDoc says what a money number is in. A site has one currency (query.SiteCurrency).
-	moneyDoc = "Money is in minor units (cents) of the site's one currency, named in currency: the currency most of its purchases use. Purchases in other currencies are counted in otherCurrencyPurchases and never added in."
+	moneyDoc = "Money is in hundredths of the main unit (cents, and also for currencies without cents: 500 yen is 50000) of the site's one currency, named in currency: the currency most of its purchases use. Purchases in other currencies are counted in otherCurrencyPurchases and never added in."
 	dimDoc   = "one of path, route, host, entry, exit, referrer, source, channel, ai_source, utm_source, utm_medium, utm_campaign, utm_term, utm_content, country, region, city, device, browser, os, event, goal, dow, hour"
 )
 

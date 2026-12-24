@@ -79,7 +79,7 @@ Cursor reads this from `~/.cursor/mcp.json`, and VS Code from `.vscode/mcp.json`
 
 Every tool takes `site` (except `list_sites`); most also take `range`, `env` and `filters`. `tools/list` returns each tool's full input schema.
 
-Money is in minor units (cents) of the site's one currency, the currency most of its purchases use. `get_stats`, `get_revenue` and `get_goal` name it in `currency`, and `get_series` does for `revenue`. Purchases in other currencies are counted in `otherCurrencyPurchases` and never added in. See [One currency per site](/dashboard/revenue#currency).
+Money is in hundredths of the main unit, whatever the currency (so $19.50 is `1950` and ¥500 is `50000`), of the site's one currency, the currency most of its purchases use. `get_stats`, `get_revenue` and `get_goal` name it in `currency`, and `get_series` does for `revenue`. Purchases in other currencies are counted in `otherCurrencyPurchases` and never added in. See [One currency per site](/dashboard/revenue#currency).
 
 `range` is `24h`, `7d`, `30d`, `90d` or `12mo` (default `7d`), or `{"from": ms, "to": ms}`. `env` defaults to `production`. `dim` and `filters` use the same dimensions as the [read API](/api/read-api#common-parameters).
 

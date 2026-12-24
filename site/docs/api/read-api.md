@@ -28,8 +28,6 @@ curl -H "Authorization: Bearer $TOKEN" "$TRAIL/api/v1/stats?site=mysite&env=all"
 
 Filter and breakdown dimensions: `path`, `route`, `host`, `referrer`, `utm_source`, `utm_medium`, `utm_campaign`, `country`, `device`, `browser`, `os`, `event`, `goal`. A goal filter takes the goal's name, as the `goal` breakdown returns it, or its id.
 
-Money fields end in `Minor` and are hundredths of the currency's main unit, in every currency: `1950` is $19.50 and `50000` is ¥500.
-
 A bad parameter returns `400` with a plain-text reason. A report that takes longer than 25 seconds is stopped and returns `503` with a plain-text reason; ask for a shorter range or fewer filters. A request you abandon is stopped too. Reports run a few at a time (for one site one per CPU, at least two) and the rest wait their turn, so many requests sent at once are answered one after another. Sites take turns, and so do the tokens, share links and dashboard of one site, so a burst from one does not hold up the others. A report that gets no turn within 30 seconds returns `503` saying the server is busy: send it again. The wait is not counted in the 25 seconds, so allow a request up to a minute.
 
 ## Routes
@@ -48,7 +46,7 @@ A bad parameter returns `400` with a plain-text reason. A report that takes long
 | `POST /api/v1/goals` | JSON `{site, name, kind, match}`; write token | `201` with the goal |
 | `DELETE /api/v1/goals/{id}?site=` | write token | `204` |
 
-Money: every `revenueMinor`, `netMinor`, `aovMinor` and `amountMinor` is in minor units (cents) of the site's one currency, the currency most of its purchases use. `stats`, `revenue` and `goals/{id}/detail` name it in `currency`, `series` does when it carries money, and `sites` has it under `features.currency`. Purchases in any other currency are never added in: `stats` and `revenue` count them in `otherCurrencyPurchases`. See [One currency per site](/dashboard/revenue#currency).
+Money: every `revenueMinor`, `netMinor`, `aovMinor` and `amountMinor` is in hundredths of the main unit, whatever the currency (`1950` is $19.50 and `50000` is ¥500), of the site's one currency, the currency most of its purchases use. `stats`, `revenue` and `goals/{id}/detail` name it in `currency`, `series` does when it carries money, and `sites` has it under `features.currency`. Purchases in any other currency are never added in: `stats` and `revenue` count them in `otherCurrencyPurchases`. See [One currency per site](/dashboard/revenue#currency).
 
 The site routes are in the next section.
 
