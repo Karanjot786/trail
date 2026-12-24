@@ -232,7 +232,7 @@ With Docker or Compose the file is in a volume, so the command is different. Tha
 - IPv6 visitors are keyed by their /64 network in the private-mode hash and the rate limit.
 - `trail.consent(false)` deletes `_t_id`, `_t_s`, `_t_u` and the queue, stops sending, and remembers the choice in `localStorage._t_c`.
 - Do Not Track and Global Privacy Control mean nothing is sent, unless the tag has `data-dnt="off"`.
-- The tracker stamps each event with its age (`c`, in ms) when it sends, so retried and delayed events keep their real time. The server accepts ages up to 7 days and rejects older events with `400`. The raw IP address is never written to disk. It is used in memory for geo, bot checks and the private-mode hash only. No third parties are involved.
+- The tracker stamps each event with its age (`c`, in ms) when it sends, so retried and delayed events keep their real time. The server accepts ages up to 7 days and rejects older events with `400`. Trail never writes the raw IP address to disk (a proxy in front of it may, in its own log). It is used in memory for geo, bot checks and the private-mode hash only. No third parties are involved.
 
 ## Tracker cost
 

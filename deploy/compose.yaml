@@ -25,7 +25,28 @@ services:
   caddy:
     image: caddy:2
     restart: unless-stopped
-    command: caddy reverse-proxy --from ${DOMAIN:?set DOMAIN, e.g. DOMAIN=stats.example.com} --to trail:8080
+    environment:
+      DOMAIN: ${DOMAIN:?set DOMAIN, e.g. DOMAIN=stats.example.com}
+    # While Trail is down, for example during an update, Caddy logs each request it cannot pass on.
+    # The filter keeps the visitor's address and headers out of that log.
+    command:
+      - sh
+      - -c
+      - |
+        exec caddy run --adapter caddyfile --config - <<'EOF'
+        {
+          log default {
+            format filter {
+              request>remote_ip delete
+              request>client_ip delete
+              request>headers delete
+            }
+          }
+        }
+        {$$DOMAIN} {
+          reverse_proxy trail:8080
+        }
+        EOF
     ports:
       - "${HTTP_PORT:-80}:80"
       - "${HTTPS_PORT:-443}:443"

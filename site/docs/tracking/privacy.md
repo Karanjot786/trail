@@ -89,6 +89,22 @@ Trail never stores an IP address, in any mode. The client IP is used in memory f
 
 When your [server hook](/add/ai-crawlers) sees a verified signed page request from an AI agent, Trail remembers `SHA-256(site | IP | user agent)` and the agent's id, in memory only, for 30 minutes, so the beacons that follow from the same browser are marked as that agent. It holds at most 10,000 entries. When it is full, the site with the most entries gives up its oldest. It starts empty after a restart. The IP itself is not kept. A page request signed with a key Trail does not know yet waits up to 2 minutes for the operator's new keys, in the same way: the hash, the signature headers and the page's path, no IP.
 
+**The proxy in front of Trail has a log of its own.** nginx writes the address of every visitor to its access log unless you turn that off (`access_log off;` in the `server` block). Caddy keeps no access log by default, but while Trail is down, for example during an update, it logs each request it could not pass on, with the visitor's address and browser. The [Compose file](/install/docker#compose) removes both from that log. In a Caddyfile of your own, put this at the top:
+
+::: code-group
+```txt [/etc/caddy/Caddyfile]
+{
+	log default {
+		format filter {
+			request>remote_ip delete
+			request>client_ip delete
+			request>headers delete
+		}
+	}
+}
+```
+:::
+
 ## Page addresses {#page-addresses}
 
 Trail stores the path of each page, without its query string (only the `utm_` tags are read from it), in every mode. In a path, an email address is stored as `[email]`, a signed token (JWT) as `[token]`, and a `;jsessionid=` is left out. Trail cannot recognise other secrets: `/reset/4f7a…` is stored as it is and shows in Pages, in journeys and in share links. Put such values in the query string or after a plain `#`, or leave the script tag out of that page.
