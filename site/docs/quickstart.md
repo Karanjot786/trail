@@ -5,7 +5,7 @@ description: Run Trail, add the script to a page and see your first visitor onli
 
 # Quickstart
 
-You need Docker, or Go 1.26+ with Node 22+ and pnpm to build from source. It takes about two minutes. For a server with HTTPS, see [Self-hosting](/install/).
+You need Docker, or Go 1.26+ with Node 22+ and pnpm to build from source. It takes about two minutes. For a server with HTTPS, see [Self-hosting](/install).
 
 <div class="steps">
 

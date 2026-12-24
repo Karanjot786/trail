@@ -10,6 +10,8 @@ export default defineConfig<DefaultTheme.Config>({
   base: DOCS_BASE,
   outDir: '../dist/docs',
   cleanUrls: true,
+  // /docs/install, without the slash that a folder's index page would get (the host redirects it away).
+  rewrites: { 'install/index.md': 'install.md' },
   appearance: 'force-dark',
   lang: 'en-US',
   title: 'Trail docs',
