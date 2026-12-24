@@ -47,7 +47,7 @@ export function CrawlersTab({ domain, setup }: { domain: string; setup: AISetup 
   const widened = SINGLE_DAY.test(s.range)
   const max = maxOf(d.pages, (p) => p.requests)
   const byCat = new Map(d.categories.map((c) => [c.key, c]))
-  const pages = new Set(d.pages.map((p) => p.path)).size
+  const pages = d.pagesTotal ?? d.pages.length
 
   return (
     <div className="f4">

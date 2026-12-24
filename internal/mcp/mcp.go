@@ -89,21 +89,25 @@ type (
 	breakdownIn struct {
 		Scope
 		Dim   string   `json:"dim" jsonschema:"one of path, route, host, entry, exit, referrer, source, channel, ai_source, utm_source, utm_medium, utm_campaign, utm_term, utm_content, country, region, city, device, browser, os, event, goal, dow, hour"`
-		Limit rowLimit `json:"limit,omitempty" jsonschema:"max rows (default 100, at most 1000)"`
+		Limit rowLimit `json:"limit,omitempty" jsonschema:"max rows (default 100, at most 1000); as many rows as the limit means there may be more"`
 	}
 	visitorsIn struct {
 		Scope
 		Q     string   `json:"q,omitempty" jsonschema:"search by person id"`
-		Limit rowLimit `json:"limit,omitempty" jsonschema:"max rows (default 100, at most 1000)"`
+		Limit rowLimit `json:"limit,omitempty" jsonschema:"max rows (default 100, at most 1000); as many rows as the limit means there may be more"`
 	}
 	sessionsIn struct {
 		Scope
 		Person string   `json:"person,omitempty" jsonschema:"only this person's sessions"`
-		Limit  rowLimit `json:"limit,omitempty" jsonschema:"max rows (default 100, at most 1000)"`
+		Limit  rowLimit `json:"limit,omitempty" jsonschema:"max rows (default 100, at most 1000); as many rows as the limit means there may be more"`
 	}
 	journeyIn struct {
 		Site   string `json:"site" jsonschema:"site id from list_sites"`
 		Person string `json:"person" jsonschema:"person id from list_visitors"`
+	}
+	campaignsIn struct {
+		Scope
+		Limit rowLimit `json:"limit,omitempty" jsonschema:"max rows (default 100, at most 1000); as many rows as the limit means there may be more"`
 	}
 	eventIn struct {
 		Scope
@@ -115,8 +119,9 @@ type (
 	}
 	dropoffIn struct {
 		Scope
-		ID   int64 `json:"id" jsonschema:"funnel id from list_funnels"`
-		Step int   `json:"step" jsonschema:"1-based step number; lists people who reached it and did not reach the next"`
+		ID    int64    `json:"id" jsonschema:"funnel id from list_funnels"`
+		Step  int      `json:"step" jsonschema:"1-based step number; lists people who reached it and did not reach the next"`
+		Limit rowLimit `json:"limit,omitempty" jsonschema:"max rows (default 100, at most 1000); as many rows as the limit means there may be more"`
 	}
 	siteIn struct {
 		Site string `json:"site" jsonschema:"site id from list_sites"`
@@ -203,7 +208,7 @@ func New(db *sql.DB, reg *sites.Registry, tz *time.Location, opts ...Option) htt
 		})
 	report(srv, s, "goal_report", "Conversions, converting visitors and conversion rate for each goal, with the previous period.",
 		func(db query.DB, p query.Params, _ Scope) (any, error) { return query.GoalReport(db, p) })
-	report(srv, s, "get_goal", "One goal in detail: numbers, series, first-touch sources and landing pages, and the paths converters took. "+
+	report(srv, s, "get_goal", "One goal in detail: numbers, series, the top 50 first-touch sources and landing pages (sourcesTotal and landingsTotal count all), and the 20 most common paths converters took (rowsTotal counts all). "+
 		"privateConverters is how many converters were counted without a cookie: for them first touch is the first visit of the same day, not ever.",
 		func(db query.DB, p query.Params, in idIn) (any, error) {
 			d, err := query.GoalDetail(db, p, in.ID)
@@ -214,12 +219,15 @@ func New(db *sql.DB, reg *sites.Registry, tz *time.Location, opts ...Option) htt
 			return goalOut{Detail: d, Paths: paths}, err
 		})
 	report(srv, s, "get_campaigns", "UTM campaigns with visitors, sessions, bounce, conversion and revenue (revenueMinor, in the site's currency: get_stats names it).",
-		func(db query.DB, p query.Params, _ Scope) (any, error) { return query.Campaigns(db, p) })
+		func(db query.DB, p query.Params, in campaignsIn) (any, error) {
+			p.Limit = in.Limit.rows()
+			return query.Campaigns(db, p)
+		})
 	report(srv, s, "get_ai_referrals", "AI assistants (ChatGPT, Perplexity, Claude...) that sent visitors.",
 		func(db query.DB, p query.Params, _ Scope) (any, error) { return query.AIReferrals(db, p) })
-	report(srv, s, "list_events", "Custom and outbound events with counts, people and their properties.",
+	report(srv, s, "list_events", "Custom and outbound events with counts, people and up to 20 of their properties, each with its 3 most common values.",
 		func(db query.DB, p query.Params, _ Scope) (any, error) { return query.EventCatalogue(db, p) })
-	report(srv, s, "get_event", "One event in detail: counts, series, property values and the latest occurrences.",
+	report(srv, s, "get_event", "One event in detail: counts, series, the 20 most used properties (propsTotal counts all) with their 50 most common values (distinct counts all) and the latest 15 occurrences.",
 		func(db query.DB, p query.Params, in eventIn) (any, error) {
 			if in.Name == "" {
 				return nil, toolError("name is required")
@@ -241,10 +249,11 @@ func New(db *sql.DB, reg *sites.Registry, tz *time.Location, opts ...Option) htt
 		func(db query.DB, p query.Params, in idIn) (any, error) { return query.FunnelReport(db, p, in.ID) })
 	report(srv, s, "get_funnel_dropoff", "People who reached a funnel step and did not reach the next one.",
 		func(db query.DB, p query.Params, in dropoffIn) (any, error) {
+			p.Limit = in.Limit.rows()
 			rows, _, err := query.FunnelDropoff(db, p, in.ID, in.Step)
 			return rows, err
 		})
-	report(srv, s, "get_revenue", "Revenue reported by the site (Purchase events): net, purchases, buyers, average order, series and latest purchases, in the site's currency (currency). Purchases in other currencies are counted in otherCurrencyPurchases and not added. "+
+	report(srv, s, "get_revenue", "Revenue reported by the site (Purchase events): net, purchases, buyers, average order, series and the latest 100 purchases, in the site's currency (currency). Purchases in other currencies are counted in otherCurrencyPurchases and not added. "+
 		"Revenue is credited to the buyer's first source; privatePurchases is how many purchases were made by visitors counted without a cookie, which are credited to the first source of the same day (often Direct).",
 		func(db query.DB, p query.Params, _ Scope) (any, error) { return query.Revenue(db, p) })
 	report(srv, s, "get_heatmap", "Visitors by weekday and hour over the last four weeks, with the busiest hours.",
@@ -253,13 +262,13 @@ func New(db *sql.DB, reg *sites.Registry, tz *time.Location, opts ...Option) htt
 		func(db query.DB, p query.Params, _ Scope) (any, error) { return query.Live(db, p) })
 	report(srv, s, "what_changed", "The few biggest changes against the comparison period (busy days, sources gained or lost, rate changes). A good first call after list_sites.",
 		func(db query.DB, p query.Params, _ Scope) (any, error) { return query.Changes(db, p) })
-	report(srv, s, "get_crawlers", "AI crawler requests from server logs, by category, provider, crawler and page. "+
+	report(srv, s, "get_crawlers", "AI crawler requests from server logs, by category, provider, crawler and page (the top 50; pagesTotal counts all). "+
 		"Includes the verified share where crawlers publish IP lists. "+dailyDoc,
 		func(db query.DB, p query.Params, _ Scope) (any, error) { return query.Crawlers(db, p) })
 	report(srv, s, "get_ai_visibility", "The AI visibility funnel: crawled, fetched for an answer, cited (no public source), "+
-		"visited from AI assistants and converted, by provider and page. "+dailyDoc,
+		"visited from AI assistants and converted, by provider and page (the top 50; pagesTotal counts all). "+dailyDoc,
 		func(db query.DB, p query.Params, _ Scope) (any, error) { return query.AIVisibility(db, p) })
-	report(srv, s, "get_agents", "AI browsing agents that ran the site's script: sessions, verified or claimed, pages and latest sessions. The report covers the whole site: filters do not apply, and ignoredFilters lists the ones that were sent.",
+	report(srv, s, "get_agents", "AI browsing agents that ran the site's script: sessions, verified or claimed, the top 50 pages (pagesTotal counts all) and the latest 50 sessions. The report covers the whole site: filters do not apply, and ignoredFilters lists the ones that were sent.",
 		func(db query.DB, p query.Params, _ Scope) (any, error) { return query.Agents(db, p) })
 	lookup(srv, s, "list_notes", "Chart notes (deploys, campaigns, press) in the range, oldest first: at most the newest 1000.",
 		func(_ query.DB, p query.Params, _ Scope) (any, error) {

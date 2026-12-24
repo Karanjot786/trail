@@ -202,8 +202,8 @@ func goalCredit(db DB, p Params, g Goal, res GoalDetailResult) (GoalDetailResult
 	}
 
 	first := func(person string) touch { return firstTouch(touches[person]) }
-	res.Sources = firstTouchRows(persons, converters, first, "source", credit["source"], res.Cur.Visitors)
-	res.Landings = firstTouchRows(persons, converters, first, "entry", credit["entry"], res.Cur.Visitors)
+	res.Sources, res.SourcesTotal = firstTouchRows(persons, converters, first, "source", credit["source"], res.Cur.Visitors)
+	res.Landings, res.LandingsTotal = firstTouchRows(persons, converters, first, "entry", credit["entry"], res.Cur.Visitors)
 
 	for _, h := range hits {
 		switch visitNumber(touches[h.person], h.session, h.ts) {
@@ -224,9 +224,10 @@ func visitNumber(sessions []touch, session string, ts int64) int {
 }
 
 // firstTouchRows credits converters to their first-touch key for dim. visitors per key counts every
-// visitor of the window with that first touch, so rate = converted / visitors of that key.
+// visitor of the window with that first touch, so rate = converted / visitors of that key. It
+// returns the top 50 rows and how many there are.
 func firstTouchRows(persons []string, converters map[string]bool, first func(string) touch, dim string,
-	credit map[string]*credited, totalConverted int) []FirstTouchRow {
+	credit map[string]*credited, totalConverted int) ([]FirstTouchRow, int) {
 	byKey := map[string]*FirstTouchRow{}
 	for _, person := range persons {
 		k := first(person).key(dim)
@@ -261,10 +262,7 @@ func firstTouchRows(persons []string, converters map[string]bool, first func(str
 		}
 		return out[i].Key < out[j].Key
 	})
-	if len(out) > maxFirstTouch {
-		out = out[:maxFirstTouch]
-	}
-	return out
+	return out[:min(len(out), maxFirstTouch)], len(out)
 }
 
 // parallel runs fns concurrently (each on its own pooled connection) and returns the first error.

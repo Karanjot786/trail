@@ -248,14 +248,15 @@ func Crawlers(db DB, p Params) (CrawlersResult, error) {
 		return a < b
 	})
 
-	if res.Pages, err = crawlPages(db, p, res.Total); err != nil {
+	if res.Pages, res.PagesTotal, err = crawlPages(db, p, res.Total); err != nil {
 		return res, err
 	}
 	return res, nil
 }
 
-// crawlPages ranks paths by crawler requests, naming each path's busiest crawler.
-func crawlPages(db DB, p Params, total int) ([]CrawlPage, error) {
+// crawlPages ranks paths by crawler requests, naming each path's busiest crawler: the top 50, and
+// how many there are.
+func crawlPages(db DB, p Params, total int) ([]CrawlPage, int, error) {
 	type agg struct {
 		page   CrawlPage
 		topBot int
@@ -285,7 +286,7 @@ GROUP BY path, bot ORDER BY path, bot`, args, func(r *sql.Rows) error {
 		return nil
 	})
 	if err != nil {
-		return nil, fmt.Errorf("crawl pages: %w", err)
+		return nil, 0, fmt.Errorf("crawl pages: %w", err)
 	}
 	out := make([]CrawlPage, 0, len(byPath))
 	for _, a := range byPath {
@@ -300,8 +301,5 @@ GROUP BY path, bot ORDER BY path, bot`, args, func(r *sql.Rows) error {
 		}
 		return out[i].Path < out[j].Path
 	})
-	if len(out) > maxCrawlPages {
-		out = out[:maxCrawlPages]
-	}
-	return out, nil
+	return out[:min(len(out), maxCrawlPages)], len(out), nil
 }

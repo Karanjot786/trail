@@ -136,6 +136,13 @@ describe('Crawlers tab', () => {
     expect(await screen.findByText(/Showing the last 7 days: crawler data is daily/)).toBeTruthy()
   })
 
+  it('counts every requested page, not only the 50 the table lists (#293)', async () => {
+    m.cr = { ...m.cr, prevTotal: null, pagesTotal: 1234 }
+    visit('/ai/crawlers?site=demo')
+    render(<AIScreen />)
+    expect(await screen.findByText('1,234 pages requested')).toBeTruthy()
+  })
+
   it('a single day that is over names the days it shows, not the last 7 days (#280)', async () => {
     const window = { ...m.cr.window, key: 'c:2026-11-25~2026-12-01', label: 'Nov 25 – Dec 1' }
     m.cr = { ...m.cr, window }

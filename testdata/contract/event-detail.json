@@ -253,6 +253,7 @@
   "props": [
     {
       "key": "plan",
+      "distinct": 3,
       "rows": [
         {
           "value": "team",
@@ -272,6 +273,7 @@
       ]
     }
   ],
+  "propsTotal": 1,
   "latest": [
     {
       "ts": 1795149197057,

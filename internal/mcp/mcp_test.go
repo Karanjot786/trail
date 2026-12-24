@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
+	"fmt"
 	"log"
 	"net/http"
 	"net/http/httptest"
@@ -940,8 +941,8 @@ func TestMCPLimit(t *testing.T) {
 		}
 	}
 	_, out := rpc(t, h, "tools/list", map[string]any{})
-	if n := strings.Count(string(out.Result), `"limit":{"type":"integer"`); n != 3 {
-		t.Errorf("%d limits are declared as integers, want 3: %s", n, out.Result)
+	if n := strings.Count(string(out.Result), `"limit":{"type":"integer"`); n != 5 {
+		t.Errorf("%d limits are declared as integers, want 5: %s", n, out.Result)
 	}
 }
 
@@ -954,5 +955,31 @@ func TestMCPGetEventNeedsAName(t *testing.T) {
 	res := callTool(t, h, "get_event", map[string]any{"site": "s", "name": ""})
 	if !res.IsError || !strings.Contains(res.Content[0].Text, "name is required") || logs.String() != "" {
 		t.Errorf("%+v, log %q", res.Content, logs.String())
+	}
+}
+
+// get_campaigns and get_funnel_dropoff take a limit like the other lists (#293): they stopped at
+// 100 rows, did not say so, and there was no way to get the rest.
+func TestMCPCampaignsAndDropoffLimit(t *testing.T) {
+	h, db := setup(t)
+	for i := range 120 {
+		if _, err := db.Exec(`INSERT INTO events(site_id, ts, type, anon_id, session_id, path, utm_source, utm_campaign, env)
+VALUES('s',?,'pageview',?,?,'/start','mail',?,'production')`, fixedNow.UnixMilli()-1000, fmt.Sprint("c", i), fmt.Sprint("c", i), fmt.Sprint("camp", i)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err := query.CreateFunnel(db, "s", query.Funnel{Name: "F", WindowMs: 3600_000,
+		Steps: []query.FunnelStep{{Kind: "page", Match: "/start"}, {Kind: "page", Match: "/x"}}}); err != nil {
+		t.Fatal(err)
+	}
+	for tool, args := range map[string]map[string]any{"get_campaigns": {"site": "s"}, "get_funnel_dropoff": {"site": "s", "id": 1, "step": 1}} {
+		for limit, want := range map[int]int{0: 100, 5: 5, 1000: 120} {
+			args["limit"] = limit
+			res := callTool(t, h, tool, args)
+			var rows []any
+			if err := json.Unmarshal(res.StructuredContent, &rows); err != nil || res.IsError || len(rows) != want {
+				t.Errorf("%s limit %d: %d rows, want %d (%v)", tool, limit, len(rows), want, res.IsError)
+			}
+		}
 	}
 }

@@ -419,10 +419,11 @@ type EventPropValue struct {
 	People int    `json:"people"`
 }
 
-// EventPropRows lists a property's values.
+// EventPropRows lists a property's 50 most common values; Distinct is how many it has.
 type EventPropRows struct {
-	Key  string           `json:"key"`
-	Rows []EventPropValue `json:"rows"`
+	Key      string           `json:"key"`
+	Distinct int              `json:"distinct"`
+	Rows     []EventPropValue `json:"rows"`
 }
 
 // EventLatest is one recent occurrence of an event.
@@ -442,8 +443,9 @@ type EventDetailResult struct {
 	Prev       *EventCounts    `json:"prev"`
 	Series     []Point         `json:"series"`
 	PrevSeries []Point         `json:"prevSeries"`
-	Props      []EventPropRows `json:"props"`
-	Latest     []EventLatest   `json:"latest"`
+	Props      []EventPropRows `json:"props"`      // the 20 most used properties
+	PropsTotal int             `json:"propsTotal"` // how many the event has
+	Latest     []EventLatest   `json:"latest"`     // the newest 15 of Count
 }
 
 // AcquisitionResult is the /api/acquisition payload: distinct people with at least one session in
@@ -482,10 +484,13 @@ type GoalDetailResult struct {
 	Prev       *GoalStats      `json:"prev"`
 	Series     []Point         `json:"series"`
 	PrevSeries []Point         `json:"prevSeries"`
-	Sources    []FirstTouchRow `json:"sources"`
-	Landings   []FirstTouchRow `json:"landings"`
-	ByVisit    VisitSplit      `json:"byVisit"`
-	Currency   string          `json:"currency"` // the site's currency: the ISO code of every revenueMinor
+	Sources    []FirstTouchRow `json:"sources"`  // the top 50 of SourcesTotal
+	Landings   []FirstTouchRow `json:"landings"` // the top 50 of LandingsTotal
+	// SourcesTotal and LandingsTotal count the rows before Sources and Landings were cut.
+	SourcesTotal  int        `json:"sourcesTotal"`
+	LandingsTotal int        `json:"landingsTotal"`
+	ByVisit       VisitSplit `json:"byVisit"`
+	Currency      string     `json:"currency"` // the site's currency: the ISO code of every revenueMinor
 	// PrivateConverters is how many of Cur.Visitors were counted without a cookie: their first visit
 	// is the first of the same day, and the visit number counts that day's visits only.
 	PrivateConverters int `json:"privateConverters"`
@@ -502,7 +507,8 @@ type PathRow struct {
 type PathsReport struct {
 	Goal       Goal      `json:"goal"`
 	Converters int       `json:"converters"`
-	Rows       []PathRow `json:"rows"`
+	Rows       []PathRow `json:"rows"`      // the 20 most common paths
+	RowsTotal  int       `json:"rowsTotal"` // how many different paths there are
 }
 
 // FunnelStep is one funnel step definition.
@@ -650,7 +656,8 @@ type CrawlersResult struct {
 	Categories []CrawlCategoryRow `json:"categories"`
 	Providers  []CrawlProvider    `json:"providers"`
 	Series     []CrawlPoint       `json:"series"`
-	Pages      []CrawlPage        `json:"pages"`
+	Pages      []CrawlPage        `json:"pages"`      // the 50 most requested
+	PagesTotal int                `json:"pagesTotal"` // how many pages were requested
 	// IgnoredFilters are the filters asked for that crawler requests do not have (all but path).
 	IgnoredFilters []string `json:"ignoredFilters,omitempty"`
 }
@@ -690,7 +697,8 @@ type AIVisibilityResult struct {
 	Window        Window          `json:"window"`
 	Steps         []AIFunnelStep  `json:"steps"`
 	Providers     []AIProviderRow `json:"providers"`
-	Pages         []AIPageRow     `json:"pages"`
+	Pages         []AIPageRow     `json:"pages"`      // the top 50
+	PagesTotal    int             `json:"pagesTotal"` // how many there are
 	Conv          *ConvRef        `json:"conv"`
 	VerifiedShare *float64        `json:"verifiedShare"` // among requests checked against the operator's IP list; nil when none
 	// IgnoredFilters are the filters the crawled and fetched steps do not apply, as in CrawlersResult.
@@ -750,8 +758,9 @@ type AgentsResult struct {
 	Conv             *ConvRef       `json:"conv"`
 	Series           []AgentPoint   `json:"series"`
 	Agents           []AgentRow     `json:"agents"`
-	Pages            []AgentPage    `json:"pages"`
-	Latest           []AgentSession `json:"latest"`
+	Pages            []AgentPage    `json:"pages"`                    // the 50 most viewed
+	PagesTotal       int            `json:"pagesTotal"`               // how many pages agents viewed
+	Latest           []AgentSession `json:"latest"`                   // the newest 50 of Sessions
 	IgnoredFilters   []string       `json:"ignoredFilters,omitempty"` // every filter asked for: the report applies none
 }
 
