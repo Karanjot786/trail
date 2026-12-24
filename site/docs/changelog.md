@@ -73,6 +73,7 @@ Subscribe with the [RSS feed](/changelog.xml).
 - You can enter an international domain such as `münchen.de`; it is saved in the form that browsers send (`xn--mnchen-3ya.de`). The first-run walkthrough takes an IP address or `localhost`, as Settings does.
 - On Acquisition > Campaigns a row without a campaign name opens the report of its first tag; a click did nothing. Rows with a name open the report of the whole campaign, and the text above the table says so.
 - A share link opens on the screen it was made on, with its chart metric and panel tabs; it always opened on a default Overview. Whoever has it can change those.
+- AI visibility works on share links, those you made before included. Its Funnel and Agents tabs could not load there. Agents have stand-in names, as visitors do.
 - Revoking a share link asks first, as revoking a token does. The Share dialog says that a link can be passed on, and shows every choice on phones.
 - On share links the Events screen and the journeys know the goals of the site.
 - Single-key shortcuts can be turned off in Settings > Config and appearance, for people who dictate or press keys by accident. `⌘K` keeps working.

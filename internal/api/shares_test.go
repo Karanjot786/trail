@@ -201,6 +201,28 @@ func TestShareJourneyAcceptsOpaqueId(t *testing.T) {
 	}
 }
 
+// The AI visibility screen reads three reports of its own; a link that opens there needs them all (#171).
+func TestShareAIReports(t *testing.T) {
+	f := newShareFixtureWith(t, store.Event{Type: "pageview", AnonID: "anonAgent", SessionID: "sg", Path: "/docs", Agent: "claude-agent", AgentVia: "ua"})
+	_, tok := f.share(t, "range=7d", true, 0)
+	for _, r := range []string{"ai-visibility", "ai-setup", "agents"} {
+		w := f.get(tok, r+"?site=o")
+		if w.Code != 200 || strings.Contains(w.Body.String(), "anon") || strings.Contains(w.Body.String(), "/other") {
+			t.Errorf("%s: %d %s", r, w.Code, w.Body)
+		}
+	}
+	var a struct {
+		Latest []struct{ Person, Entry string }
+	}
+	w := f.get(tok, "agents")
+	if err := json.Unmarshal(w.Body.Bytes(), &a); err != nil || len(a.Latest) != 1 || a.Latest[0].Entry != "/docs" {
+		t.Fatalf("agents: %v %s", err, w.Body)
+	}
+	if w := f.get(tok, "journey?person="+a.Latest[0].Person); w.Code != 200 || !strings.Contains(w.Body.String(), "/docs") {
+		t.Errorf("journey of an agent: %d %s", w.Code, w.Body)
+	}
+}
+
 func TestShareHideRevenue(t *testing.T) {
 	f := newShareFixture(t)
 	_, tok := f.share(t, "", true, 0)

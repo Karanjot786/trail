@@ -127,7 +127,7 @@ export function UnlockCard({ site, domain, setup }: { site: string; domain: stri
           )}
           {readOnly ? (
             <span id="ai-unlock-ro" className="muted">
-              The demo is read-only, so it cannot create tokens. On your own Trail server this button makes one.
+              {s.prefix.startsWith('/share/') ? 'This link' : 'The demo'} is read-only, so it cannot create tokens. On your own Trail server this button makes one.
             </span>
           ) : token ? (
             <span className="muted">

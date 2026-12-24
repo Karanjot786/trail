@@ -80,7 +80,7 @@ export function Banners() {
         <Eye size={14} aria-hidden="true" />
         <span>
           <b>Read-only link</b>
-          {` of ${share?.site.domain ?? site?.domain ?? 'this site'}. The range${s.filters.length ? ` and ${s.filters.length === 1 ? 'filter' : `${s.filters.length} filters`}` : ''} are part of the link. Visitors appear with stand-in names.${share?.hideRevenue || s.hideRevenue ? ' Revenue is hidden.' : ''}`}
+          {` of ${share?.site.domain ?? site?.domain ?? 'this site'}. The range${s.filters.length ? ` and ${s.filters.length === 1 ? 'filter' : `${s.filters.length} filters`} are` : ' is'} part of the link. Visitors appear with stand-in names.${share?.hideRevenue || s.hideRevenue ? ' Revenue is hidden.' : ''}`}
         </span>
       </div>,
     )
