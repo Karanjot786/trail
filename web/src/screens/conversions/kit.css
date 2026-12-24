@@ -45,7 +45,8 @@
 /* On phones one long name must not push the numbers of every row out of view. The first column has the campaign already. */
 @media (max-width: 640px) {
   .cellname b { max-width: 40vw; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  tr:has(.utm) .cellname b { max-width: 28vw; }
+  /* 24vw: the header that sorts Visitors has its padding (U13), and the column must still end inside 390 px. */
+  tr:has(.utm) .cellname b { max-width: 24vw; }
   .utm .chip[data-utm="campaign"] { display: none; }
   .utm .chip .v { max-width: 24vw; }
 }
