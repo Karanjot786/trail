@@ -24,17 +24,18 @@ var (
 	flightRef = regexp.MustCompile(`\\?"\$L([0-9a-f]+)\\?",(?:null|\\?"[^"\\]*\\?"),$`)
 	flightMod = regexp.MustCompile(`(?:^|[^0-9a-f])([0-9a-f]+):I\[[^\]]*\],\\?"Analytics\\?"`)
 
-	// Astro's integration injects an inline loader that sets these properties.
+	// Astro's integration injects an inline loader that sets these properties; one written by hand may use setAttribute.
 	jsStr    = `("(?:[^"\\]|\\.)*")`
 	astroSrc = regexp.MustCompile(`\bs\.src=` + jsStr)
-	astroSit = regexp.MustCompile(`\bs\.dataset\.site=` + jsStr)
-	astroAPI = regexp.MustCompile(`\bs\.dataset\.api=` + jsStr)
+	astroSit = regexp.MustCompile(`\bs\.(?:dataset\.site=|setAttribute\("data-site",)` + jsStr)
+	astroAPI = regexp.MustCompile(`\bs\.(?:dataset\.api=|setAttribute\("data-api",)` + jsStr)
 )
 
 // trackerTag is what the page says about the Trail tracker.
 type trackerTag struct {
 	Src, API, Site, Nonce string
 	Via                   string // "tag" | "next" | "astro" | "" (nothing found)
+	NoSite                bool   // an inline loader whose site id could not be read
 }
 
 func attrs(tag string) map[string]string {
@@ -155,7 +156,7 @@ func findTracker(html string) trackerTag {
 		return t
 	}
 	if src := unquote(astroSrc, html); trackerJS.MatchString(src) {
-		return trackerTag{Src: src, Site: unquote(astroSit, html), API: unquote(astroAPI, html), Via: "astro"}
+		return trackerTag{Src: src, Site: unquote(astroSit, html), API: unquote(astroAPI, html), Via: "astro", NoSite: !astroSit.MatchString(html)}
 	}
 	return trackerTag{}
 }
@@ -174,6 +175,14 @@ func scriptCheck(t trackerTag, site sites.Site, trailHost string, received bool)
 		return item("script", scriptLabel, "warn", CodeScriptMissing,
 			"No Trail script in the server HTML. Components for React and some frameworks add it in the browser, where this check cannot look.",
 			"Send a test visit to confirm. If nothing arrives, add this to the page's <head>: "+snippet)
+	}
+	if t.NoSite {
+		if received {
+			return item("script", scriptLabel, "pass", CodeOK, "A script of your own loads Trail, and events arrive.", "")
+		}
+		return item("script", scriptLabel, "warn", CodeScriptMissing,
+			"A script of your own loads Trail, but this check cannot read which site id it sets.",
+			`Send a test visit to confirm. If nothing arrives, check that it sets data-site="`+site.ID+`".`)
 	}
 	if t.Site != site.ID {
 		return item("script", scriptLabel, "fail", CodeWrongSiteID,
@@ -197,7 +206,7 @@ func scriptCheck(t trackerTag, site sites.Site, trailHost string, received bool)
 	case "next":
 		detail = "Found the Trail component in the page data (it adds the script in the browser)."
 	case "astro":
-		detail = "Found the Trail Astro integration's loader."
+		detail = "Found an inline loader that adds the Trail script, such as the Astro integration's."
 	}
 	return item("script", scriptLabel, "pass", CodeOK, detail, "")
 }

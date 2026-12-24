@@ -274,6 +274,9 @@ func TestFindTrackerAndScriptCheck(t *testing.T) {
 		{"none, no events", ``, "agent-skills", false, "warn", CodeScriptMissing},
 		{"trail host, no api", `<script src="https://trail.example.net/_t/t.js" data-site="agent-skills">`, "agent-skills", false, "fail", CodeAPIMissing},
 		{"other trail", `<script src="https://old.example.org/_t/t.js" data-site="agent-skills" data-api="https://old.example.org/_t/e">`, "agent-skills", false, "fail", CodeWrongHost},
+		// #429: a loader of the site's own, as on agentskills.in.
+		{"loader with setAttribute", `<script>s.src="https://trail.example.net/_t/t.js";s.setAttribute("data-site","agent-skills");s.setAttribute("data-api","https://trail.example.net/_t/e")</script>`, "agent-skills", false, "pass", CodeOK},
+		{"loader with an unreadable site", `<script>s.src="https://trail.example.net/_t/t.js";s.setAttribute("data-site",id)</script>`, "agent-skills", false, "warn", CodeScriptMissing},
 		{"next rsc wrong site", string(next), "other", false, "fail", CodeWrongSiteID},
 	} {
 		t.Run(c.name, func(t *testing.T) {
