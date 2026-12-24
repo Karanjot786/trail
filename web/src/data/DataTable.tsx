@@ -73,6 +73,16 @@ function alignCls(c: TableColumn<unknown>) {
     .join(' ')
 }
 
+/** Marks a table that goes on to the right, so that its edge fades (a phone shows no scroll bar). */
+const markEdge = (el: HTMLElement) => void el.toggleAttribute('data-more', el.scrollLeft + el.clientWidth < el.scrollWidth - 1)
+function watchEdge(el: HTMLDivElement | null) {
+  if (!el || typeof ResizeObserver !== 'function') return
+  const ro = new ResizeObserver(() => markEdge(el))
+  ro.observe(el)
+  ro.observe(el.firstElementChild!) // the table: columns change with its rows
+  return () => ro.disconnect()
+}
+
 export default function DataTable<T>(props: DataTableProps<T>) {
   const {
     columns,
@@ -201,7 +211,7 @@ export default function DataTable<T>(props: DataTableProps<T>) {
         )}
       </div>
 
-      <div className="overflow-x-auto">
+      <div className="dt-scroll overflow-x-auto" ref={watchEdge} onScroll={(e) => markEdge(e.currentTarget)}>
         <table className="w-full border-collapse text-small" aria-busy={loading || undefined}>
           <caption className="sr-only">{caption ?? noun}</caption>
           <thead>

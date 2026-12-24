@@ -135,6 +135,7 @@ Subscribe with the [RSS feed](/changelog.xml).
 - A day that does not exist in the address (`range=d:2026-13-45`) shows "Last 30 days" in the date button, as the numbers do. It showed "45".
 - Closing a journey returns the keyboard to the row that opened it, also when it was opened with the mouse.
 - The browser tab names the open tab of a screen ("Visitors · Activity · example.com · Trail"), and small links such as **How it is worked out** are easier to hit.
+- A table that is wider than the screen fades at its right edge, so a phone shows that there are more columns.
 - Funnel names in the switcher are whole on phones; the row scrolls.
 
 ## v0.2.0: bug-fix pass {#v0-2-0}
