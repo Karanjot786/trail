@@ -392,3 +392,34 @@ func TestCrawlerTodayRouteComparesTheSameTimeOfDay(t *testing.T) {
 		t.Errorf("yesterday: %d vs %d, window %+v", yesterday.Total, *yesterday.PrevTotal, yesterday.Window)
 	}
 }
+
+// A negative number in a CSV is a number, not text (#286): spreadsheets left the refunds out of
+// their sums. Text that starts like a formula is still neutralised.
+func TestCSVKeepsNegativeNumbers(t *testing.T) {
+	n := int64(-1900)
+	_, rows, ok := table([]struct {
+		Name   string   `json:"name"`
+		Minor  int64    `json:"minor"`
+		Rate   float64  `json:"rate"`
+		Maybe  *int64   `json:"maybe"`
+		Nested []string `json:"nested"`
+	}{{"-1900", n, -0.5, &n, nil}, {"=1+1", 5, 1, nil, []string{"=x"}}})
+	if !ok || fmt.Sprint(rows) != `[['-1900 -1900 -0.5 -1900 null] ['=1+1 5 1  ["=x"]]]` {
+		t.Errorf("rows %v", rows)
+	}
+	s := testServer(t)
+	if _, err := s.db.Exec(`INSERT INTO events(site_id, ts, type, name, anon_id, session_id, path, props, env) VALUES
+('s',?,'pageview','','-A','x','/','','production'), ('s',?,'event','Purchase','-A','x','/','{"amount":-19,"currency":"USD"}','production')`,
+		s.now().UnixMilli()-2000, s.now().UnixMilli()-1000); err != nil {
+		t.Fatal(err)
+	}
+	h := s.routes()
+	for _, u := range []string{"/api/sessions?site=s&format=csv", "/api/revenue/breakdown?site=s&dim=source&format=csv"} {
+		if body := get(h, u).Body.String(); !strings.Contains(body, ",-1900,") && !strings.Contains(body, ",-1900\n") || strings.Contains(body, "'-1900") {
+			t.Errorf("%s:\n%s", u, body)
+		}
+	}
+	if body := get(h, "/api/sessions?site=s&format=csv").Body.String(); !strings.Contains(body, "'-A") {
+		t.Errorf("a person id that starts with - is not neutralised:\n%s", body)
+	}
+}
