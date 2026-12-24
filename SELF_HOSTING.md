@@ -113,7 +113,8 @@ To build from source instead (Go 1.26+, Node 22+, pnpm): `git clone https://gith
 3. Copy the snippet from the site's **Install** panel into your site's `<head>`:
 
    ```html
-   <script defer src="https://stats.example.com/_t/t.js" data-site="blog"></script>
+   <script defer src="https://stats.example.com/_t/t.js" data-site="blog"
+     data-api="https://stats.example.com/_t/e"></script>
    ```
 
 4. The panel shows "Waiting for first event" until your first visit lands.
