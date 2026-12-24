@@ -178,12 +178,15 @@ func TestJoinTakesEverySessionOfTheVisit(t *testing.T) {
 	b.post(t, `"t":"pageview","m":"p","u":"https://example.com/thanks","r":"https://checkout.stripe.com/c/pay"`)
 	b.post(t, `"m":"f","a":"anon-new","ss":"sess-new","t":"identify","uid":"u42","u":"https://example.com/thanks"`)
 	c.add(time.Minute)
-	first.post(t, `"t":"engage","m":"p","e":180000,"u":"https://example.com/"`) // the landing tab is closed
+	first.post(t, `"t":"engage","m":"p","e":180000,"u":"https://example.com/"`) // an older tracker: still private
+	c.add(time.Minute)
+	// the landing tab follows the yes with its next event: full mode, and the token of its own page
+	first.post(t, `"m":"f","a":"anon-new","ss":"sess-new","t":"engage","e":240000,"u":"https://example.com/"`)
 	if v, s, n := visits(t, st); v != 1 || s != 3 || n != 4 {
 		t.Errorf("visitors=%d sessions=%d rows=%d, want 1, 3, 4", v, s, n)
 	}
-	if ms := pageEngaged(t, st, `utm_source='newsletter' AND anon_id='anon-new'`); ms != 180000 {
-		t.Errorf("landing engaged_ms=%d, want 180000", ms)
+	if ms := pageEngaged(t, st, `utm_source='newsletter' AND anon_id='anon-new'`); ms != 240000 {
+		t.Errorf("landing engaged_ms=%d, want 240000", ms)
 	}
 }
 
