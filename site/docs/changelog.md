@@ -19,6 +19,7 @@ Subscribe with the [RSS feed](/changelog.xml).
 - Docs and README: hand-typed tracker sizes were out of date. The cost page now shows only the sizes measured at build time, and a test keeps the README's table equal to the built files.
 - Docs: 'Was this helpful?' thanked readers and recorded nothing where the tracker is not installed. The row now shows only when a vote can be sent.
 - Public demo: a missing script or data file answered `200` with the demo page, and the answer for a script was cached for a year. It is a `404` now.
+- Public site: the data for search engines said Trail runs on Windows. Releases are built for Linux, macOS and FreeBSD.
 - `trail-analytics` (next release): a `hash` option for `inject`, the React and Next.js components and the Astro integration, so apps with a hash router count every route.
 - Docs: the Self-hosting page is now at `/docs/install` with no trailing slash. 'Copy page' works on it, its ChatGPT and Claude links point at a file that exists, and the sitemap, sidebar and README links no longer go through a redirect.
 - Changelog feed: every item linked to a heading that does not exist. Because the links changed, feed readers may show the items as new once.

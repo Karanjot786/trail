@@ -55,3 +55,10 @@ test('a missing demo file is not answered with the demo page (#335)', () => {
     assert.ok(!rewritten(path), `${path} must be a 404`)
   }
 })
+
+test('the structured data names the systems a release is built for (#345)', () => {
+  const targets = /TARGETS=\$\{TARGETS:-"([^"]+)"/.exec(read('scripts/build-release.sh'))[1]
+  const names = { linux: 'Linux', darwin: 'macOS', freebsd: 'FreeBSD', windows: 'Windows' }
+  const built = [...new Set(targets.split(' ').map((t) => names[t.split('/')[0]]))]
+  assert.equal(/operatingSystem: '([^']+)'/.exec(read('site/src/pages/index.astro'))[1], built.join(', '))
+})
