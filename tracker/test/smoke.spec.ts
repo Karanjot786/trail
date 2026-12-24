@@ -1222,7 +1222,8 @@ test.describe('two tabs, one identity (#36)', () => {
 });
 
 test.describe('identify() without an id (#38)', () => {
-  for (const v of ['undefined', 'null', "''"])
+  // false: trail.identify(loggedIn && user.id) for a visitor who is not signed in
+  for (const v of ['undefined', 'null', "''", 'false', '0', 'NaN'])
     test(`identify(${v}) is ignored: no upgrade, no storage, no event (#38)`, async ({ page }) => {
       await page.addInitScript(spy);
       const c = await capture(page);
@@ -1241,7 +1242,7 @@ test.describe('identify() without an id (#38)', () => {
     const c = await capture(page);
     await page.goto('/full.html');
     await expect.poll(() => c.of('pageview').length).toBe(1);
-    await page.evaluate('trail.identify(undefined); trail.identify(null)');
+    await page.evaluate('trail.identify(undefined); trail.identify(null); trail.identify(false)');
     await trail(page, 'track', 'x');
     await hide(page);
     await expect.poll(() => c.of('event').length).toBe(1);

@@ -551,11 +551,12 @@ func validate(p *payload, knownSite bool) string {
 }
 
 // realUID is false for a blank user id and for the text JavaScript makes of a missing one:
-// identify(user?.id) before the user has loaded sends "undefined", and every such visitor
-// would become one person of that name.
+// identify(user?.id) before the user has loaded sends "undefined", identify(loggedIn && user.id)
+// for a signed-out visitor sends "false", and every such visitor would become one person of
+// that name.
 func realUID(uid string) bool {
 	switch strings.TrimSpace(uid) {
-	case "", "undefined", "null", "NaN", "[object Object]":
+	case "", "undefined", "null", "NaN", "[object Object]", "false", "true":
 		return false
 	}
 	return true
