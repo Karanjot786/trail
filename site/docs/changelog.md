@@ -21,6 +21,7 @@ Subscribe with the [RSS feed](/changelog.xml).
 - A new database, and the copy made before an upgrade, can be read only by the user Trail runs as. Other users of the same machine could read them, and with them visitor data and the key that signs logins. The install script's folder was already closed. An existing database keeps its mode: see [Backups](/operations/backups).
 - One visitor of the public demo (`TRAIL_DEMO=1`) can no longer keep it busy for everybody: each address gets 10 requests a second, with a burst of 100.
 - An API token for one site gets the same answer for every other site id, whether that site exists or not. (Whether an id is in use can still be seen from outside: a site's id is public in its pages, and the address that receives events answers differently for an unknown one.)
+- Each website can have 50 saved views, and there is room for 50 more that are for all websites. Before, 50 was the limit for all of them together, so a token for one site could use it up.
 
 ### Privacy and share links
 
@@ -123,7 +124,7 @@ Subscribe with the [RSS feed](/changelog.xml).
 - The [Read API](/api/read-api) page lists every report route and parameter. It and the MCP page now give the right default range, the last 30 days (they said 24 hours and 7 days), and say that a journey lists the oldest session first, as does the description of `get_journey`.
 - A new site cannot have the id `all`, which means every website: most of its reports could not be opened. Its domain needs a dot, except `localhost`: a site with the domain `com` accepted events from every `.com` website. The dashboard already asked for the dot; the API and `TRAIL_SITES` did not. Sites that exist keep their id and domain. A host of one word, such as `intranet`, can be listed in the site's origins.
 - Lists that hold only the top entries say how many there are: `pagesTotal` on the crawler, agents and AI visibility reports, `sourcesTotal` and `landingsTotal` on a goal, `rowsTotal` on the paths to a goal, and `propsTotal` and `distinct` for the properties of an event and their values. The MCP tools `get_campaigns` and `get_funnel_dropoff` take a `limit`; they stopped at 100 rows. **Pages requested** on the Crawlers tab counts every page, not only the 50 in the table.
-- The limits of 50 goals and 20 funnels per site and 50 saved views hold when many requests arrive at once.
+- The limits of 50 goals, 20 funnels and 50 saved views per site hold when many requests arrive at once.
 - An MCP URL with a slash at the end (`/mcp/`) works. It answered `200` with the dashboard's page, even without a token, which a client reports as a parse error. Other addresses under `/mcp/` are a `404`, and the dashboard's pages answer only `GET` and `HEAD`, so an API call to a mistyped address fails with `405` instead of a page.
 - The name of a revoked API token can be used again. Creating a token with it answered "already exists", for a token that no list shows.
 - A CSV export keeps a negative amount as a number. It was written as text, `'-1900`, so a spreadsheet left refunds out of its sums. Names and paths that look like a formula still get the quote.

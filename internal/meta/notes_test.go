@@ -107,15 +107,21 @@ func TestViewsRejectsHugeState(t *testing.T) {
 		}
 	}
 	for i := range maxViews - 1 {
-		if _, err := AddView(db, SavedView{Name: "v" + string(rune('a'+i%26)), State: ""}); err != nil {
+		if _, err := AddView(db, SavedView{Name: "v" + string(rune('a'+i%26)), Site: &site}); err != nil {
 			t.Fatal(err)
 		}
 	}
-	if _, err := AddView(db, SavedView{Name: "one too many"}); !errors.Is(err, ErrInvalid) {
+	if _, err := AddView(db, SavedView{Name: "one too many", Site: &site}); !errors.Is(err, ErrInvalid) {
 		t.Errorf("view 51: %v", err)
 	}
+	other := "o" // one site's views leave room for those of the others (#76)
+	for _, s := range []*string{&other, nil} {
+		if _, err := AddView(db, SavedView{Name: "elsewhere", Site: s}); err != nil {
+			t.Errorf("after 50 views of another site: %v", err)
+		}
+	}
 	list, _ := ListViews(db)
-	if len(list) != maxViews || list[0].Site == nil || *list[0].Site != "s" || list[1].Site != nil {
+	if len(list) != maxViews+2 || list[0].Site == nil || *list[0].Site != "s" || list[maxViews+1].Site != nil {
 		t.Fatalf("list: %d %+v", len(list), list[:2])
 	}
 	if err := DeleteView(db, list[0].ID, ""); err != nil {

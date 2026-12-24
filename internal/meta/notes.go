@@ -126,7 +126,8 @@ func ListViews(db *sql.DB) ([]SavedView, error) {
 }
 
 // AddView validates and stores v: name 1-60 characters, state a query string of
-// at most 2 KB, and at most 50 views in all.
+// at most 2 KB, and at most 50 views for each site and 50 for all sites together, so that a
+// token for one site cannot use up the views of the others.
 func AddView(db *sql.DB, v SavedView) (SavedView, error) {
 	v.Name = strings.TrimSpace(v.Name)
 	v.State = strings.TrimPrefix(v.State, "?")
@@ -141,13 +142,13 @@ func AddView(db *sql.DB, v SavedView) (SavedView, error) {
 	}
 	v.Created = time.Now().UnixMilli()
 	// One statement, so that requests sent together cannot all count before one of them inserts.
-	res, err := db.Exec(`INSERT INTO views(name, site_id, state, created) SELECT ?,?,?,? WHERE (SELECT count(*) FROM views)<?`,
-		v.Name, v.Site, v.State, v.Created, maxViews)
+	res, err := db.Exec(`INSERT INTO views(name, site_id, state, created) SELECT ?,?,?,? WHERE (SELECT count(*) FROM views WHERE site_id IS ?)<?`,
+		v.Name, v.Site, v.State, v.Created, v.Site, maxViews)
 	if err != nil {
 		return v, fmt.Errorf("add view: %w", err)
 	}
 	if n, _ := res.RowsAffected(); n == 0 {
-		return v, fmt.Errorf("%w: at most %d saved views", ErrInvalid, maxViews)
+		return v, fmt.Errorf("%w: at most %d saved views for a site", ErrInvalid, maxViews)
 	}
 	if v.ID, err = res.LastInsertId(); err != nil {
 		return v, fmt.Errorf("add view: %w", err)
