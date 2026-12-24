@@ -37,7 +37,7 @@ Subscribe with the [RSS feed](/changelog.xml).
 
 ### Websites and stored data
 
-- Regions that edge headers sent as codes before v0.2.0 (`MH`) get the name that is stored now (`Maharashtra`), so a region is one row again. This runs once, in the background.
+- Regions that edge headers sent as codes before v0.2.0 (`MH`) get the name that is stored now (`Maharashtra`), so a region is one row again. This runs once, in the background, and once more after a rollback with `trail unfold`.
 - A page view keeps its reading time when the server's clock is set back by a few seconds while the page is open.
 - Websites that are added, edited or removed at the same moment all take effect. The server could keep an old copy of the list in memory, so a website that was just created was refused as "unknown site" until the next change or a restart, and a removed one stayed active. When two people edited the domain and the allowed origins of one website at once, one of the edits was lost although both got `200`.
 - **Deleting a website with its data leaves nothing behind.** Events that arrived in the last second before the deletion, or while it ran, were stored afterwards and came back when the same id was added again.

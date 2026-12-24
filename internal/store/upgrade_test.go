@@ -381,6 +381,28 @@ func TestOldRegionCodesGetTheirNames(t *testing.T) {
 	if v, _, _ := setting(s.db, "regions_named"); v != "done" || !s.foldFinished {
 		t.Errorf("state %q, finished %v", v, s.foldFinished)
 	}
+	_ = rows.Close()
+
+	// A rollback with unfold lets the older binary store codes again. The next upgrade names those too.
+	if _, err := Unfold(s.db); err != nil {
+		t.Fatal(err)
+	}
+	add("IN", "MH", "vercel", 1)
+	if err := s.Close(); err != nil {
+		t.Fatal(err)
+	}
+	n, err := Open(s.path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer n.Close()
+	foldAll(t, n, 5000)
+	for i := 0; i < 5 && !n.foldFinished; i++ {
+		n.foldTick()
+	}
+	if c := count(t, n, "SELECT count(*) FROM events WHERE region='MH'"); c != 0 {
+		t.Errorf("%d codes of the older binary left after the second upgrade", c)
+	}
 }
 
 // A backup that root copied into place belongs to root. Trail must say which file it cannot write, and not start.

@@ -296,8 +296,8 @@ func Compact(path string) error {
 
 // Unfold turns folded pageviews back into pageview plus engage row pairs, the shape older
 // binaries read, and returns how many engage rows it inserted. The pageview's engagement
-// columns are reset, so a second run finds nothing to do. The marks of the fold go too: the next newer
-// binary starts over, with a backup of what the older one has added.
+// columns are reset, so a second run finds nothing to do. The marks of the work on the history go too: the
+// next newer binary starts over, with a backup of what the older one has added.
 func Unfold(db *sql.DB) (int, error) {
 	tx, err := db.Begin()
 	if err != nil {
@@ -320,7 +320,7 @@ func Unfold(db *sql.DB) (int, error) {
 	if _, err := tx.Exec(`UPDATE events SET dwell_ms=0, engaged_ms=0, scroll_pct=0 WHERE type='pageview' AND (engaged_ms>0 OR dwell_ms>0 OR scroll_pct>0)`); err != nil {
 		return 0, fmt.Errorf("unfold: %w", err)
 	}
-	if _, err := tx.Exec(`DELETE FROM settings WHERE key IN ('fold_cursor', 'fold_end', 'fold_done', 'fold_compacted')`); err != nil {
+	if _, err := tx.Exec(`DELETE FROM settings WHERE key IN ('fold_cursor', 'fold_end', 'fold_done', 'fold_compacted', 'regions_named')`); err != nil {
 		return 0, fmt.Errorf("unfold: %w", err)
 	}
 	return int(n), tx.Commit()
