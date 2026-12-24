@@ -203,4 +203,10 @@ func TestRefundIsNoPurchase(t *testing.T) {
 	if n(r.Series) != 3 || n(ser.Points) != 3 {
 		t.Errorf("the charts count %d and %d purchases, want 3", n(r.Series), n(ser.Points))
 	}
+	// Two sales in EUR, one in USD and two USD refunds: most purchases are in EUR.
+	db = fixture(t, buy("A", "a1", "10", "EUR", t0), buy("A", "a1", "11", "EUR", t0), buy("B", "b1", "12", "USD", t0),
+		buy("B", "b1", "-12", "USD", t0+minute), buy("B", "b1", "-3", "USD", t0+minute))
+	if c, err := SiteCurrency(db, "s"); err != nil || c != "EUR" {
+		t.Errorf("site currency %q %v, want EUR", c, err)
+	}
 }
