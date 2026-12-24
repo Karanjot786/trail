@@ -155,6 +155,18 @@ describe('main chart', () => {
     expect(container.querySelector('.chart-card')).toBeTruthy()
   })
 
+  // The extras come with the visitors series. While that one still loads, the ones of the old range are no match.
+  it('does not put the goals of the old range on the new one', async () => {
+    history.replaceState(null, '', '/?site=demo&range=7d&metric=pageviews')
+    const { findByText, queryByText, container } = render(<OverviewScreen />)
+    await findByText('Signups (count above)')
+    api.series = vi.fn(async (_q: URLSearchParams, metric: string) =>
+      metric === 'visitors' ? new Promise(() => {}) : { ...series(metric, false), window: { ...win, from: win.from - 23 * DAY }, points: [1, 2].map((v, i) => ({ t: T0 + i * DAY, v })), prev: [] })
+    act(() => navigate({ range: '30d' }))
+    await waitFor(() => expect(container.querySelector('.chart-card')?.textContent).not.toContain('vs'))
+    expect(queryByText('Signups (count above)')).toBeNull()
+  })
+
   it('names the figure, zooms into a picked day, and compares with the dashed series', async () => {
     const r = render(<OverviewScreen />)
     const fig = await r.findByRole('figure', { name: 'Visitors per day' })
