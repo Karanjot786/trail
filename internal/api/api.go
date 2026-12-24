@@ -73,9 +73,6 @@ func WithReportTimeout(d time.Duration) Option { return func(s *server) { s.time
 // turns (the public demo, whose database runs one report at a time anyway).
 func WithReportGate(g *query.Gate) Option { return func(s *server) { s.gate = g } }
 
-// maxSpan caps a query range (ms) so series bucketing stays bounded.
-const maxSpan = 400 * 24 * 60 * 60 * 1000
-
 var (
 	// errBadRequest marks client errors that map to 400.
 	errBadRequest = errors.New("bad request")
@@ -429,6 +426,12 @@ func (s *server) paramsFor(r *http.Request, mode allMode) (query.Params, error) 
 	if err := s.window(&p, q); err != nil {
 		return p, err
 	}
+	// The dashboard and share links show p.Win with a notice; an API client gets the reason.
+	if _, ok := auth.TokenFrom(r.Context()); ok {
+		if err := p.Win.Refused(); err != nil {
+			return p, err
+		}
+	}
 	for _, f := range q["f"] {
 		dim, val, ok := strings.Cut(f, ":")
 		if !ok || dim == "" {
@@ -482,17 +485,18 @@ func init() {
 	}
 }
 
-// window resolves range/cmp (or the legacy from/to) into p.Win, p.From and p.To.
+// window resolves range/cmp (or exact from/to) into p.Win, p.From and p.To. An empty range is the
+// same as none.
 func (s *server) window(p *query.Params, q url.Values) error {
 	rangeKey, cmp := q.Get("range"), q.Get("cmp")
 	if cmp == "" {
 		cmp = "prev"
 	}
-	var legacyFrom, legacyTo int64
-	legacy := !q.Has("range") && (q.Has("from") || q.Has("to"))
-	if legacy {
-		legacyTo, legacyFrom = p.Now.UnixMilli(), p.Now.UnixMilli()-24*60*60*1000
-		for key, dst := range map[string]*int64{"from": &legacyFrom, "to": &legacyTo} {
+	exactFrom, exactTo := p.Now.UnixMilli()-24*60*60*1000, p.Now.UnixMilli()
+	exact := rangeKey == "24h"
+	if rangeKey == "" && (q.Has("from") || q.Has("to")) {
+		exact = true
+		for key, dst := range map[string]*int64{"from": &exactFrom, "to": &exactTo} {
 			if v := q.Get(key); v != "" {
 				n, err := strconv.ParseInt(v, 10, 64)
 				if err != nil {
@@ -501,18 +505,16 @@ func (s *server) window(p *query.Params, q url.Values) error {
 				*dst = n
 			}
 		}
-		if legacyFrom < 0 || legacyFrom > legacyTo || legacyTo-legacyFrom > maxSpan {
-			return errors.New("bad range: need 0 <= from <= to and at most 400 days")
+		if err := query.CheckExact(exactFrom, exactTo, p.Now); err != nil {
+			return err
 		}
-		day := func(ms int64) string { return time.UnixMilli(ms).In(p.TZ).Format(time.DateOnly) }
-		rangeKey = "c:" + day(legacyFrom) + "~" + day(legacyTo)
 	}
 	if rangeKey == "" {
 		rangeKey = "30d"
 	}
 	var win query.Window
-	if legacy {
-		win = query.ExactWindow(legacyFrom, legacyTo, cmp, p.Now, p.TZ, s.dataStart(p.Site))
+	if exact {
+		win = query.ExactWindow(exactFrom, exactTo, cmp, p.Now, p.TZ, s.dataStart(p.Site))
 	} else {
 		var err error
 		if win, err = query.ResolveWindow(rangeKey, cmp, p.Now, p.TZ, s.dataStart(p.Site)); err != nil {

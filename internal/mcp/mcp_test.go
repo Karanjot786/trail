@@ -872,3 +872,36 @@ func TestMCPRefusesABatch(t *testing.T) {
 		t.Errorf("empty body: %d", w.Code)
 	}
 }
+
+// A comparison that cannot be made as asked, and times that are not in milliseconds, are errors
+// that say why (#271, #279, #287). The tool used to compare with another period without a word, and
+// to answer a range in seconds with zeros of 1970.
+func TestMCPRefusesWhatItWouldMisread(t *testing.T) {
+	h, _ := setup(t)
+	sec := float64(fixedNow.Unix())
+	for _, c := range []struct {
+		args map[string]any
+		want string
+	}{
+		{map[string]any{"range": "7d", "cmp": "c:2026-11-21"}, "on or before 2026-11-20"}, // the data starts today, so 7d is one day
+		{map[string]any{"range": "24h", "cmp": "c:2026-11-20"}, "must end before the range begins"},
+		{map[string]any{"cmp": "bogus"}, `bad cmp "bogus"`},
+		{map[string]any{"cmp": "c:bogus"}, "bad cmp"},
+		{map[string]any{"range": "7days"}, `bad range "7days"`},
+		{map[string]any{"range": map[string]any{"from": sec - 3600, "to": sec}}, "milliseconds"},
+		{map[string]any{"range": map[string]any{"from": sec * 1e6, "to": sec * 1e6}}, "milliseconds"},
+		{map[string]any{"range": map[string]any{"from": 1e30, "to": 1e30}}, "milliseconds"},
+		{map[string]any{"range": map[string]any{"from": -1e30, "to": sec * 1000}}, "bad range"},
+	} {
+		c.args["site"] = "s"
+		res := callTool(t, h, "get_stats", c.args)
+		if !res.IsError || !strings.Contains(res.Content[0].Text, c.want) {
+			t.Errorf("%v: %+v, want an error with %q", c.args, res.Content, c.want)
+		}
+	}
+	for _, cmp := range []string{"prev", "none", "c:2026-11-01"} {
+		if res := callTool(t, h, "get_stats", map[string]any{"site": "s", "range": "7d", "cmp": cmp}); res.IsError {
+			t.Errorf("cmp %s: %+v", cmp, res.Content)
+		}
+	}
+}

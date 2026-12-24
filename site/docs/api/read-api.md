@@ -21,7 +21,9 @@ curl -H "Authorization: Bearer $TOKEN" "$TRAIL/api/v1/stats?site=mysite&env=all"
 | Parameter | Default | Meaning |
 |---|---|---|
 | `site` | required | A site id from Settings (or `TRAIL_SITES`). `site=all` is accepted only by `/api/v1/sites/summary` |
-| `from`, `to` | the last 24 hours | Unix time in milliseconds. At most 400 days apart |
+| `range` | `30d` | `today`, `yesterday`, `wtd`, `mtd`, `lastmonth`, `24h`, `7d`, `30d`, `90d`, `12mo`, one day as `d:2026-11-12`, or whole days as `c:2026-11-01~2026-11-20` (at most 3660 days). Any other value is a `400` |
+| `from`, `to` | none | Exact times instead of `range`: Unix time in milliseconds, at most 400 days apart. With only `from`, the range ends now; with only `to`, it begins 24 hours ago. `range` wins when both are sent |
+| `cmp` | `prev` | What the numbers are compared with: `prev`, `none`, or `c:2026-10-01` for a comparison of the same length that starts on that day. It must end by today, and before the range begins when the range is `24h` or `from` and `to`; otherwise the answer is a `400` that says why |
 | `env` | `production` | `production`, `preview`, `development` or `all` |
 | `tz` | the server's `TRAIL_TZ` | IANA zone for day boundaries, such as `Europe/Berlin`. An unknown name is a `400`. Where the zone's clocks skip midnight (`America/Santiago` on the day daylight saving starts), that day begins at 01:00 |
 | `f` | none | Filter as `dim:value`, repeatable: `f=country:IN&f=device:mobile` |

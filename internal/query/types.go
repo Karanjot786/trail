@@ -36,6 +36,9 @@ type Window struct {
 	Clamped    bool   `json:"clamped"`
 	Invalid    string `json:"invalid"`
 	Basis      Basis  `json:"basis"`
+	// CmpInvalid says why the comparison asked for could not be made ("" when it was). The basis is
+	// then the usual one. The dashboard shows that; the API (with a token) and MCP refuse the request.
+	CmpInvalid string `json:"-"`
 }
 
 // Features says which optional screens a site has data for.

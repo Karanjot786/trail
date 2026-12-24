@@ -63,7 +63,6 @@ func WithReportTimeout(d time.Duration) Option { return func(s *server) { s.time
 func WithReportGate(g *query.Gate) Option { return func(s *server) { s.gate = g } }
 
 const (
-	rangeDoc = "today, yesterday, wtd, mtd, lastmonth, 7d, 30d (default), 90d, 12mo, d:YYYY-MM-DD, c:YYYY-MM-DD~YYYY-MM-DD; also 24h or {from,to} in unix ms"
 	// moneyDoc says what a money number is in. A site has one currency (query.SiteCurrency).
 	moneyDoc = "Money is in hundredths of the main unit (cents, and also for currencies without cents: 500 yen is 50000) of the site's one currency, named in currency: the currency most of its purchases use. Purchases in other currencies are counted in otherCurrencyPurchases and never added in."
 	dimDoc   = "one of path, route, host, entry, exit, referrer, source, channel, ai_source, utm_source, utm_medium, utm_campaign, utm_term, utm_content, country, region, city, device, browser, os, event, goal, dow, hour"
@@ -73,7 +72,7 @@ const (
 type Scope struct {
 	Site    string            `json:"site" jsonschema:"site id from list_sites"`
 	Range   any               `json:"range,omitempty" jsonschema:"today, yesterday, wtd, mtd, lastmonth, 7d, 30d (default), 90d, 12mo, d:YYYY-MM-DD, c:YYYY-MM-DD~YYYY-MM-DD; also 24h or {from,to} in unix ms"`
-	Cmp     string            `json:"cmp,omitempty" jsonschema:"comparison: prev (default), none or c:YYYY-MM-DD (custom start)"`
+	Cmp     string            `json:"cmp,omitempty" jsonschema:"comparison: prev (default), none or c:YYYY-MM-DD (start day of a comparison of the same length; it must end by today, and before the range begins when range is 24h or {from,to})"`
 	TZ      string            `json:"tz,omitempty" jsonschema:"IANA time zone for day boundaries, e.g. Europe/Berlin (default: the server's)"`
 	Env     string            `json:"env,omitempty" jsonschema:"production (default), preview, development or all"`
 	Filters map[string]string `json:"filters,omitempty" jsonschema:"dimension to exact value, e.g. {\"country\":\"IN\"}"`
@@ -530,12 +529,6 @@ func wrap[T any](v T, err error) (*sdk.CallToolResult, any, error) {
 	return nil, v, nil
 }
 
-// legacy are the v2 duration presets, still accepted.
-var legacy = map[string]time.Duration{"24h": 24 * time.Hour}
-
-// maxSpan matches the dashboard API's 400-day cap.
-const maxSpan = 400 * 24 * time.Hour
-
 func (s *server) params(ctx context.Context, in Scope) (query.Params, error) {
 	p := query.Params{Site: in.Site, Env: in.Env, TZ: s.tz, Filters: in.Filters, Now: now(), Limit: 100}
 	if err := s.site(ctx, in.Site); err != nil {
@@ -569,27 +562,27 @@ func (s *server) params(ctx context.Context, in Scope) (query.Params, error) {
 		cmp = "prev"
 	}
 	key := "30d"
-	var legacyFrom, legacyTo int64
+	var exactFrom, exactTo int64
 	switch r := in.Range.(type) {
 	case nil:
 	case string:
 		if r == "" {
-			return p, fmt.Errorf("bad range: want %s", rangeDoc)
-		}
-		if d, ok := legacy[r]; ok {
-			legacyTo, legacyFrom = p.Now.UnixMilli(), p.Now.Add(-d).UnixMilli()
-			break
+			return p, fmt.Errorf("bad range: want %s, or {from,to} in unix ms", query.RangeKeys)
 		}
 		key = r
+		if r == "24h" {
+			exactTo, exactFrom = p.Now.UnixMilli(), p.Now.Add(-24*time.Hour).UnixMilli()
+		}
 	case map[string]any:
 		from, ok1 := r["from"].(float64)
 		to, ok2 := r["to"].(float64)
 		if !ok1 || !ok2 || len(r) != 2 {
 			return p, errors.New("bad range: want {from,to} in unix ms")
 		}
-		legacyFrom, legacyTo = int64(from), int64(to)
-		if legacyFrom < 0 || legacyFrom > legacyTo || legacyTo-legacyFrom > maxSpan.Milliseconds() {
-			return p, errors.New("bad range: need 0 <= from <= to and at most 400 days")
+		const top = 1 << 62 // a float past int64 has no defined conversion
+		exactFrom, exactTo = int64(max(min(from, top), -1)), int64(max(min(to, top), -1))
+		if err := query.CheckExact(exactFrom, exactTo, p.Now); err != nil {
+			return p, err
 		}
 	default:
 		return p, errors.New("bad range: want a range key or {from,to}")
@@ -602,16 +595,16 @@ func (s *server) params(ctx context.Context, in Scope) (query.Params, error) {
 		dataStart = 0
 	}
 	var win query.Window
-	if legacyTo != 0 {
-		win = query.ExactWindow(legacyFrom, legacyTo, cmp, p.Now, p.TZ, dataStart)
+	if exactTo != 0 {
+		win = query.ExactWindow(exactFrom, exactTo, cmp, p.Now, p.TZ, dataStart)
 	} else {
 		var err error
 		if win, err = query.ResolveWindow(key, cmp, p.Now, p.TZ, dataStart); err != nil {
 			return p, fmt.Errorf("bad range or cmp: %w", err)
 		}
-		if win.Invalid != "" {
-			return p, fmt.Errorf("bad range %q: want %s", key, rangeDoc)
-		}
+	}
+	if err := win.Refused(); err != nil {
+		return p, err
 	}
 	p.Win, p.From, p.To = win, win.From, win.To
 	return p, nil

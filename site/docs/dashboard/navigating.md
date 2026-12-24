@@ -10,7 +10,7 @@ description: Compare periods, filter every screen, jump with the command palette
 The **Compare** menu in the header offers three choices:
 
 - **Previous period**: the range just before this one, of the same length.
-- **Custom period**: pick the start date; the comparison covers the same number of days.
+- **Custom period**: pick the start date; the comparison covers the same number of days and must end by today.
 - **No comparison**.
 
 One day is always compared with the day before. The button shows what it compares with, and hovering it shows the dates.

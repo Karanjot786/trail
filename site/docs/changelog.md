@@ -90,6 +90,9 @@ Subscribe with the [RSS feed](/changelog.xml).
 
 - MCP works with the official TypeScript and Python client libraries, and with assistants built on them. They refused the answer of the 12 tools that return a list, `list_sites` first, because their protocol versions allow only an object in `structuredContent`. A client that names such a version (`MCP-Protocol-Version` 2025-06-18 or 2025-11-25) now gets a list only as JSON text in `content`, where it always was too. Requests without that header, such as `curl` scripts, are answered as before.
 - `POST /mcp` takes one JSON-RPC message, as the docs say. A batch of messages gets `400`. One small batch could run hundreds of reports at once and counted as one request of the token's 300 a minute.
+- **The read API refuses a range or a comparison it cannot use.** With an API token, an unknown `range` such as `7days` answered `200` with the last 30 days, and an unknown or impossible `cmp` was replaced with the previous period, or with the days closest to it, which could be the range itself: "no change". Both are a `400` with the reason now, and MCP tools answer an error for such a `cmp` too. In the dashboard an impossible comparison is the previous period and is labelled so, and the date picker offers only days that work.
+- `range=24h` works in the read API, as in MCP; it answered 30 days. An empty `range=` no longer hides `from` and `to`.
+- `from` and `to` given in seconds instead of milliseconds are refused, in the API and in MCP. They were read as a day in January 1970 and answered with zeros.
 
 ### Dashboard
 
