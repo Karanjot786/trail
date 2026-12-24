@@ -14,6 +14,8 @@ Four tabs, each a table you can sort, filter and export:
 | **Campaigns** | UTM-tagged visits, with source and medium as chips that filter |
 | **Landing pages** | The first page of each visit, how well it does, and its top source |
 
+**Organic search** is a visit from the search page or search app of Google, Bing, DuckDuckGo, Brave, Yahoo, Yandex, Baidu, Ecosia, Kagi, Startpage or Qwant. Other sites of the same companies, such as a Google sign-in or Gmail, are referrals under their own name.
+
 Click a row to filter the dashboard by it. Revenue and goals credit the visit's first source, so these tables, [Conversions](/dashboard/conversions) and [Revenue](/dashboard/revenue) agree row for row.
 
 ## Next
