@@ -16,6 +16,7 @@ import (
 type visit struct {
 	Anon, Session string
 	Issued        time.Time
+	Old           bool // Anon was made with the key of the day before Issued (a visit running past midnight)
 }
 
 const (
@@ -32,7 +33,7 @@ func visitAEAD(key []byte) (cipher.AEAD, error) {
 	return cipher.NewGCM(b)
 }
 
-// sealVisit returns base64url(nonce12 || GCM(issued u32 || anon 11B || session 8B)), 68 chars.
+// sealVisit returns base64url(nonce12 || GCM(issued u32 || anon 11B || session 8B || old 1B)), 70 chars.
 // It refuses an anon or session that is not hex of the expected length.
 func sealVisit(key []byte, site string, v visit) (string, bool) {
 	a, err1 := hex.DecodeString(strings.TrimPrefix(v.Anon, "p_"))
@@ -46,6 +47,11 @@ func sealVisit(key []byte, site string, v visit) (string, bool) {
 	}
 	pt := binary.BigEndian.AppendUint32(nil, uint32(v.Issued.Unix()))
 	pt = append(append(pt, a...), s...)
+	if v.Old {
+		pt = append(pt, 1)
+	} else {
+		pt = append(pt, 0)
+	}
 	nonce := make([]byte, g.NonceSize())
 	if _, err := rand.Read(nonce); err != nil {
 		return "", false
@@ -61,14 +67,14 @@ func openVisit(key []byte, site, tok string, now time.Time) (visit, bool) {
 		return visit{}, false
 	}
 	pt, err := g.Open(nil, raw[:g.NonceSize()], raw[g.NonceSize():], []byte(site))
-	if err != nil || len(pt) != 4+11+8 {
+	if err != nil || len(pt) != 4+11+8 && len(pt) != 4+11+8+1 { // without the last byte: issued by v0.2.0
 		return visit{}, false
 	}
 	issued := time.Unix(int64(binary.BigEndian.Uint32(pt)), 0)
 	if age := now.Sub(issued); age > tokenMaxAge || age < -tokenMaxFuture {
 		return visit{}, false
 	}
-	return visit{Anon: "p_" + hex.EncodeToString(pt[4:15]), Session: hex.EncodeToString(pt[15:]), Issued: issued}, true
+	return visit{Anon: "p_" + hex.EncodeToString(pt[4:15]), Session: hex.EncodeToString(pt[15:23]), Issued: issued, Old: len(pt) > 23 && pt[23] != 0}, true
 }
 
 // Resume maps a valid token to an identity: the anon's live session if it has

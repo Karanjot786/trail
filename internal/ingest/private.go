@@ -92,6 +92,14 @@ func (p *Private) Identify(site, ip, ua string) (anon, sessionID string) {
 	return anon, cur.id
 }
 
+// Yesterdays reports whether anon is the id that yesterday's salt gives this client.
+func (p *Private) Yesterdays(anon, site, ip, ua string) bool {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	s := p.salts[p.now().In(p.tz).AddDate(0, 0, -1).Format(dayLayout)]
+	return s != nil && anonID(s, site, ip, ua) == anon
+}
+
 // sweep drops expired sessions at most once per sweepEvery.
 func (p *Private) sweep(t time.Time) {
 	if t.Sub(p.lastSweep) >= sweepEvery {

@@ -364,7 +364,8 @@ func (h *handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			a, ss = h.priv.Identify(ps[i].S, res.IP, r.UserAgent())
 		}
 		if tok == "" {
-			tok, _ = sealVisit(h.key, site.ID, visit{Anon: a, Session: ss, Issued: h.priv.now()})
+			tok, _ = sealVisit(h.key, site.ID, visit{Anon: a, Session: ss, Issued: h.priv.now(),
+				Old: h.priv.Yesterdays(a, site.ID, res.IP, r.UserAgent())})
 		}
 		evs[i].AnonID, evs[i].SessionID, evs[i].UserID = a, ss, ""
 	}
@@ -394,10 +395,10 @@ func (h *handler) visit(site, k string) (visit, bool) {
 	}
 	now := h.priv.now()
 	v, ok := openVisit(h.key, site, k, now)
-	// A token from before today's salt belongs to yesterday's rotation: resuming it would
+	// A token for an id of yesterday's salt, whenever it was issued, is not resumed: that would
 	// keep one private id across the boundary for a tab that stays open. Identify issues
 	// today's id instead (and keeps a still-live yesterday visit by its own rule).
-	if ok && v.Issued.Before(startOfDay(now.In(h.priv.tz))) {
+	if ok && (v.Old || v.Issued.Before(startOfDay(now.In(h.priv.tz)))) {
 		return visit{}, false
 	}
 	return v, ok

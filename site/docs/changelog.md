@@ -23,6 +23,7 @@ Subscribe with the [RSS feed](/changelog.xml).
 - A share link no longer gives out session IDs, which in full mode are also kept in the visitor's browser, nor the allowed origins of the site, which can name a staging host. The dialog that creates a link now says that page paths, event properties and error messages are visible as they were recorded.
 - The install screens no longer say that no consent banner is needed, and the prompt they copy for an AI assistant no longer tells it to leave one out. Whether a site needs a banner depends on the site; by default Trail stores nothing in the browser before `consent(true)` or `identify()`.
 - The landing page, the README and the privacy page now say how the default mode counts before consent: a visitor's pages and visits of one day are joined by the daily key, as in the private mode. They said that visits are "not joined" and that journeys start with consent. Nothing changed in what Trail collects. If you decided about a consent banner from that text, read [Privacy modes](/tracking/privacy) again.
+- The id of a private visitor ends with the visit that crossed midnight, as the privacy page says. In a single-page app that stayed open, yesterday's id was handed on for the whole next day, up to 48 hours, and a page that is never closed, such as a screen on a wall, had one session of more than 24 hours.
 
 ### Installing, updating and running
 

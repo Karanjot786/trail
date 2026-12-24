@@ -18,7 +18,7 @@ func TestVisitTokenRoundTrip(t *testing.T) {
 	now := time.Unix(1_800_000_000, 0)
 	a, ok := sealVisit(tkey, "s1", tvisit(now))
 	b, _ := sealVisit(tkey, "s1", tvisit(now))
-	if !ok || len(a) != 68 || a == b {
+	if !ok || len(a) != 70 || a == b {
 		t.Fatalf("seal ok=%v len=%d same=%v", ok, len(a), a == b)
 	}
 	v, ok := openVisit(tkey, "s1", a, now)
