@@ -78,6 +78,15 @@ describe('url state', () => {
   })
 })
 
+describe('keys that every object has (#181)', () => {
+  it.each(['constructor', 'toString', 'valueOf', '__proto__', 'hasOwnProperty'])('%s is no panel, tab, report or range', (k) => {
+    const { state, redirect, invalidRange } = parseUrl('/', `?site=demo&rep=${k}:x&p.${k}=x&range=${k}`)
+    expect(state).toEqual({ ...defaultState(), site: 'demo' })
+    expect(redirect).toBeNull()
+    expect(invalidRange).toBe(k)
+  })
+})
+
 describe('screen sub-views (SUBTABS)', () => {
   it('round-trips goal tabs, the Acquisition group-by and the revenue dimension, default omitted', () => {
     const { state } = parseUrl('/conversions/goals/3', '?site=demo&p.goal=sources&p.acq=channel&p.rev=country')

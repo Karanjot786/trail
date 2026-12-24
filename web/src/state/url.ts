@@ -95,6 +95,8 @@ export function defaultState(): UrlState {
 const isDim = (d: string): d is Dim => (DIMS as readonly string[]).includes(d)
 const isScreen = (s: string): s is ScreenId => s in SCREEN_PATH
 const isRange = (r: string): r is RangeKey => RANGES.includes(r) || DAY_RE.test(r) || CUSTOM_RE.test(r)
+/** Keys come from the address, so an inherited name such as `constructor` must not count as one. */
+const own = <T>(map: Record<string, T>, key: string): T | undefined => (Object.hasOwn(map, key) ? map[key] : undefined)
 const toInt = (s: string | undefined): number | null => (s != null && /^\d{1,15}$/.test(s) ? Number(s) : null)
 const splitOnce = (s: string, sep: string): [string, string] | null => {
   const i = s.indexOf(sep)
@@ -112,7 +114,7 @@ function parseSheet(q: URLSearchParams): Sheet | null {
   const dr = splitOnce(q.get('dr') ?? '', '|')
   if (dr && isDim(dr[0]) && dr[1]) return { kind: 'row', dim: dr[0], key: dr[1] }
   const rep = splitOnce(q.get('rep') ?? '', ':')
-  if (rep && PANELS[rep[0]]?.includes(rep[1])) return { kind: 'report', panel: rep[0], tab: rep[1] }
+  if (rep && own(PANELS, rep[0])?.includes(rep[1])) return { kind: 'report', panel: rep[0], tab: rep[1] }
   const evn = q.get('evn')
   if (evn) return { kind: 'event', name: evn }
   const fd = splitOnce(q.get('fd') ?? '', ':')
@@ -181,8 +183,9 @@ export function parseUrl(pathname: string, search: string): { state: UrlState; r
   let invalidRange: string | null = null
   const range = q.get('range')
   if (range != null) {
-    if (LEGACY_RANGE[range]) {
-      s.range = LEGACY_RANGE[range]
+    const renamed = own(LEGACY_RANGE, range)
+    if (renamed) {
+      s.range = renamed
       legacy = true
     } else if (isRange(range)) s.range = range
     else invalidRange = range
@@ -205,7 +208,7 @@ export function parseUrl(pathname: string, search: string): { state: UrlState; r
   for (const [k, v] of q) {
     if (!k.startsWith('p.')) continue
     const panel = k.slice(2)
-    if ((PANELS[panel] ?? SUBTABS[panel])?.includes(v)) s.panels[panel] = v
+    if ((own(PANELS, panel) ?? own(SUBTABS, panel))?.includes(v)) s.panels[panel] = v
   }
 
   const person = q.get('person')
