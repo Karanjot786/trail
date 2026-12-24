@@ -549,7 +549,8 @@ test.describe('modes and consent', () => {
     await trail(page, 'track', 'x');
     await hide(page);
     await expect.poll(() => c.of('event').length).toBe(1);
-    expect(c.events.every((e) => e.m === 'p' && e.a === '' && e.ss === '')).toBe(true);
+    // no session id: the field is left out (up to v0.2.0 it went out as ""; the server reads both alike)
+    expect(c.events.every((e) => e.m === 'p' && e.a === '' && e.ss === undefined)).toBe(true);
     expect(await writes(page)).toEqual([]);
   });
 

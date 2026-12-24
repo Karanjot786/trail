@@ -3,7 +3,7 @@
 // behind `MODE == 'full' ?`/`&&`, so t.p.js compiles with no storage code at all.
 //   t.js modes: no data-mode = private until consent(true)/identify(); data-mode="full"
 //   stores from the start; data-mode="private" never upgrades.
-// Private mode never touches storage: a and ss go out empty and the server derives them.
+// Private mode never touches storage: a goes out empty, ss is left out, and the server derives both.
 // Vitals, rage clicks and the other opt-in extras are in x.ts (t.x.js), loaded only when asked for.
 declare const MODE: string;
 
@@ -59,7 +59,7 @@ declare const MODE: string;
 
   // session {id,last,start,src}: 30 min idle, 24 h cap, new utm/external referrer
   const sess = (src: string) => {
-    if (MODE != 'full' || !full) return '';
+    if (MODE != 'full' || !full) return;
     const t = Date.now();
     if (!S.id || t - S.last > 18e5 || t - S.start > 864e5 || (src && src != S.src)) S = { id: uuid(), start: t, src };
     S.last = t;
@@ -107,17 +107,15 @@ declare const MODE: string;
   // while this page sat in the back/forward cache, counts here too. Every path that sends or
   // stores asks first.
   const off = () => {
-    if (MODE == 'full' && st && !stop) {
-      const c = ls('_t_c');
-      c == 0 ? deny() : (full || c == 1) && on(); // null (no choice made) equals neither
-    }
+    // null (no choice made) equals neither
+    if (MODE == 'full' && st && !stop) ls('_t_c') == 0 ? deny() : (full || ls('_t_c') == 1) && on();
     return stop;
   };
   const fail = (evs: any[]) => {
     evs.map((e) => (e.rc = -~e.rc));
     F.push(...evs);
     save();
-    if (tries < 5 && !rtm) rtm = setTimeout(() => ((rtm = 0), post(F.splice(0, 50)), tries++), 2 ** tries * 1e3); // 1, 2, 4, 8, 16 s
+    if (tries < 5 && !rtm) rtm = setTimeout(() => ((rtm = 0), post(F.splice(0, 50))), 2 ** tries++ * 1e3); // 1, 2, 4, 8, 16 s
   };
   // c is the event's creation time in memory and in _t_q; on the wire it is the age in ms.
   // Not a JSON.stringify replacer: that would also rewrite a user prop named c inside d.
@@ -147,12 +145,9 @@ declare const MODE: string;
     if (off()) return;
     const ev = { c: Date.now(), s: site, t, a, ss: sess(sr), uid: U, u: l.href, rt: route, env: D.env, w: +n.webdriver, m: full ? 'f' : 'p', k: K, ...x };
     try {
-      JSON.stringify(ev); // a BigInt or circular prop loses this event, not the batch
-    } catch {
-      return;
-    }
-    if (t == 'pageview') (P = ev.ss), post([ev]);
-    else if (q.push(ev) > 49) flush();
+      JSON.stringify(ev); // throws for a BigInt or circular prop: that loses this event, not the batch
+      t == 'pageview' ? ((P = ev.ss), post([ev])) : q.push(ev) > 49 && flush();
+    } catch {}
   };
 
   // per-page state
@@ -253,7 +248,7 @@ declare const MODE: string;
     'click',
     (e) => {
       const el = (e.target as Element).closest?.('a') as HTMLAnchorElement | null;
-      if (el && /^http/.test(el.protocol) && el.host != l.host) send('outbound', { d: { url: el.href } });
+      if (el && /^http/.test(el.href) && el.host != l.host) send('outbound', { d: { url: el.href } });
       // named clicks: <button data-trail="Signup"> (full mode only)
       if (MODE == 'full' && full) {
         const t = (e.target as Element).closest?.('[data-trail]') as HTMLElement | null;
@@ -275,7 +270,7 @@ declare const MODE: string;
   // pageview is out and every listener is in place.
   if (/ data-(vi|ra|fo|er|ha|q)/.test(s.outerHTML)) {
     const x = d.createElement('script');
-    x.src = s.src.replace(/[^/]*$/, 't.x.js');
+    x.src = new URL('t.x.js', s.src) as any;
     d.head.append(x);
   }
 })(window, document, location, history, navigator);
