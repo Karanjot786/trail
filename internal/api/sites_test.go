@@ -2,11 +2,15 @@ package api
 
 import (
 	"encoding/json"
+	"fmt"
 	"net/http"
+	"net/http/httptest"
 	"strings"
 	"testing"
 
+	"trail/internal/auth"
 	"trail/internal/query"
+	"trail/internal/sites"
 )
 
 type siteRow struct {
@@ -157,5 +161,26 @@ func TestAPISiteStatus(t *testing.T) {
 	}
 	if w := get(h, "/api/sites/nope/status"); w.Code != http.StatusNotFound {
 		t.Errorf("missing: %d", w.Code)
+	}
+}
+
+// A token for one site gets the same answer for a site that exists and one that does not, so it
+// cannot find out which other sites there are (#75).
+func TestSiteTokenCannotFindOtherSites(t *testing.T) {
+	h, reg := setupReg(t)
+	if _, err := reg.Add(sites.Site{ID: "other", Domain: "other.com"}); err != nil {
+		t.Fatal(err)
+	}
+	ask := func(url string) string {
+		r := httptest.NewRequest(http.MethodGet, url, nil)
+		w := httptest.NewRecorder()
+		h.ServeHTTP(w, r.WithContext(auth.WithToken(r.Context(), auth.Token{ID: "t", Scope: "read", Site: "s"})))
+		return fmt.Sprint(w.Code, " ", w.Body)
+	}
+	for _, url := range []string{"/api/stats?site=%s", "/api/goals?site=%s", "/api/funnels?site=%s", "/api/sites/%s/status", "/api/sites/%s/check"} {
+		there, not := ask(fmt.Sprintf(url, "other")), ask(fmt.Sprintf(url, "nope"))
+		if there != not || !strings.HasPrefix(there, "403") {
+			t.Errorf("%s: %q for a site that exists, %q for one that does not", url, there, not)
+		}
 	}
 }

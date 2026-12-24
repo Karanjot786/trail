@@ -20,6 +20,7 @@ Subscribe with the [RSS feed](/changelog.xml).
 - The install check also refuses the platform address of Azure and a few more special address ranges.
 - A new database, and the copy made before an upgrade, can be read only by the user Trail runs as. Other users of the same machine could read them, and with them visitor data and the key that signs logins. The install script's folder was already closed. An existing database keeps its mode: see [Backups](/operations/backups).
 - One visitor of the public demo (`TRAIL_DEMO=1`) can no longer keep it busy for everybody: each address gets 10 requests a second, with a burst of 100.
+- An API token for one site gets the same answer for every other site id, whether that site exists or not. (Whether an id is in use can still be seen from outside: a site's id is public in its pages, and the address that receives events answers differently for an unknown one.)
 
 ### Privacy and share links
 

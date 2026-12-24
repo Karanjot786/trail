@@ -152,12 +152,12 @@ func (s *server) deleteSite(w http.ResponseWriter, r *http.Request) {
 // refused for their origin since this process started (at most the last day).
 func (s *server) siteStatus(w http.ResponseWriter, r *http.Request) {
 	id := r.PathValue("id")
-	if !s.known(id) {
-		s.fail(w, r, sites.ErrNotFound)
-		return
-	}
 	if err := checkTokenSite(r, id); err != nil {
 		s.fail(w, r, err)
+		return
+	}
+	if !s.known(id) {
+		s.fail(w, r, sites.ErrNotFound)
 		return
 	}
 	a, err := s.activity(id)

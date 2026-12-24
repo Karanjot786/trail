@@ -28,15 +28,15 @@ func (s *server) metaRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("PATCH /api/goals/{id}", s.updateGoal)
 }
 
-// siteOK writes 400 for an unknown site or 403 for a token bound to another
-// site, and reports whether the request may go on.
+// siteOK writes 403 for a token bound to another site or 400 for an unknown
+// one, and reports whether the request may go on.
 func (s *server) siteOK(w http.ResponseWriter, r *http.Request, site string) bool {
-	if !s.known(site) {
-		http.Error(w, "unknown site", http.StatusBadRequest)
-		return false
-	}
 	if err := checkTokenSite(r, site); err != nil {
 		http.Error(w, err.Error(), http.StatusForbidden)
+		return false
+	}
+	if !s.known(site) {
+		http.Error(w, "unknown site", http.StatusBadRequest)
 		return false
 	}
 	return true

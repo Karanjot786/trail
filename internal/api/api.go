@@ -83,9 +83,10 @@ var (
 	errSiteScope = errors.New("token is limited to another site")
 )
 
-// checkTokenSite refuses a site-bound bearer token on any other site (plan §0.12).
+// checkTokenSite refuses a site-bound bearer token on any other site (plan §0.12). Ask it before
+// whether the site exists, or the answer tells the token's holder which other sites there are.
 func checkTokenSite(r *http.Request, site string) error {
-	if t, ok := auth.TokenFrom(r.Context()); ok && t.Site != "" && t.Site != site {
+	if t, ok := auth.TokenFrom(r.Context()); ok && t.Site != "" && site != "" && t.Site != site {
 		return fmt.Errorf("%w: token is limited to site %s", errSiteScope, t.Site)
 	}
 	return nil
@@ -400,7 +401,7 @@ func (s *server) paramsFor(r *http.Request, mode allMode) (query.Params, error) 
 		if _, ok := auth.TokenFrom(r.Context()); ok && mode == allCookie {
 			return p, fmt.Errorf("%w: site=all works only on /api/v1/sites/summary", query.ErrNeedSite)
 		}
-	case !s.known(p.Site):
+	case checkTokenSite(r, p.Site) == nil && !s.known(p.Site):
 		return p, errors.New("unknown site")
 	}
 	if err := checkTokenSite(r, p.Site); err != nil {

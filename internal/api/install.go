@@ -52,11 +52,13 @@ func (s *server) installRoutes(mux *http.ServeMux) {
 
 // siteCheck runs the debug-my-install checklist, cached for 30 s per site.
 func (s *server) siteCheck(w http.ResponseWriter, r *http.Request) {
+	if err := checkTokenSite(r, r.PathValue("id")); err != nil {
+		s.fail(w, r, err)
+		return
+	}
 	site, ok := s.sites.Get(r.PathValue("id"))
-	if !ok || !s.siteOK(w, r, site.ID) {
-		if !ok {
-			http.NotFound(w, r)
-		}
+	if !ok {
+		http.NotFound(w, r)
 		return
 	}
 	res, err := s.check(r.Context(), site, r.Host)
