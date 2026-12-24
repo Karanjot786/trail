@@ -260,9 +260,10 @@ func New(db *sql.DB, reg *sites.Registry, tz *time.Location, opts ...Option) htt
 		func(db query.DB, p query.Params, _ Scope) (any, error) { return query.AIVisibility(db, p) })
 	report(srv, s, "get_agents", "AI browsing agents that ran the site's script: sessions, verified or claimed, pages and latest sessions.",
 		func(db query.DB, p query.Params, _ Scope) (any, error) { return query.Agents(db, p) })
-	lookup(srv, s, "list_notes", "Chart notes (deploys, campaigns, press) in the range.",
+	lookup(srv, s, "list_notes", "Chart notes (deploys, campaigns, press) in the range, oldest first: at most the newest 1000.",
 		func(_ query.DB, p query.Params, _ Scope) (any, error) {
-			return meta.ListNotes(s.db, p.Site, p.From, p.To)
+			rows, _, err := meta.ListNotes(s.db, p.Site, p.From, p.To)
+			return rows, err
 		})
 
 	sdk.AddTool(srv, &sdk.Tool{Name: "add_note", Description: "Add a chart note (a deploy, campaign or press mention). Needs a notes or write token.",

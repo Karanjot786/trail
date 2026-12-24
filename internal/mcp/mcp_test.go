@@ -355,6 +355,12 @@ func TestReadTokenCannotAddNote(t *testing.T) {
 	if res.IsError || !strings.Contains(string(res.StructuredContent), `"label":"Deploy 42"`) {
 		t.Fatalf("notes token: %+v", res)
 	}
+	for _, ts := range []int64{fixedNow.Unix(), 1e18} { // seconds, and a time far ahead (#287)
+		bad := map[string]any{"site": "s", "label": "x", "ts": ts}
+		if res := callTool(t, tokenCtx(h, auth.Token{ID: "n", Name: "n", Scope: "notes"}), "add_note", bad); !res.IsError || !strings.Contains(res.Content[0].Text, "milliseconds") {
+			t.Errorf("ts %d: %+v", ts, res)
+		}
+	}
 	var n int
 	_ = db.QueryRow(`SELECT count(*) FROM notes`).Scan(&n)
 	if n != 1 {

@@ -32,9 +32,29 @@ func TestNotesRoutes(t *testing.T) {
 	if len(list) != 1 {
 		t.Fatalf("list %s", w.Body)
 	}
-	for _, body := range []string{`{"site":"s","ts":1,"label":""}`, `{"site":"x","ts":1,"label":"a"}`, `{"site":"s","ts":1,"label":"a","kind":"bad"}`} {
+	for _, body := range []string{`{"site":"s","label":""}`, `{"site":"x","label":"a"}`, `{"site":"s","label":"a","kind":"bad"}`} {
 		if w := send(h, http.MethodPost, "/api/notes", body); w.Code != http.StatusBadRequest {
 			t.Errorf("%s: %d", body, w.Code)
+		}
+	}
+	if got := w.Header().Get("X-Total-Count"); got != "1" {
+		t.Errorf("X-Total-Count %q, want 1", got)
+	}
+	// Without ts a note is about now, as with add_note over MCP; a time in seconds is refused (#287).
+	before := time.Now().UnixMilli()
+	w = send(h, http.MethodPost, "/api/notes", `{"site":"s","label":"No time"}`)
+	var dated meta.Note
+	if w.Code != http.StatusCreated {
+		t.Fatalf("without ts: %d %s", w.Code, w.Body)
+	}
+	decodeStrict(t, w.Body.Bytes(), &dated)
+	if dated.TS < before || dated.TS > time.Now().UnixMilli() {
+		t.Errorf("without ts: %d, want now", dated.TS)
+	}
+	for _, ts := range []int64{0, -5, now / 1000, now * 1000} {
+		w := send(h, http.MethodPost, "/api/notes", fmt.Sprintf(`{"site":"s","ts":%d,"label":"x"}`, ts))
+		if w.Code != http.StatusBadRequest || !strings.Contains(w.Body.String(), "milliseconds") {
+			t.Errorf("ts %d: %d %s", ts, w.Code, w.Body)
 		}
 	}
 	if w := send(h, http.MethodDelete, fmt.Sprintf("/api/notes/%d?site=b", n.ID), ""); w.Code != http.StatusNotFound {

@@ -93,7 +93,8 @@ Subscribe with the [RSS feed](/changelog.xml).
 - `POST /mcp` takes one JSON-RPC message, as the docs say. A batch of messages gets `400`. One small batch could run hundreds of reports at once and counted as one request of the token's 300 a minute.
 - **The read API refuses a range or a comparison it cannot use.** With an API token, an unknown `range` such as `7days` answered `200` with the last 30 days, and an unknown or impossible `cmp` was replaced with the previous period, or with the days closest to it, which could be the range itself: "no change". Both are a `400` with the reason now, and MCP tools answer an error for such a `cmp` too. In the dashboard an impossible comparison is the previous period and is labelled so, and the date picker offers only days that work.
 - `range=24h` works in the read API, as in MCP; it answered 30 days. An empty `range=` no longer hides `from` and `to`.
-- `from` and `to` given in seconds instead of milliseconds are refused, in the API and in MCP. They were read as a day in January 1970 and answered with zeros.
+- `from` and `to` given in seconds instead of milliseconds are refused, in the API and in MCP. They were read as a day in January 1970 and answered with zeros. The same holds for the time of a chart note, which landed in 1970 and was never seen. `POST /api/v1/notes` without `ts` makes a note about now, as `add_note` does; it was refused.
+- A range with more than 1,000 chart notes shows the newest 1,000. It showed the oldest, so the latest deploys were missing from the charts and from `list_notes`. `GET /api/v1/notes` has the number of notes in the `X-Total-Count` header.
 
 ### Dashboard
 

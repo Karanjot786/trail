@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"net/url"
+	"slices"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -29,28 +30,33 @@ const (
 	maxNameRunes  = 60
 )
 
+// firstTS is 2000-01-01 (unix ms): a time given in seconds is before it.
+const firstTS = 946_684_800_000
+
 var noteKinds = map[string]bool{"deploy": true, "campaign": true, "press": true, "other": true}
 
-// ListNotes returns site's notes with ts in [from, to], oldest first. Never nil.
-func ListNotes(db *sql.DB, site string, from, to int64) ([]Note, error) {
-	rows, err := db.Query(`SELECT id, site_id, ts, label, kind FROM notes WHERE site_id=? AND ts BETWEEN ? AND ?
-		ORDER BY ts, id LIMIT ?`, site, from, to, maxNotes)
+// ListNotes returns site's notes with ts in [from, to], oldest first, and how many there are. The
+// list is never nil and holds at most the newest maxNotes.
+func ListNotes(db *sql.DB, site string, from, to int64) ([]Note, int, error) {
+	rows, err := db.Query(`SELECT id, site_id, ts, label, kind, count(*) OVER () FROM notes WHERE site_id=? AND ts BETWEEN ? AND ?
+		ORDER BY ts DESC, id DESC LIMIT ?`, site, from, to, maxNotes)
 	if err != nil {
-		return nil, fmt.Errorf("list notes: %w", err)
+		return nil, 0, fmt.Errorf("list notes: %w", err)
 	}
 	defer rows.Close()
-	out := []Note{}
+	out, total := []Note{}, 0
 	for rows.Next() {
 		var n Note
-		if err := rows.Scan(&n.ID, &n.Site, &n.TS, &n.Label, &n.Kind); err != nil {
-			return nil, fmt.Errorf("list notes: %w", err)
+		if err := rows.Scan(&n.ID, &n.Site, &n.TS, &n.Label, &n.Kind, &total); err != nil {
+			return nil, 0, fmt.Errorf("list notes: %w", err)
 		}
 		out = append(out, n)
 	}
 	if err := rows.Err(); err != nil {
-		return nil, fmt.Errorf("list notes: %w", err)
+		return nil, 0, fmt.Errorf("list notes: %w", err)
 	}
-	return out, nil
+	slices.Reverse(out)
+	return out, total, nil
 }
 
 // AddNote validates and stores n. Kind defaults to "other".
@@ -64,8 +70,8 @@ func AddNote(db *sql.DB, n Note) (Note, error) {
 		return n, fmt.Errorf("%w: label must be 1-%d characters", ErrInvalid, maxLabelRunes)
 	case !noteKinds[n.Kind]:
 		return n, fmt.Errorf("%w: kind must be deploy, campaign, press or other", ErrInvalid)
-	case n.TS <= 0:
-		return n, fmt.Errorf("%w: ts must be a unix ms time", ErrInvalid)
+	case n.TS < firstTS || n.TS > time.Now().AddDate(10, 0, 0).UnixMilli():
+		return n, fmt.Errorf("%w: ts must be a unix time in milliseconds, from 2000 to ten years from now", ErrInvalid)
 	}
 	res, err := db.Exec(`INSERT INTO notes(site_id, ts, label, kind, created) VALUES(?,?,?,?,?)`,
 		n.Site, n.TS, n.Label, n.Kind, time.Now().UnixMilli())

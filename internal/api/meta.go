@@ -11,7 +11,8 @@ import (
 // metaRoutes wires notes, saved views, funnel definitions and goal edits.
 func (s *server) metaRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("GET /api/notes", s.handleLookup(func(p query.Params, _ *http.Request) (any, error) {
-		return meta.ListNotes(s.db, p.Site, p.From, p.To)
+		rows, total, err := meta.ListNotes(s.db, p.Site, p.From, p.To)
+		return list{rows, total}, err
 	}))
 	mux.HandleFunc("POST /api/notes", s.addNote)
 	mux.HandleFunc("DELETE /api/notes/{id}", s.deleteNote)
@@ -51,14 +52,18 @@ func writeCreated(w http.ResponseWriter, v any) {
 func (s *server) addNote(w http.ResponseWriter, r *http.Request) {
 	var in struct {
 		Site  string `json:"site"`
-		TS    int64  `json:"ts"`
+		TS    *int64 `json:"ts"` // now when absent, as in MCP
 		Label string `json:"label"`
 		Kind  string `json:"kind"`
 	}
 	if !readJSON(w, r, &in) || !s.siteOK(w, r, in.Site) {
 		return
 	}
-	n, err := meta.AddNote(s.db, meta.Note{Site: in.Site, TS: in.TS, Label: in.Label, Kind: in.Kind})
+	if in.TS == nil {
+		now := s.now().UnixMilli()
+		in.TS = &now
+	}
+	n, err := meta.AddNote(s.db, meta.Note{Site: in.Site, TS: *in.TS, Label: in.Label, Kind: in.Kind})
 	if err != nil {
 		s.fail(w, r, err)
 		return
