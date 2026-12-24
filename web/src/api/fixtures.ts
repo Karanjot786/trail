@@ -76,10 +76,11 @@ export function createFixtureTransport(base = `${import.meta.env.BASE_URL}demo-d
       setRecordedAt(idx.recordedAt ?? null)
       return idx
     }))
-  const loadFile = (file: string, signal?: AbortSignal) => {
+  // One fetch serves every caller, so no single caller's signal may cancel it: each checks its own afterwards.
+  const loadFile = (file: string) => {
     let p = files.get(file)
     if (!p) {
-      p = fetchImpl(`${base}/${file}.json`, { signal }).then((r) => {
+      p = fetchImpl(`${base}/${file}.json`).then((r) => {
         if (!r.ok) throw new Error(`fixture ${file}: ${r.status}`)
         return r.json()
       })
@@ -110,7 +111,8 @@ export function createFixtureTransport(base = `${import.meta.env.BASE_URL}demo-d
         for (const key of candidates) {
           const file = idx.keys[key]
           if (!file) continue
-          const res = envelope(await loadFile(file, signal))
+          const res = envelope(await loadFile(file))
+          signal?.throwIfAborted()
           const headers: Record<string, string> = { 'content-type': 'application/json', ...res.headers }
           let body = res.body
           if (path === '/live' && body && typeof body === 'object' && 'stream' in body) body = simulateLive(body as Live, Date.now())

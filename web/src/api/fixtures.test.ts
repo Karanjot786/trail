@@ -103,6 +103,24 @@ describe('fixtures transport', () => {
     expect(markPreset).toHaveBeenLastCalledWith('last 7 days, with no filters in production')
   })
 
+  it('a request that is cancelled does not take the next one with it (#350)', async () => {
+    // React's StrictMode starts the first load, cancels it and starts it again, sharing the file fetch.
+    const key = fixtureKey('/sites', q(''))
+    const fetchImpl = (async (url: string, init?: RequestInit) => {
+      const body = String(url).endsWith('index.json') ? { recordedAt: 1, now: 1, tz: 'UTC', keys: { [key]: 's' } } : [{ id: 'demo' }]
+      await new Promise((r) => setTimeout(r, 5))
+      init?.signal?.throwIfAborted()
+      return new Response(JSON.stringify(body))
+    }) as unknown as typeof fetch
+    const t = createFixtureTransport('/demo-data', fetchImpl)
+    const first = new AbortController()
+    const cancelled = t.get('/sites', q(''), first.signal)
+    const wanted = t.get('/sites', q(''), new AbortController().signal)
+    first.abort()
+    await expect(cancelled).rejects.toMatchObject({ name: 'AbortError' })
+    expect((await wanted).body).toEqual([{ id: 'demo' }])
+  })
+
   it('the keys in keys.json round-trip through fixtureKey', () => {
     // The recorder writes its keys into index.json (the "keys.json" of §0.13). Use it when present,
     // and always check a sample shaped like the plan.

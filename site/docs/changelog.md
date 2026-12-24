@@ -24,6 +24,7 @@ Subscribe with the [RSS feed](/changelog.xml).
 - Public demo: an address with `env=all`, `preview` or `development` showed every report as not recorded. It now shows the production data and says so.
 - `TRAIL_DEMO=1`: the Install, API tokens, Sharing and Config settings tabs of `/demo` showed errors. They now show the same read-only notes as the public demo.
 - Settings → Install said it updates by itself once the snippet is live, and did not. It now checks again every 30 seconds until events arrive. The README's description of the panel matches it.
+- Demo and `VITE_MOCK=1` development: the dashboard could open with "Couldn't reach the Trail server" when a cancelled request shared a file with the next one. CONTRIBUTING now names the docs folder and how to record the mock data.
 - `trail-analytics` (next release): a `hash` option for `inject`, the React and Next.js components and the Astro integration, so apps with a hash router count every route.
 - Docs: the Self-hosting page is now at `/docs/install` with no trailing slash. 'Copy page' works on it, its ChatGPT and Claude links point at a file that exists, and the sitemap, sidebar and README links no longer go through a redirect.
 - Changelog feed: every item linked to a heading that does not exist. Because the links changed, feed readers may show the items as new once.
