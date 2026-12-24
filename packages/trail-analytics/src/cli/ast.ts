@@ -3,7 +3,7 @@ import { parse as babelParse } from '@babel/parser';
 /** A Babel AST node, loosely typed: the CLI only reads a few fields. */
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 export type Node = any;
-export interface Ast { program: Node; tokens: Node[]; [k: string]: unknown }
+export interface Ast { program: Node; tokens: Node[]; comments?: Node[]; [k: string]: unknown }
 export interface Edit { start: number; end: number; text: string }
 
 /** Parses `src`; null on a syntax error. TypeScript for .ts/.tsx/.mts/.cts, JSX except in plain .ts. */
@@ -64,6 +64,12 @@ export function applyEdits(src: string, edits: Edit[]): string {
   let out = src;
   for (const e of [...edits].sort((a, b) => b.start - a.start || b.end - a.end)) out = out.slice(0, e.start) + e.text + out.slice(e.end);
   return out;
+}
+
+/** `src` with spaces for its comments, so every offset and line stays the same. For text matches: a commented-out setting is not one. */
+export function withoutComments(src: string, ast: Ast): string {
+  for (const c of ast.comments ?? []) src = src.slice(0, c.start) + src.slice(c.start, c.end).replace(/[^\r\n]/g, ' ') + src.slice(c.end);
+  return src;
 }
 
 /** Number of identifier tokens spelled `name`. */

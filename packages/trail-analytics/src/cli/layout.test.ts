@@ -97,6 +97,8 @@ describe('handScriptLines', () => {
     expect(handScriptLines(src, 'app/layout.tsx')).toEqual([3]);
     expect(handScriptLines(src.replace('<script', '<Script').replace('https://t.example/_t', '/t'), 'app/layout.tsx')).toEqual([3]);
     expect(handScriptLines(VERCEL, 'app/layout.tsx')).toEqual([]);
+    expect(handScriptLines(src.replace(/<script[^>]*>(?:<\/script>)?/, '{/* $& */}'), 'app/layout.tsx')).toEqual([]);
+    expect(handScriptLines('const html = `<script src="/t/t.js"></script>`;\n', 'app/layout.tsx')).toEqual([1]);
   });
 });
 

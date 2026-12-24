@@ -1,4 +1,4 @@
-import { applyEdits, boundNames, findAll, importEdit, parse, stringValue, eolOf, type Ast, type Edit, type Node } from './ast';
+import { applyEdits, boundNames, findAll, importEdit, parse, stringValue, eolOf, withoutComments, type Ast, type Edit, type Node } from './ast';
 import type { PlanFs } from './plan';
 
 const LAYOUT_FILES = ['tsx', 'jsx', 'ts', 'js'].map((e) => `layout.${e}`);
@@ -31,22 +31,23 @@ export function findRootLayouts(fs: PlanFs, appDir: string): string[] {
   return out;
 }
 
-/** The line number (1-based) of every hand-written <script> that loads the Trail script. */
+/** A path of the Trail script. */
+const TRAIL_JS = /\/_?t\/t\.js/;
+
+/** The JSX script elements that load the Trail script, their src written out or in an expression. */
+const trailScripts = (src: string, ast: Ast): Node[] =>
+  findAll(ast.program, 'JSXElement').filter((e) => {
+    const v = /^[sS]cript$/.test(jsxName(e) ?? '') && attrOf(e, 'src')?.value;
+    return v && TRAIL_JS.test(src.slice(v.start, v.end));
+  });
+
+/** The line number (1-based) of every hand-written <script> that loads the Trail script, in JSX or in a string of HTML. */
 export function handScriptLines(src: string, file: string): number[] {
-  const hit = /\/_?t\/t\.js|\/_t\/t\.js/;
-  const lines = new Set<number>();
   const ast = parse(src, file);
-  if (ast) {
-    for (const e of findAll(ast.program, 'JSXElement')) {
-      const n = jsxName(e);
-      if (n !== 'script' && n !== 'Script') continue;
-      const a = e.openingElement.attributes.find((x: Node) => x.type === 'JSXAttribute' && x.name.name === 'src');
-      const v = a?.value && (stringValue(a.value) ?? stringValue(a.value.expression));
-      if (v && hit.test(v)) lines.add(e.loc.start.line);
-    }
-  }
-  const re = /<script\b[^>]*?(?:\/_t\/t\.js|\/t\/t\.js)/g;
-  for (let m; (m = re.exec(src)); ) lines.add(src.slice(0, m.index).split('\n').length);
+  const lines = new Set<number>(ast ? trailScripts(src, ast).map((e) => e.loc.start.line) : []);
+  const text = ast ? withoutComments(src, ast) : src;
+  const re = /<script\b[^>]*?\/_?t\/t\.js/g;
+  for (let m; (m = re.exec(text)); ) lines.add(text.slice(0, m.index).split('\n').length);
   return [...lines].sort((a, b) => a - b);
 }
 
@@ -74,21 +75,24 @@ export function tagSrc(src: string, file: string): string | undefined {
 /** Whether `src` (pages/_app) loads Trail for `site`. `served` tells whether a script path works on this site. */
 export function loadsTrail(src: string, file: string, site: string, served: (path: string) => boolean): boolean {
   const ast = parse(src, file);
-  if (handScriptLines(src, file).length) return true;
-  if (!ast) return false;
+  if (!ast) return false; // a text match would also find what is commented out
   const from = /^trail-analytics(?:\/(?:react|next))?$/;
-  // import('trail-analytics/react') or require: how it is rendered is not followed.
-  if (!ast.program.body.some((n: Node) => n.type === 'ImportDeclaration' && from.test(n.source.value))) return /['"]trail-analytics(?:\/(?:react|next))?['"]/.test(src);
+  const calls = findAll(ast.program, 'CallExpression');
+  // import('trail-analytics/react') or require, for the component or inject: how it is used is not followed.
+  const dynamic = calls.some((c) => (c.callee.type === 'Import' || c.callee.name === 'require') && from.test(stringValue(c.arguments[0]) ?? ''));
+  if (dynamic && ['Analytics', 'inject'].some((n) => [...findAll(ast.program, 'Identifier'), ...findAll(ast.program, 'JSXIdentifier')].some((x) => x.name === n))) return true;
   const inject = localsOf(ast, from, 'inject');
-  if (findAll(ast.program, 'CallExpression').some((c) => inject.includes(c.callee.name))) return true;
-  const tags = localsOf(ast, from, 'Analytics');
-  return findAll(ast.program, 'JSXElement').some((el) => {
-    if (!tags.includes(jsxName(el) ?? '')) return false;
+  if (calls.some((c) => inject.includes(c.callee.name))) return true;
+  // An expression gets the benefit of the doubt.
+  const works = (el: Node, siteAttr: string, path: string | undefined) => {
     if (el.openingElement.attributes.some((x: Node) => x.type === 'JSXSpreadAttribute')) return true;
-    const [id, path] = [attrText(el, 'site'), attrText(el, 'src')];
-    // Without src the component asks for /_t/t.js, which the proxy does not serve. An expression gets the benefit of the doubt.
+    const id = attrText(el, siteAttr);
     return (id === '' || id === site) && path !== undefined && (path === '' || served(path));
-  });
+  };
+  if (trailScripts(src, ast).some((el) => works(el, 'data-site', attrText(el, 'src')))) return true;
+  const tags = localsOf(ast, from, 'Analytics');
+  // Without src the component asks for /_t/t.js, which the proxy does not serve.
+  return findAll(ast.program, 'JSXElement').some((el) => tags.includes(jsxName(el) ?? '') && works(el, 'site', attrText(el, 'src')));
 }
 
 /** Adds, aliases or updates the Trail tag. null means the file is already correct. With `keepPaths`, src and api stay as they are. */

@@ -1,6 +1,6 @@
 import { existsSync, readFileSync, statSync } from 'node:fs';
 import { join } from 'node:path';
-import { stringValue, unwrapTs } from './ast';
+import { stringValue, unwrapTs, withoutComments } from './ast';
 import { configProp, hasSpread, readAstroConfig } from './astroconfig';
 import { dirsToRoot, findWorkspace, type PM, type Workspace } from './workspace';
 
@@ -93,12 +93,13 @@ export function detect(cwd: string): Project {
   if (deps.astro) {
     const cfg = ['astro.config.mjs', 'astro.config.ts', 'astro.config.js', 'astro.config.mts'].find((f) => existsSync(join(cwd, f)));
     const text = cfg ? readFileSync(join(cwd, cfg), 'utf8') : '';
-    const obj = cfg ? readAstroConfig(text, cfg)?.obj : undefined;
+    const read = cfg ? readAstroConfig(text, cfg) : undefined;
+    const obj = read?.obj;
     const output = configProp(obj, 'output');
     const literal = stringValue(unwrapTs(output?.value));
     const known = literal !== undefined || (obj && !output && !hasSpread(obj));
     // hybrid (Astro 4) runs middleware for on-demand routes. An output init cannot read keeps the plain text match.
-    const server = known ? literal === 'server' || literal === 'hybrid' : /output\s*:\s*['"`](?:server|hybrid)['"`]/.test(text);
+    const server = known ? literal === 'server' || literal === 'hybrid' : /output\s*:\s*['"`](?:server|hybrid)['"`]/.test(read ? withoutComments(text, read.ast) : text);
     return { ...base, framework: 'astro', srcDir: true, astroOutput: server ? 'server' : 'static', astroAdapter: Boolean(configProp(obj, 'adapter')) };
   }
   return { ...base, framework: 'unknown', srcDir: false };

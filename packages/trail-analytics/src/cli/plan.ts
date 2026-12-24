@@ -3,6 +3,7 @@ import { readdirSync, readFileSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 import type { Project } from './detect';
 import type { Change } from './diff';
+import { withoutComments } from './ast';
 import { editAstroConfig, readAstroConfig } from './astroconfig';
 import { wrapHook } from './hook';
 import { CLOUDFLARE_DEPS, CLOUDFLARE_FILES } from './host';
@@ -154,7 +155,8 @@ function planAstro(fs: PlanFs, p: Project, o: PlanOptions, out: Plan) {
     return;
   }
   const cfg = readAstroConfig(before, file);
-  if (p.astroOutput === 'server' && /@astrojs\/node/.test(before) && !/\bsite\s*:/.test(before) && !/allowedDomains/.test(before)) out.warnings.push(T.ORIGIN_WARNING);
+  const text = cfg ? withoutComments(before, cfg.ast) : before;
+  if (p.astroOutput === 'server' && /@astrojs\/node/.test(text) && !/\bsite\s*:/.test(text) && !/allowedDomains/.test(text)) out.warnings.push(T.ORIGIN_WARNING);
   const after = cfg ? editAstroConfig(before, cfg, o.site) : 'manual';
   if (after === 'manual') out.manual.push(`Init could not edit ${file} safely, so it left the file alone. ${T.astroSnippet(o.site)}`);
   else if (after !== null) out.changes.push({ path: file, before, after });

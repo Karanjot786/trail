@@ -140,6 +140,44 @@ describe('init', () => {
     }
   });
 
+  // `ok`: the page really loads Trail.
+  const APP = (imports: string, tag: string) => `${imports}export default function App({ Component, pageProps }) { return <><Component {...pageProps} />${tag}</>; }\n`;
+  const REACT = "import { Analytics } from 'trail-analytics/react';\n";
+  const APPS: [string, boolean, string][] = [
+    ['a commented-out import and tag', false, APP(`// ${REACT}`, "{/* <Analytics site='shop' src='/t/t.js' api='/t/e' /> */}")],
+    ['an import with a commented-out tag', false, APP(REACT, '{/* <Analytics site="shop" src="/t/t.js" /> */}')],
+    ['a commented-out script', false, APP('', "{/* <script defer src='/t/t.js' data-site='shop'></script> */}")],
+    ['a commented-out script next to another component', false, APP(REACT, '{/* <script defer src="/t/t.js" data-site="shop" /> */}')],
+    ['a commented-out dynamic import', false, APP("// const { Analytics } = require('trail-analytics/react');\n", '')],
+    ['the package name in a string', false, APP("const Analytics = 'trail-analytics/react';\n", '')],
+    ['a dynamic import of something else', false, APP("import('trail-analytics').then((m) => m.track('x'));\n", '')],
+    ['a script for another site', false, APP('', '<script defer src="/t/t.js" data-site="other" />')],
+    ['a script at a path the proxy does not serve', false, APP('', '<script defer src="/docs/t/t.js" data-site="shop" />')],
+    ['a file that does not parse', false, `${APP('', '{/* <script defer src="/t/t.js" data-site="shop" /> */}')}}`],
+    ['a script', true, APP('', '<script defer src="/t/t.js" data-site="shop" data-api="/t/e" />')],
+    ['a script with expressions', true, APP("import Script from 'next/script';\n", '<Script src={`${process.env.BASE}/t/t.js`} data-site={process.env.SITE} />')],
+    ['a script from Trail itself', true, APP('', '<script defer src="https://trail.example.com/_t/t.js" data-site="shop" data-api="https://trail.example.com/_t/e" />')],
+    ['next/dynamic', true, APP("import dynamic from 'next/dynamic';\nconst Trail = dynamic(() => import('trail-analytics/react').then((m) => m.Analytics), { ssr: false });\n", '<Trail site="shop" src="/t/t.js" />')],
+    ['require', true, APP("const { Analytics } = require('trail-analytics/react');\n", '<Analytics site="shop" src="/t/t.js" />')],
+    ['a dynamic import next to a type import', true, APP("import type { InjectProps } from 'trail-analytics';\nif (typeof window !== 'undefined') import('trail-analytics').then(({ inject }) => inject({ site: 'shop', src: '/t/t.js' } as InjectProps));\n", '')],
+  ];
+  it.each(APPS)('asks for the _app step unless _app loads Trail: %s', async (_n, ok, app) => {
+    const pages = fixture('next15-pages');
+    writeFileSync(join(pages, 'pages/_app.tsx'), app);
+    const mixed = fixture('next16-app');
+    mkdirSync(join(mixed, 'pages'));
+    writeFileSync(join(mixed, 'pages/_app.tsx'), app);
+    writeFileSync(join(mixed, 'pages/old.tsx'), 'export default function P() { return null; }\n');
+    for (const d of [pages, mixed]) {
+      for (const _run of ['first', 'again']) {
+        const r = await run(d, ['--yes', '--no-install']);
+        expect(r.text().includes('Manual step')).toBe(!ok);
+        expect(r.code).toBe(ok ? 0 : 2);
+        if (!ok) expect(r.text()).not.toMatch(/^Done|already set up/m);
+      }
+    }
+  });
+
   it('names the Pages Router pages of a mixed project as a manual step', async () => {
     const put = (d: string, f: string, body: string) => {
       mkdirSync(dirname(join(d, f)), { recursive: true });
@@ -195,6 +233,15 @@ describe('init', () => {
     const out = plan(p, { url: 'https://t', site: 'shop', token: TOKEN }, fs);
     const cfg = out.changes.find((c) => c.path === 'astro.config.mjs')!;
     expect(cfg.after).toContain('integrations: [trail({ site: "shop" }), mdx()],');
+  });
+
+  it('does not take a comment in astro.config for a setting', async () => {
+    const d = fixture('astro-ssr');
+    writeFileSync(join(d, 'astro.config.mjs'), read(d, 'astro.config.mjs').replace(/  site: (.*)\n/, "  // site: $1 or security.allowedDomains\n"));
+    expect((await run(d, ['--dry-run'])).text()).toContain('origin check would reject');
+    const s = fixture('astro-static');
+    writeFileSync(join(s, 'astro.config.mjs'), "import base from './base.mjs';\n// output: 'server',\nexport default { ...base };\n");
+    expect((await run(s, ['--dry-run'])).text()).toContain('Static Astro sites never run middleware');
   });
 
   describe('astro.config shapes', () => {
