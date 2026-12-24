@@ -60,7 +60,7 @@ Every upgrade restarts the server, and a restart gives all private visitors (tho
 
 ## Compact the database {#compact}
 
-`trail compact` writes the database file again. It gives free space back to the disk, and it clears what deleted rows left in the file, so run it after you [remove a website with its data](/dashboard/settings#websites) because somebody asked for the data to be erased. Trail can keep running, but run it in a quiet hour: events that arrive meanwhile wait in memory. It needs about twice as much free space as the file holds data, and checks that first. If it says that it could not empty the write-ahead log because a report was running, run it again.
+`trail compact` writes the database file again. It gives free space back to the disk, and it clears what deleted rows left in the file, so run it after you [remove a website with its data](/dashboard/settings#websites) because somebody asked for the data to be erased. Trail can keep running, but run it in a quiet hour: events that arrive meanwhile wait in memory. It needs about twice as much free space as the file holds data, and checks that first. It waits up to 30 seconds for reports that are still running. If it then says that it could not empty the write-ahead log, run it again.
 
 ```sh
 # Install script

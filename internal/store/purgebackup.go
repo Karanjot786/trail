@@ -98,7 +98,7 @@ func EmptyWAL(ctx context.Context, db *sql.DB) error {
 	var frames, moved int
 	err = conn.QueryRowContext(ctx, `PRAGMA wal_checkpoint(TRUNCATE)`).Scan(&busy, &frames, &moved)
 	if err == nil && busy { // SQLite says so in the row, not as an error
-		err = errors.New("a report was running")
+		err = errors.New("the database was in use")
 	}
 	if err != nil {
 		err = fmt.Errorf("empty the write-ahead log: %w", err)
