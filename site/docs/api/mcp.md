@@ -83,7 +83,7 @@ Money is in hundredths of the main unit, whatever the currency (so $19.50 is `19
 
 `range` is `24h`, `7d`, `30d`, `90d` or `12mo` (default `7d`), or `{"from": ms, "to": ms}`. `env` defaults to `production`. `dim` and `filters` use the same dimensions as the [read API](/api/read-api#common-parameters).
 
-Results come back both as JSON text in `content` and as `structuredContent`. Bad arguments return a tool error with `isError: true` and a message the assistant can act on. A report that takes longer than 25 seconds is stopped and returns a tool error that says so. Report tools share the server's limit on reports in flight with the dashboard and wait for their turn; a call that gets none within 30 seconds returns an error that says the server is busy, and can be repeated.
+Every result comes back as JSON text in `content`. A result that is an object is also in `structuredContent`. A list is there only for clients that can read one: the 2025-06-18 and 2025-11-25 versions of the protocol allow only objects, and their official TypeScript and Python libraries refuse the whole answer otherwise, so a client that sends one of those as its `MCP-Protocol-Version` finds a list in `content` alone. A request without that header gets both. Bad arguments return a tool error with `isError: true` and a message the assistant can act on. A report that takes longer than 25 seconds is stopped and returns a tool error that says so. Report tools share the server's limit on reports in flight with the dashboard and wait for their turn; a call that gets none within 30 seconds returns an error that says the server is busy, and can be repeated.
 
 ## Try it with curl
 

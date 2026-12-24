@@ -147,6 +147,7 @@ func New(db *sql.DB, reg *sites.Registry, tz *time.Location, opts ...Option) htt
 			"to see what moved; every other tool needs a site id. Ranges use keys like 7d, 30d, mtd or d:2026-11-12, " +
 			"and every report compares with the previous period unless cmp is none. Only add_note writes.",
 	})
+	srv.AddReceivingMiddleware(listsAsText)
 	ro := &sdk.ToolAnnotations{ReadOnlyHint: true}
 
 	sdk.AddTool(srv, &sdk.Tool{Name: "list_sites", Description: "List tracked sites (id and domain).", Annotations: ro},
@@ -293,6 +294,29 @@ func New(db *sql.DB, reg *sites.Registry, tz *time.Location, opts ...Option) htt
 		}
 		h.ServeHTTP(w, r.WithContext(context.WithValue(r.Context(), httpCallKey{}, httpCall{r.Context(), w})))
 	})
+}
+
+// anyJSON is the first protocol version whose structuredContent may be any JSON value. The two
+// versions before it that have the field define it as an object.
+const anyJSON = "2026-07-28"
+
+// listsAsText leaves a list out of structuredContent for a client that names a protocol version
+// before anyJSON: the official clients of those versions refuse the whole answer over it. The list
+// is in the text content, as always. A caller that names no version (a script) keeps both.
+func listsAsText(next sdk.MethodHandler) sdk.MethodHandler {
+	return func(ctx context.Context, method string, req sdk.Request) (sdk.Result, error) {
+		res, err := next(ctx, method, req)
+		if out, ok := res.(*sdk.CallToolResult); ok && out != nil && err == nil {
+			version := ""
+			if x := req.GetExtra(); x != nil {
+				version = x.Header.Get("MCP-Protocol-Version")
+			}
+			if b, _ := out.StructuredContent.(json.RawMessage); version != "" && version < anyJSON && len(b) > 0 && b[0] != '{' {
+				out.StructuredContent = nil
+			}
+		}
+		return res, err
+	}
 }
 
 // scoped is any tool input that carries the common Scope.

@@ -86,6 +86,10 @@ Subscribe with the [RSS feed](/changelog.xml).
 - A remote log import tries again when Trail is down or busy, for up to 5 minutes, also when it has just started. If it still stops, run the same command again, with the `--since` that the error names: what was already stored is not counted twice, for 7 days, whether the log is a file or piped in. A local import tries again in the same way while another process keeps the database locked.
 - Log import leaves out images, scripts, styles, fonts and media, as the server hook always did, so they no longer fill **Requested pages**. Requests stored earlier stay.
 
+### API and MCP
+
+- MCP works with the official TypeScript and Python client libraries, and with assistants built on them. They refused the answer of the 12 tools that return a list, `list_sites` first, because their protocol versions allow only an object in `structuredContent`. A client that names such a version (`MCP-Protocol-Version` 2025-06-18 or 2025-11-25) now gets a list only as JSON text in `content`, where it always was too. Requests without that header, such as `curl` scripts, are answered as before.
+
 ### Dashboard
 
 - The reports on the screen refresh by themselves, not only the Overview totals. When the totals have moved, the lists and the chart follow every 5 minutes, less often when they take the server long, and at once when you come back to the tab. In between, the line under the header gives their age: "Updated 7s ago · reports from 3 min ago". When nothing new happened, only the totals are asked for.

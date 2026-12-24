@@ -14,6 +14,8 @@ import (
 	"testing"
 	"time"
 
+	sdk "github.com/modelcontextprotocol/go-sdk/mcp"
+
 	"trail/internal/auth"
 	"trail/internal/query"
 	"trail/internal/sites"
@@ -79,10 +81,19 @@ type rpcResp struct {
 
 func rpc(t *testing.T, h http.Handler, method string, params any) (int, rpcResp) {
 	t.Helper()
+	return rpcAs(t, h, "", method, params)
+}
+
+// rpcAs is rpc from a client that names its protocol version, as the official SDKs do ("" = none).
+func rpcAs(t *testing.T, h http.Handler, version, method string, params any) (int, rpcResp) {
+	t.Helper()
 	body, _ := json.Marshal(map[string]any{"jsonrpc": "2.0", "id": 1, "method": method, "params": params})
 	r := httptest.NewRequest(http.MethodPost, "/mcp", strings.NewReader(string(body)))
 	r.Header.Set("Content-Type", "application/json")
 	r.Header.Set("Accept", "application/json, text/event-stream")
+	if version != "" {
+		r.Header.Set("MCP-Protocol-Version", version)
+	}
 	w := httptest.NewRecorder()
 	h.ServeHTTP(w, r)
 	var out rpcResp
@@ -740,5 +751,89 @@ VALUES('s', ?, 'event', 'Purchase', 'A', 'A1', '/', ?, 'production')`, when, `{"
 	}
 	if se.Currency != "USD" {
 		t.Errorf("get_series currency %q, want USD", se.Currency)
+	}
+}
+
+// everyTool is one valid call of each read tool, on a site with a goal (id 1) and a funnel (id 1).
+var everyTool = map[string]map[string]any{
+	"list_sites": {}, "get_stats": {"site": "s"}, "get_series": {"site": "s", "metric": "visitors"},
+	"get_breakdown": {"site": "s", "dim": "path"}, "list_visitors": {"site": "s"}, "get_sessions": {"site": "s"},
+	"get_journey": {"site": "s", "person": "A"}, "goal_report": {"site": "s"}, "get_goal": {"site": "s", "id": 1},
+	"get_campaigns": {"site": "s"}, "get_ai_referrals": {"site": "s"}, "list_events": {"site": "s"},
+	"get_event": {"site": "s", "name": "Signup"}, "list_funnels": {"site": "s"}, "get_funnel": {"site": "s", "id": 1},
+	"get_funnel_dropoff": {"site": "s", "id": 1, "step": 1}, "get_revenue": {"site": "s"}, "get_heatmap": {"site": "s"},
+	"get_live": {"site": "s"}, "what_changed": {"site": "s"}, "get_crawlers": {"site": "s"},
+	"get_ai_visibility": {"site": "s"}, "get_agents": {"site": "s"}, "list_notes": {"site": "s"},
+}
+
+// Protocol versions 2025-06-18 and 2025-11-25 define structuredContent as an object, and the
+// official TypeScript and Python clients refuse the whole answer when it is a list (#266). Those
+// clients get a list as text only. A client that names no version (a script) or a later one keeps
+// the list in both places.
+func TestMCPStructuredContentFitsTheClient(t *testing.T) {
+	h, db := setup(t)
+	if _, err := query.CreateGoal(db, "s", query.Goal{Name: "Home", Kind: "page", Match: "/"}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := query.CreateFunnel(db, "s", query.Funnel{Name: "F", WindowMs: 3600_000,
+		Steps: []query.FunnelStep{{Kind: "page", Match: "/"}, {Kind: "page", Match: "/x"}}}); err != nil {
+		t.Fatal(err)
+	}
+	call := func(version, name string) toolResult {
+		code, out := rpcAs(t, h, version, "tools/call", map[string]any{"name": name, "arguments": everyTool[name]})
+		var res toolResult
+		if code != 200 || out.Error != nil || json.Unmarshal(out.Result, &res) != nil || res.IsError || len(res.Content) != 1 {
+			t.Fatalf("%s as %q: %d %s", name, version, code, out.Result)
+		}
+		return res
+	}
+	lists := 0
+	for name := range everyTool {
+		script := call("", name)
+		if string(script.StructuredContent) != script.Content[0].Text {
+			t.Errorf("%s for a script: structured %s, text %s", name, script.StructuredContent, script.Content[0].Text)
+		}
+		isList := strings.HasPrefix(script.Content[0].Text, "[")
+		if isList {
+			lists++
+		}
+		for _, v := range []string{"2025-06-18", "2025-11-25"} {
+			res := call(v, name)
+			if res.Content[0].Text == "" || strings.HasPrefix(res.Content[0].Text, "[") != isList {
+				t.Errorf("%s as %s: text %q", name, v, res.Content[0].Text)
+			}
+			if isList && res.StructuredContent != nil {
+				t.Errorf("%s as %s: structuredContent %.60s, want none for a list", name, v, res.StructuredContent)
+			}
+			if !isList && !strings.HasPrefix(string(res.StructuredContent), "{") {
+				t.Errorf("%s as %s: structuredContent %.60s, want the object", name, v, res.StructuredContent)
+			}
+		}
+	}
+	if lists != 12 {
+		t.Errorf("%d tools answer with a list, want 12", lists)
+	}
+}
+
+// A client of protocol version 2026-07-28, which allows any JSON value, gets lists as before.
+func TestMCPListsForANewClient(t *testing.T) {
+	h, _ := setup(t)
+	srv := httptest.NewServer(h)
+	defer srv.Close()
+	c := sdk.NewClient(&sdk.Implementation{Name: "test", Version: "1"}, nil)
+	cs, err := c.Connect(context.Background(), &sdk.StreamableClientTransport{Endpoint: srv.URL}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer cs.Close()
+	if v := cs.InitializeResult().ProtocolVersion; v < "2026-07-28" {
+		t.Skipf("the SDK negotiated %s", v)
+	}
+	res, err := cs.CallTool(context.Background(), &sdk.CallToolParams{Name: "list_sites", Arguments: map[string]any{}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if l, ok := res.StructuredContent.([]any); !ok || len(l) != 1 {
+		t.Errorf("structuredContent %#v, want the list", res.StructuredContent)
 	}
 }
