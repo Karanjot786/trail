@@ -122,9 +122,10 @@ func TestUserIDIsCleaned(t *testing.T) {
 
 // The site's own hosts are not a source: a visitor who comes from app.example.com to
 // example.com did not arrive from outside (#40). A wildcard origin such as *.vercel.app also covers
-// other people's sites, so it makes no host the site's own; nor does localhost.
+// other people's sites, so it makes no host the site's own; nor does localhost. A subdomain that is
+// a website of its own in Trail is a source.
 func TestOwnHostsAreNoReferrer(t *testing.T) {
-	st, reg := newRegistry(t, map[string]string{"s1": "example.com", "w": "www.shop.test"})
+	st, reg := newRegistry(t, map[string]string{"s1": "example.com", "w": "www.shop.test", "docs": "www.docs.example.com"})
 	if _, err := reg.Update("s1", nil, &[]string{"example.org", "*.vercel.app"}); err != nil {
 		t.Fatal(err)
 	}
@@ -141,11 +142,13 @@ func TestOwnHostsAreNoReferrer(t *testing.T) {
 		{"s1", "https://example.com/", "https://notexample.com/a"},
 		{"s1", "https://example.com/", "https://friends-blog.vercel.app/links"},
 		{"s1", "https://example.com/", "http://localhost:3000/"},
+		{"s1", "https://example.com/", "https://www.docs.example.com/a"},
+		{"docs", "https://www.docs.example.com/", "https://example.com/a"},
 	} {
 		postEvent(t, h, map[string]any{"s": c[0], "t": "pageview", "a": "a1", "ss": "x1", "u": c[1], "r": c[2]},
 			map[string]string{"Origin": strings.TrimSuffix(c[1], "/")})
 	}
-	if got := strings.Join(stored(t, st, "referrer_host"), "|"); got != "||||notexample.com|friends-blog.vercel.app|localhost" {
+	if got := strings.Join(stored(t, st, "referrer_host"), "|"); got != "||||notexample.com|friends-blog.vercel.app|localhost|docs.example.com|example.com" {
 		t.Errorf("referrer hosts %q", got)
 	}
 }
