@@ -221,6 +221,19 @@ describe('astro middleware', () => {
     expect(fetchMock.mock.calls.map((x) => x[0])).toEqual(['https://trail.example/_t/e']);
   });
 
+  // `next` is the site's own middleware here. Astro 5 and later name the route without the base; Astro 4 and an edge middleware do not.
+  it.each([['Astro 5 and later', undefined], ['Astro 4', {}], ['edge middleware', { routePattern: '' }]])('answers below a base before a login redirect of the site does (%s)', async (_n, unnamed) => {
+    const login = vi.fn(async () => new Response(null, { status: 302, headers: { location: '/docs/login' } }));
+    const ask = async (path: string, route: string, init: RequestInit = {}) =>
+      (await onRequest({ ...ctx(path, 'Mozilla/5.0 Chrome/159', init), ...(unnamed ?? { routePattern: route }) } as any, login)).status;
+    expect(await ask('/docs/t/t.js', '/t/t.js')).toBe(202);
+    expect(await ask('/docs/t/e/', '/t/e', { method: 'POST', body: '[]' })).toBe(202);
+    expect(login).not.toHaveBeenCalled();
+    // a page of the site that only looks like it
+    expect(await ask('/docs/glossary/t/e', '/glossary/[...term]')).toBe(302);
+    if (!unnamed) expect(await ask('/docs/x/t/t.js', '/[...slug]')).toBe(302);
+  });
+
   it('leaves people alone', async () => {
     await onRequest(ctx('/', 'Mozilla/5.0 Chrome/131') as any, async () => new Response('ok'));
     expect(fetchMock).not.toHaveBeenCalled();
