@@ -55,20 +55,27 @@ func backup(db *sql.DB, dbPath string) (string, error) {
 	return dst, nil
 }
 
-// EngageKey is the 32-byte key that seals visit tokens, created once per database.
-func (s *Store) EngageKey() []byte {
-	fresh := make([]byte, 32)
-	if _, err := rand.Read(fresh); err != nil {
-		return nil
+// EngageKey is the 32-byte key that seals visit tokens, created once per database. Once it exists, reading it needs
+// no write lock, so a busy database cannot keep the server from having it.
+func (s *Store) EngageKey() ([]byte, error) {
+	k, ok, err := setting(s.db, "engage_key")
+	if err != nil {
+		return nil, err
 	}
-	if _, err := s.db.Exec(`INSERT OR IGNORE INTO settings(key, value) VALUES('engage_key', ?)`, fresh); err != nil {
-		return nil
+	if !ok {
+		fresh := make([]byte, 32)
+		_, _ = rand.Read(fresh) // never returns an error
+		if _, err := s.db.Exec(`INSERT OR IGNORE INTO settings(key, value) VALUES('engage_key', ?)`, fresh); err != nil {
+			return nil, fmt.Errorf("create the key for visit tokens: %w", err)
+		}
+		if k, _, err = setting(s.db, "engage_key"); err != nil {
+			return nil, err
+		}
 	}
-	var k []byte
-	if err := s.db.QueryRow(`SELECT value FROM settings WHERE key='engage_key'`).Scan(&k); err != nil || len(k) != 32 {
-		return nil
+	if len(k) != 32 {
+		return nil, fmt.Errorf("the key for visit tokens has %d bytes, not 32", len(k))
 	}
-	return k
+	return []byte(k), nil
 }
 
 // foldTargetSQL picks the pageview an engage belongs to: the latest one of its session and

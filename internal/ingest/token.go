@@ -71,25 +71,22 @@ func openVisit(key []byte, site, tok string, now time.Time) (visit, bool) {
 	return visit{Anon: "p_" + hex.EncodeToString(pt[4:15]), Session: hex.EncodeToString(pt[15:]), Issued: issued}, true
 }
 
-// Resume maps a valid token to an identity: the anon's live session if it has
+// Resume maps a valid token of site to an identity: the anon's live session if it has
 // one, else the token's own session when it is at most 30 min old (a restart
-// forgot it), else a new session for the same anon.
-func (p *Private) Resume(v visit) (anon, sessionID string) {
+// forgot it, or it gave way to others), else a new session for the same anon.
+func (p *Private) Resume(site string, v visit) (anon, sessionID string) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	t := p.now()
 	p.sweep(t)
 	cur := p.sess[v.Anon]
 	if !p.live(cur, t) {
-		if cur == nil && len(p.sess) >= p.max {
-			return v.Anon, fallbackSession(v.Anon, t)
-		}
-		cur = &session{id: randomID(), start: t}
 		if t.Sub(v.Issued) <= sessIdle {
-			cur = &session{id: v.Session, start: v.Issued}
+			cur = p.begin(site, v.Anon, v.Session, v.Issued)
+		} else {
+			cur = p.begin(site, v.Anon, randomID(), t)
 		}
-		p.sess[v.Anon] = cur
 	}
-	cur.last = t
+	p.touch(cur, t)
 	return v.Anon, cur.id
 }

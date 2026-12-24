@@ -205,7 +205,11 @@ func New(st *store.Store, geo *enrich.Geo, reg *sites.Registry, opts ...Option) 
 		h.priv = NewPrivate(time.UTC, time.Now)
 	}
 	st.KnownSitesOnly()
-	h.key = st.EngageKey()
+	var err error
+	if h.key, err = st.EngageKey(); err != nil {
+		// cmd/trail does not start without the key, so this is for other callers.
+		h.log.Log("key", "ingest: no visit tokens, private visitors are matched by address only: %v", err)
+	}
 	if h.ips == nil {
 		h.ips = netx.Default()
 	}
@@ -215,8 +219,9 @@ func New(st *store.Store, geo *enrich.Geo, reg *sites.Registry, opts ...Option) 
 	return h
 }
 
-// refuse answers an error and logs it once a minute per reason. The line has
-// the reason and the site id, never an IP, a user agent or a signature.
+// refuse answers an error and logs it once a minute per reason, and per site when the site exists: a line names one
+// site, and must not hide that another one is refused too. An unknown id is the client's own text, and no key. The
+// line has the reason and the site id, never an IP, a user agent or a signature.
 func (h *handler) refuse(w http.ResponseWriter, code int, msg, site string) {
 	if code == http.StatusForbidden {
 		w.WriteHeader(code) // no detail: don't help probe the list
@@ -228,15 +233,23 @@ func (h *handler) refuse(w http.ResponseWriter, code int, msg, site string) {
 		if site == "" {
 			h.log.Log("400:"+msg, "ingest: 400 %s", msg)
 		} else {
-			h.log.Log("400:"+msg, "ingest: 400 %s site=%q", msg, short(site))
+			h.log.Log(h.logKey("400:"+msg, site), "ingest: 400 %s site=%q", msg, short(site))
 		}
 	case http.StatusForbidden:
-		h.log.Log("403", "ingest: 403 origin not allowed for site=%q", short(site))
+		h.log.Log(h.logKey("403", site), "ingest: 403 origin not allowed for site=%q", short(site))
 	case http.StatusTooManyRequests:
 		h.log.Log("429", "ingest: 429 rate limited")
 	case http.StatusServiceUnavailable:
 		h.log.Log("503", "ingest: 503 queue full, events refused")
 	}
+}
+
+// logKey is reason, with the site when there is one with that id.
+func (h *handler) logKey(reason, site string) string {
+	if s, ok := h.sites.Get(site); ok {
+		return reason + " " + s.ID
+	}
+	return reason
 }
 
 func (h *handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
@@ -287,7 +300,7 @@ func (h *handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("X-Trail-Proxy-Status", "ok")
 	} else if r.Header.Get("X-Trail-Proxy") != "" {
 		w.Header().Set("X-Trail-Proxy-Status", "invalid")
-		h.log.Log("proxy", "ingest: proxy signature not verified site=%q (check TRAIL_CRAWL_TOKEN and clock)", short(claimed))
+		h.log.Log(h.logKey("proxy", claimed), "ingest: proxy signature not verified site=%q (check TRAIL_CRAWL_TOKEN and clock)", short(claimed))
 	}
 	// Per visitor: behind a verified proxy that is the forwarded IP, or every
 	// proxied visitor would share the site server's bucket.
@@ -360,7 +373,7 @@ func (h *handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		}
 		var a, ss string
 		if v, ok := h.visit(site.ID, ps[i].K); ok {
-			a, ss = h.priv.Resume(v)
+			a, ss = h.priv.Resume(site.ID, v)
 		} else {
 			a, ss = h.priv.Identify(ps[i].S, res.IP, r.UserAgent())
 		}

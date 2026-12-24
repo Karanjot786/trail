@@ -149,11 +149,11 @@ func TestPrivateSessionMapCapped(t *testing.T) {
 	if len(p.sess) > p.max {
 		t.Fatalf("sess size %d > cap %d", len(p.sess), p.max)
 	}
-	// overflow visitors get a stable fallback session within the 30-min bucket
+	// a visitor beyond the cap has a stable session
 	_, a := p.Identify("s1", ip, "overflow-ua")
 	_, b := p.Identify("s1", ip, "overflow-ua")
 	if a == "" || a != b {
-		t.Errorf("fallback session not stable: %q vs %q", a, b)
+		t.Errorf("session not stable: %q vs %q", a, b)
 	}
 	// after expiry and a minute-spaced sweep, space frees up
 	c.add(sessIdle + 2*time.Minute)
@@ -170,5 +170,45 @@ func TestPrivateSameSlash64SameVisitor(t *testing.T) {
 	a2, _ := p.Identify("s1", "2001:db8::ffff", ua)
 	if a1 != a2 {
 		t.Errorf("same /64 gave %s and %s", a1, a2)
+	}
+}
+
+// One website with more live sessions than there is room for must not touch the visits on another website, with or
+// without a visit token.
+func TestFullTableSparesTheQuietSite(t *testing.T) {
+	c := newClock(time.UTC, 12, 20)
+	p := NewPrivate(time.UTC, c.now)
+	p.max = 100
+	flood := func(n int) {
+		for i := range n {
+			p.Identify("noisy", ip, fmt.Sprintf("ua-%d-%d", i, c.now().Unix()))
+		}
+	}
+	flood(150)
+	_, first := p.Identify("quiet", ip, ua)
+	_, noisy := p.Identify("noisy", ip, ua)
+	v := visit{Anon: "p_" + strings.Repeat("ab", 11), Session: strings.Repeat("cd", 8), Issued: c.now()}
+	for range 6 {
+		c.add(5 * time.Minute) // over 12:30, where the old fallback id changed
+		flood(150)
+		if _, s := p.Identify("quiet", ip, ua); s != first {
+			t.Fatalf("the visit on the quiet site was split at %s", c.now().Format("15:04"))
+		}
+		// On the noisy site itself the token keeps the visit together, also when its session had to go.
+		if _, s := p.Resume("noisy", v); s != v.Session {
+			t.Fatalf("the visit with a token was split at %s", c.now().Format("15:04"))
+		}
+		v.Issued = c.now()
+	}
+	if len(p.sess) != 100 {
+		t.Fatalf("%d sessions, want 100", len(p.sess))
+	}
+	if _, s := p.Identify("noisy", ip, ua); s == noisy {
+		t.Error("the longest idle session of the busiest site did not go")
+	}
+	c.add(sessIdle + time.Minute)
+	p.Identify("quiet", ip, ua)
+	if len(p.sess) != 1 || len(p.sites) != 1 {
+		t.Errorf("%d sessions of %d sites are left after the sweep", len(p.sess), len(p.sites))
 	}
 }

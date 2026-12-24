@@ -1,11 +1,12 @@
 package ingest
 
 import (
+	"container/list"
 	"crypto/hmac"
 	"crypto/rand"
 	"crypto/sha256"
 	"encoding/hex"
-	"strconv"
+	"log"
 	"sync"
 	"time"
 
@@ -30,20 +31,24 @@ type Private struct {
 	now func() time.Time
 
 	mu        sync.Mutex
-	salts     map[string]*[32]byte // day (YYYY-MM-DD in tz) -> salt; today and yesterday only
-	sess      map[string]*session  // anon -> current session
+	salts     map[string]*[32]byte  // day (YYYY-MM-DD in tz) -> salt; today and yesterday only
+	sess      map[string]*session   // anon -> current session
+	sites     map[string]*list.List // site -> its sessions, the longest idle first
 	lastSweep time.Time
-	max       int // session cap; maxSessions unless a test lowers it
+	max       int       // session cap for all sites together; maxSessions unless a test lowers it
+	fullSaid  time.Time // when the log last said that the cap was reached
 }
 
 type session struct {
+	anon, site  string
 	id          string
 	start, last time.Time
+	el          *list.Element // its place in sites
 }
 
 // NewPrivate returns a Private whose days roll over at midnight in tz.
 func NewPrivate(tz *time.Location, now func() time.Time) *Private {
-	return &Private{tz: tz, now: now, salts: map[string]*[32]byte{}, sess: map[string]*session{}, max: maxSessions}
+	return &Private{tz: tz, now: now, salts: map[string]*[32]byte{}, sess: map[string]*session{}, sites: map[string]*list.List{}, max: maxSessions}
 }
 
 // Identify returns the private-mode anon id ("p_" + 22 hex chars) and the
@@ -81,15 +86,57 @@ func (p *Private) Identify(site, ip, ua string) (anon, sessionID string) {
 	p.sweep(t)
 	cur := p.sess[anon]
 	if !p.live(cur, t) {
-		if cur == nil && len(p.sess) >= p.max {
-			// Full of live sessions: keep the event with a stable fallback id.
-			return anon, fallbackSession(anon, t)
-		}
-		cur = &session{id: randomID(), start: t}
-		p.sess[anon] = cur
+		cur = p.begin(site, anon, randomID(), t)
 	}
-	cur.last = t
+	p.touch(cur, t)
 	return anon, cur.id
+}
+
+// begin starts a session of anon in place of the one it has. When there is no room, the site with the most
+// sessions gives up its longest idle one, so a busy site cannot cut the visits on another one in pieces. A
+// visitor who loses a session this way keeps its id through the visit token (Resume).
+func (p *Private) begin(site, anon, id string, start time.Time) *session {
+	if old := p.sess[anon]; old != nil {
+		p.drop(old)
+	}
+	for len(p.sess) >= p.max {
+		var big *list.List
+		for _, l := range p.sites {
+			if big == nil || l.Len() > big.Len() {
+				big = l
+			}
+		}
+		s := big.Front().Value.(*session)
+		p.drop(s)
+		if now := p.now(); now.Sub(p.fullSaid) >= time.Hour {
+			p.fullSaid = now
+			log.Printf("ingest: more than %d private visits at once, dropping the longest idle ones of the busiest website (%s now)", p.max, s.site)
+		}
+	}
+	s := &session{anon: anon, site: site, id: id, start: start}
+	l := p.sites[site]
+	if l == nil {
+		l = list.New()
+		p.sites[site] = l
+	}
+	s.el = l.PushBack(s)
+	p.sess[anon] = s
+	return s
+}
+
+// touch notes that s was active at t.
+func (p *Private) touch(s *session, t time.Time) {
+	s.last = t
+	p.sites[s.site].MoveToBack(s.el)
+}
+
+func (p *Private) drop(s *session) {
+	delete(p.sess, s.anon)
+	l := p.sites[s.site]
+	l.Remove(s.el)
+	if l.Len() == 0 {
+		delete(p.sites, s.site)
+	}
 }
 
 // sweep drops expired sessions at most once per sweepEvery.
@@ -101,17 +148,11 @@ func (p *Private) sweep(t time.Time) {
 
 func (p *Private) sweepNow(t time.Time) {
 	p.lastSweep = t
-	for k, s := range p.sess {
+	for _, s := range p.sess {
 		if !p.live(s, t) {
-			delete(p.sess, k)
+			p.drop(s)
 		}
 	}
-}
-
-// fallbackSession is a session id derived from the anon id and a 30-minute bucket.
-func fallbackSession(anon string, t time.Time) string {
-	sum := sha256.Sum256([]byte(anon + "|" + strconv.FormatInt(t.Unix()/int64(sessIdle/time.Second), 10)))
-	return hex.EncodeToString(sum[:8])
 }
 
 func (p *Private) live(s *session, t time.Time) bool {

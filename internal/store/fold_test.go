@@ -54,19 +54,22 @@ func TestEngageKeyStable(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	k := s.EngageKey()
+	k, err := s.EngageKey()
+	if err != nil {
+		t.Fatal(err)
+	}
 	_ = s.Close()
 	if len(k) != 32 {
 		t.Fatalf("key length %d, want 32", len(k))
 	}
 	s, _ = Open(p1)
-	if !bytes.Equal(k, s.EngageKey()) {
+	if again, err := s.EngageKey(); err != nil || !bytes.Equal(k, again) {
 		t.Error("key changed across reopen")
 	}
 	_ = s.Close()
 	o, _ := Open(p2)
 	defer o.Close()
-	if bytes.Equal(k, o.EngageKey()) {
+	if other, err := o.EngageKey(); err != nil || bytes.Equal(k, other) {
 		t.Error("two databases share a key")
 	}
 }
@@ -513,5 +516,33 @@ func TestFoldBackupDoesNotBlockFlush(t *testing.T) {
 	}
 	if _, err := os.Stat(s.path + ".pre-fold"); err != nil {
 		t.Error("no backup file")
+	}
+}
+
+// Reading the key must not wait for the write lock, and a failure is an error, not a server without visit tokens.
+func TestEngageKeyWithoutTheWriteLock(t *testing.T) {
+	s, err := Open(filepath.Join(t.TempDir(), "a.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	k, err := s.EngageKey()
+	if err != nil {
+		t.Fatal(err)
+	}
+	tx, err := s.db.Begin()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := setSetting(tx, "x", "1"); err != nil {
+		t.Fatal(err)
+	}
+	start := time.Now()
+	if again, err := s.EngageKey(); err != nil || !bytes.Equal(k, again) || time.Since(start) > 2*time.Second {
+		t.Errorf("while another write runs: %v after %v", err, time.Since(start))
+	}
+	_ = tx.Rollback()
+	_ = s.Close()
+	if _, err := s.EngageKey(); err == nil {
+		t.Error("no error from a closed database")
 	}
 }

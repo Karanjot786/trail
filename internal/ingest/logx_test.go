@@ -61,3 +61,24 @@ func TestUnverifiedProxyLogged(t *testing.T) {
 		t.Errorf("log %q lacks the unverified-proxy line", lines)
 	}
 }
+
+// Each refused site gets its own line. With one key for all, the first one of a minute hid the others.
+func TestRefusalLogNamesEverySite(t *testing.T) {
+	var lines []string
+	_, h := newHandler(t, map[string]string{"shop": "shop.com", "docs": "docs.com"}, logged(&lines))
+	foreign := map[string]string{"Origin": "https://evil.example"}
+	for _, site := range []string{"shop", "docs", "shop"} {
+		postFrom(h, `{"s":"`+site+`","t":"pageview","a":"a","u":"https://evil.example/"}`, foreign)
+	}
+	if all := strings.Join(lines, "\n"); len(lines) != 2 || !strings.Contains(all, `"shop"`) || !strings.Contains(all, `"docs"`) {
+		t.Errorf("403 lines: %q", lines)
+	}
+	// Ids that do not exist share one line, so made-up ones cannot fill the log or the memory.
+	lines = nil
+	for i := range 5 {
+		postFrom(h, fmt.Sprintf(`{"s":"nope-%d","t":"pageview","a":"a","u":"https://evil.example/"}`, i), foreign)
+	}
+	if len(lines) != 1 {
+		t.Errorf("400 lines: %q", lines)
+	}
+}

@@ -301,6 +301,11 @@ func runServe() error {
 	if err == nil {
 		a, err = serverAuth(st.DB(), os.Getenv("TRAIL_PASSWORD"), os.Getenv("TRAIL_SECRET"), log.Printf)
 	}
+	if err == nil {
+		// Made here because the ingest handler cannot refuse to start. Without it private visitors would be matched by
+		// address and browser alone until the next restart.
+		_, err = st.EngageKey()
+	}
 	if err != nil {
 		return errors.Join(err, st.Close())
 	}
