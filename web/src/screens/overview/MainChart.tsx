@@ -37,6 +37,7 @@ export function MainChart({ stats, metric, metrics, currency }: MainChartProps) 
   const def = defs[metric]
   const cardMetrics: Metric[] = [metric, ...(['visitors', 'pageviews', 'sessions', 'revenue'] as Metric[]).filter((m) => m !== metric && metrics.includes(m))]
   const main = useSeries(metric)
+  const extras = useSeries('visitors').data?.extras // a tile asks for this series anyway
   const others = {
     visitors: useSeries('visitors', cardMetrics.includes('visitors')),
     pageviews: useSeries('pageviews', cardMetrics.includes('pageviews')),
@@ -46,7 +47,7 @@ export function MainChart({ stats, metric, metrics, currency }: MainChartProps) 
   const notes = useNotes()
   const [reading, setReading] = useState<number | null>(null)
   const [table, setTable] = useState(false)
-  const series = main.data
+  const series = main.data && { ...main.data, extras }
   const w = series?.window ?? stats.window
   const basis = w.basis
   const compareOn = !basis.none && !!series?.prev?.length
