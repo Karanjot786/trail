@@ -382,3 +382,23 @@ describe('Sharing, Data and Config', () => {
     expect(screen.queryByRole('link', { name: 'IP geolocation by DB-IP' })).toBeNull()
   })
 })
+
+// TRAIL_DEMO=1: the server answers /demo with a read-only API that has no owner routes (#348).
+describe('Settings on a server demo', () => {
+  for (const [tab, notice] of [
+    ['install', /install checks run on your own Trail server/],
+    ['tokens', /it has no tokens/],
+    ['sharing', /it has no share links/],
+    ['config', /no server configuration to read/],
+    ['data', /On your own server this downloads every event/],
+    ['assistants', /it cannot create tokens/],
+  ] as const) {
+    it(`${tab} shows the read-only notice and asks for nothing`, async () => {
+      visit(`/demo/settings/${tab}?site=demo`)
+      render(<SettingsScreen />)
+      await flush()
+      expect(document.body.textContent).toMatch(notice)
+      for (const call of [api.siteCheck, api.tokens, api.shares, api.config]) expect(call).not.toHaveBeenCalled()
+    })
+  }
+})

@@ -5,7 +5,7 @@ import { Keyboard, Palette, SlidersHorizontal, Terminal } from 'lucide-react'
 import { api } from '../../api/client'
 import type { GeoInfo } from '../../api/types'
 import { useQuery } from '../../api/useQuery'
-import { useDataMode } from '../../shell/useDataMode'
+import { useDemo } from '../../shell/useDataMode'
 import { useTheme, type Theme } from '../../shell/theme'
 import { setUi, useUi } from '../../shell/uiStore'
 import { viewState } from '../../state/url'
@@ -45,8 +45,8 @@ function locations(g: GeoInfo): ReactNode {
 
 export default function Config() {
   const s = useUrlState()
-  const { mode } = useDataMode()
-  const cfg = useQuery('config', (sig) => api.config(sig), { enabled: mode === 'http', staleMs: 60_000 })
+  const demo = useDemo()
+  const cfg = useQuery('config', (sig) => api.config(sig), { enabled: !demo, staleMs: 60_000 })
   const { theme, setTheme } = useTheme()
   const ui = useUi()
   const c = cfg.data
@@ -66,7 +66,7 @@ export default function Config() {
   return (
     <>
       <Card icon={SlidersHorizontal} title="Effective configuration" sub="What this server runs with, and where each value comes from. Secrets are never shown.">
-        {mode === 'fixtures' ? (
+        {demo ? (
           <div className="scard-b muted">The demo shows recorded data, so there is no server configuration to read.</div>
         ) : cfg.error && !c ? (
           <ErrorState onRetry={cfg.refetch} />

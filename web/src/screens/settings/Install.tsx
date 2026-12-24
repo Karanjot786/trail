@@ -6,7 +6,7 @@ import { api } from '../../api/client'
 import { useQuery } from '../../api/useQuery'
 import { FRAMEWORKS, installStatus, snippet, testVisitArrived, type FrameworkKey } from '../../lib/install'
 import { useSite } from '../../shell/useSite'
-import { useDataMode } from '../../shell/useDataMode'
+import { useDemo } from '../../shell/useDataMode'
 import { RouteLink } from '../../shell/RouteLink'
 import { announce } from '../../shell/announce'
 import { useUrlState } from '../../state/useUrlState'
@@ -25,11 +25,11 @@ type Test = { before: number | null; until: number } | { result: 'ok' | 'timeout
 export default function Install() {
   const s = useUrlState()
   const { site } = useSite()
-  const { mode } = useDataMode()
+  const demo = useDemo()
   const [fw, setFw] = useState<FrameworkKey>('html')
   const [test, setTest] = useState<Test>(null)
   const id = site?.id ?? ''
-  const live = mode === 'http'
+  const live = !demo
   const testing = !!test && 'until' in test
   const check = useQuery(`install-check|${id}`, (sig) => api.siteCheck(id, sig), { enabled: !!id && live, staleMs: 0, pollMs: testing ? POLL_MS : undefined })
 
