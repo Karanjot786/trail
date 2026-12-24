@@ -11,6 +11,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"net/netip"
 	"net/url"
 	"os"
 	"os/signal"
@@ -52,8 +53,8 @@ func runCrawlers(args []string, stdin io.Reader, out io.Writer) error {
 	site := fs.String("site", "", "site id")
 	format := fs.String("format", "combined", "log format: combined (nginx/Apache) or caddy (JSON)")
 	sinceFlag := fs.String("since", "auto", "skip records at or before this time: auto (the newest stored record, here or on --url) or RFC 3339")
-	remote := fs.String("url", "", "base URL of a remote Trail (ships over HTTPS instead of writing TRAIL_DB)")
-	token := fs.String("token", "", "crawl-scoped API token for --url (or TRAIL_TOKEN)")
+	remote := fs.String("url", "", "base URL of a remote Trail (ships the records there instead of writing TRAIL_DB)")
+	token := fs.String("token", "", "crawl-scoped API token for --url; better set TRAIL_TOKEN, which stays out of the process list and the shell history")
 	if err := fs.Parse(args[1:]); err != nil {
 		return err
 	}
@@ -200,6 +201,9 @@ func newShipper(base, site, token string, out io.Writer) (*shipper, error) {
 	u, err := url.Parse(strings.TrimRight(base, "/"))
 	if err != nil || (u.Scheme != "https" && u.Scheme != "http") || u.Host == "" {
 		return nil, fmt.Errorf("--url: want https://host")
+	}
+	if ip, _ := netip.ParseAddr(u.Hostname()); u.Scheme == "http" && u.Hostname() != "localhost" && !ip.IsLoopback() {
+		fmt.Fprintf(out, "trail: %s has no encryption, so anybody on the way can read the token and the addresses; use https unless the network is private\n", u.Redacted())
 	}
 	q := url.Values{"site": {site}}
 	return &shipper{
