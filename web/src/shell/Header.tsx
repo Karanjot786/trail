@@ -43,6 +43,17 @@ export function Header() {
       root.style.scrollPaddingTop = ''
     }
   }, [])
+  // Firefox scrolls only what is out of sight, not what the header covers in part, such as the upper half of a tile.
+  useLayoutEffect(() => {
+    const onFocus = (e: FocusEvent) => {
+      const el = e.target as HTMLElement
+      const main = document.getElementById('main')
+      if (!ref.current || el === main || !main?.contains(el) || !el.matches(':focus-visible')) return
+      if (el.getBoundingClientRect().top < ref.current.getBoundingClientRect().bottom) el.scrollIntoView?.({ block: 'nearest', inline: 'nearest' })
+    }
+    document.addEventListener('focusin', onFocus)
+    return () => document.removeEventListener('focusin', onFocus)
+  }, [])
   const frozen = !online || (stats.error != null && stats.data != null)
   return (
     <header className="top" id="top" ref={ref}>
