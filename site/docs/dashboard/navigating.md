@@ -52,6 +52,8 @@ Open **Share a read-only link…** from `⌘K`. Anyone with the link can open th
 
 Every active link is listed in [Settings → Sharing](/dashboard/settings#sharing), where you can revoke it. A revoked link stops working at once.
 
+One viewer can make 300 requests a minute through a link, and all viewers together 3,000, which is about two screens a second. The **Agents** tab of AI visibility covers the whole site, so a link with filters does not have it.
+
 ## Next
 
 - Read the numbers: [Overview](/dashboard/overview).

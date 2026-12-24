@@ -20,6 +20,7 @@ import (
 	"trail/internal/auth"
 	"trail/internal/install"
 	"trail/internal/meta"
+	"trail/internal/netx"
 	"trail/internal/query"
 	"trail/internal/sites"
 )
@@ -39,9 +40,10 @@ type server struct {
 
 	agents AgentHooks // never nil: newServer sets the no-op
 
-	timeout time.Duration // how long one report may run once its turn has come (WithReportTimeout)
-	gate    *query.Gate   // how many reports run at once (WithReportGate)
-	stall   time.Duration // how long one piece of an export may take to send (writeStall; tests lower it)
+	timeout  time.Duration              // how long one report may run once its turn has come (WithReportTimeout)
+	gate     *query.Gate                // how many reports run at once (WithReportGate)
+	clientIP func(*http.Request) string // whose request it is, for the limit of a share link (WithClientIP)
+	stall    time.Duration              // how long one piece of an export may take to send (writeStall; tests lower it)
 }
 
 type startCache struct {
@@ -73,6 +75,9 @@ func WithReportTimeout(d time.Duration) Option { return func(s *server) { s.time
 // turns (the public demo, whose database runs one report at a time anyway).
 func WithReportGate(g *query.Gate) Option { return func(s *server) { s.gate = g } }
 
+// WithClientIP sets how a request's client address is found (netx.Default when not given).
+func WithClientIP(ip func(*http.Request) string) Option { return func(s *server) { s.clientIP = ip } }
+
 // maxSpan caps a query range (ms) so series bucketing stays bounded.
 const maxSpan = 400 * 24 * 60 * 60 * 1000
 
@@ -99,7 +104,7 @@ func New(db *sql.DB, reg *sites.Registry, tz *time.Location, opts ...Option) htt
 func newServer(db *sql.DB, reg *sites.Registry, tz *time.Location, opts ...Option) *server {
 	s := &server{db: db, sites: reg, tz: tz, now: time.Now, starts: map[string]startCache{},
 		fetcher: install.NewSafeFetcher(), checks: checkCache{byID: map[string]cachedCheck{}}, agents: noAgents{},
-		timeout: DefaultReportTimeout, stall: writeStall}
+		timeout: DefaultReportTimeout, stall: writeStall, clientIP: netx.Default().ClientIP}
 	for _, o := range opts {
 		o(s)
 	}

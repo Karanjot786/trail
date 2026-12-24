@@ -99,6 +99,8 @@ Subscribe with the [RSS feed](/changelog.xml).
 
 ### Dashboard
 
+- **AI visibility works on share links.** Its Funnel and Agents tabs said "Could not load this". A link with filters has no Agents tab, because that report covers the whole site.
+- One viewer of a share link can no longer shut out the others. The limit of 300 requests a minute held for all viewers of a link together; now each has it, and a link serves 3,000.
 - The reports on the screen refresh by themselves, not only the Overview totals. When the totals have moved, the lists and the chart follow every 5 minutes, less often when they take the server long, and at once when you come back to the tab. In between, the line under the header gives their age: "Updated 7s ago · reports from 3 min ago". When nothing new happened, only the totals are asked for.
 - A report that failed is tried again by itself until the server answers. Before, it stayed broken until you pressed Try again.
 - A report that failed to load says so everywhere. Recent journeys, What changed, the chart, the row report, a goal's paths and the Events tiles used to show zeros, "Nobody in this range" or a loading state without end.

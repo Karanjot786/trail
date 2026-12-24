@@ -515,9 +515,7 @@ func routes(st *store.Store, geo *enrich.Geo, reg *sites.Registry, tz *time.Loca
 	// What every way into the reports shares: the dashboard and API, share links and MCP run
 	// their reports through one gate, a few at a time, each with the same time limit.
 	gate := newReportGate()
-	reportOpts := []api.Option{api.WithReportTimeout(reportTimeout), api.WithReportGate(gate)}
-	shareH := api.ShareHandler(st.DB(), reg, tz, reportOpts...)
-	apiOpts := append([]api.Option{api.WithEnvTokens(a.EnvTokens())}, reportOpts...)
+	apiOpts := []api.Option{api.WithReportTimeout(reportTimeout), api.WithReportGate(gate), api.WithClientIP(loginIPs.ClientIP)}
 	// Client IP and location: signed first-party proxy forwards (keyed by the
 	// site's crawl tokens) and Cloudflare edges, else netx and the database.
 	rv := edgegeo.Resolver{Now: time.Now, Net: ips, Keys: func(site, prefix string) [][]byte {
@@ -532,7 +530,8 @@ func routes(st *store.Store, geo *enrich.Geo, reg *sites.Registry, tz *time.Loca
 		ingestOpts = append(ingestOpts, ingest.WithAgents(dir))
 		apiOpts = append(apiOpts, api.WithAgents(dir))
 	}
-	apiH := api.New(st.DB(), reg, tz, apiOpts...)
+	shareH := api.ShareHandler(st.DB(), reg, tz, apiOpts...)
+	apiH := api.New(st.DB(), reg, tz, append(apiOpts, api.WithEnvTokens(a.EnvTokens()))...)
 	if rps > 0 {
 		ingestOpts = append(ingestOpts, ingest.WithRateLimit(rps, int(max(1, 2*rps))))
 	}
