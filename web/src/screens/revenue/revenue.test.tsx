@@ -36,6 +36,7 @@ vi.mock('../../api/client', async (orig) => {
 import RevenueScreen from './index'
 import { PURCHASE_SNIPPET } from './Hidden'
 import { startRouter } from '../../shell/router'
+import { api } from '../../api/client'
 import { invalidate } from '../../api/useQuery'
 
 function visit(url: string) {
@@ -58,6 +59,39 @@ describe('Revenue', () => {
     expect(cap.textContent).toMatch(/first touch/)
     expect(screen.getByRole('button', { name: 'Net revenue is reported by your site' })).toBeTruthy()
     expect(screen.getByText(/2 purchases in other currencies are not/)).toBeTruthy()
+  })
+
+  it('compares net revenue only when at least 5 purchases came before (#473)', async () => {
+    m.rev = { ...full(), cur: { netMinor: 130_000, purchases: 130, buyers: 130, aovMinor: 1000 }, prev: { netMinor: 1000, purchases: 1, buyers: 1, aovMinor: 1000 } }
+    visit('/revenue?site=demo')
+    render(<RevenueScreen />)
+    await screen.findByTestId('revenue-caption')
+    const pills = [...document.querySelectorAll('.stat-strip > :first-child .delta, .readout .delta')]
+    expect(pills).toHaveLength(2)
+    for (const p of pills) expect(p.textContent).toContain('too little data')
+    expect(document.body.textContent).not.toContain('12,900%')
+  })
+
+  it('refunds that cancel the sales are not "no purchases" (#481)', async () => {
+    m.rev = { ...full(), cur: { netMinor: 0, purchases: 3, buyers: 3, aovMinor: 0 } }
+    visit('/revenue?site=demo')
+    render(<RevenueScreen />)
+    await screen.findByTestId('revenue-caption')
+    expect(document.querySelector('.stat-strip > :first-child')!.textContent).toMatch(/100%/)
+    expect(screen.queryByText('no purchases')).toBeNull()
+    cleanup()
+    visit('/revenue?site=demo&cmp=none')
+    render(<RevenueScreen />)
+    await screen.findByTestId('revenue-caption')
+    expect(document.querySelector('.stat-strip > :first-child')!.textContent).toContain('reported by your site')
+  })
+
+  it('names the row of buyers without a campaign (#505)', async () => {
+    vi.mocked(api.revenueBreakdown).mockResolvedValueOnce({ rows: [{ key: '(none)', revenueMinor: 28700, purchases: 1, buyers: 1, share: 1 }], total: 1 })
+    visit('/revenue?site=demo&p.rev=campaign')
+    render(<RevenueScreen />)
+    const row = (await screen.findByText('No campaign (untagged)')).closest('li')!
+    expect(row.textContent).toContain('1 buyer1 purchase$287')
   })
 
   it('zero revenue reads "no purchases", with no red pill', async () => {

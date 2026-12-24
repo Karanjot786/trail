@@ -46,7 +46,7 @@ function Breakdown({ currency, net }: { currency: string; net: number }) {
   const rows: RevenueRow[] = r.data?.rows ?? []
   const max = maxOf(rows, (x) => x.revenueMinor)
   const sum = rows.reduce((a, x) => a + x.revenueMinor, 0)
-  const label = (k: string) => (dim === 'campaign' && !k ? 'No campaign (untagged)' : rowLabel(rowDim[dim], k))
+  const label = (k: string) => (dim === 'campaign' && (!k || k === '(none)') ? 'No campaign (untagged)' : rowLabel(rowDim[dim], k))
   const head = DIMS.find((d) => d.value === dim)!.label
   return (
     <section className="panel f4-panel" aria-labelledby="rev-by-h">
@@ -89,11 +89,11 @@ function Breakdown({ currency, net }: { currency: string; net: number }) {
                 </span>
                 <span className="c">
                   {fmtInt(x.buyers)}
-                  <span className="sr-only"> buyers</span>
+                  <span className="sr-only"> {x.buyers === 1 ? 'buyer' : 'buyers'}</span>
                 </span>
                 <span className="c">
                   {fmtInt(x.purchases)}
-                  <span className="sr-only"> purchases</span>
+                  <span className="sr-only"> {x.purchases === 1 ? 'purchase' : 'purchases'}</span>
                 </span>
                 <span className="c">{fmtMoney(x.revenueMinor, currency)}</span>
               </li>
@@ -141,7 +141,7 @@ export default function RevenueScreen() {
   const cmpOn = s.cmp !== 'none' && !!basis && !basis.none && d.prev != null
   const money = (m: number) => fmtMoney(m, cur)
   const pill = (c: number, p: number | undefined, kind: 'money' | 'count', n?: number) =>
-    cmpOn && basis && p != null ? <DeltaPill cur={c} prev={p} kind={kind} goodWhen="up" basis={basis} n={n} /> : null
+    cmpOn && basis && p != null ? <DeltaPill cur={c} prev={p} kind={kind} goodWhen="up" basis={basis} n={n} curN={d.cur.purchases} /> : null
 
   return (
     <div className="f4">
@@ -161,7 +161,7 @@ export default function RevenueScreen() {
           k="Net revenue"
           hint={<InfoHint label="Net revenue is reported by your site">The sum of Purchase amounts your site sent {inWindow(w ?? { key: s.range })}. Not verified with a payment provider.</InfoHint>}
           v={money(d.cur.netMinor)}
-          s={pill(d.cur.netMinor, d.prev?.netMinor, 'money') ?? (d.cur.netMinor === 0 ? 'no purchases' : 'reported by your site')}
+          s={pill(d.cur.netMinor, d.prev?.netMinor, 'money', d.prev?.purchases) ?? (d.cur.purchases === 0 ? 'no purchases' : 'reported by your site')}
         />
         <Stat k="Purchases" v={fmtInt(d.cur.purchases)} s={d.cur.purchases ? pill(d.cur.purchases, d.prev?.purchases, 'count') : 'no purchases'} />
         <Stat k="Buyers" v={fmtInt(d.cur.buyers)} s={d.cur.purchases ? pill(d.cur.buyers, d.prev?.buyers, 'count') : 'no purchases'} />
@@ -184,7 +184,7 @@ export default function RevenueScreen() {
               <span className="when">Net revenue · {inWindow(w)}</span>
               <span className="v">
                 {money(d.cur.netMinor)}
-                {pill(d.cur.netMinor, d.prev?.netMinor, 'money')}
+                {pill(d.cur.netMinor, d.prev?.netMinor, 'money', d.prev?.purchases)}
                 {cmpOn && basis && <span className="pv">vs {money(d.prev!.netMinor)} · {basis.dates}</span>}
               </span>
             </div>

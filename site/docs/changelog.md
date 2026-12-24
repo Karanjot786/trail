@@ -44,6 +44,8 @@ Subscribe with the [RSS feed](/changelog.xml).
 - Times such as "3 h ago" read the same on every screen and count from the server's clock, so a device whose clock is wrong no longer calls old visits "just now". "Yesterday" means the calendar day before, in the time zone of the reports; it was used for anything up to 48 hours old.
 - The strip of visits in a journey starts on the right day around a clock change.
 - A source, channel, campaign or other row whose visitors all first came from somewhere else has no goal rate ("n/a") instead of 0%. In the API and MCP `convRate` is missing or `null` there.
+- Net revenue on the Revenue screen is compared by the same rule as on the Overview: with fewer than 5 earlier purchases it says "too little data", not "+12,900%". An amount of 0 made of sales and refunds is no longer called "no purchases", and a change from nothing reads "new" instead of "+new".
+- Revenue by campaign names its row of buyers without one: "No campaign (untagged)".
 
 ## v0.2.0: bug-fix pass {#v0-2-0}
 

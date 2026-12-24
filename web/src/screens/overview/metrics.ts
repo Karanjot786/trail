@@ -13,8 +13,8 @@ export interface MetricDef {
   goodWhen: 'up' | 'down'
   color: string
   value: (t: Totals) => number | null
-  /** The size of the earlier period behind a rate, an average or money; undefined for counts. */
-  n?: (prev: Totals) => number
+  /** The size of a period behind a rate, an average or money; undefined for counts. */
+  n?: (t: Totals) => number
 }
 
 export const METRIC_ORDER: Metric[] = ['visitors', 'pageviews', 'sessions', 'duration', 'bounce', 'conversion', 'revenue']

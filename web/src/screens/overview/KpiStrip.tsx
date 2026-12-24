@@ -31,7 +31,7 @@ export function kpiName(def: MetricDef, stats: Stats, basis: Basis, compareOn: b
   if (v == null) return `${def.label} n/a No goal yet, no goal on this site yet`
   if (!compareOn || !stats.prev) return `${def.label} ${text} ${basis.none ? `${stats.window.label}, no comparison` : 'No earlier data'}`
   const pv = def.value(stats.prev)
-  const d = compare(v, pv, def.kind, def.goodWhen, def.n?.(stats.prev))
+  const d = compare(v, pv, def.kind, def.goodWhen, def.n?.(stats.prev), def.n?.(stats))
   const l = deltaLabel(d, basis)
   return `${def.label} ${text} ${l.pill} vs ${fmtMetric(def, pv, currency)}, ${l.sr}`
 }
@@ -103,7 +103,7 @@ function KpiTile({ def, stats, basis, on, currency, compareOn }: { def: MetricDe
         {fmtMetric(def, v, currency)}
       </span>{' '}
       <span className="row2">
-        {showDelta && <StaticDelta cur={v} prev={prev} kind={def.kind} goodWhen={def.goodWhen} basis={basis} n={stats.prev ? def.n?.(stats.prev) : undefined} spoken />}{' '}
+        {showDelta && <StaticDelta cur={v} prev={prev} kind={def.kind} goodWhen={def.goodWhen} basis={basis} n={stats.prev ? def.n?.(stats.prev) : undefined} curN={def.n?.(stats)} spoken />}{' '}
         <span className="hint">
           {v == null ? 'No goal yet' : showDelta ? `vs ${fmtMetric(def, prev, currency)}` : basis.none ? stats.window.label : 'No earlier data'}
         </span>
@@ -120,8 +120,8 @@ function KpiTile({ def, stats, basis, on, currency, compareOn }: { def: MetricDe
  * The same pill as DeltaPill (compare + deltaLabel), without its focusable tooltip: a tab cannot hold
  * another focus stop. The tab's accessible name carries the full sentence, and `title` the basis.
  */
-export function StaticDelta(p: { cur: number | null; prev: number | null; kind: DeltaKind; goodWhen: 'up' | 'down' | 'flat'; basis: Basis; n?: number; spoken?: boolean }) {
-  const d = compare(p.cur, p.prev, p.kind, p.goodWhen, p.n)
+export function StaticDelta(p: { cur: number | null; prev: number | null; kind: DeltaKind; goodWhen: 'up' | 'down' | 'flat'; basis: Basis; n?: number; curN?: number; spoken?: boolean }) {
+  const d = compare(p.cur, p.prev, p.kind, p.goodWhen, p.n, p.curN)
   const l = deltaLabel(d, p.basis)
   const Arrow = d.up == null ? null : d.up ? ArrowUp : ArrowDown
   return (
