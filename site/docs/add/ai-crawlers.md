@@ -101,7 +101,7 @@ Static output with an adapter and some on-demand pages (`export const prerender 
 
 On a Node adapter, set `site` in `astro.config` so Astro's origin check accepts the `/t/e` beacons.
 
-On Cloudflare with `@astrojs/cloudflare` 13 or later (Astro 6), the integration reads `TRAIL_URL`, `TRAIL_SITE` and `TRAIL_CRAWL_TOKEN` from `process.env`. With a recent compatibility date (tested with 2026-12-17) nothing more is needed. With an older one, set the `nodejs_compat` flag, and before 2025-04-01 the `nodejs_compat_populate_process_env` flag too.
+On Cloudflare with `@astrojs/cloudflare` 13 or later (Astro 6), the integration reads `TRAIL_URL`, `TRAIL_SITE` and `TRAIL_CRAWL_TOKEN` from `process.env`. With a recent compatibility date (tested with 2026-12-17) nothing more is needed. With an older one, set the `nodejs_compat` flag, and before 2025-04-01 the `nodejs_compat_populate_process_env` flag too. For local preview, put the three values in `.dev.vars`; with a `cloudflare.config.ts`, also declare the three names there as secrets, or the preview does not get them and analytics are off in it.
 
 A Next.js static export (`output: 'export'`) has no proxy or middleware either, so the same limits apply.
 

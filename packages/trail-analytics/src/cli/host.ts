@@ -38,7 +38,7 @@ export function envSteps(host: Host, o: { url: string; site: string; envFile: st
         `printf %s ${q(o.site)} | npx wrangler secret put TRAIL_SITE`,
         `printf %s ${tok} | npx wrangler secret put TRAIL_CRAWL_TOKEN`,
         'Without a wrangler file (a project with cloudflare.config.ts), add --name <your Worker> to each command.',
-        'For local preview put the same lines in .dev.vars (gitignored).',
+        `For local preview put the three TRAIL_ lines of ${o.envFile} in .dev.vars (gitignored). A project with cloudflare.config.ts must also declare the three names as secrets there, or the preview does not get them.`,
       ].join('\n');
     case 'netlify':
       return [`npx netlify env:set TRAIL_URL ${q(o.url)}`, `npx netlify env:set TRAIL_SITE ${q(o.site)}`, `npx netlify env:set TRAIL_CRAWL_TOKEN ${tok}`].join('\n');

@@ -79,7 +79,7 @@ describe('envSteps', () => {
         "printf %s 'shop' | npx wrangler secret put TRAIL_SITE",
         `printf %s ${TOKEN_FROM_FILE} | npx wrangler secret put TRAIL_CRAWL_TOKEN`,
         'Without a wrangler file (a project with cloudflare.config.ts), add --name <your Worker> to each command.',
-        'For local preview put the same lines in .dev.vars (gitignored).',
+        'For local preview put the three TRAIL_ lines of .env.local in .dev.vars (gitignored). A project with cloudflare.config.ts must also declare the three names as secrets there, or the preview does not get them.',
       ].join('\n'),
     );
   });
