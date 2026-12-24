@@ -227,12 +227,48 @@ describe('init', () => {
       ['shorthand', '// integrations: []\nconst integrations = [];\nexport default defineConfig({ integrations });\n'],
       ['a spread', 'const base = {};\nexport default defineConfig({ ...base });\n'],
       ['no object', 'export default makeConfig();\n'],
+      ['a wrapper that is not defineConfig', "import { withFoo } from 'foo';\nexport default withFoo({ integrations: [] }, { integrations: [mdx()] });\n"],
+      ['a merge', "import { mergeConfig } from 'vite';\nexport default defineConfig(mergeConfig({ integrations: [] }, {}));\n"],
+      ['a list set later', 'const cfg = { integrations: [] };\ncfg.integrations = [sitemap()];\nexport default defineConfig(cfg);\n'],
+      ['a list set later by a computed name', "const cfg = defineConfig({ integrations: [] });\ncfg['integrations'] = [sitemap()];\nexport default cfg;\n"],
+      ['a config assigned again', 'let cfg = { integrations: [] };\ncfg = { integrations: [sitemap()] };\nexport default cfg;\n'],
+      ['Object.assign on the config', 'const cfg = { integrations: [] };\nObject.assign(cfg, { integrations: [sitemap()] });\nexport default cfg;\n'],
+      ['a deleted list', 'const cfg = { integrations: [] };\ndelete cfg.integrations;\nexport default cfg;\n'],
+      ['a computed key', "export default defineConfig({ ['integrations']: [mdx()] });\n"],
+      ['a spread after the list', 'import base from "./base.mjs";\nexport default defineConfig({ integrations: [], ...base });\n'],
     ])('leaves the file alone and exits 2 with integrations from %s', async (_n, body) => {
       const r = await withConfig(HEAD + body);
       expect(r.code).toBe(2);
       expect(r.after).toBe(HEAD + body);
       expect(r.text()).toContain('Init could not edit astro.config.mjs safely');
       expect(r.text()).not.toContain('updated astro.config.mjs');
+    });
+
+    it.each([
+      ['a defineConfig under another name', "import { defineConfig as dc } from 'astro/config';\nexport default dc({ integrations: [] });\n"],
+      ['an unrelated later assignment', "const cfg = { integrations: [], vite: {} };\ncfg.site = 'https://a.example';\nObject.assign(cfg, { base: '/x' });\ncfg.integrations.push(mdx());\nexport default defineConfig(cfg);\n"],
+      ['a spread that brings no integrations', "const extra = { site: 'https://a.example' };\nexport default defineConfig({ integrations: [], ...extra, ...(prod && { base: '/x' }), ...(prod ? { base: '/y' } : {}) });\n"],
+    ])('still edits a config with %s', async (_n, body) => {
+      const r = await withConfig(body);
+      expect(r.code).toBe(0);
+      expect(r.after).toContain('integrations: [trail({ site: "shop" })]');
+    });
+
+    it('still reads the output and the adapter of a config it does not edit', async () => {
+      const r = await withConfig(`${HEAD}const cfg = { output: 'server', adapter: node(), integrations: [] };\ncfg.integrations = [];\nexport default defineConfig(cfg);\n`);
+      expect(r.code).toBe(2);
+      expect(r.text()).toContain('Astro (server output)');
+    });
+
+    it('is satisfied by the integration in the list that is set later, not by one that is replaced', async () => {
+      const cfg = (first: string, later: string) => `${HEAD}import t from 'trail-analytics/astro';\nconst cfg = { integrations: [${first}] };\ncfg.integrations = [${later}];\nexport default defineConfig(cfg);\n`;
+      const TRAIL = "t({ site: 'shop' })";
+      expect((await withConfig(cfg('', TRAIL))).code).toBe(0);
+      expect((await withConfig(cfg(TRAIL, '...cfg.integrations, mdx()'))).code).toBe(0);
+      expect((await withConfig(cfg(TRAIL, 'mdx()').replace('cfg.integrations = ', 'if (process.env.X) cfg.integrations = '))).code).toBe(0);
+      const lost = await withConfig(cfg(TRAIL, 'mdx()'));
+      expect(lost.code).toBe(2);
+      expect(lost.text()).toContain('Init could not edit astro.config.mjs safely');
     });
 
     it('a comment that names the package does not count as installed', async () => {

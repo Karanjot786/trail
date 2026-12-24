@@ -86,7 +86,7 @@ Init prints a manual step instead of a change when:
 
   Keep, or add, a matcher that includes `/t/t.js`, `/t/t.x.js`, `/t/t.p.js` and `/t/e`.
 - **the app uses the Pages Router.** Render `<Analytics site="mysite" src="/t/t.js" api="/t/e" />` from `trail-analytics/react` in `pages/_app`. A project with both `app/` and pages under `pages/` gets the tag in its root layout and this step for `_app`. The step is gone once `_app` renders the tag with your site id and a `src`.
-- **the layout has no `</body>`, or more than one**, uses both the names `Analytics` and `TrailAnalytics`, or the Astro config's `integrations` is not a plain list (a variable, a spread).
+- **the layout has no `</body>`, or more than one**, uses both the names `Analytics` and `TrailAnalytics`, or the Astro config's `integrations` is not a plain list (a variable, a spread), is set again later in the file, or sits inside a function other than `defineConfig`.
 - **the env file is tracked by git.** Init will not write the token into it. Run `git rm --cached <file> && echo <file> >> .gitignore`, then rerun init, or set the three variables only in your host.
 
 When init cannot read `basePath` or `output` from `next.config` (a value from the environment, an import), it prints a warning with the paths to check. Correct `src` and `api` in the layout by hand if needed: a later init run leaves them as they are.
