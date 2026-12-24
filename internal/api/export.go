@@ -70,7 +70,7 @@ func exportFormat(r *http.Request) (string, error) {
 
 // writeExport sends rows as an attachment named
 // trail-{site}-{report}-{fromDay}-{toDay}.{csv|json}. CSV cells that a
-// spreadsheet would run as a formula are prefixed with a quote.
+// spreadsheet would run as a formula are prefixed with a quote (cell).
 func writeExport(w http.ResponseWriter, format, report string, p query.Params, v any) error {
 	cols, rows, ok := table(v)
 	if !ok {
@@ -101,9 +101,6 @@ func writeExport(w http.ResponseWriter, format, report string, p query.Params, v
 		return err
 	}
 	for _, row := range rows {
-		for i, c := range row {
-			row[i] = neutralise(c)
-		}
 		if err := cw.Write(row); err != nil {
 			return err
 		}
@@ -121,7 +118,7 @@ func neutralise(c string) string {
 }
 
 // table flattens a slice of structs into a header (json names, in field
-// order, embedded structs inlined) and string rows. Nested values become JSON.
+// order, embedded structs inlined) and rows of CSV cells. Nested values become JSON.
 func table(v any) ([]string, [][]string, bool) {
 	rv := reflect.ValueOf(v)
 	if rv.Kind() != reflect.Slice {
@@ -168,6 +165,7 @@ func table(v any) ([]string, [][]string, bool) {
 	return cols, rows, true
 }
 
+// cell is v as a CSV cell. Numbers stay numbers, so that a sum counts a negative one.
 func cell(v reflect.Value) string {
 	for v.Kind() == reflect.Pointer || v.Kind() == reflect.Interface {
 		if v.IsNil() {
@@ -177,7 +175,7 @@ func cell(v reflect.Value) string {
 	}
 	switch v.Kind() {
 	case reflect.String:
-		return v.String()
+		return neutralise(v.String())
 	case reflect.Bool:
 		return strconv.FormatBool(v.Bool())
 	case reflect.Int, reflect.Int8, reflect.Int16, reflect.Int32, reflect.Int64:
@@ -188,5 +186,5 @@ func cell(v reflect.Value) string {
 		return strconv.FormatFloat(v.Float(), 'f', -1, 64)
 	}
 	b, _ := json.Marshal(v.Interface())
-	return string(b)
+	return neutralise(string(b))
 }

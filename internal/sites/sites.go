@@ -119,10 +119,32 @@ func (r *Registry) List() []Site {
 	return out
 }
 
-// Add validates and inserts s, setting Created. A taken id is ErrExists.
+// allSites is the id under which the dashboard and the API mean every site.
+const allSites = "all"
+
+// checkDomain refuses a new domain without a dot: its subdomains may send events too, and those
+// of "com" are half the web. A site may keep one it has.
+func checkDomain(domain string) error {
+	if domain == "localhost" || strings.Contains(domain, ".") {
+		return nil
+	}
+	return fmt.Errorf("%w: domain needs a dot, like example.com. A host of one word can be one of the origins", ErrInvalid)
+}
+
+// Add validates and inserts s, setting Created. A taken id is ErrExists, also when s could not be
+// added today: TRAIL_SITES names sites that older versions accepted.
 func (r *Registry) Add(s Site) (Site, error) {
 	s, err := normalize(s)
 	if err != nil {
+		return s, err
+	}
+	if _, taken := r.Get(s.ID); taken {
+		return s, ErrExists
+	}
+	if s.ID == allSites {
+		return s, fmt.Errorf("%w: the id %q means every site, choose another", ErrInvalid, allSites)
+	}
+	if err := checkDomain(s.Domain); err != nil {
 		return s, err
 	}
 	s.Created = r.now().UnixMilli()
@@ -142,6 +164,11 @@ func (r *Registry) Update(s Site) (Site, error) {
 	s, err := normalize(s)
 	if err != nil {
 		return s, err
+	}
+	if old, ok := r.Get(s.ID); ok && old.Domain != s.Domain {
+		if err := checkDomain(s.Domain); err != nil {
+			return s, err
+		}
 	}
 	res, err := r.db.Exec(`UPDATE sites SET domain=?, origins=? WHERE id=?`, s.Domain, strings.Join(s.Origins, ","), s.ID)
 	if err != nil {

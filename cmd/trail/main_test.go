@@ -314,6 +314,36 @@ func TestMCPRoute(t *testing.T) {
 	}
 }
 
+// A mistyped MCP URL never answers with the dashboard page (#288): a client read its HTML as a
+// broken JSON-RPC reply. A trailing slash is the same endpoint, and the dashboard is only for GET
+// and HEAD.
+func TestMCPRouteMistyped(t *testing.T) {
+	h := testRoutes(t)
+	body := `{"jsonrpc":"2.0","id":1,"method":"tools/list"}`
+	if w := do(h, "POST", "/mcp/", "", body); w.Code != http.StatusUnauthorized {
+		t.Errorf("/mcp/ without a token: %d %s", w.Code, w.Body)
+	}
+	if w := do(h, "POST", "/mcp/", testRead, body); w.Code != 200 || !strings.Contains(w.Body.String(), "get_stats") {
+		t.Errorf("/mcp/: %d %s", w.Code, w.Body)
+	}
+	for _, m := range []string{"GET", "POST"} {
+		if w := do(h, m, "/mcp/x", testRead, body); w.Code != http.StatusNotFound {
+			t.Errorf("%s /mcp/x: %d %s", m, w.Code, w.Body)
+		}
+	}
+	for _, p := range []string{"/MCP", "/", "/visitors"} {
+		w := do(h, "POST", p, "", body)
+		if w.Code != http.StatusMethodNotAllowed || w.Header().Get("Allow") != "GET, HEAD" || strings.Contains(w.Body.String(), "app") {
+			t.Errorf("POST %s: %d %s", p, w.Code, w.Body)
+		}
+	}
+	for _, m := range []string{"GET", "HEAD"} {
+		if w := do(h, m, "/visitors", "", ""); w.Code != 200 {
+			t.Errorf("%s /visitors: %d", m, w.Code)
+		}
+	}
+}
+
 func TestTrackerRoutes(t *testing.T) {
 	h := testRoutes(t)
 	for _, p := range []string{"/_t/t.js", "/_t/t.p.js"} {

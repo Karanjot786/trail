@@ -4,13 +4,16 @@
 package mcp
 
 import (
+	"bufio"
 	"context"
 	"database/sql"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"log"
 	"net/http"
+	"strconv"
 	"strings"
 	"time"
 
@@ -61,9 +64,9 @@ func WithReportTimeout(d time.Duration) Option { return func(s *server) { s.time
 func WithReportGate(g *query.Gate) Option { return func(s *server) { s.gate = g } }
 
 const (
-	rangeDoc = "today, yesterday, wtd, mtd, lastmonth, 7d, 30d (default), 90d, 12mo, d:YYYY-MM-DD, c:YYYY-MM-DD~YYYY-MM-DD; also 24h or {from,to} in unix ms"
 	// moneyDoc says what a money number is in. A site has one currency (query.SiteCurrency).
 	moneyDoc = "Money is in hundredths of the main unit (cents, and also for currencies without cents: 500 yen is 50000) of the site's one currency, named in currency: the currency most of its purchases use. Purchases in other currencies are counted in otherCurrencyPurchases and never added in."
+	dailyDoc = "Crawler data is daily, so a range of one day is widened to the 7 days that end on it: window has the days that were counted. A crawler request has a page but no country, device or environment: of the filters only path applies to it, and ignoredFilters lists the others."
 	dimDoc   = "one of path, route, host, entry, exit, referrer, source, channel, ai_source, utm_source, utm_medium, utm_campaign, utm_term, utm_content, country, region, city, device, browser, os, event, goal, dow, hour"
 )
 
@@ -71,7 +74,7 @@ const (
 type Scope struct {
 	Site    string            `json:"site" jsonschema:"site id from list_sites"`
 	Range   any               `json:"range,omitempty" jsonschema:"today, yesterday, wtd, mtd, lastmonth, 7d, 30d (default), 90d, 12mo, d:YYYY-MM-DD, c:YYYY-MM-DD~YYYY-MM-DD; also 24h or {from,to} in unix ms"`
-	Cmp     string            `json:"cmp,omitempty" jsonschema:"comparison: prev (default), none or c:YYYY-MM-DD (custom start)"`
+	Cmp     string            `json:"cmp,omitempty" jsonschema:"comparison: prev (default), none or c:YYYY-MM-DD (start day of a comparison of the same length; it must end by today, and before the range begins when range is 24h or {from,to})"`
 	TZ      string            `json:"tz,omitempty" jsonschema:"IANA time zone for day boundaries, e.g. Europe/Berlin (default: the server's)"`
 	Env     string            `json:"env,omitempty" jsonschema:"production (default), preview, development or all"`
 	Filters map[string]string `json:"filters,omitempty" jsonschema:"dimension to exact value, e.g. {\"country\":\"IN\"}"`
@@ -85,22 +88,26 @@ type (
 	}
 	breakdownIn struct {
 		Scope
-		Dim   string `json:"dim" jsonschema:"one of path, route, host, entry, exit, referrer, source, channel, ai_source, utm_source, utm_medium, utm_campaign, utm_term, utm_content, country, region, city, device, browser, os, event, goal, dow, hour"`
-		Limit int    `json:"limit,omitempty" jsonschema:"max rows (default 100, at most 1000)"`
+		Dim   string   `json:"dim" jsonschema:"one of path, route, host, entry, exit, referrer, source, channel, ai_source, utm_source, utm_medium, utm_campaign, utm_term, utm_content, country, region, city, device, browser, os, event, goal, dow, hour"`
+		Limit rowLimit `json:"limit,omitempty" jsonschema:"max rows (default 100, at most 1000); as many rows as the limit means there may be more"`
 	}
 	visitorsIn struct {
 		Scope
-		Q     string `json:"q,omitempty" jsonschema:"search by person id"`
-		Limit int    `json:"limit,omitempty" jsonschema:"max rows (default 100, at most 1000)"`
+		Q     string   `json:"q,omitempty" jsonschema:"search by person id"`
+		Limit rowLimit `json:"limit,omitempty" jsonschema:"max rows (default 100, at most 1000); as many rows as the limit means there may be more"`
 	}
 	sessionsIn struct {
 		Scope
-		Person string `json:"person,omitempty" jsonschema:"only this person's sessions"`
-		Limit  int    `json:"limit,omitempty" jsonschema:"max rows (default 100, at most 1000)"`
+		Person string   `json:"person,omitempty" jsonschema:"only this person's sessions"`
+		Limit  rowLimit `json:"limit,omitempty" jsonschema:"max rows (default 100, at most 1000); as many rows as the limit means there may be more"`
 	}
 	journeyIn struct {
 		Site   string `json:"site" jsonschema:"site id from list_sites"`
 		Person string `json:"person" jsonschema:"person id from list_visitors"`
+	}
+	campaignsIn struct {
+		Scope
+		Limit rowLimit `json:"limit,omitempty" jsonschema:"max rows (default 100, at most 1000); as many rows as the limit means there may be more"`
 	}
 	eventIn struct {
 		Scope
@@ -112,8 +119,9 @@ type (
 	}
 	dropoffIn struct {
 		Scope
-		ID   int64 `json:"id" jsonschema:"funnel id from list_funnels"`
-		Step int   `json:"step" jsonschema:"1-based step number; lists people who reached it and did not reach the next"`
+		ID    int64    `json:"id" jsonschema:"funnel id from list_funnels"`
+		Step  int      `json:"step" jsonschema:"1-based step number; lists people who reached it and did not reach the next"`
+		Limit rowLimit `json:"limit,omitempty" jsonschema:"max rows (default 100, at most 1000); as many rows as the limit means there may be more"`
 	}
 	siteIn struct {
 		Site string `json:"site" jsonschema:"site id from list_sites"`
@@ -147,6 +155,7 @@ func New(db *sql.DB, reg *sites.Registry, tz *time.Location, opts ...Option) htt
 			"to see what moved; every other tool needs a site id. Ranges use keys like 7d, 30d, mtd or d:2026-11-12, " +
 			"and every report compares with the previous period unless cmp is none. Only add_note writes.",
 	})
+	srv.AddReceivingMiddleware(listsAsText)
 	ro := &sdk.ToolAnnotations{ReadOnlyHint: true}
 
 	sdk.AddTool(srv, &sdk.Tool{Name: "list_sites", Description: "List tracked sites (id and domain).", Annotations: ro},
@@ -162,21 +171,21 @@ func New(db *sql.DB, reg *sites.Registry, tz *time.Location, opts ...Option) htt
 		})
 	report(srv, s, "get_breakdown", "Top values of one dimension (pages, sources, channels, countries, devices, events...) by visitors. A revenueMinor column is in the site's currency: get_stats names it.",
 		func(db query.DB, p query.Params, in breakdownIn) (any, error) {
-			return query.Breakdown(db, p, in.Dim, "", clamp(in.Limit))
+			return query.Breakdown(db, p, in.Dim, "", in.Limit.rows())
 		})
 	report(srv, s, "list_visitors", "Visitors (people) with first and last seen, visits, location, device and source. A person whose id starts with p_ was counted without a cookie: that id is one person on one day, and the same person is another id the next day.",
 		func(db query.DB, p query.Params, in visitorsIn) (any, error) {
-			p.Limit = clamp(in.Limit)
+			p.Limit = in.Limit.rows()
 			rows, _, err := query.Visitors(db, p, in.Q)
 			return rows, err
 		})
 	report(srv, s, "get_sessions", "Sessions with duration, pages, entry and exit, source, goals and revenue (revenueMinor, in the site's currency: get_stats names it).",
 		func(db query.DB, p query.Params, in sessionsIn) (any, error) {
-			p.Limit = clamp(in.Limit)
+			p.Limit = in.Limit.rows()
 			rows, _, err := query.Sessions(db, p, in.Person)
 			return rows, err
 		})
-	sdk.AddTool(srv, &sdk.Tool{Name: "get_journey", Description: "One person's sessions and every step in them, newest first.", Annotations: ro},
+	sdk.AddTool(srv, &sdk.Tool{Name: "get_journey", Description: "One person's sessions and every step in them, oldest first, whatever the range.", Annotations: ro},
 		func(ctx context.Context, _ *sdk.CallToolRequest, in journeyIn) (*sdk.CallToolResult, any, error) {
 			if err := s.site(ctx, in.Site); err != nil {
 				return nil, nil, err
@@ -199,7 +208,7 @@ func New(db *sql.DB, reg *sites.Registry, tz *time.Location, opts ...Option) htt
 		})
 	report(srv, s, "goal_report", "Conversions, converting visitors and conversion rate for each goal, with the previous period.",
 		func(db query.DB, p query.Params, _ Scope) (any, error) { return query.GoalReport(db, p) })
-	report(srv, s, "get_goal", "One goal in detail: numbers, series, first-touch sources and landing pages, and the paths converters took. "+
+	report(srv, s, "get_goal", "One goal in detail: numbers, series, the top 50 first-touch sources and landing pages (sourcesTotal and landingsTotal count all), and the 20 most common paths converters took (rowsTotal counts all). "+
 		"privateConverters is how many converters were counted without a cookie: for them first touch is the first visit of the same day, not ever.",
 		func(db query.DB, p query.Params, in idIn) (any, error) {
 			d, err := query.GoalDetail(db, p, in.ID)
@@ -210,15 +219,18 @@ func New(db *sql.DB, reg *sites.Registry, tz *time.Location, opts ...Option) htt
 			return goalOut{Detail: d, Paths: paths}, err
 		})
 	report(srv, s, "get_campaigns", "UTM campaigns with visitors, sessions, bounce, conversion and revenue (revenueMinor, in the site's currency: get_stats names it).",
-		func(db query.DB, p query.Params, _ Scope) (any, error) { return query.Campaigns(db, p) })
+		func(db query.DB, p query.Params, in campaignsIn) (any, error) {
+			p.Limit = in.Limit.rows()
+			return query.Campaigns(db, p)
+		})
 	report(srv, s, "get_ai_referrals", "AI assistants (ChatGPT, Perplexity, Claude...) that sent visitors.",
 		func(db query.DB, p query.Params, _ Scope) (any, error) { return query.AIReferrals(db, p) })
-	report(srv, s, "list_events", "Custom and outbound events with counts, people and their properties.",
+	report(srv, s, "list_events", "Custom and outbound events with counts, people and up to 20 of their properties, each with its 3 most common values.",
 		func(db query.DB, p query.Params, _ Scope) (any, error) { return query.EventCatalogue(db, p) })
-	report(srv, s, "get_event", "One event in detail: counts, series, property values and the latest occurrences.",
+	report(srv, s, "get_event", "One event in detail: counts, series, the 20 most used properties (propsTotal counts all) with their 50 most common values (distinct counts all) and the latest 15 occurrences.",
 		func(db query.DB, p query.Params, in eventIn) (any, error) {
 			if in.Name == "" {
-				return nil, errors.New("name is required")
+				return nil, toolError("name is required")
 			}
 			return query.EventDetail(db, p, in.Name)
 		})
@@ -237,10 +249,11 @@ func New(db *sql.DB, reg *sites.Registry, tz *time.Location, opts ...Option) htt
 		func(db query.DB, p query.Params, in idIn) (any, error) { return query.FunnelReport(db, p, in.ID) })
 	report(srv, s, "get_funnel_dropoff", "People who reached a funnel step and did not reach the next one.",
 		func(db query.DB, p query.Params, in dropoffIn) (any, error) {
+			p.Limit = in.Limit.rows()
 			rows, _, err := query.FunnelDropoff(db, p, in.ID, in.Step)
 			return rows, err
 		})
-	report(srv, s, "get_revenue", "Revenue reported by the site (Purchase events): net, purchases, buyers, average order, series and latest purchases, in the site's currency (currency). Purchases in other currencies are counted in otherCurrencyPurchases and not added. "+
+	report(srv, s, "get_revenue", "Revenue reported by the site (Purchase events): net, purchases, buyers, average order, series and the latest 100 purchases, in the site's currency (currency). Purchases in other currencies are counted in otherCurrencyPurchases and not added. "+
 		"Revenue is credited to the buyer's first source; privatePurchases is how many purchases were made by visitors counted without a cookie, which are credited to the first source of the same day (often Direct).",
 		func(db query.DB, p query.Params, _ Scope) (any, error) { return query.Revenue(db, p) })
 	report(srv, s, "get_heatmap", "Visitors by weekday and hour over the last four weeks, with the busiest hours.",
@@ -249,17 +262,18 @@ func New(db *sql.DB, reg *sites.Registry, tz *time.Location, opts ...Option) htt
 		func(db query.DB, p query.Params, _ Scope) (any, error) { return query.Live(db, p) })
 	report(srv, s, "what_changed", "The few biggest changes against the comparison period (busy days, sources gained or lost, rate changes). A good first call after list_sites.",
 		func(db query.DB, p query.Params, _ Scope) (any, error) { return query.Changes(db, p) })
-	report(srv, s, "get_crawlers", "AI crawler requests from server logs, by category, provider, crawler and page. "+
-		"Includes the verified share where crawlers publish IP lists.",
+	report(srv, s, "get_crawlers", "AI crawler requests from server logs, by category, provider, crawler and page (the top 50; pagesTotal counts all). "+
+		"Includes the verified share where crawlers publish IP lists. "+dailyDoc,
 		func(db query.DB, p query.Params, _ Scope) (any, error) { return query.Crawlers(db, p) })
 	report(srv, s, "get_ai_visibility", "The AI visibility funnel: crawled, fetched for an answer, cited (no public source), "+
-		"visited from AI assistants and converted, by provider and page.",
+		"visited from AI assistants and converted, by provider and page (the top 50; pagesTotal counts all). "+dailyDoc,
 		func(db query.DB, p query.Params, _ Scope) (any, error) { return query.AIVisibility(db, p) })
-	report(srv, s, "get_agents", "AI browsing agents that ran the site's script: sessions, verified or claimed, pages and latest sessions.",
+	report(srv, s, "get_agents", "AI browsing agents that ran the site's script: sessions, verified or claimed, the top 50 pages (pagesTotal counts all) and the latest 50 sessions. The report covers the whole site: filters do not apply, and ignoredFilters lists the ones that were sent.",
 		func(db query.DB, p query.Params, _ Scope) (any, error) { return query.Agents(db, p) })
-	lookup(srv, s, "list_notes", "Chart notes (deploys, campaigns, press) in the range.",
+	lookup(srv, s, "list_notes", "Chart notes (deploys, campaigns, press) in the range, oldest first: at most the newest 1000.",
 		func(_ query.DB, p query.Params, _ Scope) (any, error) {
-			return meta.ListNotes(s.db, p.Site, p.From, p.To)
+			rows, _, err := meta.ListNotes(s.db, p.Site, p.From, p.To)
+			return rows, err
 		})
 
 	sdk.AddTool(srv, &sdk.Tool{Name: "add_note", Description: "Add a chart note (a deploy, campaign or press mention). Needs a notes or write token.",
@@ -287,12 +301,61 @@ func New(db *sql.DB, reg *sites.Registry, tz *time.Location, opts ...Option) htt
 		MaxRequestBodyBytes: maxBody,
 	})
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method == http.MethodPost && isBatch(w, r) {
+			http.Error(w, "send one JSON-RPC message in each POST: batches are not supported", http.StatusBadRequest)
+			return
+		}
 		// Clients that only send Accept: application/json still get JSON back.
 		if r.Method == http.MethodPost && !strings.Contains(r.Header.Get("Accept"), "text/event-stream") {
 			r.Header.Set("Accept", "application/json, text/event-stream")
 		}
 		h.ServeHTTP(w, r.WithContext(context.WithValue(r.Context(), httpCallKey{}, httpCall{r.Context(), w})))
 	})
+}
+
+// anyJSON is the first protocol version whose structuredContent may be any JSON value. The two
+// versions before it that have the field define it as an object.
+const anyJSON = "2026-07-28"
+
+// listsAsText leaves a list out of structuredContent for a client that names a protocol version
+// before anyJSON: the official clients of those versions refuse the whole answer over it. The list
+// is in the text content, as always. A caller that names no version (a script) keeps both.
+func listsAsText(next sdk.MethodHandler) sdk.MethodHandler {
+	return func(ctx context.Context, method string, req sdk.Request) (sdk.Result, error) {
+		res, err := next(ctx, method, req)
+		if out, ok := res.(*sdk.CallToolResult); ok && out != nil && err == nil {
+			version := ""
+			if x := req.GetExtra(); x != nil {
+				version = x.Header.Get("MCP-Protocol-Version")
+			}
+			if b, _ := out.StructuredContent.(json.RawMessage); version != "" && version < anyJSON && len(b) > 0 && b[0] != '{' {
+				out.StructuredContent = nil
+			}
+		}
+		return res, err
+	}
+}
+
+// isBatch reports whether the body of r is a JSON array. A batch would run any number of reports
+// for one unit of the token's rate limit; protocol versions since 2025-06-18 do not have them. The
+// body stays readable from its first byte that is not white space.
+func isBatch(w http.ResponseWriter, r *http.Request) bool {
+	body := http.MaxBytesReader(w, r.Body, maxBody)
+	br := bufio.NewReader(body)
+	r.Body = struct {
+		io.Reader
+		io.Closer
+	}{br, body}
+	for {
+		c, err := br.ReadByte()
+		if err != nil {
+			return false // the SDK reads the same error and answers it
+		}
+		if !strings.ContainsRune(" \t\r\n", rune(c)) {
+			_ = br.UnreadByte()
+			return c == '['
+		}
+	}
 }
 
 // scoped is any tool input that carries the common Scope.
@@ -422,11 +485,28 @@ func (e toolError) Error() string { return string(e) }
 // errStopped answers a tool call whose context ended while the report ran.
 const errStopped = toolError("the call was cancelled before the report finished")
 
-func clamp(n int) int {
-	if n <= 0 {
+// rowLimit is a limit argument. It reads any number: one that no int holds is above the most rows
+// too, and not an error about Go types.
+type rowLimit int
+
+func (l *rowLimit) UnmarshalJSON(b []byte) error {
+	n, err := strconv.ParseFloat(string(b), 64)
+	if string(b) == "null" {
+		n, err = 0, nil
+	}
+	if (err != nil && !errors.Is(err, strconv.ErrRange)) || n < 0 {
+		return errors.New("limit must be a whole number from 1 to 1000")
+	}
+	*l = rowLimit(min(n, 1000))
+	return nil
+}
+
+// rows is the number of rows to return: 100 when no limit was given.
+func (l rowLimit) rows() int {
+	if l == 0 {
 		return 100
 	}
-	return min(n, 1000)
+	return int(l)
 }
 
 // list returns the sites the caller may see (a site-bound token sees one).
@@ -479,12 +559,6 @@ func wrap[T any](v T, err error) (*sdk.CallToolResult, any, error) {
 	return nil, v, nil
 }
 
-// legacy are the v2 duration presets, still accepted.
-var legacy = map[string]time.Duration{"24h": 24 * time.Hour}
-
-// maxSpan matches the dashboard API's 400-day cap.
-const maxSpan = 400 * 24 * time.Hour
-
 func (s *server) params(ctx context.Context, in Scope) (query.Params, error) {
 	p := query.Params{Site: in.Site, Env: in.Env, TZ: s.tz, Filters: in.Filters, Now: now(), Limit: 100}
 	if err := s.site(ctx, in.Site); err != nil {
@@ -506,10 +580,13 @@ func (s *server) params(ctx context.Context, in Scope) (query.Params, error) {
 	if p.Filters == nil {
 		p.Filters = map[string]string{}
 	}
+	if err := p.CheckFilters(); err != nil {
+		return p, err
+	}
 	if in.TZ != "" {
-		loc, err := time.LoadLocation(in.TZ)
-		if len(in.TZ) > 64 || err != nil {
-			return p, fmt.Errorf("bad tz %q: want an IANA name like Europe/Berlin", in.TZ)
+		loc, err := query.LoadZone(in.TZ)
+		if err != nil {
+			return p, err
 		}
 		p.TZ = loc
 	}
@@ -518,27 +595,27 @@ func (s *server) params(ctx context.Context, in Scope) (query.Params, error) {
 		cmp = "prev"
 	}
 	key := "30d"
-	var legacyFrom, legacyTo int64
+	var exactFrom, exactTo int64
 	switch r := in.Range.(type) {
 	case nil:
 	case string:
 		if r == "" {
-			return p, fmt.Errorf("bad range: want %s", rangeDoc)
-		}
-		if d, ok := legacy[r]; ok {
-			legacyTo, legacyFrom = p.Now.UnixMilli(), p.Now.Add(-d).UnixMilli()
-			break
+			return p, fmt.Errorf("bad range: want %s, or {from,to} in unix ms", query.RangeKeys)
 		}
 		key = r
+		if r == "24h" {
+			exactTo, exactFrom = p.Now.UnixMilli(), p.Now.Add(-24*time.Hour).UnixMilli()
+		}
 	case map[string]any:
 		from, ok1 := r["from"].(float64)
 		to, ok2 := r["to"].(float64)
 		if !ok1 || !ok2 || len(r) != 2 {
 			return p, errors.New("bad range: want {from,to} in unix ms")
 		}
-		legacyFrom, legacyTo = int64(from), int64(to)
-		if legacyFrom < 0 || legacyFrom > legacyTo || legacyTo-legacyFrom > maxSpan.Milliseconds() {
-			return p, errors.New("bad range: need 0 <= from <= to and at most 400 days")
+		const top = 1 << 62 // a float past int64 has no defined conversion
+		exactFrom, exactTo = int64(max(min(from, top), -1)), int64(max(min(to, top), -1))
+		if err := query.CheckExact(exactFrom, exactTo, p.Now); err != nil {
+			return p, err
 		}
 	default:
 		return p, errors.New("bad range: want a range key or {from,to}")
@@ -551,16 +628,16 @@ func (s *server) params(ctx context.Context, in Scope) (query.Params, error) {
 		dataStart = 0
 	}
 	var win query.Window
-	if legacyTo != 0 {
-		win = query.ExactWindow(legacyFrom, legacyTo, cmp, p.Now, p.TZ, dataStart)
+	if exactTo != 0 {
+		win = query.ExactWindow(exactFrom, exactTo, cmp, p.Now, p.TZ, dataStart)
 	} else {
 		var err error
 		if win, err = query.ResolveWindow(key, cmp, p.Now, p.TZ, dataStart); err != nil {
 			return p, fmt.Errorf("bad range or cmp: %w", err)
 		}
-		if win.Invalid != "" {
-			return p, fmt.Errorf("bad range %q: want %s", key, rangeDoc)
-		}
+	}
+	if err := win.Refused(); err != nil {
+		return p, err
 	}
 	p.Win, p.From, p.To = win, win.From, win.To
 	return p, nil

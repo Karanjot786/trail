@@ -105,6 +105,29 @@ Subscribe with the [RSS feed](/changelog.xml).
 - `trail crawlers import --url ...` works without `--since`, as the dashboard and the docs show it: `--since auto` now asks the remote Trail for its newest record. Both sides need this version; with an older remote, pass `--since`.
 - A remote log import tries again when Trail is down or busy, for up to 5 minutes, also when it has just started. If it still stops, run the same command again, with the `--since` that the error names: what was already stored is not counted twice, for 7 days, whether the log is a file or piped in. A local import tries again in the same way while another process keeps the database locked.
 - Log import leaves out images, scripts, styles, fonts and media, as the server hook always did, so they no longer fill **Requested pages**. Requests stored earlier stay.
+- The AI crawler report and the AI visibility funnel name the days they show. One day that is over, such as December 1, is widened to the seven days that end on it, but was called "Last 7 days". The API and MCP carry the real dates in `window` too.
+- A page filter applies to crawler requests: the Crawlers tab, the first two steps of the AI visibility funnel and the crawler count on the Overview. Other filters cannot, because Trail knows only which page a crawler asked for, and the Agents tab always covers the whole site. A line on these screens now names the filters that do not apply, and the API and MCP list them in `ignoredFilters`. They were ignored without a word, so a funnel filtered by country compared the crawls of the whole site with the visits of one country. MCP also refuses an unknown filter name on these reports.
+
+### API and MCP
+
+- MCP works with the official TypeScript (1.13 or newer) and Python client libraries, and with assistants built on them. They refused the answer of the 12 tools that return a list, `list_sites` first, because their protocol versions allow only an object in `structuredContent`. A client that names such a version (`MCP-Protocol-Version` 2025-06-18 or 2025-11-25) now gets a list only as JSON text in `content`, where it always was too. Requests without that header, such as `curl` scripts, are answered as before.
+- `POST /mcp` takes one JSON-RPC message, as the docs say. A batch of messages gets `400`. One small batch could run hundreds of reports at once and counted as one request of the token's 300 a minute.
+- **The read API refuses a range or a comparison it cannot use.** With an API token, an unknown `range` such as `7days` answered `200` with the last 30 days, and an unknown or impossible `cmp` was replaced with the previous period, or with the days closest to it, which could be the range itself: "no change". Both are a `400` with the reason now, and MCP tools answer an error for such a `cmp` too. In the dashboard an impossible comparison is the previous period and is labelled so, and the date picker offers only days that work.
+- `range=24h` works in the read API, as in MCP; it answered 30 days. An empty `range=` no longer hides `from` and `to`.
+- `from` and `to` given in seconds instead of milliseconds are refused, in the API and in MCP. They were read as a day in January 1970 and answered with zeros. The same holds for the time of a chart note, which landed in 1970 and was never seen. `POST /api/v1/notes` without `ts` makes a note about now, as `add_note` does; it was refused.
+- A refused request says why, by the name of the parameter or field: `person is required` instead of `bad request`. These requests are refused now and were misread before: a `limit` of 0, below 0 or that is no number (it gave 1 or 100 rows; above 1,000 is still 1,000, and MCP still reads 0 as no limit given), an `offset` below 0 or that is no number, `format=csv` on `goals`, `funnels`, `views` and `sites` (it answered JSON), `tz=Local`, and text after the JSON object of a body. An unknown `sort` is a `400`, not a `500`.
+- `offset` pages through `GET /api/v1/breakdown` and `/api/v1/campaigns`, and both send the number of rows in `X-Total-Count`. It was ignored, so every page was the first one again. The lists that come whole (`events`, `ai-referrals`, `goals/report`, `revenue/breakdown`) refuse `offset`, and every list but `visitors` and `sessions` refuses `sort`, which did nothing.
+- A funnel with long steps in a script such as Japanese or Cyrillic can be saved. The body limit was 4 KB, less than such a funnel needs, and the answer was only "bad body". The limit is 32 KB, and a larger body gets `413`.
+- `GET /api/v1/sites/summary?site=all` works with a token for one site and lists that site. It answered `403`.
+- Searching with `q` ignores case in every script: `SÃO` finds São Paulo. It did so only for the letters A to Z.
+- The [Read API](/api/read-api) page lists every report route and parameter. It and the MCP page now give the right default range, the last 30 days (they said 24 hours and 7 days), and say that a journey lists the oldest session first, as does the description of `get_journey`.
+- A new site cannot have the id `all`, which means every website: most of its reports could not be opened. Its domain needs a dot, except `localhost`: a site with the domain `com` accepted events from every `.com` website. The dashboard already asked for the dot; the API and `TRAIL_SITES` did not. Sites that exist keep their id and domain. A host of one word, such as `intranet`, can be listed in the site's origins.
+- Lists that hold only the top entries say how many there are: `pagesTotal` on the crawler, agents and AI visibility reports, `sourcesTotal` and `landingsTotal` on a goal, `rowsTotal` on the paths to a goal, and `propsTotal` and `distinct` for the properties of an event and their values. The MCP tools `get_campaigns` and `get_funnel_dropoff` take a `limit`; they stopped at 100 rows. **Pages requested** on the Crawlers tab counts every page, not only the 50 in the table.
+- The limits of 50 goals and 20 funnels per site and 50 saved views hold when many requests arrive at once.
+- An MCP URL with a slash at the end (`/mcp/`) works. It answered `200` with the dashboard's page, even without a token, which a client reports as a parse error. Other addresses under `/mcp/` are a `404`, and the dashboard's pages answer only `GET` and `HEAD`, so an API call to a mistyped address fails with `405` instead of a page.
+- The name of a revoked API token can be used again. Creating a token with it answered "already exists", for a token that no list shows.
+- A CSV export keeps a negative amount as a number. It was written as text, `'-1900`, so a spreadsheet left refunds out of its sums. Names and paths that look like a formula still get the quote.
+- A range with more than 1,000 chart notes shows the newest 1,000. It showed the oldest, so the latest deploys were missing from the charts and from `list_notes`. `GET /api/v1/notes` has the number of notes in the `X-Total-Count` header.
 
 ### Dashboard
 
@@ -129,6 +152,33 @@ Subscribe with the [RSS feed](/changelog.xml).
 - Live on a phone shows who and when on one line and what they did below; the columns had fallen apart and long paths covered names.
 - In an event's sheet a long property value no longer pushes out the visitor's name and the time.
 - Funnel names in the switcher are whole on phones; the row scrolls.
+- Settings → Install said it updates by itself once the snippet is live, and did not. It now checks again every 30 seconds until events arrive. The README's description of the panel matches it.
+
+### npm package
+
+- `trail-analytics` (next release): a `hash` option for `inject`, the React and Next.js components and the Astro integration, so apps with a hash router count every route.
+
+### Website, docs and demo
+
+- Public site: the docker command at the end of the landing page now names the published image, `ghcr.io/karanjot786/trail`. It named an image that does not exist.
+- Public site: an unknown address outside `/docs` (`/nope`, `/changelog`) showed a page that reloaded itself without end. It now shows the 404 page once. A `//host` address on that page no longer sends the visitor to that host.
+- Docs for AI assistants: links in `llms-full.txt` and the `.md` pages missed the `/docs` prefix and images pointed into the repository. Both are full addresses now, and the tracker cost page's markdown has the size table.
+- Public demo: most visitors and sessions in the tables failed to open with "Could not load this". The demo now records a journey for every person it lists.
+- Public site: the landing page said the server binary is 14 MB. The released one is 25 MB.
+- Public site: the landing page said the MCP endpoint has 7 tools. It has 25; the seven named are a selection.
+- Docs: the tokens page now says that token management, share links and the raw export are dashboard only. A `write` token gets `403` there.
+- Docs and README: hand-typed tracker sizes were out of date. The cost page now shows only the sizes measured at build time, and a test keeps the README's table equal to the built files.
+- Docs: 'Was this helpful?' thanked readers and recorded nothing where the tracker is not installed. The row now shows only when a vote can be sent.
+- Public demo: a missing script or data file answered `200` with the demo page, and the answer for a script was cached for a year. It is a `404` now.
+- Public site: the data for search engines said Trail runs on Windows. Releases are built for Linux, macOS and FreeBSD.
+- Demo: the sidebar said it holds 180 days in India time. It holds 60 days, in the zone of whoever recorded or runs it.
+- Public demo: an address with `env=all`, `preview` or `development` showed every report as not recorded. It now shows the production data and says so.
+- `TRAIL_DEMO=1`: the Install, API tokens, Sharing and Config settings tabs of `/demo` showed errors. They now show the same read-only notes as the public demo.
+- Demo and `VITE_MOCK=1` development: the dashboard could open with "Couldn't reach the Trail server" when a cancelled request shared a file with the next one. CONTRIBUTING now names the docs folder and how to record the mock data.
+- Docs: the Fly.io page said the example config sets `TRAIL_TZ` to `Asia/Kolkata`. It sets `UTC`.
+- Public site: shared demo links have a title and a preview, the docs home is titled 'Trail docs' once, the changelog has entries for v0.1.0 and v0.1.1, and the quickstart no longer says the server log ends with the listening line.
+- Docs: the Self-hosting page is now at `/docs/install` with no trailing slash. 'Copy page' works on it, its ChatGPT and Claude links point at a file that exists, and the sitemap, sidebar and README links no longer go through a redirect.
+- Changelog feed: every item linked to a heading that does not exist. Because the links changed, feed readers may show the items as new once.
 
 ## v0.2.0: bug-fix pass {#v0-2-0}
 
@@ -147,6 +197,18 @@ Bug-fix pass. Worth knowing before you upgrade:
 - The first start folds your history into the pageview rows in the background and copies the database to `<db>.pre-fold` first (about 1.2 times the database size free; `TRAIL_FOLD_NO_BACKUP=1` skips it). Files over 256 MB: run `trail compact` afterwards. To roll back, stop Trail and run `trail unfold` before starting the older binary. See [Upgrades](/operations/upgrades).
 - The first start also builds new indexes before accepting events, so it takes longer once on a large database.
 - `trail-analytics` 0.3 proxies answer `503` when `TRAIL_SITE` or `TRAIL_CRAWL_TOKEN` is missing.
+
+## v0.1.1 {#v0-1-1}
+
+<time datetime="2026-11-22">2026-11-22</time>
+
+Install fixes: the install check follows a site's own `www` or apex redirect and names the host it refused, and the Compose steps save `DOMAIN` to `.env` so later commands work. The public demo moved to `/demo` on this site.
+
+## v0.1.0 {#v0-1-0}
+
+<time datetime="2026-11-22">2026-11-22</time>
+
+The first tagged release. It holds everything in the entries below.
 
 ## AI visibility {#ai-visibility}
 

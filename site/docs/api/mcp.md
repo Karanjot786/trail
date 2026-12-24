@@ -60,7 +60,7 @@ Cursor reads this from `~/.cursor/mcp.json`, and VS Code from `.vscode/mcp.json`
 | `get_heatmap` | Visitors by weekday and hour over the last four weeks |
 | `list_visitors` | People with first and last seen, visits, location, device and source |
 | `get_sessions` | Sessions with duration, pages, entry and exit, source, goals and revenue |
-| `get_journey` | One person's sessions and every step |
+| `get_journey` | One person's sessions and every step, oldest first |
 | `goal_report` | Conversions, converting visitors and rate per goal, with the previous period |
 | `get_goal` | One goal in detail: series, first-touch sources, landing pages and converter paths |
 | `list_funnels` | The site's funnel definitions |
@@ -81,9 +81,9 @@ Every tool takes `site` (except `list_sites`); most also take `range`, `env` and
 
 Money is in hundredths of the main unit, whatever the currency (so $19.50 is `1950` and ¥500 is `50000`), of the site's one currency, the currency most of its purchases use. `get_stats`, `get_revenue` and `get_goal` name it in `currency`, and `get_series` does for `revenue`. Purchases in other currencies are counted in `otherCurrencyPurchases` and never added in. See [One currency per site](/dashboard/revenue#currency).
 
-`range` is `24h`, `7d`, `30d`, `90d` or `12mo` (default `7d`), or `{"from": ms, "to": ms}`. `env` defaults to `production`. `dim` and `filters` use the same dimensions as the [read API](/api/read-api#common-parameters).
+`range` takes the same keys as the [read API](/api/read-api#common-parameters) (default `30d`), or exact times as `{"from": ms, "to": ms}`, and `cmp` picks the comparison. `env` defaults to `production`, `actor` to `human` and `tz` to the server's zone. Lists take a `limit` (default 100, at most 1000). `metric`, `dim` and `filters` take the same values as the [read API](/api/read-api#common-parameters).
 
-Results come back both as JSON text in `content` and as `structuredContent`. Bad arguments return a tool error with `isError: true` and a message the assistant can act on. A report that takes longer than 25 seconds is stopped and returns a tool error that says so. Report tools share the server's limit on reports in flight with the dashboard and wait for their turn; a call that gets none within 30 seconds returns an error that says the server is busy, and can be repeated.
+Every result comes back as JSON text in `content`. A result that is an object is also in `structuredContent`. A list is there only for clients that can read one: the 2025-06-18 and 2025-11-25 versions of the protocol allow only objects, and their official TypeScript and Python libraries refuse the whole answer otherwise, so a client that sends one of those as its `MCP-Protocol-Version` finds a list in `content` alone. A request without that header gets both. Bad arguments return a tool error with `isError: true` and a message the assistant can act on. A report that takes longer than 25 seconds is stopped and returns a tool error that says so. Report tools share the server's limit on reports in flight with the dashboard and wait for their turn; a call that gets none within 30 seconds returns an error that says the server is busy, and can be repeated.
 
 ## Try it with curl
 
@@ -97,7 +97,7 @@ curl -s https://stats.example.com/mcp \
 {"jsonrpc":"2.0","id":1,"result":{"content":[{"type":"text","text":"{\"visitors\":1,...}"}],"structuredContent":{"visitors":1,"pageviews":1,"bounce":1,"prev":{"visitors":0,"pageviews":0,"bounce":0},"online":1}}}
 ```
 
-The endpoint is stateless: each `POST` carries one JSON-RPC message (`initialize`, `tools/list`, `tools/call`) and gets one JSON reply. Requests count against the token's 300-per-minute limit.
+The endpoint is stateless: each `POST` carries one JSON-RPC message (`initialize`, `tools/list`, `tools/call`) and gets one JSON reply. A JSON-RPC batch (an array of messages) gets `400`. Requests count against the token's 300-per-minute limit.
 
 ## Next
 

@@ -58,7 +58,7 @@ func (s *server) siteCheck(w http.ResponseWriter, r *http.Request) {
 	}
 	site, ok := s.sites.Get(r.PathValue("id"))
 	if !ok {
-		http.NotFound(w, r)
+		s.fail(w, r, sites.ErrNotFound)
 		return
 	}
 	res, err := s.check(r.Context(), site, r.Host)
@@ -94,7 +94,7 @@ func (s *server) check(ctx context.Context, site sites.Site, host string) (insta
 func (s *server) siteExport(w http.ResponseWriter, r *http.Request) {
 	site, ok := s.sites.Get(r.PathValue("id"))
 	if !ok {
-		http.NotFound(w, r)
+		s.fail(w, r, sites.ErrNotFound)
 		return
 	}
 	day := s.now().In(s.tz).Format(time.DateOnly)

@@ -148,7 +148,7 @@ export function Sidebar() {
           {demo && (
             <div className="bridge">
               <b>Demo · sample data</b>
-              <p>Fictional sites, 180 days, India time. Live is simulated.</p>
+              <p>Fictional sites, 60 days of history. Live is simulated.</p>
               <a href="https://github.com/karanjot786/trail" target="_blank" rel="noopener noreferrer">
                 Self-host Trail
                 <ExternalLink size={12} aria-hidden="true" />

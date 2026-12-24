@@ -27,8 +27,9 @@ type crawlAgg struct {
 
 func crawlSteps(db DB, p Params) (crawlAgg, error) {
 	a := crawlAgg{provCrawled: map[string]int{}, provFetched: map[string]int{}, pages: map[string]*AIPageRow{}}
+	where, args := crawlWhere(p)
 	err := forRows(db, `SELECT bot, path, verified, sum(n), sum(checked), max(last_ts) FROM crawl_hits
-WHERE site_id=? AND hour BETWEEN ? AND ? GROUP BY bot, path, verified`, []any{p.Site, p.From, p.To}, func(r *sql.Rows) error {
+WHERE `+where+` GROUP BY bot, path, verified`, args, func(r *sql.Rows) error {
 		var bot, path string
 		var verified bool
 		var n, checked int
@@ -130,7 +131,7 @@ func AIVisibility(db DB, p Params) (AIVisibilityResult, error) {
 		return res, err
 	}
 	p = crawlWindow(p)
-	res.Window = p.Win
+	res.Window, res.IgnoredFilters = p.Win, ignoredFilters(p, "path")
 	configured, err := crawlConfigured(db, p.Site)
 	if err != nil {
 		return res, err
@@ -186,7 +187,7 @@ func AIVisibility(db DB, p Params) (AIVisibilityResult, error) {
 		res.VerifiedShare = &share
 	}
 	res.Providers = aiProviders(crawls, visits, goal != nil)
-	res.Pages = aiPages(crawls, visits, goal != nil)
+	res.Pages, res.PagesTotal = aiPages(crawls, visits, goal != nil)
 	return res, nil
 }
 
@@ -227,8 +228,8 @@ func aiProviders(c crawlAgg, v aiVisits, hasGoal bool) []AIProviderRow {
 // aiPages joins crawled paths with AI-referral landing paths: visits are AI sessions landing on
 // the path, conversions the people whose first touch was an AI assistant landing there and who
 // hit the goal (also when that visit was before the window). Ranked by fetched, then crawled, then
-// visits, then conversions; top 50.
-func aiPages(c crawlAgg, v aiVisits, hasGoal bool) []AIPageRow {
+// visits, then conversions: the top 50, and how many there are.
+func aiPages(c crawlAgg, v aiVisits, hasGoal bool) ([]AIPageRow, int) {
 	pages := c.pages
 	page := func(path string) *AIPageRow {
 		if pages[path] == nil {
@@ -268,8 +269,5 @@ func aiPages(c crawlAgg, v aiVisits, hasGoal bool) []AIPageRow {
 		}
 		return a.Path < b.Path
 	})
-	if len(out) > maxAIPages {
-		out = out[:maxAIPages]
-	}
-	return out
+	return out[:min(len(out), maxAIPages)], len(out)
 }

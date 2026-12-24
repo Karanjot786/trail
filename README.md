@@ -12,7 +12,7 @@
 
 Self-hosted web analytics for your own sites: the smallest tracker that still shows the whole visitor journey, private by default until your visitor says yes, on one self-hosted binary. It also shows how AI crawlers, assistants and browsing agents reach your site. Go, SQLite, an embedded React dashboard, and tracker files under 2 KB gzipped.
 
-**[Docs](https://trail.karanjot.co.in/docs/quickstart/)** · [Quickstart](https://trail.karanjot.co.in/docs/quickstart/) · [Live demo](https://trail.karanjot.co.in/demo)
+**[Docs](https://trail.karanjot.co.in/docs/quickstart)** · [Quickstart](https://trail.karanjot.co.in/docs/quickstart) · [Live demo](https://trail.karanjot.co.in/demo)
 
 ![Trail dashboard](docs/overview.png)
 
@@ -83,7 +83,7 @@ No password or secret to set up: the first start prints a generated dashboard pa
 
 ## Add a site
 
-Open **Settings** in the dashboard and click **Add site**. Paste the domain the site runs on; the site id is suggested from it (it goes in `data-site` and can't be changed later). The site's **Install** panel has copy-ready code for a script tag, npm, Next.js, React and a Vercel rewrite, filled in with the site id and your Trail host. It then polls the server every 3 seconds and shows "Waiting for the first event…" until the first event lands. If it stays **Blocked**, its checks say why; bot protection that challenges the check shows a warning rather than a failure, and a robots.txt that disallows AI crawlers is a warning only.
+Open **Settings → Websites** in the dashboard and click **Add website**. Paste the domain the site runs on; the site id is suggested from it (it goes in `data-site` and can't be changed later). **Settings → Install** then has copy-ready code for HTML, Next.js, React / Vite, Astro, Vue / Nuxt, SvelteKit, WordPress and Hugo / Jekyll, filled in with the site id and your Trail host (the Next.js and React code uses the npm package; for a proxy rewrite see below). It shows "Waiting for first event" and checks again by itself until the first event lands, and **Send a test visit** opens your site and watches for it. If it shows **Blocked**, the checks under it say why; bot protection that challenges the check shows a warning rather than a failure, and a robots.txt that disallows AI crawlers is a warning only.
 
 Deleting a site stops ingest at once and keeps its data, so adding the same id again brings it back. Tick "also delete data" to remove its events, goals and identities in one go. The same routes are on the API: `GET/POST /api/v1/sites`, `PATCH/DELETE /api/v1/sites/{id}` (`?purge=1` deletes data) and `GET /api/v1/sites/{id}/status`; changes need a `write` token.
 
@@ -240,12 +240,12 @@ Measured, not promised. Sizes are gzip level 9; timings are the median of 15 run
 
 | File | Gzipped | Script at load | Heap added | Requests per pageview |
 |---|---|---|---|---|
-| `t.p.js`, private only | 1,532 B | 1.33 ms | 117 KB | 2 |
-| `t.js`, all modes, default private until consent | 2,034 B | 1.61 ms | 120 KB | 2 |
+| `t.p.js`, private only | 1,555 B | 1.33 ms | 117 KB | 2 |
+| `t.js`, all modes, default private until consent | 2,039 B | 1.61 ms | 120 KB | 2 |
 | `t.js` with `data-mode="full"` | same file | 2.15 ms | 126 KB | 2 |
 | `t.x.js`, extras loaded on demand | 888 B | — | — | — |
 
-Every tracker file must stay at or under 2,048 B gzipped; CI fails otherwise. Rerun with `cd tracker && npm run bench`. Method: [Tracker cost](https://trail.karanjot.co.in/docs/tracking/cost/).
+Every tracker file must stay at or under 2,048 B gzipped; CI fails otherwise. Rerun with `cd tracker && npm run bench`. Method: [Tracker cost](https://trail.karanjot.co.in/docs/tracking/cost).
 
 ## API and MCP
 
@@ -271,7 +271,7 @@ claude mcp add --transport http trail https://stats.example.com/mcp \
   --header "Authorization: Bearer <read-token>"
 ```
 
-Details: [Read API](https://trail.karanjot.co.in/docs/api/read-api/), [MCP](https://trail.karanjot.co.in/docs/api/mcp/).
+Details: [Read API](https://trail.karanjot.co.in/docs/api/read-api), [MCP](https://trail.karanjot.co.in/docs/api/mcp).
 
 ## Development
 

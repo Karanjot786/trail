@@ -234,3 +234,32 @@ func TestCrawlerExactWindowComparesTheSameTimeOfDay(t *testing.T) {
 		}
 	}
 }
+
+// A single day that is over is widened to the seven days that end on it, and is called by those
+// dates: it was "Last 7 days", whatever day was asked for (#280).
+func TestCrawlWindowOfAPastDayNamesItsDates(t *testing.T) {
+	db := fixture(t)
+	now := time.Date(2026, 12, 23, 10, 0, 0, 0, ist)
+	for rk, want := range map[string][2]string{
+		"d:2026-12-01":            {"c:2026-11-25~2026-12-01", "Nov 25 – Dec 1"},
+		"c:2026-11-10~2026-11-10": {"c:2026-11-04~2026-11-10", "Nov 4 – Nov 10"},
+		"yesterday":               {"c:2026-12-16~2026-12-22", "Dec 16 – Dec 22"},
+		"today":                   {"7d", "Last 7 days"},
+		"d:2026-12-23":            {"7d", "Last 7 days"},
+	} {
+		c, err := Crawlers(db, crawlParams(t, rk, now, ist))
+		if err != nil {
+			t.Fatal(err)
+		}
+		v, err := AIVisibility(db, crawlParams(t, rk, now, ist))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if c.Window.Key != want[0] || c.Window.Label != want[1] || v.Window.Key != want[0] {
+			t.Errorf("%s: crawlers %q %q, ai visibility %q; want %q", rk, c.Window.Key, c.Window.Label, v.Window.Key, want)
+		}
+		if w := c.Window; time.UnixMilli(w.To).In(ist).Sub(time.UnixMilli(w.From).In(ist)) > 7*24*time.Hour || !strings.Contains(w.Basis.Why, "widened") {
+			t.Errorf("%s: %+v", rk, w)
+		}
+	}
+}

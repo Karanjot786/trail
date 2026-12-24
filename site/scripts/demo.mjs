@@ -8,6 +8,7 @@ import { cpSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } fr
 import { arch, platform } from 'node:os'
 import { delimiter, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { withPreviewTags } from '../src/lib/demo-head.mjs'
 
 const site = fileURLToPath(new URL('..', import.meta.url))
 const root = join(site, '..')
@@ -58,4 +59,6 @@ const out = join(site, 'dist/demo')
 rmSync(out, { recursive: true, force: true })
 cpSync(join(web, 'dist-demo'), out, { recursive: true })
 rmSync(join(out, '.vite'), { recursive: true, force: true }) // the build manifest is for web's budget script only
+const page = join(out, 'index.html')
+writeFileSync(page, withPreviewTags(readFileSync(page, 'utf8'), process.env.SITE_URL ?? 'https://trail.karanjot.co.in'))
 console.log('demo: dist/demo ready')

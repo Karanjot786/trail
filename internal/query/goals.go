@@ -73,20 +73,17 @@ func CreateGoal(db DB, site string, g Goal) (Goal, error) {
 	if err != nil {
 		return g, err
 	}
-	var n int
-	if err := db.QueryRow(`SELECT count(*) FROM goals WHERE site_id=?`, site).Scan(&n); err != nil {
-		return g, fmt.Errorf("create goal: %w", err)
-	}
-	if n >= maxGoalsPerSite {
-		return g, fmt.Errorf("%w: at most %d goals per site", ErrBadGoal, maxGoalsPerSite)
-	}
-	res, err := db.Exec(`INSERT INTO goals(site_id, name, kind, match, created) VALUES(?,?,?,?,?)`,
-		site, g.Name, g.Kind, g.Match, time.Now().UnixMilli())
+	// One statement, so that requests sent together cannot all count before one of them inserts.
+	res, err := db.Exec(`INSERT INTO goals(site_id, name, kind, match, created) SELECT ?,?,?,?,?
+WHERE (SELECT count(*) FROM goals WHERE site_id=?)<?`, site, g.Name, g.Kind, g.Match, time.Now().UnixMilli(), site, maxGoalsPerSite)
 	if err != nil {
 		if strings.Contains(err.Error(), "UNIQUE constraint") {
 			return g, fmt.Errorf("%w: a goal named %q already exists", ErrBadGoal, g.Name)
 		}
 		return g, fmt.Errorf("create goal: %w", err)
+	}
+	if n, _ := res.RowsAffected(); n == 0 {
+		return g, fmt.Errorf("%w: at most %d goals per site", ErrBadGoal, maxGoalsPerSite)
 	}
 	if g.ID, err = res.LastInsertId(); err != nil {
 		return g, fmt.Errorf("create goal: %w", err)

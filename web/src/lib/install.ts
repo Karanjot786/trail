@@ -163,6 +163,7 @@ export function suggestId(input: string): string {
     .filter(Boolean)
   if (labels.length > 1) labels.pop() // TLD
   if (labels.length > 1 && GENERIC.has(labels[labels.length - 1])) labels.pop()
+  if (labels.join('-') === 'all') return 'all-site' // "all" means every site; the server refuses it as an id
   return labels
     .join('-')
     .replace(/[^a-z0-9-]+/g, '-')

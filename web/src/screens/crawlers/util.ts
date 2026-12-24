@@ -1,4 +1,14 @@
 // Small helpers shared by the AI visibility tabs.
+import type { Dim } from '../../api/types'
+import { DIM_LABEL } from '../../shell/labels'
+
+/** " The Country filter does not apply to crawler requests…", or nothing when every filter applied. */
+export function ignoredNote(dims: string[] | undefined, what: string): string {
+  if (!dims?.length) return ''
+  const names = dims.map((d) => DIM_LABEL[d as Dim] ?? d)
+  const list = names.length > 1 ? `${names.slice(0, -1).join(', ')} and ${names[names.length - 1]}` : names[0]
+  return ` The ${list} ${names.length > 1 ? 'filters do' : 'filter does'} not apply to ${what}.`
+}
 
 /** "just now", "4 min ago", "3 h ago", "2 days ago". */
 export function ago(ms: number, now = Date.now()): string {

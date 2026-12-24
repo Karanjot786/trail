@@ -395,3 +395,61 @@ func TestBadProxyCounter(t *testing.T) {
 		t.Fatal("Remove did not clear")
 	}
 }
+
+// "all" is every website in the dashboard and the API, so no new site may have that id (#275). One
+// that exists keeps working, can be edited, and TRAIL_SITES may go on naming it.
+func TestReservedID(t *testing.T) {
+	r, st := open(t)
+	if _, err := r.Add(Site{ID: "all", Domain: "all.com"}); !errors.Is(err, ErrInvalid) || !strings.Contains(err.Error(), `"all"`) {
+		t.Fatalf("add all: %v, want ErrInvalid that names it", err)
+	}
+	if _, err := st.DB().Exec(`INSERT INTO sites(id, domain, origins, created) VALUES('all','all.com','',1)`); err != nil {
+		t.Fatal(err)
+	}
+	r, err := Open(st.DB())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := r.Add(Site{ID: "all", Domain: "all.com"}); !errors.Is(err, ErrExists) {
+		t.Errorf("an existing one: %v, want ErrExists", err)
+	}
+	if s, err := r.Update(Site{ID: "all", Domain: "all.dev"}); err != nil || s.Domain != "all.dev" {
+		t.Errorf("update: %+v %v", s, err)
+	}
+}
+
+// A domain without a dot would let every host under it send events: "com" is half the web (#294).
+// A site that has one from before keeps it.
+func TestDomainNeedsADot(t *testing.T) {
+	r, st := open(t)
+	if _, err := r.Add(Site{ID: "a", Domain: "com"}); !errors.Is(err, ErrInvalid) || !strings.Contains(err.Error(), "dot") {
+		t.Fatalf("add com: %v, want ErrInvalid", err)
+	}
+	if _, err := r.Add(Site{ID: "a", Domain: "intranet.example.com", Origins: []string{"intranet"}}); err != nil || !r.Allowed("a", "intranet") || r.Allowed("a", "x.intranet") {
+		t.Errorf("a one-word host among the origins: %v", err)
+	}
+	if _, err := r.Update(Site{ID: "a", Domain: "com"}); !errors.Is(err, ErrInvalid) {
+		t.Errorf("update to com: %v, want ErrInvalid", err)
+	}
+	for _, id := range []string{"loc", "old"} {
+		if _, err := st.DB().Exec(`INSERT INTO sites(id, domain, origins, created) VALUES(?,?,'',1)`, id, map[string]string{"loc": "localhost", "old": "intranet"}[id]); err != nil {
+			t.Fatal(err)
+		}
+	}
+	r, err := Open(st.DB())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := r.Add(Site{ID: "old", Domain: "intranet"}); !errors.Is(err, ErrExists) { // TRAIL_SITES at every start
+		t.Errorf("an existing one: %v, want ErrExists", err)
+	}
+	if s, err := r.Update(Site{ID: "old", Domain: "intranet", Origins: []string{"wiki"}}); err != nil || len(s.Origins) != 1 || !r.Allowed("old", "app.intranet") {
+		t.Errorf("other settings of an old site: %+v %v", s, err)
+	}
+	if _, err := r.Update(Site{ID: "old", Domain: "localhost"}); err != nil {
+		t.Errorf("localhost: %v", err)
+	}
+	if _, err := r.Update(Site{ID: "nope", Domain: "com"}); !errors.Is(err, ErrNotFound) && !errors.Is(err, ErrInvalid) {
+		t.Errorf("missing site: %v", err)
+	}
+}

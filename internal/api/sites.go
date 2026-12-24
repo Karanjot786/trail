@@ -68,6 +68,9 @@ func (s *server) allSitesToken(h http.HandlerFunc) http.HandlerFunc {
 }
 
 func (s *server) listSites(w http.ResponseWriter, r *http.Request) {
+	if !jsonOnly(w, r) {
+		return
+	}
 	list := s.sites.List()
 	out := make([]query.Site, 0, len(list))
 	t, scoped := auth.TokenFrom(r.Context())

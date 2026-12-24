@@ -162,30 +162,39 @@ func sessRows() string {
 // the conversion rate and revenue credited by first touch; entry adds entries and the top
 // source, exit adds exits, views and exit rate, city adds country and region.
 func Breakdown(db DB, p Params, dim, q string, limit int) ([]Row, error) {
-	return breakdown(db, p, dim, q, limit, nil)
+	p.Limit, p.Offset = limit, 0
+	rows, _, err := breakdown(db, p, dim, q, nil)
+	return rows, err
 }
 
-// breakdown is Breakdown; conv, when not nil, receives each first-touch key's converting people
+// BreakdownPage is Breakdown for one page, p.Limit rows from p.Offset, and the number of rows on
+// all pages.
+func BreakdownPage(db DB, p Params, dim, q string) ([]Row, int, error) {
+	return breakdown(db, p, dim, q, nil)
+}
+
+// breakdown is BreakdownPage; conv, when not nil, receives each first-touch key's converting people
 // (the numerator of its ConvRate).
-func breakdown(db DB, p Params, dim, q string, limit int, conv map[string]int) ([]Row, error) {
+func breakdown(db DB, p Params, dim, q string, conv map[string]int) ([]Row, int, error) {
 	d, ok := dims[dim]
 	if !ok {
-		return nil, fmt.Errorf("dim %q: %w", dim, ErrBadDim)
+		return nil, 0, fmt.Errorf("dim %q: %w", dim, ErrBadDim)
 	}
 	cte, args, err := base(p)
 	if err != nil {
-		return nil, err
+		return nil, 0, err
 	}
 	search := ""
 	var tail []any
 	if q != "" {
-		search = " AND instr(lower(k), lower(?))>0"
-		tail = append(tail, q)
+		search = " AND instr(trail_fold(k), ?)>0"
+		tail = append(tail, strings.ToLower(q))
 	}
-	tail = append(tail, clampLimit(limit))
-	order := ` GROUP BY k ORDER BY 2 DESC, 3 DESC, 4 DESC, 1 LIMIT ?`
+	tail = append(tail, clampLimit(p.Limit), offsetOf(p))
+	order := ` GROUP BY k ORDER BY 2 DESC, 3 DESC, 4 DESC, 1 LIMIT ? OFFSET ?`
 
-	// Every query yields k, visitors, pageviews, total, sessions, engaged, country, region.
+	// Every query yields k, visitors, pageviews, total, sessions, engaged, country, region and the
+	// number of rows on all pages.
 	var sqlText string
 	switch d.kind {
 	case dimRow, dimClock:
@@ -195,33 +204,37 @@ func breakdown(db DB, p Params, dim, q string, limit int, conv map[string]int) (
 			expr = "CAST(" + p.clockExpr(d, "e.ts") + " AS TEXT)"
 		}
 		sqlText = cte + `SELECT k, count(DISTINCT person), sum(type='pageview'), count(*), count(DISTINCT session_id),
-  count(DISTINCT CASE WHEN eng THEN session_id END), max(country), max(region)
+  count(DISTINCT CASE WHEN eng THEN session_id END), max(country), max(region), count(*) OVER ()
 FROM (SELECT ` + expr + ` AS k, e.person, e.type, e.session_id, e.country, e.region, ` + engagedExpr + ` AS eng
   FROM ev e JOIN (` + sessionAgg + `) a USING(session_id))
 WHERE k!='' AND type='pageview'` + search + order
 	case dimSession:
-		sqlText = cte + sessRows() + `SELECT k, count(DISTINCT person), sum(pv), 0, count(*), sum(eng), '', ''
+		sqlText = cte + sessRows() + `SELECT k, count(DISTINCT person), sum(pv), 0, count(*), sum(eng), '', '', count(*) OVER ()
 FROM (SELECT ` + sessCols[dim] + ` AS k, person, pv, eng FROM ss) WHERE k!=''` + search + order
 	case dimExit:
-		return exitRows(db, cte, args, search, tail)
+		rows, total, err := exitRows(db, cte, args, search, tail)
+		if err == nil && len(rows) == 0 && offsetOf(p) > 0 {
+			total, err = totalOf(db, p, dim, q)
+		}
+		return rows, total, err
 	case dimEvent:
-		sqlText = cte + `SELECT k, count(DISTINCT person), 0, count(*), count(DISTINCT session_id), 0, '', ''
+		sqlText = cte + `SELECT k, count(DISTINCT person), 0, count(*), count(DISTINCT session_id), 0, '', '', count(*) OVER ()
 FROM (SELECT CASE WHEN type='outbound' THEN '` + outboundKey + `' ELSE name END AS k, person, session_id
   FROM ev WHERE type<>'pageview' AND type IN ('outbound','event') AND (type='outbound' OR name!=''))
 WHERE k!=''` + search + order
 	case dimGoal:
 		args = append(args, p.Site)
 		// Visitors are the converters, total the conversions (see pvPeople).
-		sqlText = cte + `SELECT k, count(DISTINCT CASE WHEN visitor THEN person END), 0, count(*), count(DISTINCT session_id), 0, '', ''
+		sqlText = cte + `SELECT k, count(DISTINCT CASE WHEN visitor THEN person END), 0, count(*), count(DISTINCT session_id), 0, '', '', count(*) OVER ()
 FROM (SELECT g.name AS k, x.person, x.session_id, x.person IN (SELECT person FROM ev WHERE type='pageview') AS visitor
   FROM ev x JOIN goals g ON g.site_id=? WHERE ` + goalHitCond + `)
 WHERE k!=''` + search + order
 	}
-	rows := []Row{}
+	rows, total := []Row{}, 0
 	err = forRows(db, sqlText, append(args, tail...), func(r *sql.Rows) error {
 		var row Row
 		var sessions, engaged int
-		if err := r.Scan(&row.Key, &row.Visitors, &row.Pageviews, &row.Total, &sessions, &engaged, &row.Country, &row.Region); err != nil {
+		if err := r.Scan(&row.Key, &row.Visitors, &row.Pageviews, &row.Total, &sessions, &engaged, &row.Country, &row.Region, &total); err != nil {
 			return err
 		}
 		if d.kind != dimEvent && d.kind != dimGoal {
@@ -239,35 +252,46 @@ WHERE k!=''` + search + order
 		return nil
 	})
 	if err != nil {
-		return nil, fmt.Errorf("breakdown %s: %w", dim, err)
+		return nil, 0, fmt.Errorf("breakdown %s: %w", dim, err)
+	}
+	if len(rows) == 0 && offsetOf(p) > 0 {
+		total, err = totalOf(db, p, dim, q)
+		return rows, total, err
 	}
 	if dim == "entry" {
 		if err := entryTopSources(db, cte, args, rows); err != nil {
-			return nil, err
+			return nil, 0, err
 		}
 	}
 	if col, ok := ftCols[dim]; ok && len(rows) > 0 {
 		if err := firstTouchColumns(db, p, cte, args, col, rows, conv); err != nil {
-			return nil, err
+			return nil, 0, err
 		}
 	}
-	return rows, nil
+	return rows, total, nil
+}
+
+// totalOf is the number of rows for a page past the last one, which has no row to carry it.
+func totalOf(db DB, p Params, dim, q string) (int, error) {
+	p.Limit, p.Offset = 1, 0
+	_, total, err := breakdown(db, p, dim, q, nil)
+	return total, err
 }
 
 // exitRows lists the last pageview paths of sessions with exits, views and exit rate. It reads
 // sev, whole sessions, as the entry pages and the Sessions list do: under a page filter ev holds
 // only the filtered page's rows, so every session that viewed the page would end on it. The rows
 // are then the pages where those sessions left, each with its views in those sessions.
-func exitRows(db DB, cte string, args []any, search string, tail []any) ([]Row, error) {
-	sqlText := cte + `SELECT k, v.visitors, v.views, x.exits FROM
+func exitRows(db DB, cte string, args []any, search string, tail []any) ([]Row, int, error) {
+	sqlText := cte + `SELECT k, v.visitors, v.views, x.exits, count(*) OVER () FROM
   (SELECT exitp AS k, count(*) AS exits FROM (SELECT session_id, max(ts), path AS exitp FROM sev WHERE type='pageview' GROUP BY session_id) GROUP BY exitp) x
   JOIN (SELECT path, count(DISTINCT person) AS visitors, count(*) AS views FROM sev WHERE type='pageview' GROUP BY path) v ON v.path=x.k
-WHERE k!=''` + search + ` ORDER BY 4 DESC, 2 DESC, 1 LIMIT ?`
-	rows := []Row{}
+WHERE k!=''` + search + ` ORDER BY 4 DESC, 2 DESC, 1 LIMIT ? OFFSET ?`
+	rows, total := []Row{}, 0
 	err := forRows(db, sqlText, append(args, tail...), func(r *sql.Rows) error {
 		var row Row
 		var exits, views int
-		if err := r.Scan(&row.Key, &row.Visitors, &views, &exits); err != nil {
+		if err := r.Scan(&row.Key, &row.Visitors, &views, &exits, &total); err != nil {
 			return err
 		}
 		rate := 0.0
@@ -279,9 +303,9 @@ WHERE k!=''` + search + ` ORDER BY 4 DESC, 2 DESC, 1 LIMIT ?`
 		return nil
 	})
 	if err != nil {
-		return nil, fmt.Errorf("breakdown exit: %w", err)
+		return nil, 0, fmt.Errorf("breakdown exit: %w", err)
 	}
-	return rows, nil
+	return rows, total, nil
 }
 
 // entryTopSources sets each entry row's most common landing source (ties: by name).

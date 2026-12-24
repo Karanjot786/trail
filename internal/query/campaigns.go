@@ -32,19 +32,25 @@ FROM (`+sessSrc+`)`, args...).Scan(&r.Referred, &r.AI, &r.Tagged); err != nil {
 // tags, with visitors, sessions and bounce (traffic) and the conversion rate and revenue of
 // the people whose first touch was that campaign.
 func Campaigns(db DB, p Params) ([]Campaign, error) {
+	rows, _, err := CampaignsPage(db, p)
+	return rows, err
+}
+
+// CampaignsPage is Campaigns, p.Limit rows from p.Offset, and the number of rows on all pages.
+func CampaignsPage(db DB, p Params) ([]Campaign, int, error) {
 	cte, args, err := base(p)
 	if err != nil {
-		return nil, err
+		return nil, 0, err
 	}
 	const utmCols = `utm_source, utm_medium, utm_campaign, utm_term, utm_content`
-	out := []Campaign{}
+	out, total := []Campaign{}, 0
 	idx := map[utmKey]int{}
-	err = forRows(db, cte+sessRows()+`SELECT `+utmCols+`, count(DISTINCT person), count(*), sum(eng)
-FROM ss WHERE `+utmAny+` GROUP BY 1, 2, 3, 4, 5 ORDER BY 6 DESC, 7 DESC, 3, 1, 2, 4, 5 LIMIT ?`,
-		append(append([]any{}, args...), clampLimit(p.Limit)), func(r *sql.Rows) error {
+	err = forRows(db, cte+sessRows()+`SELECT `+utmCols+`, count(DISTINCT person), count(*), sum(eng), count(*) OVER ()
+FROM ss WHERE `+utmAny+` GROUP BY 1, 2, 3, 4, 5 ORDER BY 6 DESC, 7 DESC, 3, 1, 2, 4, 5 LIMIT ? OFFSET ?`,
+		append(append([]any{}, args...), clampLimit(p.Limit), offsetOf(p)), func(r *sql.Rows) error {
 			var c Campaign
 			var engaged int
-			if err := r.Scan(&c.Source, &c.Medium, &c.Campaign, &c.Term, &c.Content, &c.Visitors, &c.Sessions, &engaged); err != nil {
+			if err := r.Scan(&c.Source, &c.Medium, &c.Campaign, &c.Term, &c.Content, &c.Visitors, &c.Sessions, &engaged, &total); err != nil {
 				return err
 			}
 			c.Bounce = bounce(c.Sessions, engaged)
@@ -53,18 +59,23 @@ FROM ss WHERE `+utmAny+` GROUP BY 1, 2, 3, 4, 5 ORDER BY 6 DESC, 7 DESC, 3, 1, 2
 			return nil
 		})
 	if err != nil {
-		return nil, fmt.Errorf("campaigns: %w", err)
+		return nil, 0, fmt.Errorf("campaigns: %w", err)
+	}
+	if len(out) == 0 && offsetOf(p) > 0 { // past the last page: no row carries the total
+		p.Limit, p.Offset = 1, 0
+		_, total, err = CampaignsPage(db, p)
+		return out, total, err
 	}
 	if len(out) == 0 {
-		return out, nil
+		return out, 0, nil
 	}
 	goal, err := convGoal(db, p.Site, p.Conv)
 	if err != nil {
-		return nil, err
+		return nil, 0, err
 	}
 	cur, err := SiteCurrency(db, p.Site)
 	if err != nil {
-		return nil, err
+		return nil, 0, err
 	}
 	convExpr, gargs := "0", []any(nil)
 	if goal != nil {
@@ -103,9 +114,9 @@ SELECT ` + utmCols + `, sum(pp.visitor), sum(pp.conv AND pp.visitor), ` + sumMin
 		return nil
 	})
 	if err != nil {
-		return nil, fmt.Errorf("campaign credit: %w", err)
+		return nil, 0, fmt.Errorf("campaign credit: %w", err)
 	}
-	return out, nil
+	return out, total, nil
 }
 
 // AIReferrals lists the AI assistants that sent visitors in range, with their most common
@@ -120,7 +131,8 @@ func AIReferrals(db DB, p Params) ([]AIReferral, error) {
 // visibility funnel's visited and converted steps read the same numbers. entries fills TopEntry.
 func aiFirstTouch(db DB, p Params, entries bool) ([]AIReferral, map[string]int, error) {
 	conv := map[string]int{}
-	rows, err := breakdown(db, p, "ai_source", "", clampLimit(p.Limit), conv)
+	p.Offset = 0
+	rows, _, err := breakdown(db, p, "ai_source", "", conv)
 	if err != nil {
 		return nil, nil, err
 	}

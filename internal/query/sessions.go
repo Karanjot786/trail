@@ -94,7 +94,7 @@ func Visitors(db DB, p Params, q string) ([]Person, int, error) {
 	}
 	where, qargs := "", []any(nil)
 	if q != "" {
-		where, qargs = " WHERE instr(lower(person), lower(?))>0", []any{q}
+		where, qargs = " WHERE instr(trail_fold(person), ?)>0", []any{strings.ToLower(q)}
 	}
 	// evp is ev without engage rows that belong to no pageview session, cut to the columns Visitors
 	// reads (it is built once and read three times). People without a pageview are dropped by px.

@@ -170,3 +170,56 @@ func TestRecordSizeCap(t *testing.T) {
 		t.Fatal("wrote files past the cap")
 	}
 }
+
+// The demo lists people in tables, sheets and Live. Each of them opens a journey, so the recording needs one
+// for every person any recorded answer names (#327).
+func TestRecordJourneyForEveryListedPerson(t *testing.T) {
+	p := smallPlan(t)
+	p.Sites = []string{"demo", "docs"}
+	p.Ranges = []string{"30d", "90d"}
+	p.Routes.PerCombo = []string{"/visitors", "/sessions", "/agents"}
+	out := t.TempDir()
+	man, err := record(context.Background(), sharedDemo(t), p, out, recNow, ist)
+	if err != nil {
+		t.Fatal(err)
+	}
+	body := func(file string) []byte {
+		var env envelope
+		raw, err := os.ReadFile(filepath.Join(out, file+".json"))
+		if err == nil {
+			err = json.Unmarshal(raw, &env)
+		}
+		if err != nil {
+			t.Fatal(err)
+		}
+		return env.Body
+	}
+	listed, missing := map[string]bool{}, 0
+	for key, file := range man.Keys {
+		path, raw, _ := strings.Cut(key, "?")
+		if path != "/visitors" && path != "/sessions" {
+			continue
+		}
+		q, err := url.ParseQuery(raw)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var rows []struct{ Person string }
+		if err := json.Unmarshal(body(file), &rows); err != nil {
+			t.Fatal(err)
+		}
+		for _, r := range rows {
+			jk := query.FixtureKey("/journey", url.Values{"site": q["site"], "range": {"30d"}, "cmp": {"prev"}, "env": {"production"}, "person": {r.Person}})
+			if listed[jk] {
+				continue
+			}
+			listed[jk] = true
+			if f := man.Keys[jk]; f == "" || string(body(f)) == "[]" {
+				missing++
+			}
+		}
+	}
+	if len(listed) < 100 || missing != 0 {
+		t.Fatalf("%d of %d listed people have no journey", missing, len(listed))
+	}
+}
