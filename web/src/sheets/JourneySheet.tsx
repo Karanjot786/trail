@@ -101,7 +101,7 @@ export function Journey({ person, session, row, label }: { person: string; sessi
     return (
       <EmptyState
         title="No journey for this visitor"
-        body="This person no longer exists or has no visits in the last 180 days. The link may be from a deleted site or an old export."
+        body="This person no longer exists or has no visits. The link may be from a deleted site or an old export."
       />
     )
   }
@@ -272,8 +272,8 @@ export function Journey({ person, session, row, label }: { person: string; sessi
         return <Visit key={x.sessionId} s={x} i={i} gap={gap} out={!inRange(x)} tz={tz} current={x.sessionId === session} />
       })}
       <p className="jnote">
-        Everything this person did in the last 180 days, {tz.split('/').pop()?.replace(/_/g, ' ')} time. Time on a page is the gap until the next step; the last page of a visit counts until the
-        tab was hidden. Filters do not hide steps here.
+        Everything this person did, from their first visit on, {tz.split('/').pop()?.replace(/_/g, ' ')} time. Time on a page is how long the page was visible, so it can be shorter than the gap until
+        the next step. Filters do not hide steps here.
       </p>
     </div>
   )

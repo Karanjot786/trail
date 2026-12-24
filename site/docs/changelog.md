@@ -56,6 +56,7 @@ Subscribe with the [RSS feed](/changelog.xml).
 - What changed says what each number is against ("vs prev. 30 days"), separates thousands, and keeps **How it is worked out** on tablets.
 - **When people visit** names the days that it covers. It said "Last 4 weeks" also for a range in the past.
 - The goal-rate column of the Overview explains its base as Acquisition does: visitors whose first visit came from the row, not all visitors in it.
+- The journey explains its times as they are measured (how long a page was visible) and no longer says that it covers 180 days: it holds every visit.
 
 ## v0.2.0: bug-fix pass {#v0-2-0}
 
