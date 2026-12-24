@@ -3,6 +3,7 @@ import { Building2, ChevronsUpDown, Globe, Plus } from 'lucide-react'
 import { DropdownMenu as DM } from 'radix-ui'
 import { Menu, MenuItem, MenuLabel, MenuSeparator } from '../ui/menu'
 import { Check } from 'lucide-react'
+import { siteName } from '../lib/siteName'
 import { navigate, useUrlState } from '../state/useUrlState'
 import { useSite } from './useSite'
 import { useStats } from './useStats'
@@ -55,7 +56,7 @@ export function SiteSwitcher() {
     navigate({ site: id, filters: [], sheet: null, ...(s.screen === 'conversions' ? { id: null } : {}) })
     if (ui.drawer) setUi({ drawer: false })
   }
-  const opts = [{ id: 'all', domain: 'All websites', sub: 'Compare every site at once' }, ...sites.map((x) => ({ id: x.id, domain: x.domain, sub: x.lastEventAt == null ? 'Waiting for first event' : x.id }))]
+  const opts = [{ id: 'all', domain: 'All websites', sub: 'Compare every site at once' }, ...sites.map((x) => ({ id: x.id, domain: siteName(x.id, sites), sub: x.lastEventAt == null ? 'Waiting for first event' : x.id }))]
   return (
     <Menu trigger={button} label="Switch site" side={ui.collapsed ? 'right' : 'bottom'} minWidth={260}>
       <MenuLabel>Websites</MenuLabel>

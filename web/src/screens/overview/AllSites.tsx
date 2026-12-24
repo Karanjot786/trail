@@ -8,6 +8,7 @@ import type { SiteSummary } from '../../api/types'
 import { useQuery } from '../../api/useQuery'
 import { Sparkline } from '../../charts/Sparkline'
 import { fmtInt, fmtPct } from '../../lib/format'
+import { siteName } from '../../lib/siteName'
 import { useStats } from '../../shell/useStats'
 import { navigate } from '../../state/useUrlState'
 import { DeltaPill } from '../../ui/delta-pill'
@@ -136,7 +137,7 @@ export function AllSites() {
                   <Globe size={16} aria-hidden="true" />
                 </span>
                 <span className="who">
-                  <b>{s.domain}</b>
+                  <b>{siteName(s.id, sites)}</b>
                   <span>{fmtInt(s.online)} online</span>
                 </span>
                 <ChevronRight className="chev" size={16} aria-hidden="true" />
