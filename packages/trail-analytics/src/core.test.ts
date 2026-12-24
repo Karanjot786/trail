@@ -46,6 +46,19 @@ describe('inject', () => {
     expect(f.dataset.errors).toBeUndefined();
   });
 
+  it('hash and query set data-hash and data-query only when true', () => {
+    inject({ site: 's', hash: true, query: true });
+    const s = scripts()[0] as HTMLScriptElement;
+    expect(s.dataset.hash).toBe('');
+    expect(s.dataset.query).toBe('');
+    document.head.innerHTML = '';
+    delete w.__trail;
+    inject({ site: 's', hash: false });
+    const f = scripts()[0] as HTMLScriptElement;
+    expect(f.dataset.hash).toBeUndefined();
+    expect(f.dataset.query).toBeUndefined();
+  });
+
   it('omits unset options and false flags', () => {
     inject({ site: 's', dev: false });
     const s = scripts()[0] as HTMLScriptElement;

@@ -57,7 +57,7 @@ inject({ site: 'mysite' }); // idempotent, no-op on the server
 track('signup_clicked', { plan: 'pro' });
 ```
 
-`inject` options: `site` (required), `src` (default `/_t/t.js`), `api`, `env`, `dev`, `route`, `vitals`, `rage`, `forms`, `errors`, `mode` (`'full' | 'private'`), `dnt`. They map to the tracker's `data-*` attributes.
+`inject` options: `site` (required), `src` (default `/_t/t.js`), `api`, `env`, `dev`, `route`, `vitals`, `rage`, `forms`, `errors`, `hash`, `query`, `mode` (`'full' | 'private'`), `dnt`. They map to the tracker's `data-*` attributes.
 
 ## Modes
 
@@ -75,7 +75,7 @@ track('signup_clicked', { plan: 'pro' });
 
 ## Extras
 
-`vitals` (Core Web Vitals), `rage` (rage clicks), `forms` (form submits, records the form id or name, never field values) and `errors` (JS errors, at most 5 per page) are opt-in. `t.x.js` loads only when `data-vitals`, `data-rage`, `data-forms` or `data-errors` is set.
+`vitals` (Core Web Vitals), `rage` (rage clicks), `forms` (form submits, records the form id or name, never field values), `errors` (JS errors, at most 5 per page), `hash` (count hash-router navigation, `#/x`, as pageviews) and `query` (count a `history.replaceState` that changes only the query string as a pageview) are opt-in. `t.x.js` loads only when one of them is set.
 
 ```tsx
 <Analytics site="mysite" vitals forms errors />
