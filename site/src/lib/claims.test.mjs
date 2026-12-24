@@ -41,3 +41,17 @@ test('tracker sizes typed by hand match the built files (#341)', () => {
   assert.doesNotMatch(read('packages/trail-analytics/README.md'), /\b\d[\d,]{2,} B\b/)
   assert.deepEqual(read('site/docs/tracking/cost.md').match(/\b\d[\d,]{2,}(?= bytes| B\b)/g), ['2,048'])
 })
+
+test('a missing demo file is not answered with the demo page (#335)', () => {
+  // The host serves a file that exists before it looks at rewrites. Whatever a rewrite catches is a miss,
+  // and a miss under /demo/assets/ must stay a 404: the year-long cache header there matches by address.
+  const { rewrites } = JSON.parse(read('site/vercel.json'))
+  const toDemo = rewrites.filter((r) => r.destination === '/demo').map((r) => new RegExp(`^${r.source.replaceAll(':path*', '.*')}$`))
+  const rewritten = (path) => toDemo.some((re) => re.test(path))
+  for (const path of ['/demo/ai', '/demo/activity/visitors', '/demo/settings/install', '/demo/assets-guide']) {
+    assert.ok(rewritten(path), `${path} must open the demo`)
+  }
+  for (const path of ['/demo/assets/nope.js', '/demo/assets/nope.css', '/demo/demo-data/nope.json']) {
+    assert.ok(!rewritten(path), `${path} must be a 404`)
+  }
+})
