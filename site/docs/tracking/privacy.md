@@ -72,6 +72,25 @@ In full mode the tracker writes `_t_id` itself, in the browser, and mirrors it t
 
 Safari limits what a script can store. Its tracking prevention deletes script-written cookies and localStorage for a site that was not visited in 7 days. On a same-site install, where a server cookie would have lasted a year, a Safari visitor who comes back after more than a week now gets a new id and counts as a new visitor. Chrome and Firefox keep the id for the cookie's year. The [private modes](#how-a-private-visitor-is-counted) do not depend on storage and are not affected.
 
+The cookie is not marked `Secure`, because full mode also has to work on a plain HTTP site. On an HTTPS site the browser therefore also sends it with a plain HTTP request to the same host, such as the one before a redirect to HTTPS. A `Strict-Transport-Security` header on your site prevents that.
+
+### Clean up after full mode {#leftovers}
+
+The tracker does not remove what full mode stored when you switch a site to the default or the private mode, and a visitor who says yes later goes on under the old id. It does not remove it either when a visitor turns on [Do Not Track or GPC](/tracking/dnt): nothing is sent then, but the cookie stays for up to a year. To delete it, put this before the script tag, and in the default mode leave it there for a year:
+
+```html
+<script>
+  try {
+    if (localStorage._t_c !== '1') { // '1': said yes in the default mode, so the id is wanted
+      document.cookie = '_t_id=; Max-Age=0; Path=/';
+      ['_t_id', '_t_s', '_t_u', '_t_q'].forEach((k) => localStorage.removeItem(k));
+    }
+  } catch {}
+</script>
+```
+
+Do not use it on a site that has `data-mode="full"` on some of its pages: it would delete the ids of those pages too.
+
 ### A site on several hostnames {#subdomains}
 
 The cookie and localStorage belong to one hostname. If one site id covers `example.com` and `app.example.com`, a visitor in full mode has an id on each: they count as two visitors, and moving from one to the other starts a new session without an outside source. Someone you [identify](/tracking/identify) with the same id on both is one person. Private visitors are not affected, because the server works out who is who. Trail does not widen the cookie to the whole domain, since every subdomain would then receive it.
