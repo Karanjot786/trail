@@ -24,7 +24,7 @@ export function pathSteps(r: Pick<SessionRow, 'entry' | 'exit' | 'pages'>): stri
 export default function Sessions() {
   const { s, q, tz, share } = useAq()
   const stats = useStats()
-  const { res, rows, total, whole, setSort, searchProps, more } = useServerList<SessionRow>('sessions', (qq, o, sig) => api.sessions(qq, o, sig), (r) => r.sessionId, '-start')
+  const { res, rows, total, whole, sort, setSort, searchProps, more } = useServerList<SessionRow>('sessions', (qq, o, sig) => api.sessions(qq, o, sig), (r) => r.sessionId, '-start')
   const w = stats.data?.window
 
   const columns: TableColumn<SessionRow>[] = [
@@ -83,7 +83,7 @@ export default function Sessions() {
         getSearchText={(r) => `${r.label} ${r.entry} ${r.exit} ${r.source} ${r.city}`}
         getRowLabel={(r) => `Open this session in the journey of ${r.label}`}
         onRowOpen={(r) => navigate({ sheet: { kind: 'journey', person: r.person, session: r.sessionId } })}
-        exportHref={csvHref('/sessions', q, share)}
+        exportHref={csvHref('/sessions', q, share, sort)}
         emptyState={
           <EmptyState
             title={`No sessions ${w ? inWindow(w) : 'in this range'}`}

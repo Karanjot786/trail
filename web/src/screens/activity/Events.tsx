@@ -81,7 +81,12 @@ export default function Events() {
           {
             k: 'People who sent one',
             v: st ? fmtInt(st.eventPeople) : '–',
-            s: st ? `${fmtPct(st.visitors ? st.eventPeople / st.visitors : 0)} of ${fmtInt(st.visitors)} ${st.visitors === 1 ? 'visitor' : 'visitors'}` : '',
+            // An event can come without a page view, and visitors are people with one: then there is no share to give.
+            s: !st
+              ? ''
+              : st.eventPeople > st.visitors
+                ? `some without a page view; ${fmtInt(st.visitors)} ${st.visitors === 1 ? 'visitor' : 'visitors'} had one`
+                : `${fmtPct(st.visitors ? st.eventPeople / st.visitors : 0)} of ${fmtInt(st.visitors)} ${st.visitors === 1 ? 'visitor' : 'visitors'}`,
             testId: 'event-people',
           },
           { k: 'Goals among them', v: res.data && goals.data ? fmtInt(rows.filter((r) => isGoal.has(r.name)).length) : '–', s: 'events that count as a goal' },

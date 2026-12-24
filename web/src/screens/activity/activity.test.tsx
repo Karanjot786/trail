@@ -14,6 +14,7 @@ import ActivityScreen from './index'
 import { activityApi, goals, person, state } from './testdata'
 import { pathSteps } from './Sessions'
 import { bannerText } from './Banner'
+import { goalsChanged } from '../conversions/kit'
 
 const A = api as unknown as Record<string, ReturnType<typeof vi.fn>>
 function visit(url: string) {
@@ -71,6 +72,51 @@ describe('Activity', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Load 50 more' }))
     await flush()
     expect(A.visitors.mock.calls.at(-1)![1]).toMatchObject({ limit: 100 })
+  })
+
+  it('the CSV has the order of the table (#504)', async () => {
+    A.exportUrl.mockImplementation((p: string, q: URLSearchParams) => `/api${p}?${q}`)
+    for (const [tab, head, first, then] of [['visitors', 'Pages', '-last', '-pages'], ['sessions', 'Duration', '-start', '-duration']]) {
+      visit(`/activity/${tab}?site=demo&f=country:SG`)
+      render(<ActivityScreen />)
+      await screen.findByRole('table', {}, { timeout: 2000 })
+      await flush()
+      const sort = () => new URL(screen.getByRole('link', { name: 'Export CSV' }).getAttribute('href')!, 'http://x').searchParams.get('sort')
+      expect(sort()).toBe(first)
+      fireEvent.click(screen.getByRole('button', { name: head }))
+      await flush()
+      expect(sort()).toBe(then)
+      cleanup()
+    }
+  })
+
+  it('a new goal shows in Paths at once (#182)', async () => {
+    visit('/activity/paths?site=demo')
+    const { unmount } = render(<ActivityScreen />)
+    await screen.findByRole('radio', { name: 'Signup' })
+    unmount()
+    state.goals = [...goals, { id: 9, name: 'Newsletter', kind: 'event', match: 'Newsletter' }]
+    act(() => goalsChanged())
+    render(<ActivityScreen />)
+    expect(await screen.findByRole('radio', { name: 'Newsletter' })).toBeTruthy()
+  })
+
+  it('Events on a share link knows the goals, as the owner’s does (#480)', async () => {
+    visit('/share/shr_x/activity/events?site=demo')
+    render(<ActivityScreen />)
+    await flush()
+    expect(screen.getByText('Goals among them').parentElement!.textContent).toContain('1')
+  })
+
+  it('never says that more than all visitors sent an event (#484)', async () => {
+    const st = await activityApi().stats()
+    A.stats.mockResolvedValueOnce({ ...st, visitors: 8, eventPeople: 12 })
+    visit('/activity/events?site=demo')
+    render(<ActivityScreen />)
+    await flush()
+    const box = screen.getByTestId('event-people').parentElement!
+    expect(box.textContent).toContain('some without a page view; 8 visitors had one')
+    expect(box.textContent).not.toContain('%')
   })
 
   /** 2,130 people behind a server that returns at most 1,000 rows per request and searches the whole list. */

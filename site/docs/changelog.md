@@ -59,6 +59,8 @@ Subscribe with the [RSS feed](/changelog.xml).
 - The journey explains its times as they are measured (how long a page was visible) and no longer says that it covers 180 days: it holds every visit.
 - A new, changed or deleted goal shows at once on Paths, Events and Recent journeys, not after a reload. Deleting a goal, a funnel or a token that is already gone counts as done, and a second click on Delete does nothing.
 - A funnel step that you point at another page or event no longer keeps the name of the old one.
+- Export CSV on Activity > Visitors and Sessions has the order of the table.
+- Activity > Events no longer says that "150% of 8 visitors" sent an event, when some senders had no page view.
 
 ## v0.2.0: bug-fix pass {#v0-2-0}
 
