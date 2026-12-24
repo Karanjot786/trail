@@ -263,10 +263,15 @@ wait_running() {
 			addr=$(service_addr "$pid")
 			# As root, which can enter the directory of $BIN when the caller cannot. Not
 			# with env, which takes a path with "=" in it for a variable.
+			t=$(date +%s)
 			# shellcheck disable=SC2016 # the inner sh expands them
 			if as_root sh -c 'TRAIL_ADDR=$1 exec "$2" health' sh "$addr" "$BIN" >/dev/null 2>&1; then
 				return 0
 			fi
+			# The check waits up to 3 seconds for an answer. A larger difference means
+			# that the clock was set, which says nothing about the time that passed.
+			t=$(($(date +%s) - t))
+			case $t in [1-4]) i=$((i + t)) ;; esac
 			if [ "${cmd%% *}" != "$BIN" ] && [ $steady -ge $SCRIPT_WAIT ]; then
 				say "Note: trail.service has been running for $steady seconds, but this script could not check that Trail answers. '$cmd' may use an address that is not known here."
 				return 0

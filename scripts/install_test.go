@@ -12,15 +12,17 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 )
 
 // fakeTrail stands in for the release binary. `serve` runs until it is killed,
 // or dies at once when the settings name a taken port; `health` answers when
-// something listens on its address, also when that is another program.
+// something listens on its address, also when that is another program. With text in
+// the file hangs it waits 3 seconds first, for a server that accepts and stays silent.
 const fakeTrail = `#!/bin/sh
 case ${1:-serve} in
 version) [ ! -f "$ROOT/broken" ] || exit 1; echo "trail VERSION" ;;
-health) [ -f "$ROOT/listening" ] && { [ ! -s "$ROOT/listening" ] || [ "$(cat "$ROOT/listening")" = "$TRAIL_ADDR" ]; } ;;
+health) [ ! -s "$ROOT/hangs" ] || sleep 3; [ -f "$ROOT/listening" ] && { [ ! -s "$ROOT/listening" ] || [ "$(cat "$ROOT/listening")" = "$TRAIL_ADDR" ]; } ;;
 serve)
 	echo "$0 VERSION" >>"$ROOT/started"
 	[ -f "$ROOT/password" ] || { echo "Log in with:  pw-$$" | tee "$ROOT/password"; }
@@ -300,6 +302,15 @@ func TestInstallReportsAServiceThatNeverAnswers(t *testing.T) {
 	out, err := h.install()
 	if err == nil || strings.Contains(out, "is running") || !strings.Contains(out, "did not answer") {
 		t.Errorf("err=%v\n%s", err, out)
+	}
+
+	// Each check of a server that accepts connections and stays silent takes 3
+	// seconds. They count too: the limit here is 10 seconds, not 10 checks.
+	h.write("hangs", "slow", 0o644)
+	start := time.Now()
+	out, err = h.install()
+	if took := time.Since(start); err == nil || !strings.Contains(out, "did not answer") || took > 22*time.Second {
+		t.Errorf("err=%v after %s\n%s", err, took, out)
 	}
 }
 
