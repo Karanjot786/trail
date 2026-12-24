@@ -7,6 +7,7 @@ import type {
   NewToken, Note, PathsReport, Person, Revenue, RevenueRow, Row, SavedView, Series, SessionRow, Share, ShareMeta,
   Site, SiteStatus, SiteSummary, Stats, TokenScope, WhoAmI, Dim,
 } from './types'
+import { countryCodes } from '../lib/format'
 import { apiBase, getTransport, type TransportResponse } from './transport'
 
 export { apiBase } from './transport'
@@ -135,9 +136,9 @@ export const api = {
 
   // Activity
   visitors: (q: URLSearchParams, opts: ListOpts & { q?: string; search?: string } = {}, signal?: AbortSignal) =>
-    list<Person>('/visitors', withParams(q, { q: opts.q, search: opts.search, ...listParams(opts) }), signal),
+    list<Person>('/visitors', withParams(q, { q: opts.q, search: opts.search, searchCountry: countryCodes(opts.search ?? '').join(',') || undefined, ...listParams(opts) }), signal),
   sessions: (q: URLSearchParams, opts: ListOpts & { person?: string; search?: string } = {}, signal?: AbortSignal) =>
-    list<SessionRow>('/sessions', withParams(q, { person: opts.person, search: opts.search, ...listParams(opts) }), signal),
+    list<SessionRow>('/sessions', withParams(q, { person: opts.person, search: opts.search, searchCountry: countryCodes(opts.search ?? '').join(',') || undefined, ...listParams(opts) }), signal),
   /** `session` names a visit that must be in the list, however old it is. */
   journey: (q: URLSearchParams, person: string, signal?: AbortSignal, session?: string) => get<JourneySession[]>('/journey', withParams(q, { person, session }), signal),
   events: (q: URLSearchParams, opts: ListOpts = {}, signal?: AbortSignal) => list<EventRow>('/events', withParams(q, listParams(opts)), signal),

@@ -112,6 +112,21 @@ func TestWindowClamped(t *testing.T) {
 	}
 }
 
+// A site that began inside the earlier period grew by hundreds of percent against its first day or two.
+func TestWindowEarlierPeriodPartlyWithoutData(t *testing.T) {
+	w := mustWin(t, "7d", "prev", at(2026, 11, 12, 9, 0)) // the earlier period is Nov 7 to 13
+	if w.PrevFrom != nil || !w.Basis.None || w.Basis.Text != "the data starts on Nov 12, too late to compare with Nov 7 – Nov 13" {
+		t.Errorf("two days of seven: %+v", w.Basis)
+	}
+	if w := mustWin(t, "30d", "prev", at(2026, 9, 23, 9, 0)); w.PrevFrom == nil { // from Sep 22
+		t.Errorf("29 days of 30: %+v", w.Basis)
+	}
+	to := winNow.UnixMilli()
+	if w := ExactWindow(to-10*24*3600_000, to, "prev", winNow, ist, to-12*24*3600_000); w.PrevFrom != nil || !w.Basis.None {
+		t.Errorf("exact times, two days of ten: %+v", w.Basis)
+	}
+}
+
 func TestWindowCustomCmpClamped(t *testing.T) {
 	w := mustWin(t, "7d", "c:2020-01-01", at(2026, 9, 3, 12, 0))
 	// The 7 days are running, so the chosen period ends at the same time of day (#22), not with Sep 9.

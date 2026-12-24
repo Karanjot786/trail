@@ -365,6 +365,11 @@ func TestSessionsSearch(t *testing.T) {
 		}
 	}
 	p := around()
+	p.Search, p.SearchCountry = "india", []string{"IN", "IO"} // the table shows the name, the row has the code
+	if _, total, err := Sessions(db, p, ""); err != nil || total != 31 {
+		t.Errorf("by country name: %d, %v", total, err)
+	}
+	p = around()
 	p.Search = "direct"
 	if rows, total, err := Sessions(db, p, "A1"); err != nil || total != 10 || len(rows) != 10 {
 		t.Errorf("with a person: %d rows, total %d, %v", len(rows), total, err)

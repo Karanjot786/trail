@@ -260,6 +260,45 @@ func TestShareRateLimit429(t *testing.T) {
 	}
 }
 
+// One viewer over the limit does not shut out the others of the same link.
+func TestShareRateLimitIsPerViewer(t *testing.T) {
+	f := newShareFixture(t)
+	_, tok := f.share(t, "", false, 0)
+	from := func(ip string) int {
+		r := httptest.NewRequest("GET", "/api/share/"+tok+"/goals", nil)
+		r.RemoteAddr = ip + ":1234"
+		w := httptest.NewRecorder()
+		f.h.ServeHTTP(w, r)
+		return w.Code
+	}
+	for range shareRateLimit {
+		from("203.0.113.1")
+	}
+	if a, b := from("203.0.113.1"), from("203.0.113.2"); a != http.StatusTooManyRequests || b != 200 {
+		t.Errorf("the busy viewer got %d, the other one %d", a, b)
+	}
+}
+
+// Every tab of AI visibility works on a share link. Agents cannot be filtered, so a link with filters
+// has no agents report: it would show more than the link was made for.
+func TestShareAIVisibility(t *testing.T) {
+	f := newShareFixtureWith(t, store.Event{Type: "pageview", AnonID: "agent1", SessionID: "sg", Path: "/secret", Agent: "claude", AgentVia: "ua"})
+	_, all := f.share(t, "range=7d", false, 0)
+	_, filtered := f.share(t, "range=7d&f=path:/", false, 0)
+	for _, route := range []string{"ai-visibility", "agents", "ai-setup", "crawlers"} {
+		w := f.get(all, route)
+		if w.Code != 200 {
+			t.Errorf("%s: %d %s", route, w.Code, w.Body)
+		}
+		if strings.Contains(w.Body.String(), "agent1") {
+			t.Errorf("%s names the person: %s", route, w.Body)
+		}
+	}
+	if w := f.get(filtered, "agents"); w.Code != http.StatusNotFound {
+		t.Errorf("agents of a filtered link: %d %s", w.Code, w.Body)
+	}
+}
+
 func TestShareHideRevenueStripsPurchaseProps(t *testing.T) {
 	f := newShareFixture(t)
 	_, tok := f.share(t, "", true, 0)

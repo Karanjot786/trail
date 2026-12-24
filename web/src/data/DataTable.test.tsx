@@ -123,6 +123,19 @@ describe('DataTable', () => {
     expect(screen.getByRole('button', { name: 'Previous page' }).hasAttribute('disabled')).toBe(false)
   })
 
+  it('a click anywhere on a row leaves the focus on it, for what opens to give back', () => {
+    setup({ onRowOpen: () => {} })
+    const row = bodyRows()[1]
+    fireEvent.click(within(row).getAllByRole('cell')[2])
+    expect(document.activeElement).toBe(within(row).getByRole('button'))
+  })
+
+  it('does not call the loaded rows the whole list', () => {
+    const { container } = setup({ total: 5217 })
+    expect(container.textContent).toContain('Rows 1–25 of 5,217')
+    expect(container.textContent).not.toContain('Page 1 of')
+  })
+
   it('global search filters rows and resets to page 1', () => {
     setup()
     fireEvent.click(screen.getByRole('button', { name: 'Next page' }))

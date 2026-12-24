@@ -13,6 +13,8 @@ The **Compare** menu in the header offers three choices:
 - **Custom period**: pick the start date; the comparison covers the same number of days and must end by today.
 - **No comparison**.
 
+There is no comparison when more than a tenth of the earlier period is before the site's first event: against one or two days of data, everything seems to have grown.
+
 One day is always compared with the day before. The button shows what it compares with, and hovering it shows the dates.
 
 A range that includes today is still running, so its last day is only part of a day. Trail compares it with the same part of the comparison period: every range that ends today is compared up to the same time of day. At 10:05, **Last 7 days** is the last six days plus today until 10:05, and it is compared with the seven days before, the last of them until 10:05. This holds for today, this week, this month, the last 7, 30 and 90 days, 12 months, a custom range that ends today and a custom comparison period. The comparison text says so: "vs Nov 7 – Nov 13 up to 10:05". A range that has ended is compared with whole days. The AI crawler report and the AI visibility funnel show the last 7 days when you pick a single day, and follow the same rule: for today that is the last 7 days so far against the 7 days before up to the same time of day.
@@ -55,6 +57,8 @@ Open **Share a read-only link…** from `⌘K`. Anyone with the link can open th
 Visitors are shown as "Visitor K7QD": no visitor or session IDs, no names from `identify`. Page paths, event names, event properties and error messages are shown as your site sent them, so do not share a site that puts names or email addresses there. Settings, such as a site's allowed origins, are left out. Goals and revenue are [credited to a visitor's first visit](/dashboard/revenue), also when it was before the range: the link shows its source, campaign, country and device, but lists its landing page as "(outside this link)". **Live** always shows the last five minutes.
 
 Every active link is listed in [Settings → Sharing](/dashboard/settings#sharing), where you can revoke it. A revoked link stops working at once.
+
+One viewer can make 300 requests a minute through a link, and all viewers together 3,000, which is about two screens a second. The **Agents** tab of AI visibility covers the whole site, so a link with filters does not have it.
 
 ## Next
 

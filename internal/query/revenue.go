@@ -342,8 +342,8 @@ func RevenueBreakdown(db DB, p Params, dim string) ([]RevenueRow, error) {
 		}
 		return rows[i].Key < rows[j].Key
 	})
-	if len(rows) > maxLimit {
-		rows = rows[:maxLimit]
+	if most := max(p.Limit, 1000); len(rows) > most { // more only for an export
+		rows = rows[:most]
 	}
 	return rows, nil
 }

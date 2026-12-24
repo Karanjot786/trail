@@ -60,6 +60,11 @@ func TestParseCombined(t *testing.T) {
 	if !ok || r.UA != `ClaudeBot "quoted" "hex"` || r.Status != 404 {
 		t.Fatalf("quotes: %+v %v", r, ok)
 	}
+	for _, user := range []string{"user[1]", "a["} {
+		if r, ok := ParseCombined(`1.2.3.4 - ` + user + ` [20/Nov/2026:04:35:00 +0000] "GET /a HTTP/1.1" 200 12 "-" "GPTBot"`); !ok || r.Path != "/a" || r.TS != 1795149300000 {
+			t.Errorf("user %s: %+v %v", user, r, ok)
+		}
+	}
 	for _, bad := range []string{"", "garbage", `1.2.3.4 - - [nope] "GET / HTTP/1.1" 200 1 "-" "x"`, `1.2.3.4 - - [20/Nov/2026:04:35:00 +0000] "GET / HTTP/1.1" abc 1 "-" "x"`, `1.2.3.4 - - [20/Nov/2026:04:35:00 +0000] "GET / HTTP/1.1" 200 1 "-" "unterminated`} {
 		if _, ok := ParseCombined(bad); ok {
 			t.Errorf("%q parsed", bad)
@@ -149,6 +154,25 @@ func TestIngestAggregatesPerHour(t *testing.T) {
 }
 
 // scan runs Scan over a whole log.
+// One page has one path, that of its page views, however the crawler wrote the address.
+func TestIngestPaths(t *testing.T) {
+	db := openDB(t)
+	recs := []Record{}
+	for _, p := range []string{"/%40ann/a%20b", "/@ann/a b", "/100%", "/web/https://example.com/page"} {
+		recs = append(recs, Record{TS: 1795633200000, UA: "GPTBot/1.2", Path: p, Status: 200})
+	}
+	if _, err := Ingest(db, "s", recs, nil); err != nil {
+		t.Fatal(err)
+	}
+	var got string
+	if err := db.QueryRow(`SELECT group_concat(path || ' x' || n, ', ') FROM (SELECT path, n FROM crawl_hits ORDER BY path)`).Scan(&got); err != nil {
+		t.Fatal(err)
+	}
+	if want := "/100% x1, /@ann/a b x2, /web/https://example.com/page x1"; got != want {
+		t.Errorf("stored %s, want %s", got, want)
+	}
+}
+
 func scan(log, format string, since int64, batch int, emit func([]Record) error) (ScanStats, error) {
 	return Scan(context.Background(), strings.NewReader(log), ScanOptions{Format: format, Since: since, Batch: batch}, emit)
 }
@@ -357,11 +381,16 @@ func TestParseCaddyTimeFormats(t *testing.T) {
 func TestLastTSIgnoresTheFuture(t *testing.T) {
 	db := openDB(t)
 	now := time.Now().UnixMilli()
-	if _, err := Ingest(db, "s", []Record{
+	if kept, err := Ingest(db, "s", []Record{
 		{TS: now - 5000, UA: "GPTBot", Path: "/a", Status: 200},
 		{TS: now - 9000, UA: "ClaudeBot", Path: "/b", Status: 200},
 		{TS: now * 1000, UA: "GPTBot", Path: "/far", Status: 200},
-	}, nil); err != nil {
+		{TS: now / 1000, UA: "GPTBot", Path: "/seconds", Status: 200},
+	}, nil); err != nil || kept != 2 {
+		t.Fatalf("kept %d %v, want the two with a real time", kept, err)
+	}
+	// Older versions stored such a row.
+	if _, err := db.Exec(`INSERT INTO crawl_hits(site_id, hour, bot, path, status, n, last_ts) VALUES('s',?,'GPTBot','/far',2,1,?)`, now*1000, now*1000); err != nil {
 		t.Fatal(err)
 	}
 	if ts, err := LastTS(db, "s"); err != nil || ts != now-5000 {

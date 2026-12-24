@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"trail/internal/meta"
+	"trail/internal/netx"
 	"trail/internal/query"
 	"trail/internal/share"
 	"trail/internal/sites"
@@ -71,7 +72,9 @@ func (s *server) revokeShare(w http.ResponseWriter, r *http.Request) {
 
 const (
 	sharePrefix    = "/api/share/"
-	shareRateLimit = 300 // requests per minute per share link
+	shareRateLimit = 300    // requests per minute of one viewer of a link
+	shareLinkLimit = 3000   // and of all its viewers together
+	maxShareBucket = 10_000 // bound on the viewers counted at once
 )
 
 // shareReads are the read routes a share link may call (besides meta and sites).
@@ -82,7 +85,7 @@ var shareIDRoute = regexp.MustCompile(`^(goals/[0-9]+/detail|funnels/[0-9]+/(rep
 func init() {
 	for _, r := range strings.Fields(`stats series breakdown changes heatmap live visitors sessions journey
 		acquisition campaigns ai-referrals events events/detail goals goals/report paths funnels revenue revenue/breakdown
-		crawlers notes`) {
+		crawlers ai-visibility agents ai-setup notes`) {
 		shareReads[r] = true
 	}
 }
@@ -136,7 +139,7 @@ func (h *shareHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "share links are read-only", http.StatusMethodNotAllowed)
 		return
 	}
-	if !h.allow(sh.ID) {
+	if !h.allow(sh.ID+" "+netx.Bucket(h.s.clientIP(r)), shareRateLimit) || !h.allow(sh.ID, shareLinkLimit) {
 		w.Header().Set("Retry-After", "1")
 		http.Error(w, "rate limited", http.StatusTooManyRequests)
 		return
@@ -170,7 +173,7 @@ func (h *shareHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		http.NotFound(w, r)
 		return
 	}
-	if !h.rewriteQuery(q, sh, key) {
+	if !h.rewriteQuery(q, sh, key) || route == "agents" && q.Has("f") { // that report covers the whole site
 		http.NotFound(w, r)
 		return
 	}
@@ -244,16 +247,27 @@ func (h *shareHandler) rewriteQuery(q url.Values, sh meta.Share, key []byte) boo
 	return true
 }
 
-func (h *shareHandler) allow(id string) bool {
+// allow takes one request from key's bucket, which holds perMinute of them.
+func (h *shareHandler) allow(key string, perMinute float64) bool {
 	now := h.s.now()
 	h.mu.Lock()
 	defer h.mu.Unlock()
-	b := h.buckets[id]
+	b := h.buckets[key]
 	if b == nil {
-		b = &rateBucket{left: shareRateLimit, at: now}
-		h.buckets[id] = b
+		if len(h.buckets) >= maxShareBucket {
+			for k, old := range h.buckets {
+				if now.Sub(old.at) >= time.Minute { // full again
+					delete(h.buckets, k)
+				}
+			}
+			if len(h.buckets) >= maxShareBucket && perMinute != shareLinkLimit {
+				return true // a flood of viewers: the limit of the link holds
+			}
+		}
+		b = &rateBucket{left: perMinute, at: now}
+		h.buckets[key] = b
 	}
-	b.left = min(shareRateLimit, b.left+now.Sub(b.at).Seconds()*shareRateLimit/60)
+	b.left = min(perMinute, b.left+now.Sub(b.at).Seconds()*perMinute/60)
 	b.at = now
 	if b.left < 1 {
 		return false

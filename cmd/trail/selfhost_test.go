@@ -6,6 +6,7 @@ import (
 	"net"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"path/filepath"
 	"regexp"
 	"strings"
@@ -225,5 +226,26 @@ func TestRunHealth(t *testing.T) {
 	}
 	if err := runHealth("nonsense", time.Second); err == nil {
 		t.Error("bad addr: want error")
+	}
+}
+
+// A setting reaches Trail through Compose only if deploy/compose.yaml passes it on.
+func TestComposePassesEverySetting(t *testing.T) {
+	docs, err := os.ReadFile("../../site/docs/operations/configuration.md")
+	if err != nil {
+		t.Fatal(err)
+	}
+	compose, err := os.ReadFile("../../deploy/compose.yaml")
+	if err != nil {
+		t.Fatal(err)
+	}
+	vars := regexp.MustCompile("(?m)^\\| `(TRAIL_[A-Z_]+)` \\|").FindAllStringSubmatch(string(docs), -1)
+	if len(vars) < 10 {
+		t.Fatalf("found only %d settings in the docs", len(vars))
+	}
+	for _, m := range vars {
+		if v := m[1]; v != "TRAIL_DB" && v != "TRAIL_ADDR" && !strings.Contains(string(compose), v+": ${"+v+":-") {
+			t.Errorf("compose.yaml does not pass %s", v)
+		}
 	}
 }

@@ -94,7 +94,13 @@ export function defaultState(): UrlState {
 
 const isDim = (d: string): d is Dim => (DIMS as readonly string[]).includes(d)
 const isScreen = (s: string): s is ScreenId => s in SCREEN_PATH
-const isRange = (r: string): r is RangeKey => RANGES.includes(r) || DAY_RE.test(r) || CUSTOM_RE.test(r)
+/** Every date in a key such as c:2026-11-01~2026-11-30 is in the calendar: 2026-13-45 only looks like one. */
+const realDates = (key: string): boolean =>
+  key.slice(2).split('~').every((d) => {
+    const t = Date.parse(d)
+    return Number.isFinite(t) && new Date(t).toISOString().slice(0, 10) === d
+  })
+const isRange = (r: string): r is RangeKey => RANGES.includes(r) || ((DAY_RE.test(r) || CUSTOM_RE.test(r)) && realDates(r))
 const toInt = (s: string | undefined): number | null => (s != null && /^\d{1,15}$/.test(s) ? Number(s) : null)
 const splitOnce = (s: string, sep: string): [string, string] | null => {
   const i = s.indexOf(sep)
@@ -188,7 +194,7 @@ export function parseUrl(pathname: string, search: string): { state: UrlState; r
     else invalidRange = range
   }
   const cmp = q.get('cmp')
-  if (cmp === 'none' || cmp === 'prev' || (cmp != null && CMP_RE.test(cmp))) s.cmp = cmp as CmpKey
+  if (cmp === 'none' || cmp === 'prev' || (cmp != null && CMP_RE.test(cmp) && realDates(cmp))) s.cmp = cmp as CmpKey
   const env = q.get('env')
   if (env && (ENVS as readonly string[]).includes(env)) s.env = env as Env
   const metric = q.get('metric')

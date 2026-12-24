@@ -20,13 +20,15 @@ export default function AIScreen() {
   const s = useUrlState()
   const { site } = useSite()
   const setup = useAISetup(s.site)
-  const tab = AI_TABS.some((t) => t.value === s.tab) ? s.tab : 'funnel'
+  // The agents report covers the whole site, so a share link with filters has none.
+  const tabs = s.prefix.startsWith('/share/') && s.filters.length ? AI_TABS.filter((t) => t.value !== 'agents') : AI_TABS
+  const tab = tabs.some((t) => t.value === s.tab) ? s.tab : 'funnel'
   const domain = site?.domain ?? s.site
 
   return (
     <div className="f4">
       <div className="page-tabs tabs-lg">
-        <Tabs value={tab} onValueChange={(v) => navigate({ screen: 'crawlers', tab: v, id: null, sheet: null })} items={[...AI_TABS]} ariaLabel="AI visibility views" idBase="ai" />
+        <Tabs value={tab} onValueChange={(v) => navigate({ screen: 'crawlers', tab: v, id: null, sheet: null })} items={[...tabs]} ariaLabel="AI visibility views" idBase="ai" />
       </div>
       <div className="f4" role="tabpanel" id={`ai-${tab}-panel`} aria-labelledby={`ai-${tab}`}>
       {s.site === 'all' ? (

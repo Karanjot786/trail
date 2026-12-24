@@ -725,3 +725,27 @@ func TestSecurityHeaders(t *testing.T) {
 		}
 	}
 }
+
+// A command that takes no arguments must not run when it gets some: reset-password --help reset the password.
+func TestCommandLine(t *testing.T) {
+	for _, c := range []struct {
+		args string
+		cmd  string
+		help bool
+		bad  bool
+	}{
+		{"", "serve", false, false},
+		{"--help", "--help", true, false},
+		{"reset-password", "reset-password", false, false},
+		{"reset-password --help", "reset-password", true, false},
+		{"serve --addr :9999", "serve", false, true},
+		{"compact now", "compact", false, true},
+		{"seed --help", "seed", false, false},
+		{"crawlers import --site a -", "crawlers", false, false},
+	} {
+		cmd, _, help, err := command(strings.Fields(c.args))
+		if cmd != c.cmd || help != c.help || (err != nil) != c.bad {
+			t.Errorf("trail %s: command %s, help %v, error %v", c.args, cmd, help, err)
+		}
+	}
+}

@@ -11,6 +11,8 @@ import (
 	"sync"
 	"time"
 	"unicode/utf8"
+
+	"trail/internal/enrich"
 )
 
 // maxPath caps a stored path (bytes, cut on a rune boundary).
@@ -38,7 +40,8 @@ var ingestMu sync.Mutex
 // the status is unknown) x verified, and counting the requests verify could
 // check. A record without an IP, and every record when verify is nil, is
 // neither verified nor checked. The path loses its query and
-// fragment and is capped at 512 bytes. It returns how many records were kept.
+// fragment and is capped at 512 bytes. A record whose time is before 2000 or in the future is left out. It returns
+// how many records were kept.
 func Ingest(db *sql.DB, site string, recs []Record, verify Verify) (int, error) {
 	kept, _, err := IngestBatch(db, site, Batch{}, recs, verify)
 	return kept, err
@@ -94,12 +97,20 @@ func IngestBatch(db *sql.DB, site string, b Batch, recs []Record, verify Verify)
 	return kept, repeats, nil
 }
 
+// firstTS is 2000-01-01 in unix ms: an earlier time is not in milliseconds.
+const firstTS = 946_684_800_000
+
+// soonTS is the newest time a request can have: an hour from now, for clocks that differ. One from the far
+// future would stay in every report, and used to make --since auto skip the real lines.
+func soonTS() int64 { return time.Now().Add(time.Hour).UnixMilli() }
+
 func aggregate(recs []Record, verify Verify) (hits map[hitKey]*hit, kept int) {
 	hits = map[hitKey]*hit{}
+	soon := soonTS()
 	for _, r := range recs {
 		name, _, _, ok := Lookup(r.UA)
 		known := r.Status == 0 || (r.Status >= 100 && r.Status <= 599)
-		if !ok || r.TS <= 0 || !known {
+		if !ok || r.TS < firstTS || r.TS > soon || !known {
 			continue
 		}
 		verified, checked := false, false
@@ -163,12 +174,11 @@ func digest(sum []byte, recs []Record) []byte {
 }
 
 // LastTS is the newest stored crawl request for site (unix ms), 0 when none.
-// `trail crawlers import --since auto` skips records at or before it. Rows from the future, which a wrong clock or
-// time format left behind, do not count: they would make it skip every real line.
+// `trail crawlers import --since auto` skips records at or before it. Rows from the future, which older versions
+// stored, do not count: they would make it skip every real line.
 func LastTS(db *sql.DB, site string) (int64, error) {
 	var ts sql.NullInt64
-	soon := time.Now().Add(time.Hour).UnixMilli()
-	if err := db.QueryRow(`SELECT max(last_ts) FROM crawl_hits WHERE site_id=? AND hour<=?`, site, soon).Scan(&ts); err != nil {
+	if err := db.QueryRow(`SELECT max(last_ts) FROM crawl_hits WHERE site_id=? AND hour<=?`, site, soonTS()).Scan(&ts); err != nil {
 		return 0, fmt.Errorf("last crawl: %w", err)
 	}
 	return ts.Int64, nil
@@ -178,13 +188,14 @@ func cleanPath(p string) string {
 	if i := strings.IndexAny(p, "?#"); i >= 0 {
 		p = p[:i]
 	}
-	if i := strings.Index(p, "://"); i >= 0 { // absolute-form request target
+	if i := strings.Index(p, "://"); i > 0 && !strings.Contains(p[:i], "/") { // absolute-form request target, not /web/https://…
 		if j := strings.IndexByte(p[i+3:], '/'); j >= 0 {
 			p = p[i+3+j:]
 		} else {
 			p = "/"
 		}
 	}
+	p = enrich.DecodePath(p) // crawlers differ in what they encode
 	if len(p) > maxPath {
 		p = p[:maxPath]
 		for !utf8.ValidString(p) {

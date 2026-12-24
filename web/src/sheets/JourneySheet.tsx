@@ -6,7 +6,7 @@ import { ArrowDownUp, ArrowUpRight, Flag, LogOut, UserCheck, Zap } from 'lucide-
 import { api } from '../api/client'
 import type { JourneySession, SessionRow, Step } from '../api/types'
 import { useQuery } from '../api/useQuery'
-import { fmtDur, fmtInt, fmtShortDay } from '../lib/format'
+import { countryName, fmtDur, fmtInt, fmtShortDay } from '../lib/format'
 import { foldSteps, gapText, goalBadge, goalMatches, hitsAt, sessionEnd, spanDays, stripLayout, visitNo, visitsPhrase } from '../lib/journey'
 import { CountryCode, dayTime, hm, sourceText, useAq } from '../screens/activity/shared'
 import { navigate } from '../state/useUrlState'
@@ -157,7 +157,7 @@ export function Journey({ person, session, row, label }: { person: string; sessi
           )}
           {(last.city || last.country) && (
             <span className="inl">
-              <CountryCode code={last.country} /> <b>{last.city || last.country}</b>
+              <CountryCode code={last.country} /> <b>{last.city || countryName(last.country)}</b>
               {last.city && <span className="muted"> (rough estimate)</span>}
             </span>
           )}

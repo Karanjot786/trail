@@ -22,6 +22,7 @@ import (
 	"trail/internal/auth"
 	"trail/internal/install"
 	"trail/internal/meta"
+	"trail/internal/netx"
 	"trail/internal/query"
 	"trail/internal/sites"
 	"trail/internal/store"
@@ -42,9 +43,10 @@ type server struct {
 
 	agents AgentHooks // never nil: newServer sets the no-op
 
-	timeout time.Duration // how long one report may run once its turn has come (WithReportTimeout)
-	gate    *query.Gate   // how many reports run at once (WithReportGate)
-	stall   time.Duration // how long one piece of an export may take to send (writeStall; tests lower it)
+	timeout  time.Duration              // how long one report may run once its turn has come (WithReportTimeout)
+	gate     *query.Gate                // how many reports run at once (WithReportGate)
+	clientIP func(*http.Request) string // whose request it is, for the limit of a share link (WithClientIP)
+	stall    time.Duration              // how long one piece of an export may take to send (writeStall; tests lower it)
 }
 
 type startCache struct {
@@ -76,6 +78,9 @@ func WithReportTimeout(d time.Duration) Option { return func(s *server) { s.time
 // turns (the public demo, whose database runs one report at a time anyway).
 func WithReportGate(g *query.Gate) Option { return func(s *server) { s.gate = g } }
 
+// WithClientIP sets how a request's client address is found (netx.Default when not given).
+func WithClientIP(ip func(*http.Request) string) Option { return func(s *server) { s.clientIP = ip } }
+
 var (
 	// errBadRequest marks client errors that map to 400.
 	errBadRequest = errors.New("bad request")
@@ -100,7 +105,7 @@ func New(db *sql.DB, reg *sites.Registry, tz *time.Location, opts ...Option) htt
 func newServer(db *sql.DB, reg *sites.Registry, tz *time.Location, opts ...Option) *server {
 	s := &server{db: db, sites: reg, tz: tz, now: time.Now, starts: map[string]startCache{},
 		fetcher: install.NewSafeFetcher(), checks: checkCache{byID: map[string]*siteChecks{}}, agents: noAgents{},
-		timeout: DefaultReportTimeout, stall: writeStall}
+		timeout: DefaultReportTimeout, stall: writeStall, clientIP: netx.Default().ClientIP}
 	for _, o := range opts {
 		o(s)
 	}
@@ -393,7 +398,7 @@ func (s *server) handleSites(mode allMode, queued bool, fn func(query.Params, *h
 			return
 		}
 		if format != "" { // an export carries every row, not the page on screen
-			p.Limit, p.Offset = maxLimit, 0
+			p.Limit, p.Offset = query.ExportRows, 0
 		}
 		leave := func() {}
 		if queued { // reports run a few at a time
@@ -521,6 +526,9 @@ func (s *server) paramsFor(r *http.Request, mode allMode) (query.Params, error) 
 		return p, err
 	}
 	p.Search = strings.TrimSpace(q.Get("search"))
+	if v := q.Get("searchCountry"); v != "" {
+		p.SearchCountry = strings.Split(v, ",")
+	}
 	if v := q.Get("sort"); v != "" {
 		if !sortRe.MatchString(v) {
 			return p, errors.New("bad sort")
@@ -604,8 +612,14 @@ func (s *server) window(p *query.Params, q url.Values) error {
 
 // dataStart is the site's first event (unix ms), cached for a minute; 0 when unknown.
 func (s *server) dataStart(site string) int64 {
-	if site == "all" {
-		return 0
+	if site == "all" { // the oldest site's
+		var first int64
+		for _, x := range s.sites.List() {
+			if ts := s.dataStart(x.ID); ts > 0 && (first == 0 || ts < first) {
+				first = ts
+			}
+		}
+		return first
 	}
 	s.startMu.Lock()
 	defer s.startMu.Unlock()

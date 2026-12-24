@@ -13,6 +13,7 @@ import { Button } from '../../ui/button'
 import { CodeBlock } from '../../ui/code'
 import { copyText } from '../../ui/copy'
 import { StatusDot } from '../../ui/small'
+import { EmptyState } from '../../ui/states'
 import { toast } from '../../ui/toast'
 import { ago } from './util'
 import { Setup } from './Setup'
@@ -103,6 +104,14 @@ export function UnlockCard({ site, domain, setup }: { site: string; domain: stri
       setBusy(false)
     }
   }
+
+  // The reader of a share link cannot set anything up.
+  if (s.prefix.startsWith('/share/'))
+    return (
+      <div className="panel">
+        <EmptyState title="No AI crawler data" body={`${domain} does not report requests from AI crawlers to Trail yet.`} />
+      </div>
+    )
 
   return (
     <section className="ai-unlock" aria-labelledby="ai-unlock-h">

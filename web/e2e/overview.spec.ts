@@ -179,7 +179,7 @@ chk(17, 'what changed: a rate item switches the chart metric', async ({ page, go
 chk(18, 'freshness line names the zone, "Every visit counted" and links to AI visibility', async ({ page, goto }) => {
   await goto('/')
   const f = page.getByTestId('freshness')
-  await expect(f).toContainText(/Updated \d+s ago/)
+  await expect(f).toContainText(/Updated (just now|\d+s ago)/)
   await expect(f).toContainText('Every visit counted')
   await expect(f).toContainText(/Bot requests left out/i)
   await f.getByRole('link').click()

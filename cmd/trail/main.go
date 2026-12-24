@@ -58,21 +58,58 @@ func init() {
 	store.RegionName = enrich.RegionName
 }
 
-func main() {
-	cmd := "serve"
-	if len(os.Args) > 1 {
-		cmd = os.Args[1]
+const usage = `usage: trail [command]
+
+  serve             run the server (default); settings are TRAIL_ environment variables
+  health            exit 0 if the local server answers /healthz
+  reset-password    replace the generated dashboard password in TRAIL_DB and print it
+  compact           shrink the TRAIL_DB file; needs free disk space
+  unfold            before going back to a version older than v0.2.0; stop the server first
+  seed              fill TRAIL_DB with fake data (trail seed --help)
+  crawlers import   import AI crawler requests from an access log (trail crawlers import --help)
+  demo record       record the static demo (trail demo record --help)
+  version           print the version
+`
+
+// noArgs are the commands that take no arguments. They refuse any: reset-password --help must not
+// reset a password, and serve --addr must not look as if it had worked.
+var noArgs = []string{"serve", "health", "reset-password", "compact", "unfold", "version", "--version", "-v"}
+
+// command splits the command line. help means that the usage was asked for.
+func command(args []string) (cmd string, rest []string, help bool, err error) {
+	if len(args) == 0 {
+		return "serve", nil, false, nil
 	}
-	var err error
+	isHelp := func(s string) bool { return s == "help" || s == "-h" || s == "-help" || s == "--help" }
+	cmd, rest = args[0], args[1:]
+	switch {
+	case isHelp(cmd) || len(rest) > 0 && isHelp(rest[0]) && cmd != "seed": // seed lists its own flags
+		return cmd, rest, true, nil
+	case len(rest) > 0 && slices.Contains(noArgs, cmd):
+		return cmd, rest, false, fmt.Errorf("trail %s takes no arguments, got %q", cmd, rest)
+	}
+	return cmd, rest, false, nil
+}
+
+func main() {
+	cmd, args, help, err := command(os.Args[1:])
+	if help {
+		fmt.Print(usage)
+		return
+	}
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "%v\n\n%s", err, usage)
+		os.Exit(2)
+	}
 	switch cmd {
 	case "serve":
 		err = runServe()
 	case "seed":
-		err = runSeed(os.Args[2:])
+		err = runSeed(args)
 	case "demo":
-		err = runDemo(os.Args[2:], os.Stdout)
+		err = runDemo(args, os.Stdout)
 	case "crawlers":
-		err = runCrawlers(os.Args[2:], os.Stdin, os.Stdout)
+		err = runCrawlers(args, os.Stdin, os.Stdout)
 	case "health":
 		err = runHealth(env("TRAIL_ADDR", ":8080"), 3*time.Second)
 	case "reset-password":
@@ -84,8 +121,11 @@ func main() {
 	case "version", "--version", "-v":
 		fmt.Println("trail", version)
 	default:
-		fmt.Fprintln(os.Stderr, "usage: trail [serve|seed|crawlers import|health|reset-password|compact|unfold|version]")
+		fmt.Fprintf(os.Stderr, "unknown command %q\n\n%s", cmd, usage)
 		os.Exit(2)
+	}
+	if errors.Is(err, flag.ErrHelp) { // the flags are printed
+		return
 	}
 	if err != nil {
 		log.Fatalf("trail %s: %v", cmd, err)
@@ -132,9 +172,9 @@ func runDemo(args []string, out io.Writer) error {
 	if *dir == "" {
 		return errors.New("demo record: --out is required")
 	}
-	tz, err := time.LoadLocation(env("TRAIL_TZ", "Asia/Kolkata"))
+	tz, err := serverTZ() // as the live demo
 	if err != nil {
-		return fmt.Errorf("TRAIL_TZ: %w", err)
+		return err
 	}
 	now := time.Now().Truncate(time.Minute)
 	if *nowFlag != "" {
@@ -515,9 +555,7 @@ func routes(st *store.Store, geo *enrich.Geo, reg *sites.Registry, tz *time.Loca
 	// What every way into the reports shares: the dashboard and API, share links and MCP run
 	// their reports through one gate, a few at a time, each with the same time limit.
 	gate := newReportGate()
-	reportOpts := []api.Option{api.WithReportTimeout(reportTimeout), api.WithReportGate(gate)}
-	shareH := api.ShareHandler(st.DB(), reg, tz, reportOpts...)
-	apiOpts := append([]api.Option{api.WithEnvTokens(a.EnvTokens())}, reportOpts...)
+	apiOpts := []api.Option{api.WithReportTimeout(reportTimeout), api.WithReportGate(gate), api.WithClientIP(loginIPs.ClientIP)}
 	// Client IP and location: signed first-party proxy forwards (keyed by the
 	// site's crawl tokens) and Cloudflare edges, else netx and the database.
 	rv := edgegeo.Resolver{Now: time.Now, Net: ips, Keys: func(site, prefix string) [][]byte {
@@ -532,7 +570,8 @@ func routes(st *store.Store, geo *enrich.Geo, reg *sites.Registry, tz *time.Loca
 		ingestOpts = append(ingestOpts, ingest.WithAgents(dir))
 		apiOpts = append(apiOpts, api.WithAgents(dir))
 	}
-	apiH := api.New(st.DB(), reg, tz, apiOpts...)
+	shareH := api.ShareHandler(st.DB(), reg, tz, apiOpts...)
+	apiH := api.New(st.DB(), reg, tz, append(apiOpts, api.WithEnvTokens(a.EnvTokens()))...)
 	if rps > 0 {
 		ingestOpts = append(ingestOpts, ingest.WithRateLimit(rps, int(max(1, 2*rps))))
 	}
