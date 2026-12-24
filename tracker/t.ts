@@ -158,7 +158,7 @@ declare const MODE: string;
   let pu = d.referrer, lp = l.pathname, lq = l.search;
   let acc = 0, t0 = 0, fl = 0, sc = 0, lt: any;
   const cur = () => acc + (t0 ? Date.now() - t0 : 0);
-  const scroll = () => (sc = Math.max(sc, ~~(((w.scrollY + w.innerHeight) / d.documentElement.scrollHeight) * 100 + 0.5))); // ~~: rounds, and NaN is 0. The server caps it at 100
+  const scroll = () => (sc = Math.max(sc, ~~(((scrollY + innerHeight) / d.documentElement.scrollHeight) * 100 + 0.5))); // ~~: rounds, and NaN is 0. The server caps it at 100
   // ss: the session of this page's pageview, so the time folds into it however late it is sent
   const eng = () => {
     const e = cur();
@@ -166,7 +166,7 @@ declare const MODE: string;
   };
   // landing source: utm_source, else the host of an outside referrer (first page of a load only)
   const source = () => {
-    sr = new URLSearchParams(l.search).get('utm_source') || '';
+    sr = new URL(l as any).searchParams.get('utm_source') || '';
     try {
       const rh = new URL(pu).hostname;
       if (!sr && rh != l.hostname) sr = rh;
@@ -180,7 +180,7 @@ declare const MODE: string;
     source();
     route = rt || D.route;
     acc = fl = sc = 0;
-    t0 = d.visibilityState == 'visible' ? Date.now() : 0;
+    t0 = d.hidden ? 0 : Date.now();
     send('pageview', { r: pu });
     pu = l.href;
   };
@@ -201,7 +201,7 @@ declare const MODE: string;
     eng();
     flush(1);
   };
-  const hide = () => (d.visibilityState == 'visible' ? (t0 = Date.now()) : leave(gone));
+  const hide = () => (d.hidden ? leave(gone) : (t0 = Date.now()));
 
   // upgrade to full mode: t.js default mode only; the callers check for a denial first
   const grant = () => MODE == 'full' && st && !full && (ls('_t_c', '1'), on());

@@ -25,9 +25,12 @@ async function capture(page: Page, statuses: number[] = [], headers: Record<stri
   return { events, reqs, types, of: (t: string) => events.filter((e) => e.t === t) };
 }
 
+// A tab in the background: the core reads document.hidden, the extras document.visibilityState.
+// A real browser changes both together, so the tests do too.
 const hide = (page: Page) =>
   page.evaluate(() => {
     Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => 'hidden' });
+    Object.defineProperty(document, 'hidden', { configurable: true, get: () => true });
     document.dispatchEvent(new Event('visibilitychange')); // non-bubbling on purpose: tracker must listen on document
   });
 
@@ -35,8 +38,10 @@ const hide = (page: Page) =>
 const cycle = (page: Page) =>
   page.evaluate(() => {
     Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => 'hidden' });
+    Object.defineProperty(document, 'hidden', { configurable: true, get: () => true });
     document.dispatchEvent(new Event('visibilitychange'));
     delete (document as any).visibilityState;
+    delete (document as any).hidden;
     document.dispatchEvent(new Event('visibilitychange'));
   });
 
@@ -1142,6 +1147,7 @@ test.describe('time on page (#121, #355)', () => {
     await page.clock.fastForward('40:00');
     await page.evaluate(() => {
       delete (document as any).visibilityState;
+      delete (document as any).hidden;
       document.dispatchEvent(new Event('visibilitychange'));
     });
     await page.clock.runFor(5000);
@@ -1390,6 +1396,7 @@ test.describe('back/forward cache (#124)', () => {
     // Back: real Chromium makes the restored page visible first, then fires pageshow
     await page.evaluate(() => {
       delete (document as any).visibilityState;
+      delete (document as any).hidden;
       document.dispatchEvent(new Event('visibilitychange'));
     });
     await page.clock.runFor(20);
