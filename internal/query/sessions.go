@@ -62,14 +62,15 @@ func sortSpec(sortKey, def string, cols map[string]string) (string, error) {
 var ErrBadSort = errors.New("unknown sort")
 
 // personLabel is how a person is shown: the identified user id, else "Visitor" and the
-// first four characters of the anonymous id.
+// last six characters of the anonymous id. The first ones are the time in ids made by the tracker,
+// the same for everybody who came in the same three days.
 func personLabel(person string, identified bool) string {
 	if identified {
 		return person
 	}
 	short := person
-	if len(short) > 4 {
-		short = short[:4]
+	if len(short) > 6 {
+		short = short[len(short)-6:]
 	}
 	return "Visitor " + strings.ToUpper(short)
 }

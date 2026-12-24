@@ -1,7 +1,7 @@
 [
   {
     "person": "b42d122dc52323db109cac7a9d0d203f",
-    "label": "Visitor B42D",
+    "label": "Visitor 0D203F",
     "lastVisit": 1795149227643,
     "exitPage": "/docs/components/tutorial",
     "source": "Google"
@@ -15,7 +15,7 @@
   },
   {
     "person": "56b2a7bda145121bddc187320ac89db2",
-    "label": "Visitor 56B2",
+    "label": "Visitor C89DB2",
     "lastVisit": 1795149172558,
     "exitPage": "/docs/components",
     "source": "Direct"
