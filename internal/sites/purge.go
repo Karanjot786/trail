@@ -18,14 +18,17 @@ const purgeKey = "purge:"
 const purgeRows = 1000
 
 // purgeSteps delete the big tables of a site step by step. They run in order, each until it deletes nothing.
-// Parameters: site id, rows.
+// Parameters: site id, rows. Nothing of a site that exists is deleted: a version without the mark, after a rollback,
+// adds the site again, from TRAIL_SITES even by itself, and then its data is in use.
 var purgeSteps = []string{
-	`DELETE FROM events WHERE id IN (SELECT id FROM events WHERE site_id=?1 ORDER BY ts LIMIT ?2)`,
-	`DELETE FROM identity_map WHERE rowid IN (SELECT rowid FROM identity_map WHERE site_id=?1 LIMIT ?2)`,
+	`DELETE FROM events WHERE id IN (SELECT id FROM events WHERE site_id=?1 ORDER BY ts LIMIT ?2)` + purgeGone,
+	`DELETE FROM identity_map WHERE rowid IN (SELECT rowid FROM identity_map WHERE site_id=?1 LIMIT ?2)` + purgeGone,
 	// No rowid here: whole hours, up to the one that holds row number purgeRows.
 	`DELETE FROM crawl_hits WHERE site_id=?1 AND hour<=coalesce(
-		(SELECT hour FROM crawl_hits WHERE site_id=?1 ORDER BY hour LIMIT 1 OFFSET ?2), 9223372036854775807)`,
+		(SELECT hour FROM crawl_hits WHERE site_id=?1 ORDER BY hour LIMIT 1 OFFSET ?2), 9223372036854775807)` + purgeGone,
 }
+
+const purgeGone = ` AND NOT EXISTS (SELECT 1 FROM sites WHERE id=?1)`
 
 // purgeWait is how long Remove waits for the data to go before it leaves the rest to the background. It is well
 // under the HTTP server's 30 s for one answer. A variable for the tests.
@@ -114,7 +117,9 @@ func (r *Registry) ResumePurges(then func()) error {
 	}
 	r.purges.Go(func() {
 		for _, id := range ids {
-			log.Printf("sites: deleting the rest of the data of the removed site %s", id)
+			if _, back := r.cached(id); !back {
+				log.Printf("sites: deleting the rest of the data of the removed site %s", id)
+			}
 			r.purge(id)
 		}
 		if r.bg.Err() == nil && then != nil {
@@ -168,14 +173,14 @@ func (r *Registry) purgeStep(id string, i int) (more bool, err error) {
 		return false, err
 	}
 	defer func() { _ = tx.Rollback() }() // no-op after Commit
-	for _, table := range purgeTables {
-		// security: table names are the fixed list above, never input.
-		if _, err := tx.Exec(`DELETE FROM `+table+` WHERE site_id=?`, id); err != nil {
-			return false, fmt.Errorf("purge %s: %w", table, err)
-		}
-	}
 	if _, err := tx.Exec(`DELETE FROM settings WHERE key=?`, purgeKey+id); err != nil {
 		return false, err
+	}
+	for _, table := range purgeTables {
+		// security: table names are the fixed list above, never input.
+		if _, err := tx.Exec(`DELETE FROM `+table+` WHERE site_id=?1`+purgeGone, id); err != nil {
+			return false, fmt.Errorf("purge %s: %w", table, err)
+		}
 	}
 	return false, tx.Commit()
 }

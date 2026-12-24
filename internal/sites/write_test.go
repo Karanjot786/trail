@@ -217,12 +217,32 @@ func TestPurgeGoesOnAfterARestart(t *testing.T) {
 	}
 }
 
+// A rollback in the middle of a purge: the older version does not know the mark and adds the site again. The next
+// upgrade must not delete what the site has collected since.
+func TestResumedPurgeSparesASiteThatIsBack(t *testing.T) {
+	r, st := open(t)
+	if _, err := st.DB().Exec(`INSERT INTO settings(key, value) VALUES('purge:back', '1');
+		INSERT INTO sites(id, domain, created) VALUES('back', 'a.com', 1);
+		INSERT INTO goals(site_id, name, kind, match, created) VALUES('back', 'g', 'event', 'g', 1)`); err != nil {
+		t.Fatal(err)
+	}
+	addEvents(t, st, "back", 10)
+	if err := r.ResumePurges(nil); err != nil {
+		t.Fatal(err)
+	}
+	r.purges.Wait()
+	var marks int
+	if err := st.DB().QueryRow(`SELECT count(*) FROM settings WHERE key='purge:back'`).Scan(&marks); err != nil {
+		t.Fatal(err)
+	}
+	if e, g := count(t, st, "events", "back"), count(t, st, "goals", "back"); e != 10 || g != 1 || marks != 0 {
+		t.Fatalf("%d events, %d goals, %d marks", e, g, marks)
+	}
+}
+
 // The steps for the tables without a rowid must reach their end too.
 func TestPurgeOfManyCrawlerHits(t *testing.T) {
 	r, st := open(t)
-	if _, err := r.Add(Site{ID: "s", Domain: "a.com"}); err != nil {
-		t.Fatal(err)
-	}
 	if _, err := st.DB().Exec(`WITH RECURSIVE c(i) AS (SELECT 1 UNION ALL SELECT i+1 FROM c WHERE i<?)
 		INSERT INTO crawl_hits(site_id, hour, bot, path, status, n, last_ts) SELECT 's', i/50*3600000, 'GPTBot', '/'||i, 2, 1, i FROM c`, 3*purgeRows); err != nil {
 		t.Fatal(err)
@@ -230,6 +250,9 @@ func TestPurgeOfManyCrawlerHits(t *testing.T) {
 	more, err := r.purgeStep("s", 2)
 	if n := count(t, st, "crawl_hits", "s"); err != nil || !more || n == 0 || n > 2*purgeRows {
 		t.Fatalf("one step: %d rows left, more %v, %v", n, more, err)
+	}
+	if _, err := r.Add(Site{ID: "s", Domain: "a.com"}); err != nil {
+		t.Fatal(err)
 	}
 	if err := r.Remove("s", true); err != nil {
 		t.Fatal(err)
