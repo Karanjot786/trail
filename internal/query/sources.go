@@ -9,11 +9,12 @@ import (
 
 // sourceRule names a referrer. Host matches the bare referrer host or any subdomain of it;
 // a Host ending in "." matches that name under any country's ending (google.co.in, www.google.de, …),
-// but no other subdomain: accounts.google.com is a sign-in and mail.google.com a mail, not a search.
+// and the subdomains in Subs (separated by spaces) of it, but no other: accounts.google.com is a sign-in and
+// mail.google.com a mail, not a search.
 // UTM, when set, also matches a direct visit with one of these utm_source values (separated by spaces).
 // Provider names the company behind an AI source (the same names as the crawler catalogue).
 type sourceRule struct {
-	Host, UTM, Name, Channel, Provider string
+	Host, Subs, UTM, Name, Channel, Provider string
 }
 
 // aiProvider is the company behind AI source name; an unknown source names itself.
@@ -42,14 +43,14 @@ var sourceRules = []sourceRule{
 	{Host: "you.com", Name: "You.com", Channel: "AI", Provider: "You.com"},
 	{Host: "phind.com", Name: "Phind", Channel: "AI", Provider: "Phind"},
 
-	{Host: "google.", Name: "Google", Channel: "Organic search"},
+	{Host: "google.", Subs: "images lens cse scholar", Name: "Google", Channel: "Organic search"},
 	{Host: "com.google.android.googlequicksearchbox", Name: "Google", Channel: "Organic search"}, // the Google app
 	{Host: "bing.com", Name: "Bing", Channel: "Organic search"},
 	{Host: "duckduckgo.com", Name: "DuckDuckGo", Channel: "Organic search"},
 	{Host: "search.brave.com", Name: "Brave Search", Channel: "Organic search"},
 	{Host: "search.yahoo.com", Name: "Yahoo", Channel: "Organic search"},
 	{Host: "search.yahoo.co.jp", Name: "Yahoo", Channel: "Organic search"},
-	{Host: "yandex.", Name: "Yandex", Channel: "Organic search"},
+	{Host: "yandex.", Subs: "m images", Name: "Yandex", Channel: "Organic search"},
 	{Host: "ru.yandex.searchplugin", Name: "Yandex", Channel: "Organic search"}, // the Yandex app
 	{Host: "baidu.com", Name: "Baidu", Channel: "Organic search"},
 	{Host: "ecosia.org", Name: "Ecosia", Channel: "Organic search"},
@@ -91,7 +92,11 @@ func ruleMatch(r sourceRule) string {
 	}
 	var c string
 	if strings.HasSuffix(r.Host, ".") {
-		c = "(" + starts(r.Host) + " OR " + starts("www."+r.Host) + ")"
+		any := []string{starts(r.Host)}
+		for _, sub := range strings.Fields("www " + r.Subs) {
+			any = append(any, starts(sub+"."+r.Host))
+		}
+		c = "(" + strings.Join(any, " OR ") + ")"
 	} else {
 		c = "(referrer_host=" + sqlStr(r.Host) + " OR substr(referrer_host,-" + strconv.Itoa(len(r.Host)+1) + ")=" + sqlStr("."+r.Host) + ")"
 	}

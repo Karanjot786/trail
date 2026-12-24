@@ -194,6 +194,18 @@ func TestSourceName(t *testing.T) {
 		{"com.google.android.gm", "", "", "com.google.android.gm", "Referral", ""},
 		{"com.google.android.googlequicksearchbox", "", "", "Google", "Organic search", ""},
 		{"passport.yandex.ru", "", "", "passport.yandex.ru", "Referral", ""},
+		// Google and Yandex search on other hosts too: images, Lens, a site's own search box, Scholar, the phone site.
+		{"images.google.com", "", "", "Google", "Organic search", ""},
+		{"images.google.co.in", "", "", "Google", "Organic search", ""},
+		{"lens.google.com", "", "", "Google", "Organic search", ""},
+		{"cse.google.com", "", "", "Google", "Organic search", ""},
+		{"scholar.google.de", "", "", "Google", "Organic search", ""},
+		{"m.yandex.ru", "", "", "Yandex", "Organic search", ""},
+		{"images.yandex.com.tr", "", "", "Yandex", "Organic search", ""},
+		{"mail.google.com", "", "", "mail.google.com", "Referral", ""},
+		{"docs.google.com", "", "", "docs.google.com", "Referral", ""},
+		{"mail.yandex.ru", "", "", "mail.yandex.ru", "Referral", ""},
+		{"myimages.google.com", "", "", "myimages.google.com", "Referral", ""},
 		{"in.search.yahoo.com", "", "", "Yahoo", "Organic search", ""},
 		{"", "perplexity", "", "Perplexity", "AI", "Perplexity"},
 	}
