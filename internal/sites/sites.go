@@ -3,14 +3,18 @@
 package sites
 
 import (
+	"context"
 	"database/sql"
 	"errors"
 	"fmt"
+	"log"
 	"regexp"
 	"slices"
 	"strings"
 	"sync"
 	"time"
+
+	"trail/internal/store"
 )
 
 // MaxOrigins caps a site's extra allowed origins.
@@ -159,7 +163,14 @@ var purgeTables = []string{"events", "goals", "identity_map", "funnels", "notes"
 // Remove deletes the site so ingest stops accepting it. With purge, its
 // events, goals, identities, funnels, notes, share links, site-bound API
 // tokens, saved views and crawler hits go too, in the same transaction.
+// What the site has in the backup of an upgrade goes first, so that an error there leaves the
+// site in place to try again.
 func (r *Registry) Remove(id string, purge bool) error {
+	if _, ok := r.Get(id); ok && purge {
+		if err := store.PurgeBackup(r.db, purgeTables, id); err != nil {
+			return fmt.Errorf("remove site: %w", err)
+		}
+	}
 	tx, err := r.db.Begin()
 	if err != nil {
 		return fmt.Errorf("remove site: %w", err)
@@ -182,6 +193,11 @@ func (r *Registry) Remove(id string, purge bool) error {
 	}
 	if err := tx.Commit(); err != nil {
 		return fmt.Errorf("remove site: %w", err)
+	}
+	if purge {
+		if err := store.EmptyWAL(context.Background(), r.db); err != nil {
+			log.Printf("sites: %v", err)
+		}
 	}
 	r.rmu.Lock()
 	delete(r.rej, id)

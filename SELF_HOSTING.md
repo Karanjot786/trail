@@ -149,7 +149,7 @@ Pin a version (`ghcr.io/karanjot786/trail:0.2`, `TRAIL_VERSION=v0.2.0`) if you w
 
 The first start of a release that stores engagement on the pageview row (a visit's engaged time and scroll depth are folded into the pageview, instead of one extra row per engage) folds your existing history in the background, in small steps, while Trail keeps collecting. Reports read the same numbers during and after.
 
-- **Backup.** Before the first step, Trail copies the database to `<db>.pre-fold` (`VACUUM INTO`). It needs about 1.2 times the database size free in that folder; without it the fold waits and the log says how much. `TRAIL_FOLD_NO_BACKUP=1` skips the copy.
+- **Backup.** Before the first step, Trail copies the database to `<db>.pre-fold` (`VACUUM INTO`). It needs about 1.2 times the database size free in that folder; without it the fold waits and the log says how much. `TRAIL_FOLD_NO_BACKUP=1` skips the copy. Trail never deletes the file, and it holds all your data from before the upgrade, so delete it once you are sure that you keep the new version. Only a website that you remove together with its data is removed from it too.
 - **Disk.** Deleted rows leave free space inside the file. Files up to 256 MB are compacted automatically once the fold is done. For a larger file run `trail compact` in a quiet hour (it needs as much free space as the file holds).
 - **Roll back.** Stop Trail, run `trail unfold` (it rewrites the engage rows older binaries read), then start the older binary. Restoring `<db>.pre-fold` also works but loses events collected since.
 - **Export.** The NDJSON export now carries a `dwell_ms` field, and has no engage rows for folded pageviews.

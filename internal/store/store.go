@@ -71,7 +71,9 @@ type Store struct {
 // Open opens (or creates) the database at path, enabling WAL and a 5 s busy timeout.
 func Open(path string) (*Store, error) {
 	createPrivate(path)
-	dsn := "file:" + url.PathEscape(path) + "?_pragma=journal_mode(WAL)&_pragma=busy_timeout(5000)&_pragma=synchronous(NORMAL)"
+	dsn := "file:" + url.PathEscape(path) + "?_pragma=journal_mode(WAL)&_pragma=busy_timeout(5000)&_pragma=synchronous(NORMAL)" +
+		// Deleted rows are overwritten, not only marked free: a deleted website or person is gone from the file.
+		"&_pragma=secure_delete(ON)"
 	db, err := sql.Open("sqlite", dsn)
 	if err != nil {
 		return nil, fmt.Errorf("open %s: %w", path, err)

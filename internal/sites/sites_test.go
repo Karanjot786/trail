@@ -2,6 +2,8 @@ package sites
 
 import (
 	"errors"
+	"fmt"
+	"os"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -190,6 +192,50 @@ func TestRemovePurge(t *testing.T) {
 		}
 		if count(table, "keep") == 0 || count(table, "soft") == 0 {
 			t.Errorf("%s: other sites' rows were deleted", table)
+		}
+	}
+}
+
+// Deleting a site's data deletes it from the files too: from the free pages of the database, and
+// from the copy that an upgrade made (#59, #373). Other sites keep theirs in both.
+func TestRemovePurgeLeavesNothingInTheFiles(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "s.db")
+	st, err := store.Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer st.Close()
+	r, err := Open(st.DB())
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, id := range []string{"keep", "gone"} {
+		if _, err := r.Add(Site{ID: id, Domain: id + ".com"}); err != nil {
+			t.Fatal(err)
+		}
+		for i := range 300 {
+			st.Enqueue(store.Event{SiteID: id, Type: "identify", AnonID: fmt.Sprint(id, i), UserID: "MARK-" + id + "@example.com", TS: int64(i)})
+		}
+	}
+	if err := st.Flush(); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := st.DB().Exec(`VACUUM INTO ?`, path+".pre-fold"); err != nil {
+		t.Fatal(err)
+	}
+	if err := r.Remove("gone", true); err != nil {
+		t.Fatal(err)
+	}
+	for _, f := range []string{path, path + "-wal", path + ".pre-fold"} {
+		b, err := os.ReadFile(f)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if n := strings.Count(string(b), "MARK-gone"); n > 0 {
+			t.Errorf("%s still has the deleted site %d times", filepath.Base(f), n)
+		}
+		if f != path+"-wal" && !strings.Contains(string(b), "MARK-keep") {
+			t.Errorf("%s lost the other site", filepath.Base(f))
 		}
 	}
 }
