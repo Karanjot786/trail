@@ -205,6 +205,12 @@ describe('StackedBars', () => {
 })
 
 describe('Sparkline', () => {
+  it('keeps a day below zero inside its box (#482)', () => {
+    const { container } = render(<Sparkline values={[3, -80, 5]} height={20} />)
+    const ys = [...container.querySelector('path.spark-line')!.getAttribute('d')!.matchAll(/[ML] ?[\d.]+[ ,](-?[\d.]+)/g)].map((m) => Number(m[1]))
+    expect(ys).toHaveLength(3)
+    for (const y of ys) expect(y >= 0 && y <= 20, String(y)).toBe(true)
+  })
   it('breaks at nulls and is hidden from screen readers', () => {
     const { container } = render(<Sparkline values={[1, 3, null, 2, 4]} />)
     const svg = container.querySelector('svg')!

@@ -13,10 +13,12 @@ export interface SparklineProps {
 
 export function Sparkline({ values, width = 64, height = 22, color = 'var(--chart-1)', area = false, className }: SparklineProps) {
   const pad = 2
-  const max = Math.max(1, ...values.filter((v): v is number => v != null && Number.isFinite(v)))
+  const nums = values.filter((v): v is number => v != null && Number.isFinite(v))
+  const max = Math.max(1, ...nums)
+  const min = Math.min(0, ...nums) // more refunds than sales is below zero
   const n = values.length
   const x = (i: number) => (n <= 1 ? width / 2 : (i / (n - 1)) * width)
-  const y = (v: number) => height - pad - (v / max) * (height - pad * 2)
+  const y = (v: number) => height - pad - ((v - min) / (max - min)) * (height - pad * 2)
   // A value without neighbours is a zero-length line, which the round cap draws as a dot.
   const d = pathFor(values, x, y) + lonePoints(values).map((i) => ` M${x(i).toFixed(1)} ${y(values[i]!).toFixed(1)} h0`).join('')
   const fill = area ? areaFor(values, x, y, height) : ''
