@@ -9,7 +9,7 @@ import type { NewToken, Site } from '../../api/types'
 import { invalidate, useQuery } from '../../api/useQuery'
 import { snippet } from '../../lib/install'
 import { allowedStep, checkDomain, checkId, idFor, skip, STEP_LABEL, unskip, type Step } from '../../lib/onboarding'
-import { initCommand, tokenName } from '../crawlers/UnlockCard'
+import { initCommand, mintCrawlToken } from '../crawlers/UnlockCard'
 import { Checklist } from '../settings/Checklist'
 import { Mark } from '../../shell/Mark'
 import { RouteLink } from '../../shell/RouteLink'
@@ -298,16 +298,6 @@ const METHODS: { value: Method; label: string }[] = [
   { value: 'next', label: 'Next.js / Astro' },
   { value: 'npm', label: 'Other / npm' },
 ]
-
-async function mintCrawlToken(domain: string, site: string): Promise<NewToken> {
-  const name = tokenName(domain)
-  try {
-    return await api.createToken({ name, scope: 'crawl', site })
-  } catch (e) {
-    if (e instanceof HttpError && e.status === 409) return api.createToken({ name: `${name} (2)`, scope: 'crawl', site })
-    throw e
-  }
-}
 
 function Install({ heading, site }: { heading: RefObject<HTMLHeadingElement | null>; site: Site }) {
   const [method, setMethod] = useState<Method>('script')

@@ -141,6 +141,21 @@ export function testVisitArrived(before: number | null, c: InstallCheck | undefi
   return at != null && (before == null || at > before)
 }
 
+/** A label outside ASCII in the form that browsers send and the server stores: münchen → xn--mnchen-3ya. */
+function toAscii(label: string): string {
+  if (/^[\x00-\x7f]*$/.test(label)) return label
+  try {
+    return new URL(`http://${label}`).hostname
+  } catch {
+    return label // the check that follows refuses it
+  }
+}
+
+// The server's own host rule (internal/sites reHost): dotted labels, IPv4 addresses, or localhost.
+const RE_HOST = /^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?(\.[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?)*$/
+/** The one check behind both forms that add a website. A single word such as "shop" is a typo unless it is localhost. */
+export const isHost = (d: string) => d.length <= 253 && RE_HOST.test(d) && (d === 'localhost' || d.includes('.'))
+
 /** A pasted URL or host → bare lowercase hostname (no scheme, path, port or trailing dot). */
 export function normalizeDomain(input: string): string {
   return input
@@ -150,6 +165,9 @@ export function normalizeDomain(input: string): string {
     .replace(/[/?#].*$/, '')
     .replace(/:\d*$/, '')
     .replace(/\.$/, '')
+    .split('.')
+    .map(toAscii)
+    .join('.')
 }
 
 // Second-level labels and hosting platforms that say nothing about the site.

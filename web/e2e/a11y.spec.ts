@@ -52,7 +52,7 @@ for (const theme of ['dark', 'light'] as const) {
         const req = route.request()
         if (req.method() !== 'POST') return route.continue()
         const body = req.postDataJSON()
-        return route.continue({ postData: JSON.stringify({ ...body, name: `${body.name} ${info.project.name} ${theme} a11y` }) })
+        return route.continue({ postData: JSON.stringify({ ...body, name: `${body.name} ${info.project.name[0]}${theme[0]}` }) })
       })
       await app.goto('/ai/agents')
       // CSS locators only before axe, not getByRole with a name: see the Firefox note on the command palette test.

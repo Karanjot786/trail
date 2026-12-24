@@ -33,15 +33,21 @@ export function useAISetup(site: string) {
 export const initCommand = (origin: string, site: string, token: string) => `npx trail-analytics@latest init --url ${origin} --site ${site} --token ${token}`
 
 const pad = (n: number) => String(n).padStart(2, '0')
+const RETRY = ' (2)'
+/** At most 60 characters with RETRY added, the server's limit. A long domain keeps its start. */
 export function tokenName(domain: string, d = new Date()): string {
-  return `crawl ${domain} ${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}`
+  const at = `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())}`
+  const room = 60 - RETRY.length - `crawl  ${at}`.length
+  return `crawl ${domain.length > room ? `${domain.slice(0, room - 3)}...` : domain} ${at}`
 }
 
-async function mint(name: string, site: string): Promise<NewToken> {
+/** A new crawl token for the site, named after its domain and the time. */
+export async function mintCrawlToken(domain: string, site: string): Promise<NewToken> {
+  const name = tokenName(domain)
   try {
     return await api.createToken({ name, scope: 'crawl', site })
   } catch (e) {
-    if (e instanceof HttpError && e.status === 409) return api.createToken({ name: `${name} (2)`, scope: 'crawl', site })
+    if (e instanceof HttpError && e.status === 409) return api.createToken({ name: name + RETRY, scope: 'crawl', site })
     throw e
   }
 }
@@ -88,7 +94,7 @@ export function UnlockCard({ site, domain, setup }: { site: string; domain: stri
     setBusy(true)
     setErr('')
     try {
-      const t = await mint(tokenName(domain), site)
+      const t = await mintCrawlToken(domain, site)
       setToken(t)
       if (await copyText(initCommand(origin, site, t.token))) {
         toast('Command copied', { tone: 'good' })

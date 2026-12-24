@@ -35,7 +35,7 @@ If the server has no sites yet, you land here right after signing in.
 
 ![Step 1: a Domain field and a Site ID field filled in from the domain.](../../src/assets/first-run-add-site.png)
 
-- **Domain**: type `example.com` or paste a full URL. `https://`, the port and the path are removed for you, so `https://www.example.com/pricing` is saved as `www.example.com`. Subdomains always count, so `*.example.com` is saved as `example.com`.
+- **Domain**: type `example.com` or paste a full URL. `https://`, the port and the path are removed for you, so `https://www.example.com/pricing` is saved as `www.example.com`. Subdomains always count, so `*.example.com` is saved as `example.com`. An international name such as `münchen.de` is saved as browsers send it, `xn--mnchen-3ya.de`. An IP address or `localhost` works too.
 - **Site ID**: filled in from the domain (`www.example.com` becomes `example`). It goes in the snippet as `data-site`. Use lowercase letters, digits and dashes.
 
 Events from any other domain are refused. To accept more hosts later, add them as [allowed origins](/operations/configuration#allowed-origins).

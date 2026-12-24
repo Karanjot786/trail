@@ -40,7 +40,7 @@ import { api } from '../../api/client'
 import { current, startRouter } from '../../shell/router'
 import { invalidate } from '../../api/useQuery'
 import { AgentBadge } from './AgentBadge'
-import { SETUP_POLL_MS } from './UnlockCard'
+import { SETUP_POLL_MS, tokenName } from './UnlockCard'
 
 function visit(url: string) {
   history.replaceState(null, '', url)
@@ -245,11 +245,19 @@ describe('Unlock AI crawlers card', () => {
     await flush()
     expect(api.createToken).toHaveBeenCalledTimes(1)
     expect(vi.mocked(api.createToken).mock.calls[0][0]).toMatchObject({ scope: 'crawl', site: 'docs' })
-    expect(vi.mocked(api.createToken).mock.calls[0][0].name).toMatch(/^crawl docs\.trail\.dev \d{4}-\d\d-\d\d \d\d:\d\d$/)
+    expect(vi.mocked(api.createToken).mock.calls[0][0].name).toMatch(/^crawl docs\.trail\.dev \d{4}-\d\d-\d\d \d\d:\d\d:\d\d$/)
     const cmd = `npx trail-analytics@latest init --url ${location.origin} --site docs --token trl_abcdef123456`
     expect(card.querySelector('pre code')!.textContent).toBe(cmd)
     expect(write).toHaveBeenCalledWith(cmd)
     expect(within(card).getByText('The token is shown once. Revoke it in Settings → API tokens.')).toBeTruthy()
+  })
+
+  it('a token name fits the server’s 60 characters, however long the domain (#190)', () => {
+    const at = new Date(2026, 11, 23, 9, 5, 7)
+    expect(tokenName('docs.trail.dev', at)).toBe('crawl docs.trail.dev 2026-12-23 09:05:07')
+    const long = tokenName(`${'preview-of-a-branch.'.repeat(4)}example.com`, at)
+    expect(long).toMatch(/^crawl preview-of-a-branch\..*\.\.\. 2026-12-23 09:05:07$/)
+    expect(`${long} (2)`.length).toBeLessThanOrEqual(60)
   })
 
   it('a 409 retries once with a (2) suffix', async () => {

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { CheckItem, InstallCheck } from '../api/types'
-import { FRAMEWORKS, REASON, installStatus, normalizeDomain, parseOrigins, snippet, suggestId, testVisitArrived } from './install'
+import { FRAMEWORKS, REASON, installStatus, isHost, normalizeDomain, parseOrigins, snippet, suggestId, testVisitArrived } from './install'
 
 const HOST = 'https://stats.example.com'
 
@@ -74,6 +74,14 @@ describe('domain helpers', () => {
     expect(normalizeDomain(' https://WWW.Example.com/pricing?x=1 ')).toBe('www.example.com')
     expect(normalizeDomain('example.com:3000')).toBe('example.com')
     expect(normalizeDomain('example.com.')).toBe('example.com')
+  })
+  it('writes international names as browsers send them (#197)', () => {
+    expect(normalizeDomain('https://München.de/')).toBe('xn--mnchen-3ya.de')
+    expect(normalizeDomain('пример.рф')).toBe('xn--e1afmkfd.xn--p1ai')
+    expect(parseOrigins('*.münchen.de\n*-team.münchen.de')).toEqual(['*.xn--mnchen-3ya.de', '*-team.xn--mnchen-3ya.de'])
+    expect(normalizeDomain('10.0.0.1')).toBe('10.0.0.1')
+    expect(normalizeDomain('mün chen.de')).toBe('mün chen.de') // refused by isHost
+    expect(isHost('mün chen.de')).toBe(false)
   })
   it('suggests an id from a name or a domain', () => {
     expect(suggestId('www.example.com')).toBe('example')
