@@ -38,6 +38,9 @@ const BYTE_HEADERS = (() => {
 })();
 const wire = (s: string) => (BYTE_HEADERS ? Array.from(enc(s), (b) => String.fromCharCode(b)).join('') : s);
 
+/** A Trail server that takes the connection but does not answer must not hold the site's own request open. */
+const limit = (): RequestInit => (typeof AbortSignal !== 'undefined' && AbortSignal.timeout ? { signal: AbortSignal.timeout(5000) } : {});
+
 const PASS_JS = ['content-type', 'cache-control', 'etag', 'last-modified', 'expires'];
 
 const NO_URL_STUB = '/* trail-analytics: TRAIL_URL is not set on this server; analytics are off. */';
@@ -63,13 +66,14 @@ export async function forward(req: Request, opts: ForwardOptions = {}): Promise<
     if (req.method !== 'GET' && req.method !== 'HEAD') return new Response(null, { status: 405 });
     try {
       const inm = req.headers.get('if-none-match');
-      const up = await fetch(`${url}/_t/${file}`, { headers: inm ? { 'if-none-match': inm } : {} });
+      const up = await fetch(`${url}/_t/${file}`, { headers: inm ? { 'if-none-match': inm } : {}, ...limit() });
       const headers = new Headers();
       for (const k of PASS_JS) {
         const v = up.headers.get(k);
         if (v) headers.set(k, v);
       }
-      return new Response(req.method === 'HEAD' ? null : up.body, { status: up.status, headers });
+      // Read here, so that a script that stops halfway is a 504 and not a broken 200.
+      return new Response(req.method === 'HEAD' || !up.body ? null : await up.arrayBuffer(), { status: up.status, headers });
     } catch (e) {
       return fail(e);
     }
@@ -112,9 +116,7 @@ export async function forward(req: Request, opts: ForwardOptions = {}): Promise<
     headers.set('x-trail-geo-src', f.geoSrc);
     headers.set('x-trail-host', wire(f.host));
     headers.set('x-trail-proxy', await proxySignature(token, f, body));
-    const init: RequestInit = { method: 'POST', headers, body };
-    if (typeof AbortSignal !== 'undefined' && AbortSignal.timeout) init.signal = AbortSignal.timeout(5000);
-    const up = await fetch(`${url}/_t/e`, init);
+    const up = await fetch(`${url}/_t/e`, { method: 'POST', headers, body, ...limit() });
     const out = new Headers();
     for (const k of PASS_E) {
       const v = up.headers.get(k);

@@ -179,6 +179,23 @@ describe('forward', () => {
     expect(res.status).toBe(504);
   });
 
+  it('answers 504 for the script when Trail does not answer, or stops halfway', async () => {
+    const abort = new AbortController();
+    const timeout = vi.spyOn(AbortSignal, 'timeout').mockReturnValue(abort.signal);
+    const stuck = [
+      (signal: AbortSignal) => new Promise<Response>((_, no) => signal.addEventListener('abort', () => no(signal.reason))),
+      async (signal: AbortSignal) =>
+        new Response(new ReadableStream({ start: (c) => (c.enqueue(new TextEncoder().encode('(()=>')), signal.addEventListener('abort', () => c.error(signal.reason))) })),
+    ];
+    const answers = stuck.map((up) => {
+      fetchMock.mockImplementationOnce((_: string, init: RequestInit) => up(init.signal!));
+      return forward(new Request('https://shop.example/t/t.js'), opts);
+    });
+    setTimeout(() => abort.abort(new DOMException('t', 'TimeoutError')), 10);
+    expect((await Promise.all(answers)).map((r) => r.status)).toEqual([504, 504]);
+    timeout.mockRestore();
+  });
+
   it('serves a no-op t.js with 200 when TRAIL_URL is unset', async () => {
     vi.stubEnv('TRAIL_URL', '');
     const res = await forward(new Request('https://shop.example/t/t.js'), {});
