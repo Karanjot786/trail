@@ -40,6 +40,7 @@ import { navigate } from '../../state/useUrlState'
 import { describeItem } from './WhatChanged'
 import { kpiName } from './KpiStrip'
 import { metricDefs } from './metrics'
+import { columnCatalog } from '../../data/columns'
 
 function setup() {
   m.sites = [site('demo', true), site('docs', false)]
@@ -236,6 +237,21 @@ describe('What changed', () => {
     expect(new URLSearchParams(location.search).get('range')).toBe('d:2026-11-18')
   })
 
+  it('separates thousands (#508) and says what a change is against (#226)', async () => {
+    m.changes = { items: [
+      { kind: 'day', day: '2026-11-18', cur: 4100, prev: 2200, added: 1900, source: null, basis: 'vs the day before' },
+      { kind: 'source', key: 'Google', cur: 60, prev: 28, basis: 'vs Oct 25 – Nov 23 (the previous 30 days)' },
+      { kind: 'rate', metric: 'bounce', cur: 0.45, prev: 0.4, n: 50, basis: 'vs Tue, Nov 17 (the day before)' },
+    ] }
+    const r = render(<OverviewScreen />)
+    const wc = await r.findByRole('region', { name: 'What changed' })
+    const texts = within(wc).getAllByRole('button').map((b) => b.textContent)
+    expect(texts[0]).toContain('4,100 vs 2,200 the day before')
+    expect(texts[1]).toMatch(/\+32 visitors.*vs prev\. 30 days/)
+    expect(texts[2]).toMatch(/40% → 45%, vs the day before/)
+    expect(describeItem(m.changes.items[0]).name).toContain('4,100 vs 2,200')
+  })
+
   it('writes the day item with its basis', () => {
     const { name } = describeItem(m.changes.items[0])
     expect(name).toContain('+19 visitors (+86%)')
@@ -266,6 +282,14 @@ describe('heatmap wrapper', () => {
     expect(r.container.querySelector('.hm-legend')!.textContent).toMatch(/^011\.5/)
   })
 
+  it('names the days it covers (#509)', async () => {
+    m.heatmap = { ...m.heatmap, from: T0 - 21 * DAY, to: T0 + 7 * DAY - 1 }
+    const r = render(<OverviewScreen />)
+    const region = (await r.findByRole('grid')).closest('section')!
+    expect(region.querySelector('.heat-sub')!.textContent).toBe('Oct 24 – Nov 20 · UTC time')
+    expect(region.textContent).not.toMatch(/last 4/i)
+  })
+
   it('shows the count so far when data is sparse', async () => {
     m.heatmap = { ...m.heatmap, status: 'sparse', total: 9 }
     const r = render(<OverviewScreen />)
@@ -280,6 +304,44 @@ describe('Overview', () => {
     for (const n of ['Pages', 'Sources', 'Location', 'Events', 'Devices', 'Goals']) expect(await r.findByRole('region', { name: n })).toBeTruthy()
     expect(await r.findByRole('grid', { name: 'Visitors by weekday and hour' })).toBeTruthy()
     expect(await r.findByTestId('journey-label')).toBeTruthy()
+  })
+
+  it('the full report starts afresh on every tab, and never shows the rows of the last one (#195)', async () => {
+    history.replaceState(null, '', '/?site=demo&range=7d&rep=pages:pages')
+    const r = render(<FullReportSheet />)
+    const search = (await r.findByRole('searchbox')) as HTMLInputElement
+    fireEvent.change(search, { target: { value: '/p3' } })
+    let answer = () => {}
+    api.breakdown = vi.fn(() => new Promise((ok) => (answer = () => ok({ rows: [{ key: 'docs.trail.dev', visitors: 5, pageviews: 9, total: 0 }], total: 1 }))))
+    fireEvent.click(r.getByRole('tab', { name: 'Hosts' }))
+    await waitFor(() => expect((r.getByRole('searchbox') as HTMLInputElement).value).toBe(''))
+    expect(r.queryByText('/p3')).toBeNull()
+    await act(async () => answer())
+    expect(await r.findByText('docs.trail.dev')).toBeTruthy()
+    expect(r.getByRole('columnheader', { name: /Visitors/ }).getAttribute('aria-sort')).toBe('descending')
+  })
+
+  it('the goal rate says whose share it is: not of the visitors in the row (#496)', () => {
+    const text = columnCatalog({ goalName: 'Signup' }).conv.definition
+    expect(text).toContain('whose first visit ever came from this source')
+    expect(text).not.toContain('the visitors in this row')
+  })
+
+  it('a panel does not show the rows of its last tab under the next tab’s name (#188)', async () => {
+    const r = render(<OverviewScreen />)
+    const pages = await r.findByRole('region', { name: 'Pages' })
+    await within(pages).findByRole('button', { name: '/p1' })
+    api.breakdown = vi.fn(() => new Promise(() => {}))
+    fireEvent.click(within(pages).getByRole('tab', { name: 'Hosts' }))
+    expect(within(pages).queryByRole('button', { name: '/p1' })).toBeNull()
+  })
+
+  it('recent journeys on a share link name the goal (#480)', async () => {
+    history.replaceState(null, '', '/share/shr_x/?site=demo&range=7d')
+    api.shareMeta = vi.fn(async () => ({ site: site('demo', true), state: 'range=7d', hideRevenue: false, expires: null }))
+    const r = render(<OverviewScreen />)
+    const jr = await r.findByRole('region', { name: /Recent journeys/ })
+    await waitFor(() => expect(jr.textContent).toContain('reached Signup'))
   })
 
   it('a row opens its report (dr=) and its Filter button adds f=', async () => {

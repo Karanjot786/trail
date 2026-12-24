@@ -42,7 +42,7 @@ export function columnCatalog(ctx: ColumnCtx = {}): Record<string, ColumnDef> {
       kind: 'rate',
       muted: true,
       naReason: noGoalRate(goal),
-      definition: 'Visitors who reached the goal, of the visitors in this row (first touch).',
+      definition: 'Visitors who reached the goal, of those whose first visit ever came from this source or started on this page (first touch).',
     },
     revenue: {
       id: 'revenue',

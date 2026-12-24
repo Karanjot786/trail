@@ -53,6 +53,9 @@ Subscribe with the [RSS feed](/changelog.xml).
 - A day with more refunds than sales has a bar below the zero line on the revenue charts. It was a stray dash under the chart.
 - The Overview chart shows every note of a day, draws notes and the goal line for Net revenue too, writes the goal by its name ("Visited docs: 3", not "3 visited docss"), and labels small rates with decimals instead of 0%, 1%, 1%, 2%. The dashed line ends with the chart when the earlier month is longer.
 - The Agents chart for Today stops at the current hour; it read out the rest of the day as zeros.
+- What changed says what each number is against ("vs prev. 30 days"), separates thousands, and keeps **How it is worked out** on tablets.
+- **When people visit** names the days that it covers. It said "Last 4 weeks" also for a range in the past.
+- The goal-rate column of the Overview explains its base as Acquisition does: visitors whose first visit came from the row, not all visitors in it.
 
 ## v0.2.0: bug-fix pass {#v0-2-0}
 

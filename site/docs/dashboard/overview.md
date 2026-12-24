@@ -50,7 +50,7 @@ A **session** ends after 30 minutes without activity, and lasts at most 24 hours
 
 - **Key numbers and chart.** Hover for a day's numbers against the comparison. Chart notes (for example "deployed v2") appear on the day they were added.
 - **What changed.** The few biggest changes against the comparison period. Its **How it's worked out** link explains the method.
-- **When people visit.** A heatmap of weekday and hour.
+- **When people visit.** A heatmap of weekday and hour, the average of one week. It covers the 28 days that end with the range, today so far included; the dates are beside the title.
 - **Recent journeys.** The latest visitors; click one to open the [journey](/dashboard/activity#journeys).
 - **Panels.** Pages, Sources, Location, Devices, Events and Goals, each with tabs for other views of the same data. Click a row to filter the whole dashboard by it. Source filters (referrer and UTM) keep whole sessions that arrived from that source, so the pages those visitors went on to read stay in view.
 
