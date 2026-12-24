@@ -490,8 +490,8 @@ func (s *Store) write(batch []Event) error {
 			if _, err := tx.Exec(linkVisitSQL, e.AnonID, e.SessionID, e.SiteID, e.LinkSession, e.LinkAnon); err != nil {
 				return fmt.Errorf("link visit: %w", err)
 			}
-			for _, s := range e.LinkBefore {
-				if _, err := tx.Exec(linkVisitSQL, e.AnonID, s, e.SiteID, s, e.LinkAnon); err != nil {
+			for _, id := range e.LinkBefore {
+				if _, err := tx.Exec(linkVisitSQL, e.AnonID, id, e.SiteID, id, e.LinkAnon); err != nil {
 					return fmt.Errorf("link visit: %w", err)
 				}
 			}

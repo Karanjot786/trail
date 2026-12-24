@@ -451,8 +451,8 @@ func (h *handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		// Only now: a refused batch comes again, and must still join the visit then.
 		e := evs[join]
 		h.priv.Link(site.ID, visit{Session: e.LinkSession}, e.AnonID, e.SessionID, time.UnixMilli(e.TS))
-		for _, s := range e.LinkBefore {
-			h.priv.Link(site.ID, visit{Session: s}, e.AnonID, s, time.UnixMilli(e.TS)) // it keeps its session id
+		for _, id := range e.LinkBefore {
+			h.priv.Link(site.ID, visit{Session: id}, e.AnonID, id, time.UnixMilli(e.TS)) // it keeps its session id
 		}
 	}
 	w.Header().Set("X-Trail-Accepted", strconv.Itoa(len(evs)))
