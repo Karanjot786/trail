@@ -2,7 +2,7 @@ import { env, warnOnce } from './env';
 import { CLOUDFLARE_PREFIXES } from './cloudflare.gen';
 
 export interface EdgeGeo { country?: string; region?: string; city?: string; source: 'vercel' | 'cloudflare' | 'netlify' }
-/** `socket`: the connection's own address. `socket-xff`: the same, although an x-forwarded-for from an unknown proxy was present. `private`: only a private address was found. */
+/** `socket`: the connection's own address. `socket-xff`: the same, although a forwarded header names someone else, so it may be a proxy's. `private`: only a private address was found. */
 export type IpVia = 'vercel' | 'netlify' | 'cloudflare' | 'header' | 'xff' | 'option' | 'socket' | 'socket-xff' | 'private' | 'none';
 export interface ClientAddr { ip: string; via: IpVia; geo?: EdgeGeo }
 
@@ -142,7 +142,7 @@ function bareIp(v: string | null | undefined): string {
 const list = (v: string | null) => (v ?? '').split(',').map(bareIp).filter(Boolean);
 
 /** Loopback, link-local, private and carrier-grade NAT ranges: a peer there is a proxy or load balancer, not a visitor. */
-function isPrivateIp(ip: string): boolean {
+export function isPrivateIp(ip: string): boolean {
   const b = parseIp(ip);
   if (!b) return false;
   if (b.length === 4) return b[0] === 10 || b[0] === 127 || b[0] === 0 || (b[0] === 172 && b[1] >> 4 === 1) || (b[0] === 192 && b[1] === 168) || (b[0] === 169 && b[1] === 254) || (b[0] === 100 && b[1] >> 6 === 1);
@@ -182,11 +182,14 @@ export function clientAddr(req: Request, o: AddrOptions = {}): ClientAddr {
   const cfc = bareIp(h.get('cf-connecting-ip'));
   if ((req as { cf?: unknown }).cf && cfc) return { ip: cfc, via: 'cloudflare', geo: edgeGeo(req) };
   const xff = list(h.get('x-forwarded-for'));
+  const real = bareIp(h.get('x-real-ip'));
   const peer = bareIp(o.peer);
   if (peer && !isPrivateIp(peer)) {
     if (cfc && isCloudflareIp(peer)) return { ip: cfc, via: 'cloudflare', geo: cfGeo(h) };
-    if (xff.length && !xff.includes(peer)) {
-      warnOnce('ip', 'trail-analytics: x-forwarded-for came from a public address and is not trusted. Behind a load balancer or CDN, set TRAIL_IP_HEADER (README, Client IP).');
+    // Behind a proxy that Express does trust, the peer comes from x-forwarded-for: it is the visitor only when it is the first public one.
+    const named = [...xff, real, cfc].filter(Boolean);
+    if (named.length && named.find((x) => !isPrivateIp(x)) !== peer) {
+      warnOnce('ip', 'trail-analytics: a forwarded header names another address than the connection and is not trusted. Behind a load balancer or CDN, set TRAIL_IP_HEADER (README, Client IP).');
       return { ip: peer, via: 'socket-xff', geo: edgeGeo(req) };
     }
     return { ip: peer, via: 'socket', geo: edgeGeo(req) };
@@ -210,7 +213,6 @@ export function clientAddr(req: Request, o: AddrOptions = {}): ClientAddr {
     warnOnce('ip', 'trail-analytics: no platform IP header; client IPs can be spoofed. Set TRAIL_IP_HEADER (README, Client IP).');
     return { ip: xff[0], via: 'xff', geo: edgeGeo(req) };
   }
-  const real = bareIp(h.get('x-real-ip'));
   if (real) return { ip: real, via: 'xff', geo: edgeGeo(req) };
   const own = peer || bareIp(o.socket);
   if (own) return { ip: own, via: isPrivateIp(own) ? 'private' : 'socket', geo: edgeGeo(req) };

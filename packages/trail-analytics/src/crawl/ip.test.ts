@@ -87,9 +87,13 @@ describe('clientAddr', () => {
     it('a public peer is the visitor: forwarded headers can be forged', () => {
       expect(at({}, { peer: '::ffff:49.36.1.2' })).toEqual(['49.36.1.2', 'socket']);
       expect(at({ 'x-forwarded-for': '6.6.6.6' }, { peer: '49.36.1.2' })).toEqual(['49.36.1.2', 'socket-xff']);
-      expect(at({ 'x-vercel-id': 'a', 'x-real-ip': '6.6.6.6' }, { peer: '49.36.1.2' })).toEqual(['49.36.1.2', 'socket']);
+      expect(at({ 'x-vercel-id': 'a', 'x-real-ip': '6.6.6.6' }, { peer: '49.36.1.2' })).toEqual(['49.36.1.2', 'socket-xff']);
+      expect(at({ 'cf-connecting-ip': '6.6.6.6' }, { peer: '49.36.1.2' })).toEqual(['49.36.1.2', 'socket-xff']);
       // Express with 'trust proxy' already took the address out of x-forwarded-for
       expect(at({ 'x-forwarded-for': '49.36.1.2, 10.0.0.1' }, { peer: '49.36.1.2' })).toEqual(['49.36.1.2', 'socket']);
+      expect(at({ 'x-forwarded-for': '49.36.1.2', 'x-real-ip': '10.0.0.1' }, { peer: '49.36.1.2' })).toEqual(['49.36.1.2', 'socket']);
+      // ... but with one hop trusted and two in front, that address is the CDN's
+      expect(at({ 'x-forwarded-for': '49.36.1.2, 34.1.2.3' }, { peer: '34.1.2.3' })).toEqual(['34.1.2.3', 'socket-xff']);
     });
     it('a Cloudflare peer vouches for cf-connecting-ip', () => {
       expect(at({ 'cf-connecting-ip': '49.36.1.2', 'x-forwarded-for': '49.36.1.2' }, { peer: '172.70.1.1' })).toEqual(['49.36.1.2', 'cloudflare']);

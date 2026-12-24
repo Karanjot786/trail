@@ -175,7 +175,7 @@ Then load the script first-party: `<script defer src="/t/t.js" data-site="SITE_I
 
 ## Client IP
 
-The proxy signs the visitor's IP and location and forwards them with the beacon. Crawler reports use the same address. It trusts, in order:
+The proxy signs the visitor's IP and location and forwards them with the beacon. Crawler reports use the same address, unless the proxy can tell that it belongs to a load balancer: then the report names no address, and Trail cannot verify that crawler by IP. It trusts, in order:
 
 1. `TRAIL_IP_HEADER` (or the `ipHeader` option of `trail-analytics/crawl`), when set: that header's first valid address. Use it for AWS CloudFront: `TRAIL_IP_HEADER=cloudfront-viewer-address` and add the header to your origin request policy.
 2. Cloudflare Workers: `cf-connecting-ip` and `request.cf`.
@@ -185,7 +185,7 @@ The proxy signs the visitor's IP and location and forwards them with the beacon.
 
 A `:port` suffix is removed, and entries that are not an address (`unknown`) are skipped.
 
-With Express, forwarded headers (rules 3 and 4) count only when `req.ip` is a private or loopback address, which means a proxy or load balancer sits in front, or a Cloudflare address. A public `req.ip` is used as it is, because anyone can send `x-forwarded-for` to a server that faces the internet. If your load balancer connects from a public address, set `TRAIL_IP_HEADER` or Express's own `trust proxy`.
+With Express, forwarded headers (rules 3 and 4) count only when `req.ip` is a private or loopback address, which means a proxy or load balancer sits in front, or a Cloudflare address. A public `req.ip` is used as it is, because anyone can send `x-forwarded-for` to a server that faces the internet. If your load balancer connects from a public address, set `TRAIL_IP_HEADER`, or set Express's own `trust proxy` so that it covers every proxy in front (with a CDN and a load balancer, that is both).
 
 Cloudflare sends the country with IP Geolocation on. Region and city need the "Add visitor location headers" managed transform. Cloudflare's "Block AI bots" and managed robots.txt can stop real AI crawlers.
 

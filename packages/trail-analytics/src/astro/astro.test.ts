@@ -184,6 +184,14 @@ describe('astro middleware', () => {
     expect((await onRequest(c as any, vi.fn())).status).toBe(202);
   });
 
+  it('names clientAddress for a crawler, but not when it is a balancer that every visitor shares', async () => {
+    for (const [clientAddress, want] of [['49.36.1.2', '49.36.1.2'], ['10.0.0.1', undefined]]) {
+      fetchMock.mockClear();
+      await onRequest({ ...ctx('/', 'GPTBot/1.2'), clientAddress } as any, async () => new Response('ok'));
+      expect(JSON.parse(fetchMock.mock.calls[0][1].body).ip).toBe(want);
+    }
+  });
+
   it('does nothing while a page is prerendered', async () => {
     const c = { ...ctx('/', 'GPTBot/1.2'), isPrerendered: true };
     expect(await (await onRequest(c as any, async () => new Response('built'))).text()).toBe('built');

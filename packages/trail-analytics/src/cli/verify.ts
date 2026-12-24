@@ -170,7 +170,7 @@ const WEAK_IP: Record<string, string> = {
   xff: 'a visitor can forge x-forwarded-for unless your proxy overwrites it',
   none: 'no address was found',
   private: 'that is a private address, so every visitor looks like your load balancer',
-  'socket-xff': 'the address of the connection was used although x-forwarded-for names another one',
+  'socket-xff': 'the address of the connection was used although a forwarded header names another one',
 };
 
 /** Drives the real endpoints the way a browser does. Read-only apart from one `w:1` verify event. */

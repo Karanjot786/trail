@@ -1,5 +1,5 @@
 import { AGENT_TOKENS, CRAWLER_TOKENS } from './ua.gen';
-import { clientAddr, type AddrOptions } from './ip';
+import { clientAddr, isPrivateIp, type AddrOptions } from './ip';
 import type { CrawlLine } from './types';
 
 const esc = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
@@ -21,12 +21,15 @@ export function shouldReport(req: Request): boolean {
   return true;
 }
 
-/** One NDJSON crawl line (§0.7). `status` 0 = unknown. Query strings are never sent. The address follows the same rules as a beacon's. */
+/** One NDJSON crawl line (§0.7). `status` 0 = unknown. Query strings are never sent. The address is the one a beacon gets, or none when that is a proxy's. */
 export function toLine(req: Request, status = 0, addr: AddrOptions = {}): CrawlLine {
   const h = req.headers;
   const line: CrawlLine = { ts: Date.now(), ua: (h.get('user-agent') ?? '').slice(0, CAP), path: path(req), status };
-  const { ip } = clientAddr(req, addr);
-  const extra = { ip: ip || undefined, host: cap(h.get('host') ?? new URL(req.url).host), sa: cap(h.get('signature-agent')), si: cap(h.get('signature-input')), sig: cap(h.get('signature')) };
+  // Trail takes later visits from the address and browser of a verified signed agent for that agent. Everyone behind a
+  // proxy shares its address, so naming it here would turn people into agents.
+  const { ip, via } = clientAddr(req, addr);
+  const shared = via === 'socket-xff' || isPrivateIp(ip);
+  const extra = { ip: shared ? undefined : ip || undefined, host: cap(h.get('host') ?? new URL(req.url).host), sa: cap(h.get('signature-agent')), si: cap(h.get('signature-input')), sig: cap(h.get('signature')) };
   for (const [k, v] of Object.entries(extra)) if (v !== undefined) (line as unknown as Record<string, string>)[k] = v;
   return line;
 }
