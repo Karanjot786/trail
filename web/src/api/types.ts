@@ -132,7 +132,8 @@ export interface FunnelReport {
 }
 export interface DropoffPerson { person: string; label: string; lastVisit: number; exitPage: string; source: string }
 
-export interface Money { netMinor: number; purchases: number; buyers: number; aovMinor: number }
+/** A refund lowers netMinor and is in no other number here. */
+export interface Money { netMinor: number; purchases: number; refunds?: number; buyers: number; aovMinor: number }
 export interface Purchase { ts: number; person: string; label: string; sessionId: string; amountMinor: number; plan: string; visitsBefore: number }
 export interface Revenue {
   currency: string; otherCurrencyPurchases: number; cur: Money; prev: Money | null; series: Point[]; prevSeries: Point[]; purchases: Purchase[]

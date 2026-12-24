@@ -69,7 +69,7 @@ Cursor reads this from `~/.cursor/mcp.json`, and VS Code from `.vscode/mcp.json`
 | `get_campaigns` | UTM campaigns with visitors, sessions, bounce, conversion and revenue |
 | `list_events` | Custom and outbound events with counts, people and properties |
 | `get_event` | One event in detail: series, property values and the latest occurrences |
-| `get_revenue` | Net revenue, purchases, buyers, average order and the latest purchases. Amounts are hundredths of the main unit in every currency, so ¥500 is `50000` |
+| `get_revenue` | Net revenue, purchases, refunds, buyers, average order and the latest purchases. Amounts are hundredths of the main unit in every currency, so ¥500 is `50000` |
 | `get_ai_referrals` | AI assistants that sent visitors |
 | `get_ai_visibility` | The AI visibility funnel: crawled, fetched for an answer, visited from AI assistants and converted |
 | `get_crawlers` | AI crawler requests by category, provider, crawler and page |

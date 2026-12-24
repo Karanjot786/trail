@@ -95,7 +95,7 @@ type Totals struct {
 	ConvRate     float64 `json:"convRate"`
 	BaseVisitors int     `json:"baseVisitors"`
 	RevenueMinor int64   `json:"revenueMinor"` // the purchases in the site's currency (StatsResult.Currency)
-	Purchases    int     `json:"purchases"`    // how many purchases RevenueMinor adds up
+	Purchases    int     `json:"purchases"`    // how many purchases RevenueMinor adds up, without the refunds
 	EventPeople  int     `json:"eventPeople"`  // people who sent at least one custom event (with a name) or outbound event
 	// OtherCurrencyPurchases counts the purchases in any other currency; they are in no amount.
 	OtherCurrencyPurchases int `json:"otherCurrencyPurchases"`
@@ -566,13 +566,14 @@ type DropoffPerson struct {
 
 // Money is one period's revenue numbers, in minor units.
 type Money struct {
-	NetMinor  int64 `json:"netMinor"`
-	Purchases int   `json:"purchases"`
+	NetMinor  int64 `json:"netMinor"`  // the purchases less the refunds
+	Purchases int   `json:"purchases"` // refunds are not among them
+	Refunds   int   `json:"refunds"`   // Purchase events with a negative amount
 	Buyers    int   `json:"buyers"`
-	AovMinor  int64 `json:"aovMinor"`
+	AovMinor  int64 `json:"aovMinor"` // the average purchase, before refunds
 }
 
-// Purchase is one Purchase event.
+// Purchase is one Purchase event; a refund has a negative amount.
 type Purchase struct {
 	TS           int64  `json:"ts"`
 	Person       string `json:"person"`

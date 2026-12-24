@@ -371,8 +371,8 @@ func activeNow(db DB, p Params) (int, error) {
 	return n, nil
 }
 
-// totals are p's headline numbers. Money is the purchases in currency (the site's, SiteCurrency);
-// purchases in any other currency are only counted.
+// totals are p's headline numbers. Money is the purchases in currency (the site's, SiteCurrency), less
+// the refunds; purchases in any other currency are only counted, and a refund is never counted.
 func totals(db DB, p Params, goal *Goal, currency string) (Totals, error) {
 	var t Totals
 	cte, args, err := base(p)
@@ -394,7 +394,7 @@ func totals(db DB, p Params, goal *Goal, currency string) (Totals, error) {
 	t.Bounce = bounce(t.Sessions, engaged)
 	t.DurationMs = int64(math.Round(dur))
 	if err := db.QueryRow(cte+`, pc AS (SELECT `+currencyExpr+` AS cur, `+amountMinorExpr+` AS amt FROM ev WHERE `+purchaseWhere+`)
-SELECT `+sumMinor("CASE WHEN cur=? THEN amt END")+`, coalesce(sum(cur=?),0), coalesce(sum(cur<>?),0) FROM pc`, append(args, currency, currency, currency)...).
+SELECT `+sumMinor("CASE WHEN cur=? THEN amt END")+`, coalesce(sum(cur=? AND amt>=0),0), coalesce(sum(cur<>? AND amt>=0),0) FROM pc`, append(args, currency, currency, currency)...).
 		Scan(&t.RevenueMinor, &t.Purchases, &t.OtherCurrencyPurchases); err != nil {
 		return t, fmt.Errorf("revenue: %w", err)
 	}
@@ -611,7 +611,12 @@ func seriesPoints(db DB, p Params, metric string, b buckets, goal *Goal, currenc
 	case "revenue":
 		var amt int64
 		ns = make([]int, n)
-		err = perBucket(cte+revenueRows, append(args, currency), func() []any { return []any{&amt} }, func(i int) { vals[i] += float64(amt); ns[i]++ })
+		err = perBucket(cte+revenueRows, append(args, currency), func() []any { return []any{&amt} }, func(i int) {
+			vals[i] += float64(amt)
+			if amt >= 0 { // a refund is money, not a purchase
+				ns[i]++
+			}
+		})
 	}
 	if err != nil {
 		return nil, fmt.Errorf("series %s: %w", metric, err)

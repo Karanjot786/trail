@@ -855,6 +855,7 @@ export const dropoffPerson = {
 export const money = {
   "netMinor": 1,
   "purchases": 1,
+  "refunds": 1,
   "buyers": 1,
   "aovMinor": 1
 } satisfies Money
@@ -875,12 +876,14 @@ export const revenue = {
   "cur": {
     "netMinor": 1,
     "purchases": 1,
+    "refunds": 1,
     "buyers": 1,
     "aovMinor": 1
   },
   "prev": {
     "netMinor": 1,
     "purchases": 1,
+    "refunds": 1,
     "buyers": 1,
     "aovMinor": 1
   },

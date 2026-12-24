@@ -13,6 +13,8 @@ trail.track('Purchase', { amount: 19, currency: 'USD' })
 
 `amount` is a number in the currency's main unit (19 or 19.99), and `currency` is optional and defaults to `USD`. A `Purchase` sent with no properties at all has no amount and is not counted as a purchase; it still shows under Events. An amount that is not a number counts as 0, and one purchase counts for at most 100,000,000,000 in either direction.
 
+For a refund, send a `Purchase` with a negative amount: `trail.track('Purchase', { amount: -19 })`. It lowers net revenue, and it is not counted as a purchase or a buyer and does not change the average order, which is the average of the purchases before refunds. The list on the Revenue screen shows refunds between the purchases. Events and goals work with event names, so there a refund is one more `Purchase` event.
+
 The numbers are labelled "reported by your site": Trail adds up what your page sends, and does not talk to a payment provider.
 
 ## One currency per site {#currency}

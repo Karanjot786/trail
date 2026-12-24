@@ -96,13 +96,16 @@ func firstTouch(sessions []touch) touch {
 	return touch{source: "Direct", channel: "Direct"}
 }
 
-// sale is one Purchase event in range.
+// sale is one Purchase event in range. A negative amount is a refund: it lowers the net revenue, and is
+// no purchase, no buyer and no part of the average order.
 type sale struct {
 	ts, amount            int64
 	person, session, plan string
 	currency              string
 	identified            bool
 }
+
+func (b sale) refund() bool { return b.amount < 0 }
 
 // loadPurchases returns the purchases in p's window (every currency), newest first.
 func loadPurchases(db DB, p Params) ([]sale, error) {
@@ -130,18 +133,26 @@ FROM ev WHERE `+purchaseWhere+` ORDER BY ts DESC, id DESC`, args, func(r *sql.Ro
 // money sums purchases in currency; other counts the purchases in any other currency.
 func money(list []sale, currency string) (m Money, other int) {
 	buyers := map[string]bool{}
+	var gross int64
 	for _, b := range list {
 		if b.currency != currency {
-			other++
+			if !b.refund() {
+				other++
+			}
 			continue
 		}
 		m.NetMinor += b.amount
+		if b.refund() {
+			m.Refunds++
+			continue
+		}
+		gross += b.amount
 		m.Purchases++
 		buyers[b.person] = true
 	}
 	m.Buyers = len(buyers)
 	if m.Purchases > 0 {
-		m.AovMinor = m.NetMinor / int64(m.Purchases)
+		m.AovMinor = gross / int64(m.Purchases)
 	}
 	return m, other
 }
@@ -151,7 +162,7 @@ func money(list []sale, currency string) (m Money, other int) {
 func countSales(pts []Point, list []sale, currency string) {
 	ns := make([]int, len(pts))
 	for _, b := range list {
-		if b.currency != currency {
+		if b.currency != currency || b.refund() {
 			continue
 		}
 		if i := sort.Search(len(pts), func(i int) bool { return pts[i].T > b.ts }) - 1; i >= 0 {
@@ -167,7 +178,7 @@ func countSales(pts []Point, list []sale, currency string) {
 
 // Revenue returns the window's revenue as reported by the site's Purchase events, in the site's currency
 // (SiteCurrency; purchases in any other currency are counted in OtherCurrencyPurchases and left out):
-// totals for the window and the comparison window, the series and the 100 latest purchases.
+// totals for the window and the comparison window, the series and the 100 latest purchases and refunds.
 func Revenue(db DB, p Params) (RevenueResult, error) {
 	res := RevenueResult{Currency: "USD", Series: []Point{}, PrevSeries: []Point{}, Purchases: []Purchase{}}
 	if p.Site == "" {
@@ -185,7 +196,7 @@ func Revenue(db DB, p Params) (RevenueResult, error) {
 	}
 	res.Cur, res.OtherCurrencyPurchases = money(list, res.Currency)
 	for _, b := range list {
-		if b.currency == res.Currency && privateID(b.person, b.identified) {
+		if b.currency == res.Currency && !b.refund() && privateID(b.person, b.identified) {
 			res.PrivatePurchases++
 		}
 	}
@@ -350,8 +361,10 @@ func creditRevenue(db DB, p Params, list []sale, currency string, only map[strin
 				out[dim][k] = c
 			}
 			c.amount += b.amount
-			c.purchases++
-			c.buyers[b.person] = true
+			if !b.refund() {
+				c.purchases++
+				c.buyers[b.person] = true
+			}
 		}
 	}
 	return out, total, nil

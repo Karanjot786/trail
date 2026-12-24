@@ -4,12 +4,14 @@
   "cur": {
     "netMinor": 3800,
     "purchases": 2,
+    "refunds": 0,
     "buyers": 2,
     "aovMinor": 1900
   },
   "prev": {
     "netMinor": 5700,
     "purchases": 3,
+    "refunds": 0,
     "buyers": 3,
     "aovMinor": 1900
   },
