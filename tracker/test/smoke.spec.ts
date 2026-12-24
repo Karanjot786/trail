@@ -1433,6 +1433,34 @@ test.describe('events made before the pageview is answered (#35, #123, #355)', (
   });
 });
 
+// The yes at once, then a long read: the session the tracker began at the yes is over, so the
+// next event has another one and the time on the page still names the first. The server sorts
+// that out by the visit token (internal/ingest), so both must carry it, in full mode.
+test.describe('a long read after the yes (#121, #355)', () => {
+  for (const [what, act] of [
+    ['an outbound click', (page: Page) => page.click('#out')],
+    ['a pushState', (page: Page) => page.evaluate(() => history.pushState({}, '', '/two'))],
+  ] as const)
+    test(`consent(true), 40 minutes, then ${what}: the time on the page carries the token of its pageview`, async ({ page }) => {
+      await page.clock.install();
+      const of = await tokens(page);
+      await page.goto('/default.html');
+      await expect.poll(() => of('pageview').length).toBe(1);
+      await page.waitForTimeout(200); // the token arrives
+      await trail(page, 'consent', true);
+      await page.clock.fastForward('40:00');
+      await act(page);
+      await hide(page);
+      await expect.poll(() => of('engage').length).toBeGreaterThan(0);
+      const next = of('outbound')[0] ?? of('pageview')[1];
+      expect(next).toMatchObject({ m: 'f', k: 'K/default.html', ss: expect.any(String) });
+      const en = of('engage')[0];
+      expect(en).toMatchObject({ m: 'f', k: 'K/default.html', ss: expect.any(String), a: next.a });
+      expect(en.u).toMatch(/default\.html$/);
+      expect(en.e).toBeGreaterThanOrEqual(2400000);
+    });
+});
+
 test.describe('leaving before the answer (#122)', () => {
   test('Chromium: leaving before the pageview is answered does not store it for a second send (#122)', async ({ page }) => {
     const seen: Ev[] = [];
