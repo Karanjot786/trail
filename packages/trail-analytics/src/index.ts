@@ -81,6 +81,12 @@ export function inject(o: InjectProps): void {
   if (o.errors) s.dataset.errors = '';
   if (o.mode) s.dataset.mode = o.mode;
   if (o.dnt === false) s.dataset.dnt = 'off';
+  // The tracker counts the page it finds when it starts. If the app has moved on by then, the landing page, with its
+  // campaign and referrer, goes in as well: same event, with the time it had.
+  const l: Location = w.location;
+  const path = l.pathname;
+  const landing = { u: l.href, r: w.document.referrer, rt: o.route, c: Date.now() };
+  s.onload = () => void (l.pathname !== path && w.__trail?.('pageview', landing));
   w.document.head.appendChild(s);
 }
 
