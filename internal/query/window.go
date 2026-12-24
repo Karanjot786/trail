@@ -20,10 +20,14 @@ var rangeLabels = map[string]string{
 // DayLabel formats a day as "Nov 12".
 func DayLabel(t time.Time) string { return t.Format("Jan 2") }
 
-// RangeLabel formats a day range as "Sep 22 – Oct 21", or one day as "Sep 22".
+// RangeLabel formats a day range as "Sep 22 – Oct 21", or one day as "Sep 22". A range that
+// crosses years names both: "Dec 24, 2025 – Dec 23, 2026".
 func RangeLabel(from, to time.Time) string {
 	if sameDay(from, to) {
 		return DayLabel(from)
+	}
+	if from.Year() != to.Year() {
+		return from.Format("Jan 2, 2006") + " – " + to.Format("Jan 2, 2006")
 	}
 	return DayLabel(from) + " – " + DayLabel(to)
 }

@@ -32,6 +32,10 @@ describe('format', () => {
     expect(fmtRange(Date.UTC(2026, 10, 9, 6), Date.UTC(2026, 10, 13, 6), 'UTC')).toBe('Nov 9 – Nov 13')
     expect(fmtRange(Date.UTC(2026, 10, 9, 6), Date.UTC(2026, 10, 9, 9), 'UTC')).toBe('Nov 9')
   })
+  it('fmtRange names the years when the range crosses one (#201)', () => {
+    expect(fmtRange(Date.UTC(2025, 11, 24), Date.UTC(2026, 11, 23), 'UTC')).toBe('Dec 24, 2025 – Dec 23, 2026')
+    expect(fmtRange(Date.UTC(2020, 11, 23), Date.UTC(2026, 11, 23), 'UTC')).toBe('Dec 23, 2020 – Dec 23, 2026')
+  })
   it('never prints NaN', () => {
     expect(fmtInt(NaN)).toBe('0')
     expect(fmtDur(NaN)).toBe('0s')

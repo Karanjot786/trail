@@ -7,10 +7,10 @@ import type { Metric, Note, Series, Stats } from '../../api/types'
 import { BarsChart } from '../../charts/BarsChart'
 import { ChartCard, type ChartCardRow } from '../../charts/ChartCard'
 import { LineChart } from '../../charts/LineChart'
-import { bucketLabel, fmtHour } from '../../charts/labels'
+import { bucketLabel, fmtHour, yearOf } from '../../charts/labels'
 import { noFloatingCard } from '../../charts/TimeChart'
 import { bucketIndex } from '../../charts/geometry'
-import { fmtDay, fmtInt, fmtPct, fmtShortDay } from '../../lib/format'
+import { fmtDay, fmtInt, fmtPct, fmtRange, fmtShortDay } from '../../lib/format'
 import { rangeLabel } from '../../shell/labels'
 import { navigate, useUrlState } from '../../state/useUrlState'
 import { DeltaPill } from '../../ui/delta-pill'
@@ -61,12 +61,12 @@ export function MainChart({ stats, metric, metrics, currency }: MainChartProps) 
   const whenLabel = (i: number) => {
     const t = series!.points[i].t
     if (per === 'hour') return `${fmtDay(w.from, w.tz)} · ${fmtHour(t, w.tz)}${w.elapsed && i === w.lastBucket ? ' so far' : ''}`
-    return `${fmtDay(t, w.tz)}${w.elapsed && i === w.lastBucket ? ' · today so far' : ''}`
+    return `${fmtDay(t, w.tz)}${yearOf(t, w)}${w.elapsed && i === w.lastBucket ? ' · today so far' : ''}`
   }
   const prevLabel = (i: number) => {
     const p = series?.prev?.[i]
     if (!p) return ''
-    return per === 'hour' ? `${fmtHour(p.t, w.tz)} on ${fmtShortDay(p.t, w.tz)}` : fmtDay(p.t, w.tz)
+    return per === 'hour' ? `${fmtHour(p.t, w.tz)} on ${fmtShortDay(p.t, w.tz)}` : fmtDay(p.t, w.tz) + yearOf(p.t, w)
   }
   const valueAt = (m: Metric, i: number) => seriesOf(m)?.points[i]?.v ?? null
   const prevAt = (m: Metric, i: number) => seriesOf(m)?.prev?.[i]?.v ?? null
@@ -169,10 +169,7 @@ export function MainChart({ stats, metric, metrics, currency }: MainChartProps) 
 }
 
 function rangeDates(from: number, to: number, tz: string, per: 'hour' | 'day'): string {
-  if (per === 'hour') return fmtShortDay(from, tz)
-  const a = fmtShortDay(from, tz)
-  const b = fmtShortDay(to, tz)
-  return a === b ? a : `${a} – ${b}`
+  return per === 'hour' ? fmtShortDay(from, tz) : fmtRange(from, to, tz)
 }
 
 function ChartTable({ series, def, currency, compareOn, prevLabel, notes }: { series: Series; def: MetricDef; currency: string; compareOn: boolean; prevLabel: (i: number) => string; notes: Note[] }) {

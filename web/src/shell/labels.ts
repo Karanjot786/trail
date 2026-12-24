@@ -1,6 +1,7 @@
 // Labels the shell shows for dims, values and ranges. Copy: sentence case; "Came directly".
 import type { Dim, RangeKey } from '../api/types'
-import { countryName } from '../lib/format'
+import { countryName, todayIso } from '../lib/format'
+import { reportTz } from '../lib/reportTz'
 
 export const DIM_LABEL: Record<Dim, string> = {
   path: 'Page', route: 'Route', host: 'Host', entry: 'Entry page', exit: 'Exit page',
@@ -38,22 +39,31 @@ const RANGE_LABEL: Record<string, [string, string]> = {
   '12mo': ['Last 12 months', '12 months'],
 }
 const MON = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec']
-function isoLabel(iso: string): string {
-  const [, m, d] = iso.split('-').map(Number)
-  return `${MON[m - 1] ?? ''} ${d}`
+function isoLabel(iso: string, year = false): string {
+  const [y, m, d] = iso.split('-').map(Number)
+  return `${MON[m - 1] ?? ''} ${d}${year ? `, ${y}` : ''}`
+}
+/** [long, short] for a range of dates. A date outside this year names its year; a range that crosses years names both.
+ *  The short one is for the header of a phone: "Nov 1–30", "Nov 1 – Dec 3 ’25". */
+function datesLabel(a: string, b = a): [string, string] {
+  const [ya, yb] = [a.slice(0, 4), b.slice(0, 4)]
+  const [showA, showB] = [ya !== yb, ya !== yb || yb !== todayIso(reportTz()).slice(0, 4)]
+  const end = isoLabel(b, showB)
+  const brief = (iso: string, year: boolean) => isoLabel(iso) + (year ? ` ’${iso.slice(2, 4)}` : '')
+  if (a === b) return [end, brief(b, showB)]
+  const month = a.slice(0, 7) === b.slice(0, 7)
+  return [`${isoLabel(a, showA)} – ${end}`, `${brief(a, showA)}${month ? `–${brief(b, showB).split(' ').slice(1).join(' ')}` : ` – ${brief(b, showB)}`}`]
 }
 
 /** [long, short] label for a range key. */
 export function rangeLabel(r: RangeKey): [string, string] {
   if (RANGE_LABEL[r]) return RANGE_LABEL[r]
   if (r.startsWith('d:')) {
-    const l = isoLabel(r.slice(2))
-    return [l, l]
+    return datesLabel(r.slice(2))
   }
   if (r.startsWith('c:')) {
     const [a, b] = r.slice(2).split('~')
-    const l = `${isoLabel(a)} – ${isoLabel(b)}`
-    return [l, l]
+    return datesLabel(a, b)
   }
   return [r, r]
 }

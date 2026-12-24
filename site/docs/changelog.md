@@ -47,6 +47,8 @@ Subscribe with the [RSS feed](/changelog.xml).
 - Net revenue on the Revenue screen is compared by the same rule as on the Overview: with fewer than 5 earlier purchases it says "too little data", not "+12,900%". An amount of 0 made of sales and refunds is no longer called "no purchases", and a change from nothing reads "new" instead of "+new".
 - Revenue by campaign names its row of buyers without one: "No campaign (untagged)".
 - The command palette finds countries by name, goals, and visitors by any part of their ID, as its texts say. It lists every screen, website and range before you type; it stopped after six. Filter chips, saved views and share links write "Country is India", not "IN".
+- Dates outside this year name their year, in the date button, saved views, share links and charts: "Dec 24, 2025 – Dec 23, 2026". A range over several years read like a few months, and one of a year like a single day.
+- On phones the title of a screen is whole, also with a custom range. The date button is shorter there ("Nov 1–30") and has no icon.
 
 ## v0.2.0: bug-fix pass {#v0-2-0}
 
