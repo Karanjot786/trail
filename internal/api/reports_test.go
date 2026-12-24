@@ -294,3 +294,58 @@ func TestMoneyIsInTheSiteCurrency(t *testing.T) {
 		t.Errorf("revenue: %s %d, %d others; want USD 2000, 2 others", rev.Currency, rev.Cur.NetMinor, rev.OtherCurrencyPurchases)
 	}
 }
+
+// Today on /api/crawlers and /api/ai-visibility is the last 7 days so far, compared with the 7
+// days before up to the same time of day (#22): the routes answer what range=7d answers. The
+// comparison was 7 whole days, so flat crawler traffic read 10% down at 06:00.
+func TestCrawlerTodayRouteComparesTheSameTimeOfDay(t *testing.T) {
+	st, err := store.Open(filepath.Join(t.TempDir(), "c.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = st.Close() })
+	now := time.Date(2026, 11, 20, 6, 0, 0, 0, time.UTC)
+	for h := now.AddDate(0, 0, -20); h.Before(now.AddDate(0, 0, 1)); h = h.Add(time.Hour) { // 10 requests every hour
+		if _, err := st.DB().Exec(`INSERT INTO crawl_hits(site_id, hour, bot, path, status, n, last_ts) VALUES('s',?,'GPTBot','/',200,10,?)`,
+			h.UnixMilli(), h.UnixMilli()); err != nil {
+			t.Fatal(err)
+		}
+	}
+	reg, _ := sites.Open(st.DB())
+	if _, err := reg.Add(sites.Site{ID: "s", Domain: "example.com"}); err != nil {
+		t.Fatal(err)
+	}
+	h := New(st.DB(), reg, time.UTC, WithClock(func() time.Time { return now }))
+	into := func(url string, v any) {
+		t.Helper()
+		w := get(h, url)
+		if w.Code != http.StatusOK {
+			t.Fatalf("%s: %d %s", url, w.Code, w.Body)
+		}
+		decodeStrict(t, w.Body.Bytes(), v)
+	}
+	var today, week query.CrawlersResult
+	into("/api/crawlers?site=s&range=today", &today)
+	into("/api/crawlers?site=s&range=7d", &week)
+	wantTo := time.Date(2026, 11, 13, 6, 0, 0, 0, time.UTC).UnixMilli()
+	if today.PrevTotal == nil || today.Window.PrevTo == nil || *today.Window.PrevTo != wantTo || today.Total != 1510 || *today.PrevTotal != 1510 {
+		t.Fatalf("today: %d vs %v, window %+v; want 1510 vs 1510 up to Nov 13 06:00", today.Total, today.PrevTotal, today.Window)
+	}
+	if week.Total != today.Total || *week.PrevTotal != *today.PrevTotal || *week.Window.PrevTo != wantTo {
+		t.Errorf("7d: %d vs %d, today: %d vs %d", week.Total, *week.PrevTotal, today.Total, *today.PrevTotal)
+	}
+	if !strings.Contains(today.Window.Basis.Text, "up to 06:00") {
+		t.Errorf("basis %q", today.Window.Basis.Text)
+	}
+	var vis query.AIVisibilityResult
+	into("/api/ai-visibility?site=s&range=today", &vis)
+	if s := vis.Steps[0]; s.Key != "crawled" || s.Value == nil || s.Prev == nil || *s.Value != 1510 || *s.Prev != 1510 || *vis.Window.PrevTo != wantTo {
+		t.Errorf("ai visibility crawled %+v, window %+v", s, vis.Window)
+	}
+	// A day that has ended is compared with 7 whole days.
+	var yesterday query.CrawlersResult
+	into("/api/crawlers?site=s&range=yesterday", &yesterday)
+	if yesterday.Total != 1680 || *yesterday.PrevTotal != 1680 || *yesterday.Window.PrevTo != yesterday.Window.From-1 {
+		t.Errorf("yesterday: %d vs %d, window %+v", yesterday.Total, *yesterday.PrevTotal, yesterday.Window)
+	}
+}
