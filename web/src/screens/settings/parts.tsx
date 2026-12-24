@@ -1,6 +1,7 @@
 // Settings building blocks: the section rail, a titled card and a labelled switch.
 import { useId, type ComponentType, type ReactNode } from 'react'
 import { Download, Globe, KeyRound, Link2, Plug, SlidersHorizontal, Terminal } from 'lucide-react'
+import { rel } from '../../lib/journey'
 import { RouteLink } from '../../shell/RouteLink'
 import './settings.css'
 
@@ -57,11 +58,4 @@ export function Switch({ checked, onChange, label }: { checked: boolean; onChang
 export const fmtDate = (ms: number | null | undefined) =>
   ms ? new Date(ms).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' }) : 'never'
 
-export function ago(ms: number | null, now = Date.now()): string {
-  if (ms == null) return 'never'
-  const s = Math.max(0, Math.floor((now - ms) / 1000))
-  if (s < 60) return 'just now'
-  if (s < 3600) return `${Math.floor(s / 60)} min ago`
-  if (s < 86400) return `${Math.floor(s / 3600)} h ago`
-  return `${Math.floor(s / 86400)} d ago`
-}
+export const ago = (ms: number | null): string => (ms == null ? 'never' : rel(ms))

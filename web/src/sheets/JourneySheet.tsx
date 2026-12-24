@@ -6,6 +6,7 @@ import { ArrowDownUp, ArrowUpRight, Flag, LogOut, UserCheck, Zap } from 'lucide-
 import { api } from '../api/client'
 import type { JourneySession, SessionRow, Step } from '../api/types'
 import { useQuery } from '../api/useQuery'
+import { serverNow } from '../lib/clock'
 import { fmtDur, fmtInt, fmtShortDay } from '../lib/format'
 import { foldSteps, gapText, goalBadge, goalMatches, hitsAt, sessionEnd, spanDays, stripLayout, visitNo, visitsPhrase } from '../lib/journey'
 import { CountryCode, dayTime, hm, sourceText, useAq } from '../screens/activity/shared'
@@ -114,7 +115,7 @@ export function Journey({ person, session, row, label }: { person: string; sessi
   const days = spanDays(sessions, tz)
   const matches = goalMatches(sessions)
   const badge = goalBadge(sessions)
-  const now = Date.now()
+  const now = serverNow()
   const outside = sessions.filter((x) => !inRange(x)).length
   const shown = newestFirst ? [...sessions].reverse() : sessions
   const strip = stripLayout(

@@ -2,6 +2,8 @@
 // time zone; goal matches come from the server's `JourneySession.goals`, so the header badge and the step
 // chips are built from the same data and cannot disagree.
 import type { GoalHit, JourneySession, Step } from '../api/types'
+import { serverNow } from './clock'
+import { reportTz } from './reportTz'
 
 export const DAY = 86_400_000
 const HOUR = 3_600_000
@@ -143,14 +145,15 @@ export function gapText(ms: number, word = 'later'): string {
   return `moments ${word}`
 }
 
-/** "just now", "4 min ago", "3 h ago", "2 days ago". */
-export function rel(ts: number, now = Date.now()): string {
+/** "just now", "4 min ago", "3 h ago", "yesterday", "2 days ago", by the server's clock. From 24 hours on it counts
+ *  calendar days in the zone of the reports. */
+export function rel(ts: number, now = serverNow(), tz = reportTz()): string {
   const d = Math.max(0, now - ts)
   if (d < MIN) return 'just now'
   if (d < HOUR) return `${Math.floor(d / MIN)} min ago`
   if (d < DAY) return `${Math.floor(d / HOUR)} h ago`
-  const days = Math.floor(d / DAY)
-  return days === 1 ? 'yesterday' : `${days} days ago`
+  const days = dayIndex(now, tz) - dayIndex(ts, tz)
+  return days <= 1 ? 'yesterday' : `${days} days ago`
 }
 
 /**

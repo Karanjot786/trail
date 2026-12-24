@@ -82,6 +82,13 @@ describe('text', () => {
   it('writes relative times', () => {
     expect(rel(1000, 2000)).toBe('just now')
     expect(rel(0, 4 * 60_000)).toBe('4 min ago')
+    expect(rel(ist(2026, 11, 20, 9), ist(2026, 11, 21, 8), IST)).toBe('23 h ago')
+  })
+  it('counts days on the calendar of the reports, so "yesterday" is yesterday (#502)', () => {
+    const now = ist(2026, 11, 21, 15)
+    expect(rel(ist(2026, 11, 20, 14), now, IST)).toBe('yesterday')
+    expect(rel(ist(2026, 11, 19, 16), now, IST)).toBe('2 days ago') // 47 hours
+    expect(rel(ist(2026, 11, 14, 16), now, IST)).toBe('7 days ago')
   })
 })
 

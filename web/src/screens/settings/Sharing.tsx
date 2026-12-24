@@ -50,7 +50,7 @@ export default function Sharing() {
                 {sites.find((x) => x.id === l.site)?.domain ?? l.site} · {l.label || 'Read-only view'}
               </b>
               <span>
-                <span className="mono">…{l.id.slice(-6)}</span> · created {fmtDate(l.created)} · {expiresText(l.expires, now)} · opened {ago(l.lastUsed, now)}
+                <span className="mono">…{l.id.slice(-6)}</span> · created {fmtDate(l.created)} · {expiresText(l.expires, now)} · opened {ago(l.lastUsed)}
               </span>
             </span>
             <span className="spacer" />
