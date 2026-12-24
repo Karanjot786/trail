@@ -8,10 +8,10 @@ import type { PanelTab } from './Panel'
 export const EXIT_SMALL = 100 // an exit rate on fewer views than this carries an asterisk
 export const EXIT_MIN = 20 // "Loses people most" ranks pages with at least this many views first
 
-/** Why a row has no goal rate. */
+/** Why a row has no goal rate. With a goal, that is only when nobody in the range has the row as first touch (firstTouchColumns in internal/query/sources.go). */
 export function noGoalRate(goal: string | null | undefined): string {
   if (goal === null) return 'no goal on this site yet; add one in Conversions'
-  return goal === undefined ? 'the goal is not known yet' : 'too few visitors to say'
+  return goal === undefined ? 'the goal is not known yet' : 'no visitor’s first visit came from this row'
 }
 
 export interface ColumnCtx {

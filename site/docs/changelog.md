@@ -193,6 +193,7 @@ Subscribe with the [RSS feed](/changelog.xml).
 
 ### Dashboard
 
+- A goal rate of n/a says why: no visitor's first visit came from that row. It said "too few visitors to say", also in a row with many visitors.
 - Smaller corrections. The headers of sortable columns stand over their columns. Beside **Live**, the number in the sidebar is the one on the screen. **When people visit** names weekdays or the weekend only when that part of the week is clearly busier, and does not count today, which is not over, against its weekday. A website without goals reads "No goals yet", not "No goals reached".
 - Settings, **Websites** says for each website how many events came in the last 24 hours and when the last one came, and warns when events were refused because of their address. The settings page described this, but the cards did not have it. `GET /api/v1/sites` has the number as `rejected24h` when it is not 0.
 - A visitor's journey says which site an outbound click went to, and which user id the visitor was identified as. It showed the visitor's own page, and nothing after "Identified as". In the API and MCP, the `name` of an `identify` step in a journey is the user id; share links still leave it out.
