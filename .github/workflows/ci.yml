@@ -1,7 +1,7 @@
 name: CI
 on:
   push:
-    branches: [main]
+    branches: [main, fix/r3-all]
   pull_request:
   workflow_call: # release.yml and docker.yml publish only after this passes
   schedule:
@@ -28,13 +28,17 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/setup-go@v6
         with: { go-version-file: go.mod }
-      - run: go vet ./...
+      - if: ${{ !cancelled() }}
+        run: go vet ./...
       # The race detector makes internal/query take 4 to 7 minutes, near go test's default limit of 10.
-      - run: go test -race -timeout 20m ./...
+      - if: ${{ !cancelled() }}
+        run: go test -race -timeout 20m ./...
       # Signature header parsers are fuzzed briefly on every run (plan T-3). A number of
       # inputs, not a time: at the end of a time limit Go can fail with "context deadline exceeded".
-      - run: go test ./internal/agents -run '^$' -fuzz FuzzParseSignatureInput -fuzztime 200000x
-      - run: go test ./internal/agents -run '^$' -fuzz FuzzParseDictionary -fuzztime 200000x
+      - if: ${{ !cancelled() }}
+        run: go test ./internal/agents -run '^$' -fuzz FuzzParseSignatureInput -fuzztime 200000x
+      - if: ${{ !cancelled() }}
+        run: go test ./internal/agents -run '^$' -fuzz FuzzParseDictionary -fuzztime 200000x
 
   vulncheck:
     # Fails when Trail can reach a known vulnerability in Go or a module. The
@@ -44,7 +48,8 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/setup-go@v6 # reads the toolchain line of go.mod
         with: { go-version-file: go.mod }
-      - run: go run golang.org/x/vuln/cmd/govulncheck@v1.11.0 ./...
+      - if: ${{ !cancelled() }}
+        run: go run golang.org/x/vuln/cmd/govulncheck@v1.11.0 ./...
 
   go-perf:
     runs-on: ubuntu-latest
@@ -53,7 +58,8 @@ jobs:
       - uses: actions/setup-go@v6
         with: { go-version-file: go.mod }
       # No -race: it measures time. No -run filter: every test left out of the -race build runs here.
-      - run: go test ./internal/query -count=1 -v
+      - if: ${{ !cancelled() }}
+        run: go test ./internal/query -count=1 -v
 
   install:
     # The first things a new user runs: install.sh (on this runner's own systemd), Compose, the Fly.io example.
@@ -64,10 +70,14 @@ jobs:
         with: { go-version-file: go.mod }
       # Warnings and errors only: the runner's shellcheck changes, and its style hints differ per
       # version. A release waits for this job, so a new hint must not turn it red.
-      - run: shellcheck -S warning install.sh scripts/*.sh
-      - run: DOMAIN=stats.example.com docker compose -f deploy/compose.yaml config --quiet
-      - run: python3 -c 'import tomllib; tomllib.load(open("fly.toml.example", "rb"))'
-      - run: scripts/test-install.sh
+      - if: ${{ !cancelled() }}
+        run: shellcheck -S warning install.sh scripts/*.sh
+      - if: ${{ !cancelled() }}
+        run: DOMAIN=stats.example.com docker compose -f deploy/compose.yaml config --quiet
+      - if: ${{ !cancelled() }}
+        run: python3 -c 'import tomllib; tomllib.load(open("fly.toml.example", "rb"))'
+      - if: ${{ !cancelled() }}
+        run: scripts/test-install.sh
 
   tracker:
     runs-on: ubuntu-latest
@@ -76,11 +86,16 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with: { node-version: 22, cache: npm, cache-dependency-path: tracker/package-lock.json }
-      - run: npm ci
-      - run: npm run size # builds; fails if any tracker file > 2048 bytes gzipped
-      - run: git diff --exit-code -- ../internal/ingest # the committed files, which go into the Go binary, match the source
-      - run: npx playwright install --with-deps chromium
-      - run: npx playwright test
+      - if: ${{ !cancelled() }}
+        run: npm ci
+      - if: ${{ !cancelled() }}
+        run: npm run size # builds; fails if any tracker file > 2048 bytes gzipped
+      - if: ${{ !cancelled() }}
+        run: git diff --exit-code -- ../internal/ingest # the committed files, which go into the Go binary, match the source
+      - if: ${{ !cancelled() }}
+        run: npx playwright install --with-deps chromium
+      - if: ${{ !cancelled() }}
+        run: npx playwright test
 
   web:
     runs-on: ubuntu-latest
@@ -91,13 +106,18 @@ jobs:
         with: { version: 9 }
       - uses: actions/setup-node@v4
         with: { node-version: 22, cache: pnpm, cache-dependency-path: web/pnpm-lock.yaml }
-      - run: pnpm install --frozen-lockfile
-      - run: pnpm vitest run
-      - run: pnpm build
-      - run: node scripts/budget.mjs # initial JS <= 170 KB gzip, lazy chunks <= 60 KB, no table or chart lib in the entry
+      - if: ${{ !cancelled() }}
+        run: pnpm install --frozen-lockfile
+      - if: ${{ !cancelled() }}
+        run: pnpm vitest run
+      - if: ${{ !cancelled() }}
+        run: pnpm build
+      - if: ${{ !cancelled() }}
+        run: node scripts/budget.mjs # initial JS <= 170 KB gzip, lazy chunks <= 60 KB, no table or chart lib in the entry
 
   web-e2e:
     needs: [go, web]
+    if: ${{ !cancelled() }}
     runs-on: ubuntu-latest
     defaults: { run: { working-directory: web } }
     steps:
@@ -108,10 +128,14 @@ jobs:
         with: { version: 9 }
       - uses: actions/setup-node@v4
         with: { node-version: 22, cache: pnpm, cache-dependency-path: web/pnpm-lock.yaml }
-      - run: pnpm install --frozen-lockfile
-      - run: pnpm build
-      - run: pnpm exec playwright install --with-deps chromium firefox
-      - run: E2E_ALL=1 pnpm exec playwright test
+      - if: ${{ !cancelled() }}
+        run: pnpm install --frozen-lockfile
+      - if: ${{ !cancelled() }}
+        run: pnpm build
+      - if: ${{ !cancelled() }}
+        run: pnpm exec playwright install --with-deps chromium firefox
+      - if: ${{ !cancelled() }}
+        run: E2E_ALL=1 pnpm exec playwright test
         env: { E2E_SKIP_BUILD: '1', TRAIL_AGENT_LISTS: 'off' }
       - if: failure()
         uses: actions/upload-artifact@v4
@@ -119,6 +143,7 @@ jobs:
 
   demo-fixtures:
     needs: [go, web]
+    if: ${{ !cancelled() }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -128,17 +153,23 @@ jobs:
         with: { version: 9 }
       - uses: actions/setup-node@v4
         with: { node-version: 22, cache: pnpm, cache-dependency-path: web/pnpm-lock.yaml }
-      - run: pnpm install --frozen-lockfile
+      - if: ${{ !cancelled() }}
+        run: pnpm install --frozen-lockfile
         working-directory: web
-      - run: pnpm fixtures:check # records twice: determinism, contract keys, size caps
+      - if: ${{ !cancelled() }}
+        run: pnpm fixtures:check # records twice: determinism, contract keys, size caps
         working-directory: web
-      - run: pnpm fixtures # records the seeded demo into web/demo-data
+      - if: ${{ !cancelled() }}
+        run: pnpm fixtures # records the seeded demo into web/demo-data
         working-directory: web
-      - run: pnpm build:demo # VITE_DATA=fixtures vite build, then the recording into dist-demo/demo-data (base /demo/)
+      - if: ${{ !cancelled() }}
+        run: pnpm build:demo # VITE_DATA=fixtures vite build, then the recording into dist-demo/demo-data (base /demo/)
         working-directory: web
-      - run: pnpm exec playwright install --with-deps chromium
+      - if: ${{ !cancelled() }}
+        run: pnpm exec playwright install --with-deps chromium
         working-directory: web
-      - run: E2E_ALL=1 pnpm exec playwright test -c playwright.fixtures.config.ts # no Go server is running
+      - if: ${{ !cancelled() }}
+        run: E2E_ALL=1 pnpm exec playwright test -c playwright.fixtures.config.ts # no Go server is running
         working-directory: web
       - uses: actions/upload-artifact@v4
         with: { name: demo-dist, path: web/dist-demo, if-no-files-found: error, retention-days: 14 }
@@ -150,12 +181,17 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with: { node-version: 22, cache: npm, cache-dependency-path: packages/trail-analytics/package-lock.json }
-      - run: npm ci
-      - run: npm run typecheck
-      - run: npm run build # src/exports.test.ts checks the built dist/
-      - run: npm test
+      - if: ${{ !cancelled() }}
+        run: npm ci
+      - if: ${{ !cancelled() }}
+        run: npm run typecheck
+      - if: ${{ !cancelled() }}
+        run: npm run build # src/exports.test.ts checks the built dist/
+      - if: ${{ !cancelled() }}
+        run: npm test
       # Size budgets: crawl <= 3 KB gzip, next/proxy <= 4 KB gzip (the core entry is guarded by its own test).
-      - shell: bash # with pipefail, or a missing file counts as 0 bytes
+      - if: ${{ !cancelled() }}
+        shell: bash # with pipefail, or a missing file counts as 0 bytes
         run: |
           crawl=$(gzip -9 -c dist/crawl/index.js | wc -c); proxy=$(gzip -9 -c dist/next/proxy/index.js | wc -c)
           echo "crawl=$crawl B, next/proxy=$proxy B"
@@ -164,16 +200,19 @@ jobs:
   npm-smoke:
     # Real Next and Astro apps against a mock Trail: on package changes, on tags (a skipped job would not stop a release) and nightly.
     needs: changes
-    if: github.ref_type == 'tag' || github.event_name == 'schedule' || needs.changes.outputs.packages == 'true'
+    if: ${{ !cancelled() && (github.ref_type == 'tag' || github.event_name == 'schedule' || needs.changes.outputs.packages == 'true') }}
     runs-on: ubuntu-latest
     defaults: { run: { working-directory: packages/trail-analytics } }
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with: { node-version: 22, cache: npm, cache-dependency-path: packages/trail-analytics/package-lock.json }
-      - run: npm ci
-      - run: npm run build
-      - run: npm run smoke -- all
+      - if: ${{ !cancelled() }}
+        run: npm ci
+      - if: ${{ !cancelled() }}
+        run: npm run build
+      - if: ${{ !cancelled() }}
+        run: npm run smoke -- all
 
   site:
     runs-on: ubuntu-latest
@@ -184,11 +223,19 @@ jobs:
         with: { version: 9 }
       - uses: actions/setup-node@v4
         with: { node-version: 22, cache: pnpm, cache-dependency-path: site/pnpm-lock.yaml }
-      - run: pnpm install --frozen-lockfile
-      - run: pnpm test:unit
-      - run: pnpm build
-      - run: npx playwright install --with-deps chromium firefox
-      - run: pnpm test:landing
-      - run: pnpm test:docs
-      - run: pnpm budget
-      - run: pnpm lh -- --ci # gates accessibility, SEO and best practices only
+      - if: ${{ !cancelled() }}
+        run: pnpm install --frozen-lockfile
+      - if: ${{ !cancelled() }}
+        run: pnpm test:unit
+      - if: ${{ !cancelled() }}
+        run: pnpm build
+      - if: ${{ !cancelled() }}
+        run: npx playwright install --with-deps chromium firefox
+      - if: ${{ !cancelled() }}
+        run: pnpm test:landing
+      - if: ${{ !cancelled() }}
+        run: pnpm test:docs
+      - if: ${{ !cancelled() }}
+        run: pnpm budget
+      - if: ${{ !cancelled() }}
+        run: pnpm lh -- --ci # gates accessibility, SEO and best practices only

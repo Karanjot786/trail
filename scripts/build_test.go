@@ -74,9 +74,10 @@ func TestPublishingWaitsForCI(t *testing.T) {
 	if !strings.Contains(ci, "\n  workflow_call:") {
 		t.Error("ci.yml cannot be called by the release workflows")
 	}
-	// A skipped job counts as passed, so on a tag every job must run.
+	// A skipped job counts as passed, so on a tag every job must run. A bare !cancelled() skips none:
+	// the job then also runs when a job it needs has failed.
 	for _, m := range regexp.MustCompile(`(?m)^    if: (.*)$`).FindAllStringSubmatch(ci, -1) {
-		if !strings.Contains(m[1], "github.ref_type == 'tag' ||") {
+		if m[1] != "${{ !cancelled() }}" && !strings.Contains(m[1], "github.ref_type == 'tag' ||") {
 			t.Errorf("a job of ci.yml can be skipped on a tag: if: %s", m[1])
 		}
 	}
