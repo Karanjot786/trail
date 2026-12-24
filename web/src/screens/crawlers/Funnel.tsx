@@ -64,7 +64,7 @@ export function FunnelTab({ domain, setup }: { domain: string; setup: AISetup | 
       <Lede>
         How AI systems reach {domain} {inWindow(w)}: crawlers read your pages, assistants fetch them to answer someone, and some of those people click through.
         Each step keeps its own unit.
-        {widened && ' Showing the last 7 days: crawler data is daily.'}
+        {widened && ` Showing the ${w.key.startsWith('c:') ? '7 days up to that day' : 'last 7 days'}: crawler data is daily.`}
       </Lede>
       {showCard ? <UnlockCard site={s.site} domain={domain} setup={setup} /> : setup && <ServerHookLine setup={setup} />}
       <FunnelSteps d={d} cmpOn={cmpOn} />
@@ -75,7 +75,7 @@ export function FunnelTab({ domain, setup }: { domain: string; setup: AISetup | 
         hook or your logs). Cited has no public source yet. Visited counts sessions referred by an AI assistant, and converted counts people whose first touch
         was an assistant and who reached {d.conv ? `“${d.conv.name}”` : 'the goal'}; both come from your script. Visited matches Acquisition → AI referrals; converted
         also counts people whose visit from the assistant was before this range, so it can be higher than there.
-        {widened ? ' A single day is widened to the last 7 days for every step.' : ''}
+        {widened ? ' A single day is widened to the 7 days that end on it for every step.' : ''}
         {d.verifiedShare != null ? ` ${fmtPct(d.verifiedShare)} of the requests Trail could check came from the operators’ listed addresses.` : ''}
       </Method>
     </div>

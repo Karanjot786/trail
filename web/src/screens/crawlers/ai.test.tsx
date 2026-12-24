@@ -135,6 +135,19 @@ describe('Crawlers tab', () => {
     render(<AIScreen />)
     expect(await screen.findByText(/Showing the last 7 days: crawler data is daily/)).toBeTruthy()
   })
+
+  it('a single day that is over names the days it shows, not the last 7 days (#280)', async () => {
+    const window = { ...m.cr.window, key: 'c:2026-11-25~2026-12-01', label: 'Nov 25 – Dec 1' }
+    m.cr = { ...m.cr, window }
+    m.vis = { ...m.vis, window }
+    for (const url of ['/ai/crawlers?site=demo&range=d:2026-12-01', '/ai?site=demo&range=d:2026-12-01']) {
+      visit(url)
+      render(<AIScreen />)
+      expect(await screen.findByText(/from Nov 25 to Dec 1.*Showing the 7 days up to that day/)).toBeTruthy()
+      expect(document.body.textContent).not.toMatch(/last 7 days/)
+      cleanup()
+    }
+  })
 })
 
 describe('Funnel tab', () => {

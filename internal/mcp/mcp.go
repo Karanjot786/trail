@@ -65,6 +65,7 @@ func WithReportGate(g *query.Gate) Option { return func(s *server) { s.gate = g 
 const (
 	// moneyDoc says what a money number is in. A site has one currency (query.SiteCurrency).
 	moneyDoc = "Money is in hundredths of the main unit (cents, and also for currencies without cents: 500 yen is 50000) of the site's one currency, named in currency: the currency most of its purchases use. Purchases in other currencies are counted in otherCurrencyPurchases and never added in."
+	dailyDoc = "Crawler data is daily, so a range of one day is widened to the 7 days that end on it: window has the days that were counted."
 	dimDoc   = "one of path, route, host, entry, exit, referrer, source, channel, ai_source, utm_source, utm_medium, utm_campaign, utm_term, utm_content, country, region, city, device, browser, os, event, goal, dow, hour"
 )
 
@@ -252,10 +253,10 @@ func New(db *sql.DB, reg *sites.Registry, tz *time.Location, opts ...Option) htt
 	report(srv, s, "what_changed", "The few biggest changes against the comparison period (busy days, sources gained or lost, rate changes). A good first call after list_sites.",
 		func(db query.DB, p query.Params, _ Scope) (any, error) { return query.Changes(db, p) })
 	report(srv, s, "get_crawlers", "AI crawler requests from server logs, by category, provider, crawler and page. "+
-		"Includes the verified share where crawlers publish IP lists.",
+		"Includes the verified share where crawlers publish IP lists. "+dailyDoc,
 		func(db query.DB, p query.Params, _ Scope) (any, error) { return query.Crawlers(db, p) })
 	report(srv, s, "get_ai_visibility", "The AI visibility funnel: crawled, fetched for an answer, cited (no public source), "+
-		"visited from AI assistants and converted, by provider and page.",
+		"visited from AI assistants and converted, by provider and page. "+dailyDoc,
 		func(db query.DB, p query.Params, _ Scope) (any, error) { return query.AIVisibility(db, p) })
 	report(srv, s, "get_agents", "AI browsing agents that ran the site's script: sessions, verified or claimed, pages and latest sessions.",
 		func(db query.DB, p query.Params, _ Scope) (any, error) { return query.Agents(db, p) })

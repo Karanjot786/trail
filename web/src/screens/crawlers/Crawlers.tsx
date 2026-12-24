@@ -53,7 +53,7 @@ export function CrawlersTab({ domain, setup }: { domain: string; setup: AISetup 
     <div className="f4">
       <Lede>
         Requests from known AI crawlers {inWindow(w)}, by what they do. They come from your server or proxy logs and never count as visitors.
-        {widened && ' Showing the last 7 days: crawler data is daily.'}
+        {widened && ` Showing the ${w.key.startsWith('c:') ? '7 days up to that day' : 'last 7 days'}: crawler data is daily.`}
       </Lede>
       <StatStrip n={5}>
         <Stat k="Requests" v={fmtInt(d.total)} s={cmpOn ? <DeltaPill cur={d.total} prev={d.prevTotal} kind="count" goodWhen="flat" basis={basis} /> : `${fmtInt(pages)} pages requested`} />
