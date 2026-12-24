@@ -313,6 +313,13 @@ func Stats(db DB, p Params) (StatsResult, error) {
 	if r.AgentSessions, err = agentSessions(db, p); err != nil {
 		return r, err
 	}
+	n, configured, err := CrawlTotal(db, p.Site, p.From, p.To)
+	if err != nil {
+		return r, err
+	}
+	if configured {
+		r.BotRequests = &n
+	}
 	return r, nil
 }
 

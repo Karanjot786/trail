@@ -244,6 +244,48 @@ func TestMCPOtherTools(t *testing.T) {
 	}
 }
 
+// A list longer than one answer can be read on.
+func TestMCPListsHaveAnOffset(t *testing.T) {
+	h, db := setup(t)
+	f, err := query.CreateFunnel(db, "s", query.Funnel{Name: "F", WindowMs: 86400000,
+		Steps: []query.FunnelStep{{Kind: "page", Match: "/"}, {Kind: "page", Match: "/never"}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for name, args := range map[string]map[string]any{
+		"list_visitors": {}, "get_sessions": {}, "get_funnel_dropoff": {"id": f.ID, "step": 1},
+	} {
+		args["site"], args["offset"] = "s", 2
+		res := callTool(t, h, name, args)
+		var rows []struct{ Person string }
+		if err := json.Unmarshal(res.StructuredContent, &rows); err != nil || len(rows) != 1 || rows[0].Person != "C" {
+			t.Errorf("%s from the third row: %s %+v", name, res.StructuredContent, res.Content)
+		}
+	}
+}
+
+// An assistant that mistypes an event must not read zeros.
+func TestMCPUnknownEventIsNotFound(t *testing.T) {
+	h, _ := setup(t)
+	res := callTool(t, h, "get_event", map[string]any{"site": "s", "name": "nope"})
+	if !res.IsError || !strings.Contains(res.Content[0].Text, "not found") {
+		t.Errorf("get_event nope: %+v", res)
+	}
+}
+
+func TestMCPStatsHaveCrawlerRequests(t *testing.T) {
+	h, db := setup(t)
+	ts := fixedNow.UnixMilli() - 3600_000
+	if _, err := db.Exec(`INSERT INTO crawl_hits(site_id, hour, bot, path, status, n, last_ts) VALUES('s',?,'GPTBot','/',2,5,?)`, ts, ts); err != nil {
+		t.Fatal(err)
+	}
+	var got struct{ BotRequests *int }
+	res := callTool(t, h, "get_stats", map[string]any{"site": "s"})
+	if err := json.Unmarshal(res.StructuredContent, &got); err != nil || got.BotRequests == nil || *got.BotRequests != 5 {
+		t.Errorf("get_stats: %s", res.StructuredContent)
+	}
+}
+
 func TestMCPUnknownSiteIsError(t *testing.T) {
 	h, _ := setup(t)
 	// "other" has data in the DB but is not a configured site.

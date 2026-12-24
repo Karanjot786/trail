@@ -75,7 +75,7 @@ type Scope struct {
 	TZ      string            `json:"tz,omitempty" jsonschema:"IANA time zone for day boundaries, e.g. Europe/Berlin (default: the server's)"`
 	Env     string            `json:"env,omitempty" jsonschema:"production (default), preview, development or all"`
 	Filters map[string]string `json:"filters,omitempty" jsonschema:"dimension to exact value, e.g. {\"country\":\"IN\"}"`
-	Actor   string            `json:"actor,omitempty" jsonschema:"human (default) or all: count AI browsing agents as visitors"`
+	Actor   string            `json:"actor,omitempty" jsonschema:"human (default) or all: count AI browsing agents as visitors; no effect on crawlers, agents, live and notes"`
 }
 
 type (
@@ -90,11 +90,13 @@ type (
 	}
 	visitorsIn struct {
 		Scope
+		page
 		Q     string `json:"q,omitempty" jsonschema:"search by person id"`
 		Limit int    `json:"limit,omitempty" jsonschema:"max rows (default 100, at most 1000)"`
 	}
 	sessionsIn struct {
 		Scope
+		page
 		Person string `json:"person,omitempty" jsonschema:"only this person's sessions"`
 		Limit  int    `json:"limit,omitempty" jsonschema:"max rows (default 100, at most 1000)"`
 	}
@@ -106,14 +108,22 @@ type (
 		Scope
 		Name string `json:"name" jsonschema:"event name from list_events"`
 	}
-	idIn struct {
+	goalIn struct {
 		Scope
-		ID int64 `json:"id" jsonschema:"id from goal_report or list_funnels"`
+		ID int64 `json:"id" jsonschema:"goal id from goal_report"`
+	}
+	funnelIn struct {
+		Scope
+		ID int64 `json:"id" jsonschema:"funnel id from list_funnels"`
 	}
 	dropoffIn struct {
 		Scope
+		page
 		ID   int64 `json:"id" jsonschema:"funnel id from list_funnels"`
-		Step int   `json:"step" jsonschema:"1-based step number; lists people who reached it and did not reach the next"`
+		Step int   `json:"step" jsonschema:"1-based step number, at most the funnel's steps; lists people who reached it and did not reach the next"`
+	}
+	page struct { // where to go on in a long list
+		Offset int `json:"offset,omitempty" jsonschema:"rows to skip (default 0): add the limit to it for the next rows"`
 	}
 	siteIn struct {
 		Site string `json:"site" jsonschema:"site id from list_sites"`
@@ -166,13 +176,13 @@ func New(db *sql.DB, reg *sites.Registry, tz *time.Location, opts ...Option) htt
 		})
 	report(srv, s, "list_visitors", "Visitors (people) with first and last seen, visits, location, device and source. A person whose id starts with p_ was counted without a cookie: that id is one person on one day, and the same person is another id the next day.",
 		func(db query.DB, p query.Params, in visitorsIn) (any, error) {
-			p.Limit = clamp(in.Limit)
+			p.Limit, p.Offset = clamp(in.Limit), max(in.Offset, 0)
 			rows, _, err := query.Visitors(db, p, in.Q)
 			return rows, err
 		})
 	report(srv, s, "get_sessions", "Sessions with duration, pages, entry and exit, source, goals and revenue (revenueMinor, in the site's currency: get_stats names it).",
 		func(db query.DB, p query.Params, in sessionsIn) (any, error) {
-			p.Limit = clamp(in.Limit)
+			p.Limit, p.Offset = clamp(in.Limit), max(in.Offset, 0)
 			rows, _, err := query.Sessions(db, p, in.Person)
 			return rows, err
 		})
@@ -201,7 +211,7 @@ func New(db *sql.DB, reg *sites.Registry, tz *time.Location, opts ...Option) htt
 		func(db query.DB, p query.Params, _ Scope) (any, error) { return query.GoalReport(db, p) })
 	report(srv, s, "get_goal", "One goal in detail: numbers, series, first-touch sources and landing pages, and the paths converters took. "+
 		"privateConverters is how many converters were counted without a cookie: for them first touch is the first visit of the same day, not ever.",
-		func(db query.DB, p query.Params, in idIn) (any, error) {
+		func(db query.DB, p query.Params, in goalIn) (any, error) {
 			d, err := query.GoalDetail(db, p, in.ID)
 			if err != nil {
 				return nil, err
@@ -220,7 +230,11 @@ func New(db *sql.DB, reg *sites.Registry, tz *time.Location, opts ...Option) htt
 			if in.Name == "" {
 				return nil, errors.New("name is required")
 			}
-			return query.EventDetail(db, p, in.Name)
+			d, err := query.EventDetail(db, p, in.Name)
+			if err == nil && d.Count == 0 {
+				err = query.CheckEvent(db, p.Site, in.Name)
+			}
+			return d, err
 		})
 	sdk.AddTool(srv, &sdk.Tool{Name: "list_funnels", Description: "The site's funnel definitions.", Annotations: ro},
 		func(ctx context.Context, _ *sdk.CallToolRequest, in siteIn) (*sdk.CallToolResult, any, error) {
@@ -234,18 +248,19 @@ func New(db *sql.DB, reg *sites.Registry, tz *time.Location, opts ...Option) htt
 		})
 	report(srv, s, "get_funnel", "Run a funnel: people reaching each step, conversion from start and from the previous step, and the biggest drop. "+
 		"privateStarted is how many starters were counted without a cookie: they can reach a later step only on the day they started, whatever the funnel's window.",
-		func(db query.DB, p query.Params, in idIn) (any, error) { return query.FunnelReport(db, p, in.ID) })
+		func(db query.DB, p query.Params, in funnelIn) (any, error) { return query.FunnelReport(db, p, in.ID) })
 	report(srv, s, "get_funnel_dropoff", "People who reached a funnel step and did not reach the next one.",
 		func(db query.DB, p query.Params, in dropoffIn) (any, error) {
+			p.Offset = max(in.Offset, 0)
 			rows, _, err := query.FunnelDropoff(db, p, in.ID, in.Step)
 			return rows, err
 		})
 	report(srv, s, "get_revenue", "Revenue reported by the site (Purchase events): net, purchases, buyers, average order, series and latest purchases, in the site's currency (currency). Purchases in other currencies are counted in otherCurrencyPurchases and not added. "+
 		"Revenue is credited to the buyer's first source; privatePurchases is how many purchases were made by visitors counted without a cookie, which are credited to the first source of the same day (often Direct).",
 		func(db query.DB, p query.Params, _ Scope) (any, error) { return query.Revenue(db, p) })
-	report(srv, s, "get_heatmap", "Visitors by weekday and hour over the last four weeks, with the busiest hours.",
+	report(srv, s, "get_heatmap", "Visitors by weekday and hour, with the busiest hours: always the four weeks up to the end of the range, without a comparison.",
 		func(db query.DB, p query.Params, _ Scope) (any, error) { return query.Heatmap(db, p) })
-	report(srv, s, "get_live", "What is happening right now: active visitors, countries, sources, pages and the latest events.",
+	report(srv, s, "get_live", "What is happening right now: active visitors, countries, sources, pages and the latest events of the last five minutes, whatever the range, cmp and actor say.",
 		func(db query.DB, p query.Params, _ Scope) (any, error) { return query.Live(db, p) })
 	report(srv, s, "what_changed", "The few biggest changes against the comparison period (busy days, sources gained or lost, rate changes). A good first call after list_sites.",
 		func(db query.DB, p query.Params, _ Scope) (any, error) { return query.Changes(db, p) })

@@ -95,6 +95,8 @@ Subscribe with the [RSS feed](/changelog.xml).
 - A remote log import tries again when Trail is down or busy, for up to 5 minutes, also when it has just started. If it still stops, run the same command again, with the `--since` that the error names: what was already stored is not counted twice, for 7 days, whether the log is a file or piped in. A local import tries again in the same way while another process keeps the database locked.
 - Log import leaves out images, scripts, styles, fonts and media, as the server hook always did, so they no longer fill **Requested pages**. Requests stored earlier stay.
 
+- MCP: `list_visitors`, `get_sessions` and `get_funnel_dropoff` take an `offset`, so an assistant can read past the first rows. `get_stats` has the crawler requests in `botRequests`, as the API does. `get_event` answers an error for an event that the site never sent, not zeros. `get_goal` and `get_funnel` say which id they take, and `get_heatmap` and `get_live` which arguments they do not use.
+
 ### Dashboard
 
 - The reports on the screen refresh by themselves, not only the Overview totals. When the totals have moved, the lists and the chart follow every 5 minutes, less often when they take the server long, and at once when you come back to the tab. In between, the line under the header gives their age: "Updated 7s ago · reports from 3 min ago". When nothing new happened, only the totals are asked for.

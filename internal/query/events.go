@@ -296,6 +296,19 @@ func eventWhere(name string) (string, []any) {
 	return "type='event' AND name<>'' AND name=?", []any{name}
 }
 
+// CheckEvent is ErrNotFound when the site has never sent an event of that name.
+func CheckEvent(db DB, site, name string) error {
+	where, args := eventWhere(name)
+	var ok bool
+	if err := db.QueryRow(`SELECT EXISTS(SELECT 1 FROM events WHERE site_id=? AND `+where+`)`, append([]any{site}, args...)...).Scan(&ok); err != nil {
+		return fmt.Errorf("event: %w", err)
+	}
+	if !ok && name != outboundName {
+		return fmt.Errorf("event %q: %w", name, ErrNotFound)
+	}
+	return nil
+}
+
 // EventDetail returns one event's counts (and the comparison period's), its series, a breakdown of
 // every property (up to 50 values per key) and its 15 latest occurrences. An unknown name gives zeros.
 func EventDetail(db DB, p Params, name string) (EventDetailResult, error) {
