@@ -209,7 +209,8 @@ export default function DataTable<T>(props: DataTableProps<T>) {
                 const sortable = col.getCanSort()
                 const right = c.meta?.align === 'r'
                 const cls = `sticky top-0 bg-surface border-b border-border p-0 text-label text-subtle whitespace-nowrap ${right ? 'text-right' : 'text-left'} ${c.meta?.hideSm ? 'max-sm:hidden' : ''}`
-                const inner = `flex min-h-8 w-full items-center gap-1 px-3 py-2.5 ${right ? 'justify-end' : ''}`
+                // !: index.css sets every button to no padding. A phone keeps only the side that aligns with the cells.
+                const inner = `flex min-h-8 w-full items-center gap-1 px-3 py-2.5! ${right ? 'justify-end pr-3! sm:pl-3!' : 'pl-3! sm:pr-3!'}`
                 return (
                   <th
                     key={col.id}
