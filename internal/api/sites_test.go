@@ -215,6 +215,21 @@ func TestAPISitePurgeNamesABackupItCannotClean(t *testing.T) {
 	if _, ok := reg.Get("s"); !ok {
 		t.Error("the website is gone, its data in the backup is not")
 	}
+	if os.Geteuid() == 0 {
+		return // root may write every file
+	}
+	if err := os.Remove(path + ".pre-fold"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := st.DB().Exec(`VACUUM INTO ?`, path+".pre-fold"); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chmod(path+".pre-fold", 0o400); err != nil {
+		t.Fatal(err)
+	}
+	if w := send(h, http.MethodDelete, "/api/sites/s?purge=1", ""); w.Code != http.StatusInternalServerError || !strings.Contains(w.Body.String(), ".pre-fold") {
+		t.Errorf("purge with a backup that may not be written: %d %s", w.Code, w.Body)
+	}
 }
 
 // Two people edit one site at the same moment, one its domain and one its origins. Both got 200, but the later

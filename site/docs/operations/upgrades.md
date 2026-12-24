@@ -58,6 +58,21 @@ Every upgrade restarts the server, and a restart gives all private visitors (tho
 - **The first start builds new indexes.** This happens at startup, before Trail accepts events, so on a large database the start takes longer once.
 - **`trail-analytics` 0.3 proxies answer `503` when `TRAIL_SITE` or `TRAIL_CRAWL_TOKEN` is missing.** Run `npx trail-analytics init` again, or set both variables, then redeploy.
 
+## Compact the database {#compact}
+
+`trail compact` writes the database file again. It gives free space back to the disk, and it clears what deleted rows left in the file, so run it after you [remove a website with its data](/dashboard/settings#websites) because somebody asked for the data to be erased. Trail can keep running, but run it in a quiet hour: events that arrive meanwhile wait in memory. It needs about twice as much free space as the file holds data, and checks that first.
+
+```sh
+# Install script
+sudo -u trail env TRAIL_DB=/var/lib/trail/trail.db trail compact
+
+# Docker
+docker exec trail /trail compact
+
+# Compose
+docker compose exec trail /trail compact
+```
+
 ## Next
 
 - Check the [changelog](/changelog) for what changed.

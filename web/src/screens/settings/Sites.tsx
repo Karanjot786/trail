@@ -220,6 +220,11 @@ function RemoveDialog({ site, onClose }: { site: Site | null; onClose: () => voi
             <input type="checkbox" checked={purge} onChange={(e) => setPurge(e.target.checked)} />
             Also delete its events, funnels, notes, share links and tokens
           </label>
+          {purge && (
+            <p className="muted">
+              Traces of deleted rows can stay in the database file. If the data has to be erased from the disk, run <span className="mono">trail compact</span> on the server afterwards.
+            </p>
+          )}
           <div className="set-acts end">
             <Button variant="ghost" onClick={close}>
               Cancel
