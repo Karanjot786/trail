@@ -158,6 +158,65 @@ describe('main chart', () => {
     expect(rows[2].textContent).toMatch(/too little data/)
   })
 
+  const day = async (r: ReturnType<typeof render>, keys: string[], name = 'Visitors per day') => {
+    const fig = await r.findByRole('figure', { name })
+    for (const key of keys) fireEvent.keyDown(fig, { key })
+    return { card: () => r.getByTestId('chart-card').textContent!, said: () => fig.querySelector('[aria-live]')!.textContent! }
+  }
+  const third = ['Home', 'ArrowRight', 'ArrowRight']
+
+  it('shows every note of a day: in the card, the spoken text and the table (#487)', async () => {
+    api.notes = vi.fn(async () => ['Deploy A', 'Campaign B'].map((label, i) => ({ id: i, site: 'demo', ts: T0 + 2 * DAY + (8 + 8 * i) * 3_600_000, label, kind: 'deploy' })))
+    const r = render(<OverviewScreen />)
+    await waitFor(() => expect(r.container.querySelectorAll('.note-m')).toHaveLength(2))
+    const d = await day(r, third)
+    expect(d.card()).toContain('Deploy A · Campaign B')
+    expect(d.said()).toContain('Note: Deploy A · Campaign B')
+    fireEvent.click(r.getByRole('button', { name: 'Show as a table' }))
+    expect(r.getByRole('table', { name: 'Visitors by day' }).textContent).toContain('Deploy A · Campaign B')
+  })
+
+  it('writes the goal’s name as it is (#224)', async () => {
+    m.stats = { ...m.stats, conv: { goalId: 1, name: 'Visited docs' } }
+    const r = render(<OverviewScreen />)
+    const d = await day(r, ['Home', 'ArrowRight'])
+    expect(d.card()).toContain('Visited docs: 1')
+    expect(d.said()).toContain('Visited docs: 1')
+    expect(r.container.textContent).not.toMatch(/docss/i)
+  })
+
+  it('a day without an earlier partner has no empty bracket, and no line runs past the chart (#497, #498)', async () => {
+    api.series = vi.fn(async (_q: URLSearchParams, metric: string) => {
+      const s = series(metric)
+      return { ...s, prev: metric === 'visitors' ? s.prev.slice(0, 5) : [...s.prev, { t: T0, v: 9 }] }
+    })
+    const r = render(<OverviewScreen />)
+    const d = await day(r, ['End'])
+    expect(d.said()).toMatch(/^Fri, Nov 20: 60 visitors, 6 page views/)
+    expect(d.said()).not.toContain('n/a')
+    cleanup()
+    invalidate()
+    history.replaceState(null, '', '/?site=demo&range=7d&metric=sessions')
+    const r2 = render(<OverviewScreen />)
+    await day(r2, [], 'Sessions per day')
+    const xs = [...r2.container.querySelector('path.prev')!.getAttribute('d')!.matchAll(/[ML](\d+\.\d)/g)].map((x) => Number(x[1]))
+    expect(xs).toHaveLength(7)
+    expect(Math.max(...xs)).toBeLessThanOrEqual(640)
+  })
+
+  it('draws on the revenue chart what its legend names (#489)', async () => {
+    m.stats = { ...m.stats, window: { ...win, elapsed: true } }
+    history.replaceState(null, '', '/?site=demo&range=7d&metric=revenue')
+    const r = render(<OverviewScreen />)
+    await day(r, [], 'Net revenue per day')
+    await waitFor(() => expect(r.container.querySelectorAll('.note-m')).toHaveLength(1))
+    expect(r.container.querySelectorAll('[data-goal-mark]').length).toBeGreaterThan(0)
+    const legend = r.getByTestId('chart-legend').textContent!
+    expect(legend).toContain('Note')
+    expect(legend).toContain('Signup (count above)')
+    expect(legend).not.toContain('Today so far')
+  })
+
   it('names the chart and the dashed period in the readout and legend', async () => {
     const r = render(<OverviewScreen />)
     // The readout renders before every query has settled; wait for the content, not a fixed moment.

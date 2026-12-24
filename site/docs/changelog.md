@@ -49,6 +49,10 @@ Subscribe with the [RSS feed](/changelog.xml).
 - The command palette finds countries by name, goals, and visitors by any part of their ID, as its texts say. It lists every screen, website and range before you type; it stopped after six. Filter chips, saved views and share links write "Country is India", not "IN".
 - Dates outside this year name their year, in the date button, saved views, share links and charts: "Dec 24, 2025 – Dec 23, 2026". A range over several years read like a few months, and one of a year like a single day.
 - On phones the title of a screen is whole, also with a custom range. The date button is shorter there ("Nov 1–30") and has no icon.
+- Charts compare each hour with the same hour by the clock on days when the clocks change; every hour after the change was one off.
+- A day with more refunds than sales has a bar below the zero line on the revenue charts. It was a stray dash under the chart.
+- The Overview chart shows every note of a day, draws notes and the goal line for Net revenue too, writes the goal by its name ("Visited docs: 3", not "3 visited docss"), and labels small rates with decimals instead of 0%, 1%, 1%, 2%. The dashed line ends with the chart when the earlier month is longer.
+- The Agents chart for Today stops at the current hour; it read out the rest of the day as zeros.
 
 ## v0.2.0: bug-fix pass {#v0-2-0}
 

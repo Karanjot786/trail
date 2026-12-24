@@ -2,6 +2,7 @@
 import { api } from '../../api/client'
 import type { Metric, Note, Point, Series } from '../../api/types'
 import { useQuery } from '../../api/useQuery'
+import { alignPrev } from '../../charts/geometry'
 import { useReportTz } from '../../shell/useReportTz'
 import { apiQuery } from '../../state/url'
 import { useUrlState } from '../../state/useUrlState'
@@ -20,10 +21,14 @@ export function emptyIsNull(d: Series): Series {
   return { ...d, points: d.points.map(f), prev: d.prev.map(f) }
 }
 
+/** A series whose earlier period has one entry per bucket of this one (alignPrev). */
+export type ChartSeries = Omit<Series, 'prev'> & { prev: (Point | null)[] }
+const aligned = (d: Series): ChartSeries => ({ ...d, prev: alignPrev(d.points, d.prev, d.window) })
+
 /** One metric's series with its previous period and per-bucket extras. */
 export function useSeries(metric: Metric, enabled = true) {
   const { s, q, key } = useApiQuery()
-  return useQuery<Series>(`series|${metric}|${key}`, async (sig) => emptyIsNull(await api.series(q, metric, true, sig)), { enabled: enabled && !!s.site && s.site !== 'all', report: true })
+  return useQuery<ChartSeries>(`chart|${metric}|${key}`, async (sig) => aligned(emptyIsNull(await api.series(q, metric, true, sig))), { enabled: enabled && !!s.site && s.site !== 'all', report: true })
 }
 
 /** Notes in the range (deploys, campaigns). A failure only hides the diamonds. */

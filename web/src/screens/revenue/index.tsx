@@ -4,6 +4,7 @@
 import { api } from '../../api/client'
 import type { Purchase, RevenueRow } from '../../api/types'
 import { BarsChart } from '../../charts/BarsChart'
+import { alignPrev } from '../../charts/geometry'
 import { bucketLabel } from '../../charts/labels'
 import { rowLabel } from '../../data/columns'
 import { bar } from '../../lib/bar'
@@ -204,7 +205,7 @@ export default function RevenueScreen() {
           </div>
           <BarsChart
             points={d.series}
-            prev={cmpOn ? d.prevSeries : undefined}
+            prev={cmpOn ? alignPrev(d.series, d.prevSeries, w) : undefined}
             window={w}
             color="var(--chart-4)"
             height={180}

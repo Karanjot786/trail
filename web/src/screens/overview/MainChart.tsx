@@ -3,7 +3,7 @@
 // bucket of the dashed series (series.prev[i]), never with the day before.
 // A click (or the second tap) on a day zooms to it (range=d:…); on the hour view it filters to that hour.
 import { useState } from 'react'
-import type { Metric, Note, Series, Stats } from '../../api/types'
+import type { Metric, Note, Stats } from '../../api/types'
 import { BarsChart } from '../../charts/BarsChart'
 import { ChartCard, type ChartCardRow } from '../../charts/ChartCard'
 import { LineChart } from '../../charts/LineChart'
@@ -18,7 +18,7 @@ import { ErrorState, Skeleton } from '../../ui/states'
 import { StaticDelta } from './KpiStrip'
 import { chartKind, dayIso, fmtMetric, metricDefs, type MetricDef } from './metrics'
 import { Readout } from './Readout'
-import { useNotes, useSeries } from './useOverviewData'
+import { useNotes, useSeries, type ChartSeries } from './useOverviewData'
 
 // The range to go back to from a day zoom: the last range that was not a single day.
 let lastWideRange = '30d'
@@ -42,7 +42,7 @@ export function MainChart({ stats, metric, metrics, currency }: MainChartProps) 
     pageviews: useSeries('pageviews', cardMetrics.includes('pageviews')),
     sessions: useSeries('sessions', cardMetrics.includes('sessions')),
     revenue: useSeries('revenue', cardMetrics.includes('revenue')),
-  } as Partial<Record<Metric, { data: Series | undefined }>>
+  } as Partial<Record<Metric, { data: ChartSeries | undefined }>>
   const notes = useNotes()
   const [reading, setReading] = useState<number | null>(null)
   const [table, setTable] = useState(false)
@@ -52,7 +52,7 @@ export function MainChart({ stats, metric, metrics, currency }: MainChartProps) 
   const compareOn = !basis.none && !!series?.prev?.length
   const conv = stats.conv
   const lane = conv && series?.extras ? series.extras.map((e) => ({ t: e.t, count: e.conversions })) : undefined
-  const laneLabel = conv ? `${conv.name}s` : undefined
+  const laneLabel = conv?.name
   const per = w.bucket
   const title = `${def.label} per ${per}`
   const isDay = s.range.startsWith('d:')
@@ -72,9 +72,10 @@ export function MainChart({ stats, metric, metrics, currency }: MainChartProps) 
   const prevAt = (m: Metric, i: number) => seriesOf(m)?.prev?.[i]?.v ?? null
   /** What the earlier bucket is based on: compare() calls a change on almost nothing "too little data". */
   const baseAt = (m: Metric, i: number) => seriesOf(m)?.prev?.[i]?.n
-  const noteAt = (i: number) => (series ? notes.find((n: Note) => bucketIndex(series.points, n.ts) === i) : undefined)
+  /** Every note of the bucket: a deploy and a campaign can fall on one day. */
+  const noteAt = (i: number) => (series ? notes.filter((n: Note) => bucketIndex(series.points, n.ts, w.to) === i).map((n) => n.label).join(' · ') : '') || undefined
   const goalsAt = (i: number) => (conv ? (series?.extras?.[i]?.conversions ?? 0) : 0)
-  const goalText = (n: number) => `${fmtInt(n)} ${conv?.name.toLowerCase() ?? 'goal'}${n === 1 ? '' : 's'}`
+  const goalText = (n: number) => `${conv?.name ?? 'Goal'}: ${fmtInt(n)}` // the name is the owner's text, so it takes no plural
 
   const renderCard = (i: number) => {
     const rows: ChartCardRow[] = cardMetrics.map((m) => {
@@ -93,18 +94,18 @@ export function MainChart({ stats, metric, metrics, currency }: MainChartProps) 
     const total = valueAt('visitors', i) ?? 0
     const refs = (ex?.topSources ?? []).slice(0, 3).map((r) => ({ key: r.key, label: r.key || 'Came directly', value: fmtInt(r.visitors), share: fmtPct(total ? r.visitors / total : 0) }))
     const g = goalsAt(i)
-    return <ChartCard title={whenLabel(i)} vs={compareOn ? prevLabel(i) : undefined} rows={rows} refs={refs} note={noteAt(i)?.label} signups={g ? goalText(g) : undefined} />
+    return <ChartCard title={whenLabel(i)} vs={compareOn ? prevLabel(i) : undefined} rows={rows} refs={refs} note={noteAt(i)} signups={g ? goalText(g) : undefined} />
   }
   const describe = (i: number) => {
     const parts = cardMetrics.map((m) => {
       const d = defs[m]
       const v = valueAt(m, i)
-      return `${fmtMetric(d, v, currency)} ${d.label.toLowerCase()}${compareOn ? ` (${fmtMetric(d, prevAt(m, i), currency)} on ${prevLabel(i)})` : ''}`
+      return `${fmtMetric(d, v, currency)} ${d.label.toLowerCase()}${compareOn && prevLabel(i) ? ` (${fmtMetric(d, prevAt(m, i), currency)} on ${prevLabel(i)})` : ''}`
     })
     const top = series?.extras?.[i]?.topSources?.[0]
     const note = noteAt(i)
     const g = goalsAt(i)
-    return `${whenLabel(i)}: ${parts.join(', ')}${top ? `. Top referrer ${top.key || 'Came directly'}, ${top.visitors}` : ''}${note ? `. Note: ${note.label}` : ''}${g ? `. ${goalText(g)}` : ''}`
+    return `${whenLabel(i)}: ${parts.join(', ')}${top ? `. Top referrer ${top.key || 'Came directly'}, ${top.visitors}` : ''}${note ? `. Note: ${note}` : ''}${g ? `. ${goalText(g)}` : ''}`
   }
   const onPick = (i: number) => {
     if (!series) return
@@ -123,9 +124,9 @@ export function MainChart({ stats, metric, metrics, currency }: MainChartProps) 
           value: fmtMetric(def, valueAt(metric, reading), currency),
           unit: def.label.toLowerCase(),
           delta: compareOn ? <StaticDelta cur={valueAt(metric, reading)} prev={prevAt(metric, reading)} kind={def.kind} goodWhen={def.goodWhen} basis={basis} n={baseAt(metric, reading)} /> : null,
-          vs: compareOn ? `vs ${fmtMetric(def, prevAt(metric, reading), currency)} · ${prevLabel(reading)}` : '',
+          vs: compareOn && prevLabel(reading) ? `vs ${fmtMetric(def, prevAt(metric, reading), currency)} · ${prevLabel(reading)}` : '',
           tops: (series.extras?.[reading]?.topSources ?? []).slice(0, 3).map((r) => ({ key: r.key || 'Came directly', n: r.visitors })),
-          note: noteAt(reading)?.label,
+          note: noteAt(reading),
           goals: goalsAt(reading) ? goalText(goalsAt(reading)) : undefined,
         }
       : null
@@ -145,7 +146,7 @@ export function MainChart({ stats, metric, metrics, currency }: MainChartProps) 
           color: def.color,
           current: rangeDates(w.from, w.to, w.tz, per),
           prev: compareOn ? (basis.custom ? `Compared: ${basis.dates}` : basis.dates) : null,
-          today: w.elapsed,
+          today: w.elapsed && metric !== 'revenue', // bars have no dotted part
           notes: notes.length > 0,
           goal: lane?.some((l) => l.count > 0) ? `${laneLabel} (count above)` : null,
         }}
@@ -159,11 +160,11 @@ export function MainChart({ stats, metric, metrics, currency }: MainChartProps) 
           <Skeleton height={300} />
         </div>
       ) : metric === 'revenue' ? (
-        <BarsChart points={series.points} prev={compareOn ? series.prev : undefined} color={def.color} money={currency} {...chartProps} />
+        <BarsChart points={series.points} prev={compareOn ? series.prev : undefined} color={def.color} money={currency} notes={notes} lane={lane} laneLabel={laneLabel} {...chartProps} />
       ) : (
         <LineChart points={series.points} prev={compareOn ? series.prev : undefined} color={def.color} kind={chartKind(metric)} notes={notes} lane={lane} laneLabel={laneLabel} {...chartProps} />
       )}
-      {table && series && <ChartTable series={series} def={def} currency={currency} compareOn={compareOn} prevLabel={prevLabel} notes={notes} />}
+      {table && series && <ChartTable series={series} def={def} currency={currency} compareOn={compareOn} prevLabel={prevLabel} noteAt={noteAt} />}
     </div>
   )
 }
@@ -172,7 +173,7 @@ function rangeDates(from: number, to: number, tz: string, per: 'hour' | 'day'): 
   return per === 'hour' ? fmtShortDay(from, tz) : fmtRange(from, to, tz)
 }
 
-function ChartTable({ series, def, currency, compareOn, prevLabel, notes }: { series: Series; def: MetricDef; currency: string; compareOn: boolean; prevLabel: (i: number) => string; notes: Note[] }) {
+function ChartTable({ series, def, currency, compareOn, prevLabel, noteAt }: { series: ChartSeries; def: MetricDef; currency: string; compareOn: boolean; prevLabel: (i: number) => string; noteAt: (i: number) => string | undefined }) {
   const w = series.window
   return (
     <div className="chart-table">
@@ -215,7 +216,7 @@ function ChartTable({ series, def, currency, compareOn, prevLabel, notes }: { se
                     </td>
                   </>
                 )}
-                <td>{notes.find((n) => bucketIndex(series.points, n.ts) === i)?.label ?? ''}</td>
+                <td>{noteAt(i) ?? ''}</td>
               </tr>
             ),
           )}

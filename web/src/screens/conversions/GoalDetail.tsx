@@ -6,6 +6,7 @@ import { ArrowRight, ChevronLeft, Filter, Pencil, Trash2 } from 'lucide-react'
 import { api } from '../../api/client'
 import type { FirstTouchRow, Goal } from '../../api/types'
 import { invalidate } from '../../api/useQuery'
+import { alignPrev } from '../../charts/geometry'
 import { LineChart } from '../../charts/LineChart'
 import { rowLabel } from '../../data/columns'
 import type { TableColumn } from '../../data/DataTable'
@@ -225,7 +226,7 @@ export function GoalDetail({ id, share }: { id: number; share: boolean }) {
                 </div>
                 <LineChart
                   points={d.data.series}
-                  prev={cmpOn ? d.data.prevSeries : undefined}
+                  prev={cmpOn ? alignPrev(d.data.series, d.data.prevSeries, w) : undefined}
                   window={w}
                   color="var(--goal)"
                   height={200}
