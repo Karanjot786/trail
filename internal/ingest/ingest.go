@@ -729,7 +729,7 @@ func TrackerHandler(js []byte) http.Handler {
 			return
 		}
 		body := js
-		if acceptsGzip(r.Header.Get("Accept-Encoding")) {
+		if AcceptsGzip(r.Header.Get("Accept-Encoding")) {
 			h.Set("Content-Encoding", "gzip")
 			body = gz.Bytes()
 		}
@@ -740,8 +740,8 @@ func TrackerHandler(js []byte) http.Handler {
 	})
 }
 
-// acceptsGzip reports whether an Accept-Encoding header lists gzip without q=0.
-func acceptsGzip(ae string) bool {
+// AcceptsGzip reports whether an Accept-Encoding header lists gzip without q=0.
+func AcceptsGzip(ae string) bool {
 	for _, part := range strings.Split(ae, ",") {
 		name, params, _ := strings.Cut(part, ";")
 		if strings.EqualFold(strings.TrimSpace(name), "gzip") {

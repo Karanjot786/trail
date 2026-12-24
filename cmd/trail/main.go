@@ -546,7 +546,7 @@ func routes(st *store.Store, geo *enrich.Geo, reg *sites.Registry, tz *time.Loca
 	mux.Handle("/_t/", ingest.TrackerFiles())
 	mux.HandleFunc("POST /api/login", a.Login)
 	mux.Handle("POST /api/logout", a.Require(http.HandlerFunc(a.Logout)))
-	mux.Handle("/api/", a.Require(apiH))
+	mux.Handle("/api/", gzipJSON(a.Require(apiH)))
 	cfg.Geo = geo.Info()
 	if cfg.EnvSites == nil {
 		cfg.EnvSites = []string{}
@@ -556,8 +556,8 @@ func routes(st *store.Store, geo *enrich.Geo, reg *sites.Registry, tz *time.Loca
 		w.Header().Set("Cache-Control", "no-store")
 		_ = json.NewEncoder(w).Encode(cfg)
 	})))
-	mux.Handle("/api/v1/", v1)        // scope matrix of plan §0.12
-	mux.Handle("/api/share/", shareH) // read-only links; the token is the credential
+	mux.Handle("/api/v1/", gzipJSON(v1))        // scope matrix of plan §0.12
+	mux.Handle("/api/share/", gzipJSON(shareH)) // read-only links; the token is the credential
 	mux.Handle("/mcp", a.API(mcp.New(st.DB(), reg, tz, mcp.WithReportTimeout(reportTimeout), mcp.WithReportGate(gate))))
 	if demoH != nil {
 		mux.Handle("/api/demo/", demoH) // unauthenticated; rewrites to /api/ itself
@@ -722,6 +722,7 @@ func spaHandler(fsys fs.FS) http.Handler {
 		})
 	}
 	files := http.FileServerFS(fsys)
+	assets := assetHandler(fsys, files)
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("X-Content-Type-Options", "nosniff")
 		w.Header().Set("X-Frame-Options", "DENY")
@@ -734,7 +735,11 @@ func spaHandler(fsys fs.FS) http.Handler {
 		name := strings.TrimPrefix(path.Clean("/"+r.URL.Path), "/")
 		if name != "" && name != "index.html" {
 			if fi, err := fs.Stat(fsys, name); err == nil && !fi.IsDir() {
-				files.ServeHTTP(w, r)
+				if strings.HasPrefix(name, "assets/") {
+					assets.ServeHTTP(w, r)
+				} else {
+					files.ServeHTTP(w, r)
+				}
 				return
 			}
 		}
