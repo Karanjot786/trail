@@ -18,6 +18,7 @@ Subscribe with the [RSS feed](/changelog.xml).
 - Release binaries and the Docker image are built with Go 1.27.5. The v0.2.0 binaries were built with Go 1.26.0, which has known security fixes missing. On a Mac, the binary now needs macOS 13 or newer.
 - The install check visits your website once for all callers that ask at the same time, not once for each. Its answer names the Trail host that you opened: a read token used under another host name could put a foreign script address into the suggested fix for 30 seconds. And a check that its caller gave up no longer shows everybody else an error.
 - The install check also refuses the platform address of Azure and a few more special address ranges.
+- A new database, and the copy made before an upgrade, can be read only by the user Trail runs as. Other users of the same machine could read them, and with them visitor data and the key that signs logins. The install script's folder was already closed. An existing database keeps its mode: see [Backups](/operations/backups).
 
 ### Privacy and share links
 

@@ -54,6 +54,7 @@ Create a user and a data directory:
 
 ```sh
 sudo useradd --system --home /var/lib/trail --create-home trail
+sudo chmod 750 /var/lib/trail
 ```
 
 Put the settings in an environment file readable only by root. `TRAIL_PASSWORD` and `TRAIL_SECRET` are optional: without them the first start logs a generated password (`journalctl -u trail | grep 'Log in'`) and keeps the session key in the database.

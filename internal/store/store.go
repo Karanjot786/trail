@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"log"
 	"net/url"
+	"os"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -69,6 +70,7 @@ type Store struct {
 
 // Open opens (or creates) the database at path, enabling WAL and a 5 s busy timeout.
 func Open(path string) (*Store, error) {
+	createPrivate(path)
 	dsn := "file:" + url.PathEscape(path) + "?_pragma=journal_mode(WAL)&_pragma=busy_timeout(5000)&_pragma=synchronous(NORMAL)"
 	db, err := sql.Open("sqlite", dsn)
 	if err != nil {
@@ -90,6 +92,19 @@ func Open(path string) (*Store, error) {
 		every:   flushEvery,
 		pendCap: queueCap,
 	}, nil
+}
+
+// createPrivate creates the file at path, if there is none, readable by its owner only: it is
+// going to hold visitors' data and the key that signs logins. SQLite gives the -wal and -shm
+// files the same mode. An existing file keeps its mode, which may be there for a backup job. On
+// an error SQLite tries to create the file and says what is wrong.
+func createPrivate(path string) {
+	if path == ":memory:" {
+		return
+	}
+	if f, err := os.OpenFile(path, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o600); err == nil {
+		_ = f.Close()
+	}
 }
 
 // migrate adds columns that databases created by older versions lack, and drops indexes that
