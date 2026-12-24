@@ -7,6 +7,7 @@ import { Sparkline } from '../../charts/Sparkline'
 import { compare, deltaLabel } from '../../lib/compare'
 import { navigate, useUrlState } from '../../state/useUrlState'
 import { setActor } from '../../shell/FilterBar'
+import { RouteLink } from '../../shell/RouteLink'
 import { ArrowDown, ArrowUp } from 'lucide-react'
 import type { DeltaKind } from '../../lib/compare'
 import { fmtMetric, metricDefs, type MetricDef } from './metrics'
@@ -55,6 +56,7 @@ export function KpiStrip({ stats, metrics, active, currency, compareOn }: KpiStr
     <>
       <AgentNote n={stats.agentSessions ?? 0} />
       <PrivateNote stats={stats} />
+      {metrics.includes('revenue') && <CurrencyNote n={stats.otherCurrencyPurchases ?? 0} currency={currency} />}
       <div ref={ref} className="kpis" role="tablist" aria-label="Metrics" data-n={metrics.length} onKeyDown={onKey}>
         {metrics.map((m) => (
           <KpiTile key={m} def={defs[m]} stats={stats} basis={basis} on={m === active} currency={currency} compareOn={compareOn} />
@@ -91,6 +93,24 @@ export function PrivateNote({ stats }: { stats: Pick<Stats, 'visitors' | 'privat
     <p className="kpi-note m-0 mb-2 text-right text-caption text-muted" data-testid="private-note">
       {n.toLocaleString('en-US')} of {stats.visitors.toLocaleString('en-US')} visitors were counted without a cookie. Each is one person on one day, so someone who came on three days
       counts three times.
+    </p>
+  )
+}
+
+/**
+ * A site's money is in one currency, and purchases in any other are in no amount. Say how many the
+ * Net revenue tile leaves out: with a filter or after a change of currency it can read 0 for that reason alone.
+ */
+export function CurrencyNote({ n, currency }: { n: number; currency: string }) {
+  if (!(n > 0)) return null
+  return (
+    <p className="kpi-note m-0 mb-2 flex flex-wrap items-center justify-end gap-x-2 text-caption text-muted" data-testid="currency-note">
+      <span>
+        {n.toLocaleString('en-US')} {n === 1 ? 'purchase' : 'purchases'} in other currencies {n === 1 ? 'is' : 'are'} not in Net revenue ({currency})
+      </span>
+      <RouteLink patch={{ screen: 'revenue', tab: '', id: null, sheet: null }} className="underline decoration-dotted underline-offset-[3px] hover:text-fg pointer-coarse:inline-flex pointer-coarse:min-h-11 pointer-coarse:items-center">
+        See Revenue
+      </RouteLink>
     </p>
   )
 }

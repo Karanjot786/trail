@@ -9,6 +9,8 @@ Subscribe with the [RSS feed](/changelog.xml).
 
 ## Unreleased {#unreleased}
 
+- On the Overview, a line next to Net revenue says how many purchases in other currencies the range holds, with a link to Revenue. Only the Revenue screen said so. A site that changed its currency, or a filter that leaves only purchases in another currency, showed 0 in the tile, the chart and Acquisition with no reason given.
+
 - Acquisition credits a purchase by someone who never viewed a page to Direct, by source and by channel, as the Revenue screen does. That is a purchase sent from a server under an id the browser never used, or one by a private visitor whose id changed before the purchase. Acquisition left that money out, so its Direct row showed less revenue than the Direct row on Revenue. Visitor counts and conversion rates do not change: such a buyer is no visitor. The `revenueMinor` of `get_breakdown` in MCP follows.
 
 - The privacy page lists the moments at which a private visitor's id changes inside a visit, and what each does to the numbers: a change of address or browser (a new visitor and a purchase credited to Direct on sites with ordinary page loads), midnight after a 30 minute pause (a conversion with no visitor on the new day), and a server restart (people counted again that day; the upgrade guide says so too). These follow from counting without a cookie and from never writing the daily key to disk, and are left as they are.
