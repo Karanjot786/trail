@@ -87,18 +87,37 @@ func ruleMatch(r sourceRule) string {
 		c = "(referrer_host=" + sqlStr(r.Host) + " OR substr(referrer_host,-" + strconv.Itoa(len(r.Host)+1) + ")=" + sqlStr("."+r.Host) + ")"
 	}
 	if r.UTM != "" {
-		c = "(" + c + " OR (referrer_host='' AND utm_source=" + sqlStr(r.UTM) + "))"
+		c = "(" + c + " OR (referrer_host='' AND lower(utm_source)=" + sqlStr(r.UTM) + "))"
 	}
 	return c
 }
 
+func sourceNames() []string {
+	out := make([]string, 0, len(sourceRules))
+	for _, r := range sourceRules {
+		out = append(out, r.Name)
+	}
+	return out
+}
+
+// buildSourceName names a session's source. A utm_source is typed by hand, so its case says nothing:
+// "google" and "Google" are the source that the referrer names Google, and "Newsletter" is
+// "newsletter". The utm_source dimension and the campaigns keep the tag as it was sent.
 func buildSourceName() string {
 	var b strings.Builder
 	b.WriteString("(CASE")
 	for _, r := range sourceRules {
 		b.WriteString(" WHEN " + ruleMatch(r) + " THEN " + sqlStr(r.Name))
 	}
-	b.WriteString(" WHEN referrer_host!='' THEN referrer_host WHEN utm_source!='' THEN utm_source ELSE 'Direct' END)")
+	b.WriteString(" WHEN referrer_host!='' THEN referrer_host WHEN utm_source!='' THEN CASE lower(utm_source)")
+	seen := map[string]bool{}
+	for _, name := range append(sourceNames(), "Direct") {
+		if k := strings.ToLower(name); !seen[k] {
+			seen[k] = true
+			b.WriteString(" WHEN " + sqlStr(k) + " THEN " + sqlStr(name))
+		}
+	}
+	b.WriteString(" ELSE lower(utm_source) END ELSE 'Direct' END)")
 	return b.String()
 }
 

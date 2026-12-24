@@ -263,8 +263,12 @@ func evWhere(p Params, skipPage bool) (string, []any, error) {
 		case dimSession:
 			// Sources are sent only on the landing pageview, so keep whole sessions whose
 			// landing pageview matches; a row filter would make every session a bounce.
+			match := "v=?"
+			if k == "source" { // however its tag is written, as in the reports (buildSourceName)
+				match = "lower(v)=lower(?)"
+			}
 			sb.WriteString(" AND e.session_id IN (SELECT session_id FROM (SELECT session_id, min(ts), " + d.expr +
-				" AS v FROM events WHERE site_id=? AND type='pageview' AND ts BETWEEN ? AND ? GROUP BY session_id) WHERE v=?)")
+				" AS v FROM events WHERE site_id=? AND type='pageview' AND ts BETWEEN ? AND ? GROUP BY session_id) WHERE " + match + ")")
 			args = append(args, p.Site, lo, p.To, v)
 		case dimExit:
 			sb.WriteString(" AND e.session_id IN (SELECT session_id FROM (SELECT session_id, max(ts), path" +
