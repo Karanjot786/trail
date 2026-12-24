@@ -168,6 +168,16 @@ function setsAnyKey(fn: Node): boolean {
   return any;
 }
 
+/** What a function spreads or gives to Object.assign, but not its own parameters and variables. */
+function copiedIn(fn: Node): Node[] {
+  const out: Node[] = [];
+  walk({ type: 'ExpressionStatement', expression: fn }, (n, { own }) => {
+    const from = n.type === 'SpreadElement' ? [n.argument] : n.type === 'CallExpression' && isCallOf(n, 'Object', 'assign') ? n.arguments : [];
+    out.push(...from.filter((x: Node) => x.type === 'Identifier' && !own.has(x.name)));
+  });
+  return out;
+}
+
 /** The keys whose value is the same in every shape stay readable. */
 function merge(all: (Shape | undefined)[]): Shape | undefined {
   if (all.length < 2) return all[0];
@@ -183,22 +193,37 @@ function merge(all: (Shape | undefined)[]): Shape | undefined {
 }
 
 /**
- * The config object behind an expression: a literal, a name, a function that returns one, or a plugin call around one.
- * `names` collects the variables that hold it.
+ * The variables the config is made of, each with the place in the file up to which a change to its object is surely one to
+ * the config: Infinity for the config itself, the spread or the plugin call for an object that is copied into it, MAYBE when there is no telling.
  */
-function shape(n: Node, scope: Scope, names: Set<string>, depth = 0): Shape | undefined {
+type Names = Map<string, number>;
+const MAYBE = -1;
+
+/**
+ * The config object behind an expression: a literal, a name, a function that returns one, or a plugin call around one.
+ * `names` collects the variables that hold it or a part of it.
+ */
+function shape(n: Node, scope: Scope, names: Names, depth = 0, until = Infinity): Shape | undefined {
   n = unwrapTs(n);
   if (!n || depth > MAX_DEPTH) return undefined;
-  const at = (x: Node, sc = scope) => shape(x, sc, names, depth + 1);
-  if (n.type === 'Bound') return shape(n.node, n.scope, names, depth);
-  if (n.type === 'OneOf') return merge(n.nodes.map((x: Node) => at(x)));
-  if (n.type === 'ConditionalExpression') return merge([at(n.consequent), at(n.alternate)]);
+  const at = (x: Node, sc = scope, to = until) => shape(x, sc, names, depth + 1, to);
+  /** One of several configs, which one is not known here: only what is part of each is surely part of the config. */
+  const anyOf = (xs: Node[], sc = scope) => {
+    const each = xs.map((): Names => new Map());
+    const s = merge(xs.map((x, i) => shape(x, sc, each[i], depth + 1, until)));
+    for (const k of each.flatMap((m) => [...m.keys()])) names.set(k, Math.max(names.get(k) ?? MAYBE, Math.min(...each.map((m) => m.get(k) ?? MAYBE))));
+    return s;
+  };
+  if (n.type === 'Bound') return shape(n.node, n.scope, names, depth, until);
+  if (n.type === 'OneOf') return anyOf(n.nodes);
+  if (n.type === 'ConditionalExpression') return anyOf([n.consequent, n.alternate]);
   if (n.type === 'ObjectExpression') {
     const s: Shape = { props: new Map(), open: false };
     for (const p of n.properties) {
       if (p.type === 'SpreadElement') {
-        const inner = at(p.argument);
-        if (inner) for (const [k, v] of inner.props) s.props.set(k, v);
+        const inner = at(p.argument, scope, Math.min(until, p.start));
+        // Where the spread object may lack the key, the value written before it stays.
+        if (inner) for (const [k, v] of inner.props) s.props.set(k, s.props.has(k) && values(v, scope)?.includes(undefined) ? UNREADABLE : v);
         if (!inner || inner.open) s.open = true;
         continue;
       }
@@ -210,7 +235,8 @@ function shape(n: Node, scope: Scope, names: Set<string>, depth = 0): Shape | un
   }
   const name = refName(n);
   if (name) {
-    names.add(name);
+    // A key set on a function that returns the config is not one of the config.
+    if (localPlugin(n, scope)?.options.length !== 0) names.set(name, Math.max(names.get(name) ?? MAYBE, until));
     return scope.has(name) ? at(scope.get(name)) : undefined;
   }
   if (n.type === 'AwaitExpression') return at(n.argument);
@@ -219,28 +245,30 @@ function shape(n: Node, scope: Scope, names: Set<string>, depth = 0): Shape | un
     if (n.body.type !== 'BlockStatement') return at(n.body, own);
     const inner = run(n.body.body, own);
     // Several returns (one per phase): a setting is certain only when every return gives it the same value.
-    return merge(returns(n.body.body).map((r) => at(r.argument, inner)));
+    return anyOf(returns(n.body.body).map((r) => r.argument), inner);
   }
   if (n.type === 'CallExpression') {
     let skipped = false; // withPlugin(importedConfig, { pluginOptions }): the config itself stayed unread
     for (const [i, a] of n.arguments.entries()) {
-      const r = at(a);
+      const r = at(a, scope, Math.min(until, n.start)); // most plugins return a copy
       if (!r) {
         if (unwrapTs(a).type !== 'ArrayExpression') skipped = true;
         continue;
       }
       // Object.assign(base, { basePath }): how the call merges its arguments is not known.
-      for (const b of n.arguments.slice(i + 1)) for (const k of at(b)?.props.keys() ?? []) r.props.set(k, UNREADABLE);
+      for (const b of n.arguments.slice(i + 1)) for (const k of at(b, scope, MAYBE)?.props.keys() ?? []) r.props.set(k, UNREADABLE);
       // A plugin written in this file: it may set the keys it names.
       const own = localPlugin(n.callee, scope);
       if (own) {
         for (const p of findAll(own.fn, 'ObjectProperty')) if (KEYS.includes(keyName(p) as Key)) r.props.set(keyName(p) as Key, UNREADABLE);
         // It may also copy its options into the config.
         for (const o of own.options) {
-          const more = shape(o, scope, new Set(), depth + 1);
+          const more = shape(o, scope, new Map(), depth + 1);
           for (const k of more?.props.keys() ?? []) r.props.set(k, UNREADABLE);
           if (more ? more.open : !values(o, scope)) skipped = true;
         }
+        // Or an object of this file.
+        for (const o of copiedIn(own.fn)) for (const k of at(o, scope, MAYBE)?.props.keys() ?? []) r.props.set(k, UNREADABLE);
         if (setsAnyKey(own.fn)) for (const k of KEYS) r.props.set(k, UNREADABLE);
       }
       return skipped ? { ...r, open: true } : r;
@@ -259,32 +287,80 @@ export function readNextConfig(fs: PlanFs): NextConfigInfo {
   if (!ast) return { ...info, unknown: ['output', 'basePath'] };
   const body: Node[] = ast.program.body;
   const top = run(body, new Map());
-  const names = new Set<string>();
+  const names: Names = new Map();
   const def = body.find((n) => n.type === 'ExportDefaultDeclaration');
   const root = def ? shape(def.declaration, top, names) : shape({ type: 'Identifier', name: EXPORTS }, top, names);
+  if (!def && !top.has(EXPORTS)) names.set('exports', Infinity); // exports.basePath = '/docs', with no module.exports
   const s: Shape = root ?? { props: new Map(), open: true };
+  const written = new Map(s.props); // what the config has before the changes below
+  const assigned = findAll(ast.program, 'AssignmentExpression').filter((a) => refName(a.left));
+  const holders = [...findAll(ast.program, 'VariableDeclarator').map((v) => [v.id, v.init]), ...assigned.map((a) => [a.left, a.right])];
   // What changes the object after it is made, `config.basePath = '/docs'` and Object.assign(config, { basePath: '/docs' }):
-  // certain at the top level, only possible anywhere else (an if, a function).
+  // certain at the top level and on the config itself, only possible anywhere else (an if, a function, another name).
   const unsure = new Set<Key>();
   const atTop = (e: Node) => body.some((n) => n.type === 'ExpressionStatement' && n.expression === e);
-  walk(ast.program, (n, { own, params }) => {
+  /** The names as they are at the top-level statement `e`, so not what a later one makes of them. */
+  const before = (e: Node) => {
+    const i = body.findIndex((n) => n.type === 'ExpressionStatement' && n.expression === e);
+    return i < 0 ? top : run(body.filter((n, j) => j < i || n.type === 'FunctionDeclaration'), new Map());
+  };
+  const namesIn = (n: Node, scope = top): Names => {
+    const m: Names = new Map();
+    shape(n, scope, m);
+    return m;
+  };
+  /** Whether the change `e` of key `k` on the object `o` is what the config has in the end. */
+  const lasts = (e: Node, o: Node, k: Key) => {
+    const name = refName(o) ?? '';
+    const until = names.get(name) ?? MAYBE;
+    if (!atTop(e) || e.start > until) return false;
+    const later = assigned.filter((a) => a.start > e.start && refName(a.left) === name);
+    // `c = {}` after it drops the change, `c = withX(c)` does not.
+    if (later.some((a) => e.start > (namesIn(a.right, before(a)).get(name) ?? MAYBE))) return false;
+    // The config has the key from elsewhere too: this one is the last only when nothing is made of the object after it.
+    return !written.has(k) || (until === Infinity && written.get(k) !== UNREADABLE && !later.length);
+  };
+  /** Whether `o` is surely not the config: something inside it, process.env, or an object literal of this file with no part in the config. */
+  const isOther = (o: Node, { own, params }: Around): boolean => {
+    let base = o;
+    while (refName(base) === undefined && base?.type === 'MemberExpression') base = unwrapTs(base.object);
+    const name = refName(base);
+    if (!name || params.has(name)) return false;
+    if (base !== o) return names.has(name) || name === 'process';
+    const all = holders.filter(([id]) => refName(id) === name);
+    return !names.has(name) && !own.has(name) && all.length > 0 && all.every(([, v]) => unwrapTs(v)?.type === 'ObjectExpression');
+  };
+  // What Object.assign copies into the config is a part of it too, and so is what was copied into that.
+  for (let size = -1; size !== names.size; ) {
+    size = names.size;
+    walk(ast.program, (n, around) => {
+      if (n.type !== 'CallExpression' || !isCallOf(n, 'Object', 'assign') || isOther(n.arguments[0], around)) return;
+      for (const a of n.arguments.slice(1)) for (const k of namesIn(a).keys()) if (!names.has(k)) names.set(k, MAYBE);
+    });
+  }
+  walk(ast.program, (n, around) => {
+    const { own, params } = around;
     if (n.type === 'AssignmentExpression' && n.left.type === 'MemberExpression') {
       const k = memberName(n.left) as Key;
-      if (k === undefined && names.has(refName(n.left.object) ?? '')) for (const x of KEYS) unsure.add(x);
+      const o = unwrapTs(n.left.object);
+      if (k === undefined && names.has(refName(o) ?? '')) for (const x of KEYS) unsure.add(x);
       if (!KEYS.includes(k)) return;
-      if (n.operator === '=' && atTop(n)) s.props.set(k, bound(n.right, top));
-      else unsure.add(k);
+      if (n.operator === '=' && lasts(n, o, k)) s.props.set(k, bound(n.right, before(n)));
+      else if (!isOther(o, around)) unsure.add(k);
     } else if (n.type === 'UnaryExpression' && n.operator === 'delete' && n.argument.type === 'MemberExpression') {
       const k = memberName(n.argument) as Key;
+      const o = unwrapTs(n.argument.object);
       if (!KEYS.includes(k)) return;
-      if (atTop(n) && names.has(refName(n.argument.object) ?? '')) s.props.set(k, { type: 'NullLiteral' });
-      else unsure.add(k);
+      // An object that is copied into the config may not be the only one with the key.
+      if (lasts(n, o, k) && names.get(refName(o)!) === Infinity) s.props.set(k, { type: 'NullLiteral' });
+      else if (!isOther(o, around)) unsure.add(k);
     } else if (n.type === 'CallExpression' && isCallOf(n, 'Object', 'assign')) {
       const target = refName(n.arguments[0]);
       const config = target !== undefined && names.has(target);
+      if (isOther(n.arguments[0], around)) return;
       for (const a of n.arguments.slice(1)) {
-        const more = shape(a, without(top, own), new Set());
-        for (const [k, v] of more?.props ?? []) if (config && atTop(n)) s.props.set(k, v);
+        const more = shape(a, without(before(n), own), new Map());
+        for (const [k, v] of more?.props ?? []) if (lasts(n, n.arguments[0], k)) s.props.set(k, v);
           else unsure.add(k);
         if (config && !params.has(target) && (!more || more.open)) s.open = true;
       }

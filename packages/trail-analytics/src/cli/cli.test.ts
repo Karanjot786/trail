@@ -698,6 +698,14 @@ describe('init', () => {
         ['a mutation', "const c = {};\nc.basePath = '/docs';\nexport default c;\n"],
         ['a plugin around the variable itself', "import { withX } from 'x';\nlet c = { basePath: '/docs' };\nc = withX(c);\nexport default c;\n"],
         ['a chain of plugins', "const w = require('w');\nlet c = { basePath: '/docs' };\nc = w.a(c);\nc = w.b(c);\nc = w.c(c);\nc = w.d(c);\nmodule.exports = c;\n"],
+        ['a mutation of module.exports', "module.exports = {};\nmodule.exports.basePath = '/docs';\n"],
+        ['a mutation of exports', "exports.basePath = '/docs';\nexports.output = undefined;\n"],
+        ['a mutation with a cast', "const c = {} as { basePath?: string };\n(c as any).basePath = '/docs';\nexport default c;\n", 'next.config.ts'],
+        ['a mutation of what both branches use', "import { withX } from 'x';\nconst c = {};\nc.basePath = '/docs';\nexport default process.env.X ? withX(c) : c;\n"],
+        ['a mutation with a variable that changes later', "let bp = '/docs';\nconst c = {};\nc.basePath = bp;\nbp = '/other';\nexport default c;\n"],
+        ['a mutation that replaces a value', "const c = { basePath: '/a' };\nc.basePath = '/docs';\nmodule.exports = c;\n"],
+        ['a mutation before a plugin', "const { withX } = require('x');\nlet c = {};\nc.basePath = '/docs';\nc = withX(c);\nmodule.exports = c;\n"],
+        ['a mutation of an object that is spread later', "const base = {};\nbase.basePath = '/docs';\nexport default { ...base, reactStrictMode: true };\n"],
         ['a variable set later', "let basePath;\nbasePath = '/docs';\nexport default { basePath };\n"],
         ['Object.assign on the config', "const c = {};\nObject.assign(c, { basePath: '/docs' });\nexport default c;\n"],
         ['Object.assign after module.exports', "const c = {};\nmodule.exports = c;\nObject.assign(c, { basePath: '/docs' });\n"],
@@ -707,8 +715,8 @@ describe('init', () => {
         ['a config picked by a condition', "let c = { basePath: '/docs' };\nc = process.env.X ? { ...c, images: {} } : c;\nexport default c;\n"],
         ['a webpack hook that copies its own config', "const config = { basePath: '/docs', webpack: (config) => Object.assign({}, config, { cache: false }) };\nexport default config;\n"],
         ['both phases', "export default (phase) => {\n  if (phase === 'x') return { basePath: '/docs', distDir: 'a' };\n  return { basePath: '/docs' };\n};\n"],
-      ])('reads basePath from %s', async (_n, config) => {
-        const r = await withNext(config);
+      ] as [string, string, string?][])('reads basePath from %s', async (_n, config, file) => {
+        const r = await withNext(config, file);
         expect(r.layout).toContain('src="/docs/t/t.js" api="/docs/t/e"');
         expect(r.text()).not.toContain('Init could not read');
       });
@@ -719,6 +727,31 @@ describe('init', () => {
         expect(gone.text()).not.toContain('Init could not read');
         expect((await withNext("const c = { basePath: '/docs' };\nconst other = {};\ndelete other.x;\nexport default c;\n")).layout).toContain('src="/docs/t/t.js"');
         expect((await withNext("export default { ['basePath']: '/docs' };\n")).layout).toContain('src="/docs/t/t.js"');
+      });
+
+      it.each([
+        ['a key inside the config', "const c = { env: {} };\nc.env.basePath = '/api/v2';\nc.env.output = 'export';\nmodule.exports = c;\n"],
+        ['a key inside module.exports', "module.exports = { env: {} };\nmodule.exports.env.basePath = '/api/v2';\n"],
+        ['a key inside the config, set in a function', "export default () => {\n  const c = { env: {} };\n  c.env.basePath = '/api/v2';\n  return c;\n};\n"],
+        ['another object', "const site = {};\nsite.basePath = '/x';\nmodule.exports = { reactStrictMode: true };\n"],
+        ['the output of another object', "const pwa = {};\npwa.output = 'export';\nmodule.exports = {};\n"],
+        ['another object in an if', "const site = {};\nif (process.env.X) site.basePath = '/x';\nmodule.exports = {};\n"],
+        ['Object.assign on another object', "const site = {};\nObject.assign(site, { basePath: '/x', output: 'export' });\nmodule.exports = {};\n"],
+        ['Object.assign on a key inside the config', "const c = { env: {} };\nObject.assign(c.env, { basePath: '/x' });\nmodule.exports = c;\n"],
+        ['a delete on another object', "const site = { basePath: '/x' };\ndelete site.basePath;\nmodule.exports = {};\n"],
+        ['process.env', "process.env.basePath = '/x';\nmodule.exports = {};\n"],
+        ['the options of a plugin', "const withPWA = require('pwa');\nconst pwa = {};\npwa.basePath = '/x';\nmodule.exports = withPWA(pwa)({ reactStrictMode: true });\n"],
+      ])('does not take %s for the config', async (_n, config) => {
+        const d = fixture('next16-app');
+        writeFileSync(join(d, 'next.config.js'), config);
+        const r = await run(d, ['--yes', '--no-install']);
+        expect(r.code).toBe(0);
+        expect(read(d, 'app/layout.tsx')).toContain('src="/t/t.js" api="/t/e"');
+        expect(existsSync(join(d, 'proxy.ts'))).toBe(true);
+        expect(r.text()).not.toContain('Init could not read');
+        const before = read(d, 'app/layout.tsx');
+        expect((await run(d, ['--yes', '--no-install'])).text()).toContain('Nothing to change');
+        expect(read(d, 'app/layout.tsx')).toBe(before);
       });
 
       it('reads a static export from a function', async () => {
@@ -759,6 +792,25 @@ describe('init', () => {
         ['a plugin of its own with a computed key', "const withX = (k, v) => (c) => ({ ...c, [k]: v });\nexport default withX('basePath', '/docs')({});\n", 'output and basePath'],
         ['a plugin of its own that sets a computed member', "const withX = (c) => {\n  c[process.env.K] = '/docs';\n  return c;\n};\nexport default withX({});\n", 'output and basePath'],
         ['a delete in an if', "const c = { basePath: '/docs' };\nif (process.env.X) delete c.basePath;\nexport default c;\n", 'basePath'],
+        ['a mutation through another name', "const c = {};\nconst d = c;\nd.basePath = '/docs';\nexport default c;\n", 'basePath'],
+        ['a mutation of an imported object', "import { c } from './c.mjs';\nc.basePath = '/docs';\nexport default { a: c };\n", 'basePath'],
+        ['a mutation of one of two configs', "const a = {};\nconst b = {};\na.basePath = '/docs';\nexport default process.env.X ? a : b;\n", 'basePath'],
+        ['a mutation of what one phase returns', "const c = {};\nc.basePath = '/docs';\nexport default (phase) => {\n  if (phase === 'x') return {};\n  return c;\n};\n", 'basePath'],
+        ['a mutation after a plugin got the object', "import { withX } from 'x';\nconst c = {};\nconst out = withX(c);\nc.basePath = '/docs';\nexport default out;\n", 'basePath'],
+        ['a mutation before a plugin makes the config from another object', "import { withX } from 'x';\nconst other = {};\nlet c = {};\nc.basePath = '/docs';\nc = withX(other);\nexport default c;\n", 'basePath'],
+        ['a mutation of a config function', "const c = () => ({});\nc.basePath = '/docs';\nexport default c;\n", 'basePath'],
+        ['a mutation of what Object.assign copies', "const extra = {};\nextra.basePath = '/docs';\nconst c = {};\nObject.assign(c, extra);\nexport default c;\n", 'basePath'],
+        ['a delete on an object that is copied', "const a = {};\nconst b = { basePath: '/b' };\na.basePath = process.env.X;\ndelete b.basePath;\nexport default { ...a, ...b };\n", 'basePath'],
+        ['a spread that may have the key', "let extra = {};\nif (process.env.X) extra = { basePath: '/docs' };\nexport default { basePath: '/a', ...extra };\n", 'basePath'],
+        ['a mutation after the object was spread', "const base = {};\nconst c = { ...base };\nbase.basePath = '/docs';\nexport default c;\n", 'basePath'],
+        ['a mutation that a later key may replace', "const base = {};\nbase.basePath = '/x';\nexport default { ...base, basePath: '/docs' };\n", 'basePath'],
+        ['a mutation before the config is made again', "let c = {};\nc.basePath = '/x';\nc = { basePath: '/docs' };\nexport default c;\n", 'basePath'],
+        ['a mutation before the config is made empty again', "let c = {};\nc.basePath = '/x';\nc = {};\nexport default c;\n", 'basePath'],
+        ['a mutation before Object.assign', "const c = {};\nc.basePath = '/x';\nexport default Object.assign(c, { basePath: '/docs' });\n", 'basePath'],
+        ['a mutation of the second argument of a plugin', "import { withX } from 'x';\nconst c = {};\nconst more = {};\nmore.basePath = '/docs';\nexport default withX(c, more);\n", 'basePath'],
+        ['a plugin of its own that changes a copy', "const withX = (c) => {\n  const next = { ...c };\n  next.basePath = '/docs';\n  return next;\n};\nexport default withX({});\n", 'basePath'],
+        ['a plugin of its own that adds a shared object', "const shared = {};\nshared.basePath = '/docs';\nconst withX = (c) => ({ ...c, ...shared });\nexport default withX({});\n", 'basePath'],
+        ['a plugin of its own that assigns a shared object', "const shared = { basePath: '/docs' };\nconst withX = (c) => Object.assign({}, c, shared);\nexport default withX({});\n", 'basePath'],
         ['a syntax error', 'export default {\n', 'output and basePath'],
       ])('warns that the tag paths need a check with %s', async (_n, config, keys) => {
         const r = await withNext(config);
@@ -822,7 +874,7 @@ describe('init', () => {
       });
 
       it('stays quiet for a config with nothing to miss', async () => {
-        for (const c of ['export default {};\n', "const seen = {};\nfor (const k of ['a']) seen[k] = 1;\nconst withX = (o) => (c) => ({ ...c, env: o });\nexport default withX({ a: 1 })({ async headers() { const h = {}; h[seen.a] = 1; return []; } });\n", "export default { output: process.env.CI ? 'standalone' : undefined };\n", "const withX = (c) => c;\nexport default withX([], { images: {} });\n", "let c = {};\nif (process.env.X) c = { ...c, images: {} };\nconsole.log(c);\nexport default c;\n", "let output;\nif (process.env.DOCKER) output = 'standalone';\nmodule.exports = { output };\n"]) expect((await withNext(c)).text()).not.toContain('Init could not read');
+        for (const c of ["const c = { images: {} };\nconst withX = (c) => ({ ...c, images: { ...c.images } });\nexport default withX(c);\n", 'export default {};\n', "const seen = {};\nfor (const k of ['a']) seen[k] = 1;\nconst withX = (o) => (c) => ({ ...c, env: o });\nexport default withX({ a: 1 })({ async headers() { const h = {}; h[seen.a] = 1; return []; } });\n", "export default { output: process.env.CI ? 'standalone' : undefined };\n", "const withX = (c) => c;\nexport default withX([], { images: {} });\n", "let c = {};\nif (process.env.X) c = { ...c, images: {} };\nconsole.log(c);\nexport default c;\n", "let output;\nif (process.env.DOCKER) output = 'standalone';\nmodule.exports = { output };\n"]) expect((await withNext(c)).text()).not.toContain('Init could not read');
       });
     });
 
