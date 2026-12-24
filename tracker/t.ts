@@ -19,7 +19,7 @@ declare const MODE: string;
   const dead =
     !site ||
     (D.dev == null && /^(localhost|127\.|\[::1\])/.test(l.hostname)) ||
-    (D.dnt != 'off' && (n.doNotTrack == '1' || n.globalPrivacyControl));
+    (D.dnt != 'off' && (n.doNotTrack == 1 || n.globalPrivacyControl));
 
   const ls: (k: string, v?: string) => any =
     MODE == 'full'
@@ -30,10 +30,7 @@ declare const MODE: string;
         }
       : (0 as any);
   // time-ordered id: ms time in hex, then 96 random bits as decimal digits
-  const uuid: () => string =
-    MODE == 'full'
-      ? () => Date.now().toString(16) + crypto.getRandomValues(new Uint32Array(3)).join('')
-      : (0 as any);
+  const uuid = () => Date.now().toString(16) + crypto.getRandomValues(new Uint32Array(3)).join('');
 
   // consent: _t_c "1" = granted (upgraded), "0" = denied (send nothing, store nothing else)
   // data-mode="private" on t.js: never read or write storage, same as t.p.js
@@ -140,42 +137,43 @@ declare const MODE: string;
     MODE == 'full' && full && (ls('_t_q', JSON.stringify(F)), ls('_t_q') && (F = []));
     // 1, 2, 4 s and so on up to 512 s, then from 1 s again, for as long as the page is open: it
     // has to notice that the server is back, or it keeps what comes later for the next page
-    rtm = rtm || setTimeout(() => ((rtm = 0), post(take())), 2 ** (tries++ % 10) * 1e3);
+    rtm = rtm || setTimeout(() => ((rtm = 0), post(take())), 1e3 << tries++ % 10);
   };
   // c is the event's creation time in memory and in _t_q; on the wire it is the age in ms.
   // Not a JSON.stringify replacer: that would also rewrite a user prop named c inside d.
   // a string body is sent as text/plain, so no preflight
   // off: after consent(false) nothing goes out, not even a retry armed before it
-  // once: a leave batch. In full mode, when the last answer was a failure (tries), it is not sent
-  // but waits in storage for the retry or the next page, instead of being lost with the server down.
   // gone: while the page is going away a batch leaves by sendBeacon, whose answer nobody sees.
-  // Otherwise by fetch, also when the tab is only hidden, and what fails is sent again. The server
-  // may have stored it, with only the answer lost: it leaves out an event it has (resend.go).
-  const post = (evs: any[], once?: any, b = JSON.stringify(evs.map((v: any) => ({ ...v, k: v.k?.k, c: Date.now() - v.c })))) =>
+  // Otherwise by fetch, also when the tab is only hidden, and what fails is sent again.
+  // In full mode the queue goes into storage too, for the retry or the next page to send once more,
+  // when it may be lost: the last answer was a failure (tries), or the page is going away with more
+  // in it than one page's time, such as a purchase. The server counts the copies once, whichever
+  // comes first (copies.go by i, resend.go).
+  const post = (evs: any[], b = JSON.stringify(evs.map((v: any) => ({ ...v, k: v.k?.k, c: Date.now() - v.c })))) =>
     !evs[0] ||
     off() ||
-    (full && tries && (once || gone)
-      ? fail(evs)
+    (full && evs == q && (tries || (gone && (evs[1] || evs[0].n)))
+      ? (n.sendBeacon(api, b), fail(evs))
       : gone
       ? n.sendBeacon(api, b) || fail(evs)
       : fetch(api, { method: 'POST', keepalive: true, body: b })
           .then((r) => {
-            if (/^5|408|429/.test(r.status as any)) throw r.status;
+            if (/^5|408|429/.test(r.status as any)) throw 0;
             T.k = r.headers.get('x-trail-k') || T.k;
             tries = 0;
           })
           // A failure landing after a denial is dropped. So is the first send of an event when it
           // fails after pagehide: that comes from the unload itself, and the keepalive request
-          // still arrives, perhaps after a resend, which the server would then not know as one.
-          // Of two resends it leaves out the later one, whichever that is.
+          // still arrives.
           .catch(() => off() || (gone && !evs[0].rc) || fail(evs)));
-  const flush = (once?: any) => {
-    post(q, once);
+  const flush = () => {
+    post(q);
     q = [];
   };
+  // i: the same in every copy of the event, so that the server counts it once
   const send = (t: string, x?: any) => {
     if (off()) return;
-    const ev = { c: Date.now(), s: site, t, a, ss: sess(sr), uid: U, u: l.href, rt: route, env: D.env, w: +n.webdriver, m: full ? 'f' : 'p', k: T, ...x };
+    const ev = { i: uuid(), c: Date.now(), s: site, t, a, ss: sess(sr), uid: U, u: l.href, rt: route, env: D.env, w: +n.webdriver, m: full ? 'f' : 'p', k: T, ...x };
     try {
       JSON.stringify(ev); // throws for a BigInt or circular prop: that loses this event, not the batch
       t == 'pageview' ? ((P = ev.ss), post([ev])) : q.push(ev) > 49 && flush();
@@ -185,7 +183,7 @@ declare const MODE: string;
   // per-page state
   let pu = d.referrer, lp = l.pathname, lq = l.search;
   let acc = 0, t0 = 0, fl = 0, sc = 0, lt: any;
-  const cur = () => acc + (t0 ? Date.now() - t0 : 0);
+  const cur = () => acc + (t0 && Date.now() - t0);
   const scroll = () => (sc = Math.max(sc, ~~(((scrollY + innerHeight) / d.documentElement.scrollHeight) * 100 + 0.5))); // ~~: rounds, and NaN is 0. The server caps it at 100
   // ss: the session of this page's pageview, so the time folds into it however late it is sent
   // off() first: when it makes this tab follow a yes given in another one, that sets P
@@ -227,7 +225,7 @@ declare const MODE: string;
     acc = cur();
     t0 = 0;
     eng();
-    flush(1);
+    flush();
   };
   const hide = () => (d.hidden ? leave(gone) : (t0 = Date.now()));
 

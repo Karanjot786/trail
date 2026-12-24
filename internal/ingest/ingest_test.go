@@ -751,21 +751,42 @@ func TestResentEventCountsOnce(t *testing.T) {
 	now = now.Add(3 * time.Second)
 	send(2, 2700) // again, 800 ms faster, and the answer is lost once more
 	send(3, 3500) // written together with the second
-	stored("pageview:1 eventAdd:2 eventPurchase:1")
-	now = now.Add(time.Minute)
-	send(1, 1000) // a minute later the visitor does the same again
-	stored("pageview:2 eventAdd:4 eventPurchase:2")
+	now = now.Add(time.Second)
+	for range 3 { // a busy visit
+		busy := strings.Repeat(`{"s":"s1","a":"anon-1","ss":"sess-1","u":"https://example.com/shop","t":"event","n":"Busy","c":28500},`, maxBatch)
+		post(h, "["+strings.TrimSuffix(busy, ",")+"]")
+	}
+	now = now.Add(29 * time.Second)
+	send(1, 500) // the first send took half a minute less than this one
+	stored("pageview:1 eventAdd:2 eventBusy:150 eventPurchase:1")
+	now = now.Add(2 * time.Minute)
+	send(1, 1000) // two minutes later the visitor does the same again
+	stored("pageview:2 eventAdd:4 eventBusy:150 eventPurchase:2")
 }
 
-// Chromium sends a request again by itself when the connection breaks before the answer: same bytes, no retry count
-// (U7). A page that is loaded twice sends the same bytes too, and counts twice.
-func TestBrowserCopyCountsOnce(t *testing.T) {
-	st, h := setup(t)
-	for range 2 {
-		post(h, `[{"s":"s1","m":"p","u":"https://example.com/","t":"pageview","c":0}]`)
-		post(h, `[{"s":"s1","m":"p","u":"https://example.com/","t":"event","n":"Purchase","d":{"amount":19},"c":812}]`)
+// Every event has an id of its own, the same in all its copies, which come in any order (U7): Chromium sends a POST
+// again by itself when the connection breaks, and the batch of a page that was left can arrive after the copy that the
+// next page sends. Two events that only look the same are two.
+func TestCopyCountsOnce(t *testing.T) {
+	now := time.UnixMilli(1_700_000_000_000)
+	st, h := newHandler(t, map[string]string{"s1": "example.com"}, withNow(func() time.Time { return now }))
+	send := func(what, i string, rc, age int) {
+		t.Helper()
+		if w := post(h, fmt.Sprintf(`[{"s":"s1","a":"anon-1","ss":"sess-1","u":"https://example.com/shop",%s,"i":%q,"rc":%d,"c":%d}]`, what, i, rc, age)); w.Code != http.StatusNoContent {
+			t.Fatalf("status %d", w.Code)
+		}
 	}
-	post(h, `[{"s":"s1","m":"p","u":"https://example.com/","t":"event","n":"Purchase","d":{"amount":19},"c":640}]`) // another one
+	const view, buy = `"t":"pageview"`, `"t":"event","n":"Purchase","d":{"amount":19}`
+	now = now.Add(5 * time.Minute)
+	send(view, "19b4f0c2a10-1234567891", 0, 0)
+	send(view, "19b4f0c2a10-1234567891", 0, 0) // Chromium's copy
+	send(view, "19b4f0c2a10-1234567892", 0, 0) // loaded again
+	send(buy, "19b4f0c2a10-2234567891", 1, 900)
+	now = now.Add(7 * time.Second)
+	send(buy, "19b4f0c2a10-2234567891", 0, 100) // the first send, held up on its way
+	send(buy, "19b4f0c2a10-2234567892", 1, 900) // the visitor buys the same again, and only the second try arrives
+	now = now.Add(8 * 24 * time.Hour)
+	send(buy, "19b4f0c2a10-2234567892", 1, maxAge+1) // the copy in the browser of a visitor who is back after a week: no error
 	if err := st.Flush(); err != nil {
 		t.Fatal(err)
 	}
