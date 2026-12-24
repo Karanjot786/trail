@@ -5,6 +5,7 @@ import (
 	"errors"
 	"strings"
 	"testing"
+	"time"
 )
 
 func TestTokensHashedAtRest(t *testing.T) {
@@ -66,4 +67,47 @@ func TestTokenValidation(t *testing.T) {
 	if _, err := CreateToken(db, "dup", ScopeRead, ""); !errors.Is(err, ErrExists) {
 		t.Errorf("duplicate name: %v", err)
 	}
+}
+
+// A read with a token or a share link does not wait for another write on the server, only to note that it was used.
+func TestLookupDoesNotWaitForAWriter(t *testing.T) {
+	db := openDB(t)
+	nt, err := CreateToken(db, "ci", ScopeRead, "s")
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, link, err := CreateShare(db, "s", "", "", false, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	tx, err := db.Begin()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := tx.Exec(`INSERT INTO settings(key, value) VALUES('x', '1')`); err != nil {
+		t.Fatal(err)
+	}
+	start := time.Now()
+	if _, ok := LookupToken(db, nt.Token); !ok {
+		t.Error("token not found")
+	}
+	if _, _, err := LookupShare(db, link, time.Now()); err != nil {
+		t.Error(err)
+	}
+	if took := time.Since(start); took > 2*time.Second {
+		t.Errorf("two reads took %v while another write held the lock", took)
+	}
+	if err := tx.Rollback(); err != nil {
+		t.Fatal(err)
+	}
+	// The time is still written once the lock is free.
+	for range 100 {
+		tokens, _ := ListTokens(db)
+		shares, _ := ListShares(db)
+		if tokens[0].LastUsed != nil && shares[0].LastUsed != nil {
+			return
+		}
+		time.Sleep(50 * time.Millisecond)
+	}
+	t.Error("last_used was never written")
 }
