@@ -19,12 +19,12 @@ var reportURLs = []string{
 	"/api/stats?site=s&range=7d", "/api/series?site=s&range=7d&metric=visitors&extras=1", "/api/series?site=s&range=today&metric=revenue",
 	"/api/breakdown?site=s&range=7d&dim=source", "/api/breakdown?site=s&range=7d&dim=path", "/api/sites/summary?site=all&range=7d",
 	"/api/changes?site=s&range=7d", "/api/heatmap?site=s&range=7d", "/api/live?site=s", "/api/visitors?site=s&range=7d",
-	"/api/sessions?site=s&range=7d", "/api/journey?site=s&person=A", "/api/campaigns?site=s&range=7d", "/api/ai-referrals?site=s&range=7d",
+	"/api/sessions?site=s&range=7d", "/api/journey?site=s&person=A", "/api/acquisition?site=s&range=7d", "/api/campaigns?site=s&range=7d", "/api/ai-referrals?site=s&range=7d",
 	"/api/events?site=s&range=7d", "/api/events/detail?site=s&range=7d&name=Signup", "/api/goals/report?site=s&range=7d",
 	"/api/goals/1/detail?site=s&range=7d", "/api/paths?site=s&range=7d&goal=1", "/api/funnels/1/report?site=s&range=7d",
 	"/api/funnels/1/dropoff?site=s&range=7d&step=1", "/api/revenue?site=s&range=7d", "/api/revenue/breakdown?site=s&range=7d&dim=source",
 	"/api/crawlers?site=s&range=7d", "/api/delivery?site=s&range=7d", "/api/ai-visibility?site=s&range=7d", "/api/agents?site=s&range=7d",
-	"/api/sessions?site=s&range=7d&format=csv",
+	"/api/sessions?site=s&range=7d&format=csv", "/api/sessions?site=s&range=7d&search=a", "/api/visitors?site=s&range=7d&search=a",
 }
 
 // getCtx serves url with ctx as the request's context.
