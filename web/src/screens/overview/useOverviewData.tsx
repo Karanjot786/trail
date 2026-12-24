@@ -24,7 +24,10 @@ export function emptyIsNull(d: Series): Series {
  *  metric and cost the server a scan each, so only the visitors series carries them. */
 export function useSeries(metric: Metric, enabled = true) {
   const { s, q, key } = useApiQuery()
-  return useQuery<Series>(`series|${metric}|${key}`, async (sig) => emptyIsNull(await api.series(q, metric, metric === 'visitors', sig)), { enabled: enabled && !!s.site && s.site !== 'all', report: true })
+  const pre = `series|${metric}|`
+  const r = useQuery<Series>(pre + key, async (sig) => emptyIsNull(await api.series(q, metric, metric === 'visitors', sig)), { enabled: enabled && !!s.site && s.site !== 'all', report: true })
+  // `of` without the metric: two series with the same one are about the same range and filters.
+  return { ...r, of: r.of && r.of.slice(pre.length) }
 }
 
 /** Notes in the range (deploys, campaigns). A failure only hides the diamonds. */

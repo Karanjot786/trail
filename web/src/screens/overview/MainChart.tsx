@@ -37,19 +37,21 @@ export function MainChart({ stats, metric, metrics, currency }: MainChartProps) 
   const def = defs[metric]
   const cardMetrics: Metric[] = [metric, ...(['visitors', 'pageviews', 'sessions', 'revenue'] as Metric[]).filter((m) => m !== metric && metrics.includes(m))]
   const main = useSeries(metric)
-  const visitors = useSeries('visitors').data // it carries the extras, and a tile asks for it anyway
+  const visitors = useSeries('visitors') // it carries the extras, and a tile asks for it anyway
   const others = {
     visitors: useSeries('visitors', cardMetrics.includes('visitors')),
     pageviews: useSeries('pageviews', cardMetrics.includes('pageviews')),
     sessions: useSeries('sessions', cardMetrics.includes('sessions')),
     revenue: useSeries('revenue', cardMetrics.includes('revenue')),
-  } as Partial<Record<Metric, { data: Series | undefined }>>
+  } as Partial<Record<Metric, { data: Series | undefined; of: string | null }>>
   const notes = useNotes()
   const [reading, setReading] = useState<number | null>(null)
   const [table, setTable] = useState(false)
-  // While a new range loads, one of the two can still be the old one; the extras go with the points by position.
-  const same = visitors?.window.from === main.data?.window.from && visitors?.window.bucket === main.data?.window.bucket
-  const series = main.data && { ...main.data, extras: same ? visitors?.extras : undefined }
+  // While a new range or filter loads, some series are still the old ones, and they go with the points by position. The
+  // window is compared too: the same key is another day after midnight.
+  const matching = (q?: { data: Series | undefined; of: string | null }) =>
+    q?.of === main.of && q.data?.window.from === main.data?.window.from && q.data?.window.bucket === main.data?.window.bucket ? q.data : undefined
+  const series = main.data && { ...main.data, extras: matching(visitors)?.extras }
   const w = series?.window ?? stats.window
   const basis = w.basis
   const compareOn = !basis.none && !!series?.prev?.length
@@ -60,7 +62,7 @@ export function MainChart({ stats, metric, metrics, currency }: MainChartProps) 
   const title = `${def.label} per ${per}`
   const isDay = s.range.startsWith('d:')
 
-  const seriesOf = (m: Metric) => (m === metric ? series : others[m]?.data)
+  const seriesOf = (m: Metric) => (m === metric ? series : matching(others[m]))
   const whenLabel = (i: number) => {
     const t = series!.points[i].t
     if (per === 'hour') return `${fmtDay(w.from, w.tz)} · ${fmtHour(t, w.tz)}${w.elapsed && i === w.lastBucket ? ' so far' : ''}`
