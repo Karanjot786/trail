@@ -23,6 +23,8 @@ Up to v0.2.0 the last 7, 30 and 90 days and 12 months were compared with whole d
 
 Click a row in any panel or table to filter every screen by it. Filters show as chips under the header; remove a chip to widen the view, or **Clear all**. You can filter by page, source, country, device, event and campaign.
 
+The [AI visibility](/dashboard/ai-visibility#filters) screens are the exception: of a crawler's request Trail knows only the page, and the Agents tab always covers the whole site. A line on those screens names the filters that do not apply.
+
 A page filter keeps the visits that viewed the page. Page views and visitors are then those of the page itself, while sessions, time, bounce, sources, entry pages and exit pages are those of the whole visits: the exit pages are where the visits that saw the page left, each with its views in those visits.
 
 Press `F` to add a filter from the keyboard, and `Shift X` to clear them all. Browser Back undoes the last filter.

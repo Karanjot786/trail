@@ -97,6 +97,12 @@ When a site has agent sessions in the selected range, the filter bar shows a **C
 
 The Overview says what is happening under the KPI strip: "12 AI agent sessions left out" with **Count them as visitors**, or "Includes 12 AI agent sessions" with **Leave them out**.
 
+## Filters
+
+A page filter applies to crawler requests, on the Crawlers tab and in the **Crawled** and **Fetched for an answer** steps. No other filter can: a crawler's request has no country, device or source. **Visited** and **Converted** come from your script and use every filter, so with a country filter the funnel compares the crawls of the whole site with the visits of one country. The Agents tab covers the whole site whatever the filters are.
+
+A line at the top of each tab names the filters that do not apply. The API and MCP send their names in `ignoredFilters`.
+
 ## What cannot be detected
 
 - **Agents that run inside a person's own browser**, such as AI browser assistants and extensions, use that person's browser, address and user agent. They look like that person and are not detected.

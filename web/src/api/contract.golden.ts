@@ -980,6 +980,9 @@ export const crawlers = {
       "lastSeen": 1,
       "share": 0.5
     }
+  ],
+  "ignoredFilters": [
+    "x"
   ]
 } satisfies Crawlers
 
@@ -1063,7 +1066,10 @@ export const aiVisibility = {
     "goalId": 1,
     "name": "x"
   },
-  "verifiedShare": 0.5
+  "verifiedShare": 0.5,
+  "ignoredFilters": [
+    "x"
+  ]
 } satisfies AIVisibility
 
 export const agentRow = {
@@ -1177,6 +1183,9 @@ export const agents = {
       "entry": "x",
       "goals": 1
     }
+  ],
+  "ignoredFilters": [
+    "x"
   ]
 } satisfies Agents
 

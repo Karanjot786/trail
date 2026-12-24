@@ -27,8 +27,9 @@ type crawlAgg struct {
 
 func crawlSteps(db DB, p Params) (crawlAgg, error) {
 	a := crawlAgg{provCrawled: map[string]int{}, provFetched: map[string]int{}, pages: map[string]*AIPageRow{}}
+	where, args := crawlWhere(p)
 	err := forRows(db, `SELECT bot, path, verified, sum(n), sum(checked), max(last_ts) FROM crawl_hits
-WHERE site_id=? AND hour BETWEEN ? AND ? GROUP BY bot, path, verified`, []any{p.Site, p.From, p.To}, func(r *sql.Rows) error {
+WHERE `+where+` GROUP BY bot, path, verified`, args, func(r *sql.Rows) error {
 		var bot, path string
 		var verified bool
 		var n, checked int
@@ -130,7 +131,7 @@ func AIVisibility(db DB, p Params) (AIVisibilityResult, error) {
 		return res, err
 	}
 	p = crawlWindow(p)
-	res.Window = p.Win
+	res.Window, res.IgnoredFilters = p.Win, ignoredFilters(p, "path")
 	configured, err := crawlConfigured(db, p.Site)
 	if err != nil {
 		return res, err

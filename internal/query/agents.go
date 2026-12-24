@@ -94,9 +94,9 @@ WHERE site_id=? AND agent<>'' AND ts BETWEEN ? AND ?`
 
 // Agents is the AI agents report: sessions of AI browsing agents that ran the site's script,
 // verified (ip, relay or sig) or claimed (UA only), per bucket, per agent, per page, and the
-// newest 50 sessions. Conversions are agent sessions that hit the conversion goal.
+// newest 50 sessions. Filters do not apply (IgnoredFilters names them). Conversions are agent sessions that hit the conversion goal.
 func Agents(db DB, p Params) (AgentsResult, error) {
-	res := AgentsResult{Window: p.Win, Series: []AgentPoint{}, Agents: []AgentRow{}, Pages: []AgentPage{}, Latest: []AgentSession{}}
+	res := AgentsResult{Window: p.Win, IgnoredFilters: ignoredFilters(p), Series: []AgentPoint{}, Agents: []AgentRow{}, Pages: []AgentPage{}, Latest: []AgentSession{}}
 	if err := needSite(p); err != nil {
 		return res, err
 	}

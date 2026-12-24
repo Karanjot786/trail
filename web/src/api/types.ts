@@ -145,6 +145,7 @@ export interface Crawlers {
   providers: { provider: string; crawlers: { name: string; category: CrawlCategory; requests: number; prev: number | null }[] }[]
   series: { t: number; training: number; indexing: number; fetch: number; general: number }[]
   pages: { path: string; provider: string; crawler: string; category: CrawlCategory; requests: number; lastSeen: number; share: number }[]
+  ignoredFilters?: string[]               // filters a crawler request has no value for (all but path); absent when none
 }
 
 export type ReasonCode =
@@ -171,7 +172,7 @@ export type AIStepKey = 'crawled' | 'fetched' | 'cited' | 'visited' | 'converted
 export interface AIFunnelStep { key: AIStepKey; unit: 'requests' | 'sessions' | 'people'; value: number | null; prev: number | null; status: 'ok' | 'not_set_up' | 'no_source' | 'no_goal' }
 export interface AIProviderRow { provider: string; crawled: number; fetched: number; visited: number; converted: number | null }
 export interface AIPageRow { path: string; crawled: number; fetched: number; visits: number; conversions: number | null; lastCrawled: number | null }
-export interface AIVisibility { window: Window; steps: AIFunnelStep[]; providers: AIProviderRow[]; pages: AIPageRow[]; conv: { goalId: number; name: string } | null; verifiedShare: number | null }
+export interface AIVisibility { window: Window; steps: AIFunnelStep[]; providers: AIProviderRow[]; pages: AIPageRow[]; conv: { goalId: number; name: string } | null; verifiedShare: number | null; ignoredFilters?: string[] }
 export interface AgentRow { agent: string; name: string; provider: string; sessions: number; prev: number | null; pageviews: number; verified: number; lastSeen: number }
 export interface AgentPoint { t: number; verified: number; claimed: number }
 export interface AgentPage { path: string; pageviews: number; sessions: number; topAgent: string }
@@ -179,6 +180,7 @@ export interface AgentSession { sessionId: string; person: string; agent: string
 export interface Agents {
   window: Window; sessions: number; prevSessions: number | null; pageviews: number; verifiedSessions: number; conversions: number
   conv: { goalId: number; name: string } | null; series: AgentPoint[]; agents: AgentRow[]; pages: AgentPage[]; latest: AgentSession[]
+  ignoredFilters?: string[]               // every filter asked for: the report applies none
 }
 export interface AIList { name: string; kind: 'ip' | 'keys'; fetchedAt: number | null; entries: number; ok: boolean }
 export interface AISetup {

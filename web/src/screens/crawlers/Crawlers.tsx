@@ -11,7 +11,7 @@ import { EmptyState, ErrorState, Skeleton } from '../../ui/states'
 import LazyTable from '../activity/LazyTable'
 import { BarCell, Lede, Method, Stat, StatStrip, maxOf, useReport } from '../conversions/kit'
 import { UnlockCard } from './UnlockCard'
-import { ago, monogram } from './util'
+import { ago, ignoredNote, monogram } from './util'
 
 export const CATS: { key: CrawlCategory; label: string; color: string; def: string }[] = [
   { key: 'fetch', label: 'AI fetches', color: 'var(--chart-1)', def: 'An assistant fetched a page live because a person asked it something.' },
@@ -54,6 +54,7 @@ export function CrawlersTab({ domain, setup }: { domain: string; setup: AISetup 
       <Lede>
         Requests from known AI crawlers {inWindow(w)}, by what they do. They come from your server or proxy logs and never count as visitors.
         {widened && ` Showing the ${w.key.startsWith('c:') ? '7 days up to that day' : 'last 7 days'}: crawler data is daily.`}
+        {ignoredNote(d.ignoredFilters, 'crawler requests: Trail knows only which page they asked for')}
       </Lede>
       <StatStrip n={5}>
         <Stat k="Requests" v={fmtInt(d.total)} s={cmpOn ? <DeltaPill cur={d.total} prev={d.prevTotal} kind="count" goodWhen="flat" basis={basis} /> : `${fmtInt(pages)} pages requested`} />

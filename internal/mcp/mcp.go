@@ -66,7 +66,7 @@ func WithReportGate(g *query.Gate) Option { return func(s *server) { s.gate = g 
 const (
 	// moneyDoc says what a money number is in. A site has one currency (query.SiteCurrency).
 	moneyDoc = "Money is in hundredths of the main unit (cents, and also for currencies without cents: 500 yen is 50000) of the site's one currency, named in currency: the currency most of its purchases use. Purchases in other currencies are counted in otherCurrencyPurchases and never added in."
-	dailyDoc = "Crawler data is daily, so a range of one day is widened to the 7 days that end on it: window has the days that were counted."
+	dailyDoc = "Crawler data is daily, so a range of one day is widened to the 7 days that end on it: window has the days that were counted. A crawler request has a page but no country, device or environment: of the filters only path applies to it, and ignoredFilters lists the others."
 	dimDoc   = "one of path, route, host, entry, exit, referrer, source, channel, ai_source, utm_source, utm_medium, utm_campaign, utm_term, utm_content, country, region, city, device, browser, os, event, goal, dow, hour"
 )
 
@@ -259,7 +259,7 @@ func New(db *sql.DB, reg *sites.Registry, tz *time.Location, opts ...Option) htt
 	report(srv, s, "get_ai_visibility", "The AI visibility funnel: crawled, fetched for an answer, cited (no public source), "+
 		"visited from AI assistants and converted, by provider and page. "+dailyDoc,
 		func(db query.DB, p query.Params, _ Scope) (any, error) { return query.AIVisibility(db, p) })
-	report(srv, s, "get_agents", "AI browsing agents that ran the site's script: sessions, verified or claimed, pages and latest sessions.",
+	report(srv, s, "get_agents", "AI browsing agents that ran the site's script: sessions, verified or claimed, pages and latest sessions. The report covers the whole site: filters do not apply, and ignoredFilters lists the ones that were sent.",
 		func(db query.DB, p query.Params, _ Scope) (any, error) { return query.Agents(db, p) })
 	lookup(srv, s, "list_notes", "Chart notes (deploys, campaigns, press) in the range, oldest first: at most the newest 1000.",
 		func(_ query.DB, p query.Params, _ Scope) (any, error) {
@@ -569,6 +569,9 @@ func (s *server) params(ctx context.Context, in Scope) (query.Params, error) {
 	}
 	if p.Filters == nil {
 		p.Filters = map[string]string{}
+	}
+	if err := p.CheckFilters(); err != nil {
+		return p, err
 	}
 	if in.TZ != "" {
 		loc, err := query.LoadZone(in.TZ)

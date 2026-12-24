@@ -651,6 +651,8 @@ type CrawlersResult struct {
 	Providers  []CrawlProvider    `json:"providers"`
 	Series     []CrawlPoint       `json:"series"`
 	Pages      []CrawlPage        `json:"pages"`
+	// IgnoredFilters are the filters asked for that crawler requests do not have (all but path).
+	IgnoredFilters []string `json:"ignoredFilters,omitempty"`
 }
 
 // ---- AI visibility, agents and setup (AI agents plan §0.3, §0.4). ----
@@ -691,6 +693,8 @@ type AIVisibilityResult struct {
 	Pages         []AIPageRow     `json:"pages"`
 	Conv          *ConvRef        `json:"conv"`
 	VerifiedShare *float64        `json:"verifiedShare"` // among requests checked against the operator's IP list; nil when none
+	// IgnoredFilters are the filters the crawled and fetched steps do not apply, as in CrawlersResult.
+	IgnoredFilters []string `json:"ignoredFilters,omitempty"`
 }
 
 // AgentRow is one AI agent in the Agents report.
@@ -748,6 +752,7 @@ type AgentsResult struct {
 	Agents           []AgentRow     `json:"agents"`
 	Pages            []AgentPage    `json:"pages"`
 	Latest           []AgentSession `json:"latest"`
+	IgnoredFilters   []string       `json:"ignoredFilters,omitempty"` // every filter asked for: the report applies none
 }
 
 // AIList is one fetched IP list or key directory, for the setup card.

@@ -24,7 +24,7 @@ func (s *server) reportRoutes(mux *http.ServeMux) {
 			return nil, err
 		}
 		if p.Site != "all" {
-			n, configured, err := query.CrawlTotal(s.q(r), p.Site, p.From, p.To)
+			n, configured, err := query.CrawlTotal(s.q(r), p)
 			switch {
 			case errors.Is(err, query.ErrNotImplemented):
 			case err != nil:

@@ -279,9 +279,15 @@ func TestMCPBadRange(t *testing.T) {
 		{"site": "s", "env": "staging"},
 		{"site": "s", "filters": map[string]any{"password": "x"}},
 	} {
-		if res := callTool(t, h, "get_stats", args); !res.IsError {
-			t.Errorf("%v: want isError", args)
+		for _, tool := range []string{"get_stats", "get_crawlers", "get_agents", "get_ai_visibility", "list_notes"} { // the reports of #272 too
+			if res := callTool(t, h, tool, args); !res.IsError {
+				t.Errorf("%s %v: want isError", tool, args)
+			}
 		}
+	}
+	res := callTool(t, h, "get_crawlers", map[string]any{"site": "s", "filters": map[string]any{"path": "/", "country": "ZZ"}})
+	if !strings.Contains(string(res.StructuredContent), `"ignoredFilters":["country"]`) {
+		t.Errorf("get_crawlers by country: %s", res.StructuredContent)
 	}
 	if res := callTool(t, h, "get_breakdown", map[string]any{"site": "s", "dim": "1;drop"}); !res.IsError {
 		t.Error("bad dim: want isError")

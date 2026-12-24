@@ -150,6 +150,22 @@ describe('Crawlers tab', () => {
   })
 })
 
+it('says which filters the AI reports do not apply (#272)', async () => {
+  m.cr = { ...m.cr, ignoredFilters: ['country'] }
+  m.vis = { ...m.vis, ignoredFilters: ['country', 'device'] }
+  m.ag = { ...m.ag, ignoredFilters: ['country', 'device', 'path'] }
+  for (const [url, text] of [
+    ['/ai/crawlers?site=demo&f=country:IN', /The Country filter does not apply to crawler requests/],
+    ['/ai?site=demo&f=country:IN&f=device:mobile', /The Country and Device filters do not apply to the Crawled and Fetched steps/],
+    ['/ai/agents?site=demo&f=country:IN&f=device:mobile&f=path:%2F', /The Country, Device and Page filters do not apply to this report/],
+  ] as const) {
+    visit(url)
+    render(<AIScreen />)
+    expect(await screen.findByText(text)).toBeTruthy()
+    cleanup()
+  }
+})
+
 describe('Funnel tab', () => {
   const funnel = () => screen.getByRole('region', { name: 'AI visibility funnel' })
   const step = (k: string) => funnel().querySelector<HTMLElement>(`[data-step="${k}"]`)!

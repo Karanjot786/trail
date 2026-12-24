@@ -86,6 +86,7 @@ Subscribe with the [RSS feed](/changelog.xml).
 - A remote log import tries again when Trail is down or busy, for up to 5 minutes, also when it has just started. If it still stops, run the same command again, with the `--since` that the error names: what was already stored is not counted twice, for 7 days, whether the log is a file or piped in. A local import tries again in the same way while another process keeps the database locked.
 - Log import leaves out images, scripts, styles, fonts and media, as the server hook always did, so they no longer fill **Requested pages**. Requests stored earlier stay.
 - The AI crawler report and the AI visibility funnel name the days they show. One day that is over, such as December 1, is widened to the seven days that end on it, but was called "Last 7 days". The API and MCP carry the real dates in `window` too.
+- A page filter applies to crawler requests: the Crawlers tab, the first two steps of the AI visibility funnel and the crawler count on the Overview. Other filters cannot, because Trail knows only which page a crawler asked for, and the Agents tab always covers the whole site. A line on these screens now names the filters that do not apply, and the API and MCP list them in `ignoredFilters`. They were ignored without a word, so a funnel filtered by country compared the crawls of the whole site with the visits of one country. MCP also refuses an unknown filter name on these reports.
 
 ### API and MCP
 

@@ -3,6 +3,7 @@ package query
 import (
 	"database/sql"
 	"fmt"
+	"slices"
 	"sort"
 	"time"
 )
@@ -39,15 +40,38 @@ func crawlConfigured(db DB, site string) (bool, error) {
 	return ok, nil
 }
 
-// CrawlTotal returns the crawler requests whose hour falls in [from, to], and whether crawler ingest is set up.
-func CrawlTotal(db DB, site string, from, to int64) (int, bool, error) {
-	ok, err := crawlConfigured(db, site)
+// crawlWhere is the WHERE clause for p's crawler requests. They are counted by page and by hour,
+// so of all filters only path can apply; ignoredFilters names the others.
+func crawlWhere(p Params) (string, []any) {
+	where, args := "site_id=? AND hour BETWEEN ? AND ?", []any{p.Site, p.From, p.To}
+	if path, ok := p.Filters["path"]; ok {
+		where, args = where+" AND path=?", append(args, path)
+	}
+	return where, args
+}
+
+// ignoredFilters are the dimensions of p's filters that a report does not apply, sorted; applied
+// are those it does.
+func ignoredFilters(p Params, applied ...string) []string {
+	var out []string
+	for dim := range p.Filters {
+		if !slices.Contains(applied, dim) {
+			out = append(out, dim)
+		}
+	}
+	slices.Sort(out)
+	return out
+}
+
+// CrawlTotal returns the crawler requests whose hour falls in p's window, and whether crawler ingest is set up.
+func CrawlTotal(db DB, p Params) (int, bool, error) {
+	ok, err := crawlConfigured(db, p.Site)
 	if err != nil || !ok {
 		return 0, ok, err
 	}
 	var n int
-	if err := db.QueryRow(`SELECT coalesce(sum(n),0) FROM crawl_hits WHERE site_id=? AND hour BETWEEN ? AND ?`, site, from, to).
-		Scan(&n); err != nil {
+	where, args := crawlWhere(p)
+	if err := db.QueryRow(`SELECT coalesce(sum(n),0) FROM crawl_hits WHERE `+where, args...).Scan(&n); err != nil {
 		return 0, true, fmt.Errorf("crawl total: %w", err)
 	}
 	return n, true, nil
@@ -108,7 +132,8 @@ func Crawlers(db DB, p Params) (CrawlersResult, error) {
 		return res, err
 	}
 	p = crawlWindow(p)
-	res.Window = p.Win
+	res.Window, res.IgnoredFilters = p.Win, ignoredFilters(p, "path")
+	where, args := crawlWhere(p)
 	ok, err := crawlConfigured(db, p.Site)
 	if err != nil {
 		return res, err
@@ -122,8 +147,8 @@ func Crawlers(db DB, p Params) (CrawlersResult, error) {
 	}
 	byBot := map[string]int{}
 	byCat := map[string]int{}
-	err = forRows(db, `SELECT hour, bot, sum(n) FROM crawl_hits WHERE site_id=? AND hour BETWEEN ? AND ? GROUP BY hour, bot`,
-		[]any{p.Site, p.From, p.To}, func(r *sql.Rows) error {
+	err = forRows(db, `SELECT hour, bot, sum(n) FROM crawl_hits WHERE `+where+` GROUP BY hour, bot`,
+		args, func(r *sql.Rows) error {
 			var hour int64
 			var bot string
 			var n int
@@ -157,8 +182,9 @@ func Crawlers(db DB, p Params) (CrawlersResult, error) {
 	if pp, has := p.Prev(); has && ok {
 		prevBot, prevCat = map[string]int{}, map[string]int{}
 		total := 0
-		err = forRows(db, `SELECT bot, sum(n) FROM crawl_hits WHERE site_id=? AND hour BETWEEN ? AND ? GROUP BY bot`,
-			[]any{p.Site, pp.From, pp.To}, func(r *sql.Rows) error {
+		where, args := crawlWhere(pp)
+		err = forRows(db, `SELECT bot, sum(n) FROM crawl_hits WHERE `+where+` GROUP BY bot`,
+			args, func(r *sql.Rows) error {
 				var bot string
 				var n int
 				if err := r.Scan(&bot, &n); err != nil {
@@ -235,8 +261,9 @@ func crawlPages(db DB, p Params, total int) ([]CrawlPage, error) {
 		topBot int
 	}
 	byPath := map[string]*agg{}
-	err := forRows(db, `SELECT path, bot, sum(n), max(last_ts) FROM crawl_hits WHERE site_id=? AND hour BETWEEN ? AND ?
-GROUP BY path, bot ORDER BY path, bot`, []any{p.Site, p.From, p.To}, func(r *sql.Rows) error {
+	where, args := crawlWhere(p)
+	err := forRows(db, `SELECT path, bot, sum(n), max(last_ts) FROM crawl_hits WHERE `+where+`
+GROUP BY path, bot ORDER BY path, bot`, args, func(r *sql.Rows) error {
 		var path, bot string
 		var n int
 		var last int64

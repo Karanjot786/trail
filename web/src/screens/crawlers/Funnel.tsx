@@ -13,7 +13,7 @@ import { InfoHint } from '../../ui/tooltip'
 import LazyTable from '../activity/LazyTable'
 import { BarCell, Lede, Method, maxOf, useReport } from '../conversions/kit'
 import { SetupStatus, UnlockCard } from './UnlockCard'
-import { ago, monogram, perVisit } from './util'
+import { ago, ignoredNote, monogram, perVisit } from './util'
 
 const SINGLE_DAY = /^(today|yesterday|d:)/
 
@@ -65,6 +65,7 @@ export function FunnelTab({ domain, setup }: { domain: string; setup: AISetup | 
         How AI systems reach {domain} {inWindow(w)}: crawlers read your pages, assistants fetch them to answer someone, and some of those people click through.
         Each step keeps its own unit.
         {widened && ` Showing the ${w.key.startsWith('c:') ? '7 days up to that day' : 'last 7 days'}: crawler data is daily.`}
+        {ignoredNote(d.ignoredFilters, 'the Crawled and Fetched steps: Trail knows only which page those requests asked for')}
       </Lede>
       {showCard ? <UnlockCard site={s.site} domain={domain} setup={setup} /> : setup && <ServerHookLine setup={setup} />}
       <FunnelSteps d={d} cmpOn={cmpOn} />
