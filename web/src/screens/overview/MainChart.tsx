@@ -37,6 +37,7 @@ export function MainChart({ stats, metric, metrics, currency }: MainChartProps) 
   const def = defs[metric]
   const cardMetrics: Metric[] = [metric, ...(['visitors', 'pageviews', 'sessions', 'revenue'] as Metric[]).filter((m) => m !== metric && metrics.includes(m))]
   const main = useSeries(metric)
+  const visitors = useSeries('visitors').data // it carries the extras, and a tile asks for it anyway
   const others = {
     visitors: useSeries('visitors', cardMetrics.includes('visitors')),
     pageviews: useSeries('pageviews', cardMetrics.includes('pageviews')),
@@ -46,7 +47,9 @@ export function MainChart({ stats, metric, metrics, currency }: MainChartProps) 
   const notes = useNotes()
   const [reading, setReading] = useState<number | null>(null)
   const [table, setTable] = useState(false)
-  const series = main.data
+  // While a new range loads, one of the two can still be the old one; the extras go with the points by position.
+  const same = visitors?.window.from === main.data?.window.from && visitors?.window.bucket === main.data?.window.bucket
+  const series = main.data && { ...main.data, extras: same ? visitors?.extras : undefined }
   const w = series?.window ?? stats.window
   const basis = w.basis
   const compareOn = !basis.none && !!series?.prev?.length

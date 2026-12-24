@@ -66,6 +66,17 @@ describe('Live', () => {
     expect(screen.getByTestId('live-active').textContent).toBe('6')
   })
 
+  it('counts every open page although only the top ones are listed', async () => {
+    state.live = live({ pagesTotal: 1234 })
+    visit('/live?site=demo')
+    render(<LiveScreen />)
+    await flush()
+    expect(screen.getByText('Pages open now').nextElementSibling?.textContent).toBe('1,234')
+    expect(screen.queryByText(/with the most visitors/)).toBeNull() // countries are complete
+    fireEvent.click(screen.getByRole('radio', { name: 'Page' }))
+    expect(screen.getByText('The 1 pages with the most visitors, of 1,234.')).toBeTruthy()
+  })
+
   it('Pause stops polling', async () => {
     vi.useFakeTimers()
     visit('/live?site=demo')

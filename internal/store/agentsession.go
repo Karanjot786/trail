@@ -47,3 +47,25 @@ func (ms agentMarks) apply(tx *sql.Tx, e *Event) error {
 	ms[key] = m
 	return nil
 }
+
+// joined is called when a private visit was moved to e's session: what is remembered of the two sessions is out of
+// date, and when one of them is a verified agent, the rows of the other carry its mark from now on.
+func (ms agentMarks) joined(tx *sql.Tx, e *Event) error {
+	key := [2]string{e.SiteID, e.SessionID}
+	delete(ms, [2]string{e.SiteID, e.LinkSession})
+	delete(ms, key)
+	var m agentMark
+	err := tx.QueryRow(`SELECT agent, agent_via FROM events WHERE site_id=? AND session_id=? AND agent!='' AND agent_via IN ('sig','relay','ip')
+		ORDER BY ts DESC LIMIT 1`, e.SiteID, e.SessionID).Scan(&m.agent, &m.via)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil
+	}
+	if err == nil {
+		_, err = tx.Exec(`UPDATE events SET agent=?, agent_via=?, is_bot=1 WHERE site_id=? AND session_id=? AND agent=''`,
+			m.agent, m.via, e.SiteID, e.SessionID)
+	}
+	if err == nil {
+		ms[key] = m
+	}
+	return err
+}

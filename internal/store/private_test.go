@@ -21,7 +21,7 @@ func TestFilesAreForTheirOwnerOnly(t *testing.T) {
 	if err := s.Flush(); err != nil {
 		t.Fatal(err)
 	}
-	dst, err := backup(s.db, path)
+	dst, err := backup(t.Context(), s.db, path)
 	if err != nil {
 		t.Fatal(err)
 	}

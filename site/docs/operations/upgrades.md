@@ -31,12 +31,30 @@ Every upgrade restarts the server, and a restart gives all private visitors (tho
 
 - **Everyone signed in to the dashboard is signed out once.** Session cookies are now bound to the password, so sign in again.
 - **IPv6 visitors get a new private id once.** Rate limits and private-mode ids now use the /64 network of an IPv6 address. IPv4 visitors and full-mode visitors keep theirs.
-- **`TRAIL_TZ` defaults to `UTC`.** Set it if you rely on another zone for day boundaries; the install script writes the host's zone on a new install. A name Trail does not know stops the server at start.
+- **`TRAIL_TZ` defaults to `UTC`.** Before v0.2.0 the default was `Asia/Kolkata`. If you ran v0.1 without setting it, your days now begin 5.5 hours later and past daily numbers change; set `TRAIL_TZ=Asia/Kolkata` to keep them. Stored events are the same either way, and Compose and install script users were already on another zone. Set it if you rely on another zone for day boundaries; the install script writes the host's zone on a new install. A name Trail does not know stops the server at start.
+- **Subdomain visits count as `production` from v0.2.0 on.** Visits to a subdomain of your site's domain, such as `blog.example.com`, were stored as `preview` before. They keep that label, because Trail cannot tell it from one you set with `data-env`. So the default view of a site with busy subdomains shows a jump on the day of the upgrade that is not growth. Choose all environments to compare across that day.
+- **Regions stored as codes get their names.** Before v0.2.0, visits through a proxy with edge location stored `MH` where Trail now stores `Maharashtra`, so one region had two rows. Trail renames the old ones in the background, once, in small steps.
 - **The server no longer sets `_t_id`.** See [the cookie](/tracking/privacy#the-t-id-cookie).
-- **The first start folds your history.** A release that stores a visit's engaged time and scroll depth on the pageview row folds your existing engage rows into their pageviews in the background, in small steps, while Trail keeps collecting. Reports read the same numbers during and after.
-  - **Backup.** Before the first step Trail copies the database to `<db>.pre-fold` (`VACUUM INTO`), off the collection path. It needs about 1.2 times the database size free in that folder; without it the fold waits and the log says how much. `TRAIL_FOLD_NO_BACKUP=1` skips the copy. Trail never deletes the file, and it holds all your data from before the upgrade, so delete it once you are sure that you keep the new version. Only a website that you remove together with its data is removed from it too.
-  - **Disk.** Deleted rows leave free space inside the file. Files up to 256 MB are compacted automatically once the fold is done. For a larger file run `trail compact` in a quiet hour; it needs as much free space as the file holds.
-  - **Roll back.** Stop Trail, run `trail unfold` (it rewrites the engage rows older binaries read), then start the older binary. [Restoring](/operations/backups#restore) `<db>.pre-fold` also works but loses events collected since.
+- **The first start folds your history.** A release that stores a visit's engaged time and scroll depth on the pageview row folds your existing engage rows into their pageviews in the background, in small steps, while Trail keeps collecting. Totals stay the same during and after. Time on page now belongs to the page view, so a visit that crosses the end of a range brings its whole duration, and with an hour filter the time counts for the hour the page was opened. Single sessions at those edges can show another duration or last-seen time than before.
+  - **Backup.** Before the first step Trail copies the database to `<db>.pre-fold` (`VACUUM INTO`), off the collection path. It needs about 1.2 times the database size free in that folder; without it the fold waits and the log says how much. `TRAIL_FOLD_NO_BACKUP=1` skips the copy. Trail never deletes the file, and it holds all your data from before the upgrade, so delete it once you are sure that you keep the new version. Only a website that you remove together with its data is removed from it too. If you roll back and upgrade again later, a new copy replaces it.
+  - **Disk.** Deleted rows leave free space inside the file. Files up to 256 MB are compacted automatically once the fold is done. That takes about twice as much free space as the file holds data, on top of the backup, when the temp directory (`TMPDIR`, else `/var/tmp`) is on the same disk; with less, Trail leaves it out and the log says so. For a larger file, or after you have made room, run `trail compact` in a quiet hour. It checks the space first, and Trail can keep running: `docker exec trail /trail compact`, or `sudo -u trail env TRAIL_DB=/var/lib/trail/trail.db trail compact` with the install script.
+  - **Roll back.** Stop Trail first, then run `trail unfold` with the **newer** version (it rewrites the engage rows older versions read, and older versions do not have the command), then start the older version. The command refuses to run while a server uses the database.
+
+    ```sh
+    # Install script
+    sudo systemctl stop trail
+    sudo -u trail env TRAIL_DB=/var/lib/trail/trail.db trail unfold
+
+    # Docker, with the image tag you are leaving
+    docker stop -t 30 trail
+    docker run --rm --volumes-from trail ghcr.io/karanjot786/trail unfold
+
+    # Compose, before you change the image
+    docker compose stop trail
+    docker compose run --rm trail unfold
+    ```
+
+    [Restoring](/operations/backups#restore) `<db>.pre-fold` also works but loses events collected since.
 - **The first start builds new indexes.** This happens at startup, before Trail accepts events, so on a large database the start takes longer once.
 - **`trail-analytics` 0.3 proxies answer `503` when `TRAIL_SITE` or `TRAIL_CRAWL_TOKEN` is missing.** Run `npx trail-analytics init` again, or set both variables, then redeploy.
 

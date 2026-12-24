@@ -548,7 +548,7 @@ func TestCloseWritesBeforeWaitingForBackup(t *testing.T) {
 	s := unfoldedDB(t, 5)
 	started, release := make(chan struct{}), make(chan struct{})
 	old := backupFn
-	backupFn = func(*sql.DB, string) (string, error) {
+	backupFn = func(context.Context, *sql.DB, string) (string, error) {
 		close(started)
 		<-release
 		return "", errors.New("stopped by the test")

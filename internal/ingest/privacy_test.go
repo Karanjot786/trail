@@ -7,7 +7,6 @@ import (
 	"time"
 
 	"trail/internal/enrich"
-	"trail/internal/sites"
 	"trail/internal/store"
 )
 
@@ -126,7 +125,7 @@ func TestUserIDIsCleaned(t *testing.T) {
 // other people's sites, so it makes no host the site's own; nor does localhost.
 func TestOwnHostsAreNoReferrer(t *testing.T) {
 	st, reg := newRegistry(t, map[string]string{"s1": "example.com", "w": "www.shop.test"})
-	if _, err := reg.Update(sites.Site{ID: "s1", Domain: "example.com", Origins: []string{"example.org", "*.vercel.app"}}); err != nil {
+	if _, err := reg.Update("s1", nil, &[]string{"example.org", "*.vercel.app"}); err != nil {
 		t.Fatal(err)
 	}
 	geo, err := enrich.OpenGeo("")

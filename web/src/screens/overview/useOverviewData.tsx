@@ -20,10 +20,11 @@ export function emptyIsNull(d: Series): Series {
   return { ...d, points: d.points.map(f), prev: d.prev.map(f) }
 }
 
-/** One metric's series with its previous period and per-bucket extras. */
+/** One metric's series with its previous period. The per-bucket extras (sources, goals, revenue) are the same for every
+ *  metric and cost the server a scan each, so only the visitors series carries them. */
 export function useSeries(metric: Metric, enabled = true) {
   const { s, q, key } = useApiQuery()
-  return useQuery<Series>(`series|${metric}|${key}`, async (sig) => emptyIsNull(await api.series(q, metric, true, sig)), { enabled: enabled && !!s.site && s.site !== 'all', report: true })
+  return useQuery<Series>(`series|${metric}|${key}`, async (sig) => emptyIsNull(await api.series(q, metric, metric === 'visitors', sig)), { enabled: enabled && !!s.site && s.site !== 'all', report: true })
 }
 
 /** Notes in the range (deploys, campaigns). A failure only hides the diamonds. */

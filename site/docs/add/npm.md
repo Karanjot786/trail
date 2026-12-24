@@ -19,7 +19,7 @@ import { inject } from 'trail-analytics';
 inject({ site: 'mysite' }); // adds <script defer src="/_t/t.js" data-site="mysite">, once
 ```
 
-`inject` options map to the script attributes: `site` (required), `src` (default `/_t/t.js`), `api`, `env`, `dev`, `route`, `vitals`, `rage`, `forms`, `errors`, `hash`, `mode` (`'full'` or `'private'`) and `dnt` (`false` sends `data-dnt="off"`). Calling it twice does nothing the second time.
+`inject` options map to the script attributes: `site` (required), `src` (default `/_t/t.js`), `api`, `env`, `dev`, `route`, `vitals`, `rage`, `forms`, `errors`, `hash`, `query`, `mode` (`'full'` or `'private'`) and `dnt` (`false` sends `data-dnt="off"`). Calling it twice does nothing the second time.
 
 Pass `hash` if your app uses a [hash router](/add/script-tag#hash-routers) (`#/page`), with `inject` or with `<Analytics site="mysite" hash />`. Without it only the first view is counted. The Astro integration takes it too: `trail({ site: 'mysite', hash: true })`.
 
@@ -80,7 +80,7 @@ To skip consent, pass `mode: 'full'` (a site that needs no banner) or `mode: 'pr
 
 ## Avoid double pageviews with the package
 
-The tracker records a pageview on load and on every history change, so single-page apps need nothing extra. Call `pageview()` only for a view that does not change the URL.
+The tracker records a pageview on load and when the router changes the path or pushes a new query string, so single-page apps need nothing extra. A `history.replaceState` that changes only the query string, as a search box or a filter does, is not a pageview unless you pass `query: true`; see [What counts as a pageview](/add/script-tag#avoid-double-pageviews-with-the-script-tag). Call `pageview()` only for a view that does not change the URL.
 
 ## Verify the npm install
 

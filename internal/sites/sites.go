@@ -13,8 +13,6 @@ import (
 	"strings"
 	"sync"
 	"time"
-
-	"trail/internal/store"
 )
 
 // MaxOrigins caps a site's extra allowed origins.
@@ -26,6 +24,8 @@ var (
 	ErrNotFound = errors.New("site not found")
 	// ErrNotNew is the ErrInvalid of a site that older versions accepted and that cannot be added today.
 	ErrNotNew = fmt.Errorf("%w", ErrInvalid)
+	// ErrPurging refuses a new site under the id of one whose data is still being deleted.
+	ErrPurging = errors.New("the data of the deleted site with this id is still being removed, try again in a few minutes")
 
 	reID   = regexp.MustCompile(`^[a-z0-9][a-z0-9-]{0,39}$`)
 	reHost = regexp.MustCompile(`^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?(\.[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?)*$`)
@@ -46,8 +46,17 @@ type Registry struct {
 	db  *sql.DB
 	now func() time.Time
 
+	// wmu is held over a write to the sites table and the reload that follows it. Without it, two
+	// writes at once can reload in the wrong order, and the older list stays in memory.
+	wmu    sync.Mutex
+	loaded time.Time // the last reload; guarded by wmu
+
 	mu    sync.RWMutex
 	sites map[string]Site
+
+	bg     context.Context // ends at Close: the purges stop between two steps
+	stop   context.CancelFunc
+	purges sync.WaitGroup
 
 	rmu     sync.Mutex
 	rej     map[string]*[24]bucket // site -> hourly rejected-origin counts, ring by hour
@@ -63,10 +72,19 @@ type bucket struct {
 // Open loads the registry from db, which must have the store schema applied.
 func Open(db *sql.DB) (*Registry, error) {
 	r := &Registry{db: db, now: time.Now, rej: map[string]*[24]bucket{}, lastRej: map[string]string{}, badSig: map[string]*[24]bucket{}}
+	r.bg, r.stop = context.WithCancel(context.Background())
 	return r, r.load()
 }
 
+// Close stops the deletion of removed sites' data after its current step. ResumePurges goes on with it.
+func (r *Registry) Close() {
+	r.stop()
+	r.purges.Wait()
+}
+
+// load reads the table into the cache. The caller holds wmu (Open has no need to).
 func (r *Registry) load() error {
+	r.loaded = time.Now()
 	rows, err := r.db.Query(`SELECT id, domain, origins, created FROM sites`)
 	if err != nil {
 		return fmt.Errorf("load sites: %w", err)
@@ -101,8 +119,27 @@ func splitOrigins(s string) []string {
 	return out
 }
 
-// Get returns the site with id.
+// missEvery is the shortest time between two reloads for ids that are not in the cache. A variable for the tests.
+var missEvery = 10 * time.Second
+
+// Get returns the site with id. For an unknown id it looks in the database again, now and then: another process on
+// the same database may have added the site.
 func (r *Registry) Get(id string) (Site, bool) {
+	s, ok := r.cached(id)
+	if ok || !reID.MatchString(id) || !r.wmu.TryLock() {
+		return s, ok
+	}
+	defer r.wmu.Unlock()
+	if time.Since(r.loaded) < missEvery {
+		return r.cached(id)
+	}
+	if err := r.load(); err != nil {
+		log.Printf("sites: %v", err)
+	}
+	return r.cached(id)
+}
+
+func (r *Registry) cached(id string) (Site, bool) {
 	r.mu.RLock()
 	defer r.mu.RUnlock()
 	s, ok := r.sites[id]
@@ -140,7 +177,12 @@ func (r *Registry) Add(s Site) (Site, error) {
 	if err != nil {
 		return s, err
 	}
-	if _, taken := r.Get(s.ID); taken {
+	r.wmu.Lock()
+	defer r.wmu.Unlock()
+	if err := r.load(); err != nil {
+		return s, err
+	}
+	if _, taken := r.cached(s.ID); taken {
 		return s, ErrExists
 	}
 	if s.ID == allSites {
@@ -149,90 +191,75 @@ func (r *Registry) Add(s Site) (Site, error) {
 	if err := checkDomain(s.Domain); err != nil {
 		return s, err
 	}
+	var purging bool
+	if err := r.db.QueryRow(`SELECT EXISTS(SELECT 1 FROM settings WHERE key=?)`, purgeKey+s.ID).Scan(&purging); err != nil {
+		return s, fmt.Errorf("add site: %w", err)
+	}
+	if purging {
+		return s, ErrPurging
+	}
 	s.Created = r.now().UnixMilli()
 	res, err := r.db.Exec(`INSERT OR IGNORE INTO sites(id, domain, origins, created) VALUES(?,?,?,?)`,
 		s.ID, s.Domain, strings.Join(s.Origins, ","), s.Created)
 	if err != nil {
 		return s, fmt.Errorf("add site: %w", err)
 	}
+	if err := r.load(); err != nil {
+		return s, err
+	}
 	if n, _ := res.RowsAffected(); n == 0 {
 		return s, ErrExists
 	}
-	return s, r.load()
+	return s, nil
 }
 
-// Update replaces the domain and origins of the site with s.ID.
-func (r *Registry) Update(s Site) (Site, error) {
+// Update replaces the domain, the origins or both of the site with id. A nil one is left as it is, also when
+// somebody else changes it at the same moment.
+func (r *Registry) Update(id string, domain *string, origins *[]string) (Site, error) {
+	r.wmu.Lock()
+	defer r.wmu.Unlock()
+	if err := r.load(); err != nil {
+		return Site{}, err
+	}
+	s, ok := r.cached(id)
+	if !ok {
+		return s, ErrNotFound
+	}
+	old := s.Domain
+	if domain != nil {
+		s.Domain = *domain
+	}
+	if origins != nil {
+		s.Origins = *origins
+	}
 	s, err := normalize(s)
 	if err != nil {
 		return s, err
 	}
-	if old, ok := r.Get(s.ID); ok && old.Domain != s.Domain {
+	if s.Domain != old {
 		if err := checkDomain(s.Domain); err != nil {
 			return s, err
 		}
 	}
-	res, err := r.db.Exec(`UPDATE sites SET domain=?, origins=? WHERE id=?`, s.Domain, strings.Join(s.Origins, ","), s.ID)
+	var newDomain, newOrigins any // NULL keeps the column
+	if domain != nil {
+		newDomain = s.Domain
+	}
+	if origins != nil {
+		newOrigins = strings.Join(s.Origins, ",")
+	}
+	res, err := r.db.Exec(`UPDATE sites SET domain=coalesce(?, domain), origins=coalesce(?, origins) WHERE id=?`, newDomain, newOrigins, id)
 	if err != nil {
 		return s, fmt.Errorf("update site: %w", err)
-	}
-	if n, _ := res.RowsAffected(); n == 0 {
-		return s, ErrNotFound
 	}
 	if err := r.load(); err != nil {
 		return s, err
 	}
-	s, _ = r.Get(s.ID)
-	return s, nil
-}
-
-// purgeTables hold per-site rows deleted by Remove with purge.
-var purgeTables = []string{"events", "goals", "identity_map", "funnels", "notes", "shares", "api_tokens", "views", "crawl_hits", "crawl_batches"}
-
-// Remove deletes the site so ingest stops accepting it. With purge, its
-// events, goals, identities, funnels, notes, share links, site-bound API
-// tokens, saved views and crawler hits go too, in the same transaction.
-// What the site has in the backup of an upgrade goes first, so that an error there leaves the
-// site in place to try again.
-func (r *Registry) Remove(id string, purge bool) error {
-	if _, ok := r.Get(id); ok && purge {
-		if err := store.PurgeBackup(r.db, purgeTables, id); err != nil {
-			return fmt.Errorf("remove site: %w", err)
-		}
-	}
-	tx, err := r.db.Begin()
-	if err != nil {
-		return fmt.Errorf("remove site: %w", err)
-	}
-	defer func() { _ = tx.Rollback() }() // no-op after Commit
-	res, err := tx.Exec(`DELETE FROM sites WHERE id=?`, id)
-	if err != nil {
-		return fmt.Errorf("remove site: %w", err)
-	}
 	if n, _ := res.RowsAffected(); n == 0 {
-		return ErrNotFound
+		return s, ErrNotFound
 	}
-	if purge {
-		for _, table := range purgeTables {
-			// security: table names are the fixed list above, never input.
-			if _, err := tx.Exec(`DELETE FROM `+table+` WHERE site_id=?`, id); err != nil {
-				return fmt.Errorf("purge %s: %w", table, err)
-			}
-		}
-	}
-	if err := tx.Commit(); err != nil {
-		return fmt.Errorf("remove site: %w", err)
-	}
-	if purge {
-		if err := store.EmptyWAL(context.Background(), r.db); err != nil {
-			log.Printf("sites: %v", err)
-		}
-	}
-	r.rmu.Lock()
-	delete(r.rej, id)
-	delete(r.badSig, id)
-	r.rmu.Unlock()
-	return r.load()
+	s, _ = r.cached(id)
+	return s, nil
 }
 
 // Own reports whether host is one of site id's own: its domain, a subdomain of it or an origin

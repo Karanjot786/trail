@@ -1,6 +1,7 @@
 package query
 
 import (
+	"database/sql"
 	"fmt"
 	"strings"
 	"testing"
@@ -182,7 +183,20 @@ func TestVisitorsTotalMatchesJourney(t *testing.T) {
 
 func TestJourneyUsesAnonIndex(t *testing.T) {
 	db := fixture(t, pv("A", "sa", "/", t0), identify("A", "sa", "u1", t0+1))
-	rows, err := db.Query("EXPLAIN QUERY PLAN "+journeySQL, "s", "s", "u1", "u1", "u1", "s")
+	for _, q := range []struct {
+		sql  string
+		args []any
+	}{
+		{journeyListSQL, []any{"s", "s", "u1", "u1", "u1", "s"}},
+		{journeySQL, []any{"s", "s", "u1", "u1", "u1", "s", `["sa"]`}},
+	} {
+		checkAnonIndex(t, db, q.sql, q.args)
+	}
+}
+
+func checkAnonIndex(t *testing.T, db *sql.DB, q string, args []any) {
+	t.Helper()
+	rows, err := db.Query("EXPLAIN QUERY PLAN "+q, args...)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -256,6 +270,26 @@ func TestKeepSessions(t *testing.T) {
 	empty, err := KeepSessions(db, p, []JourneySession{})
 	if err != nil || empty == nil || len(empty) != 0 {
 		t.Fatalf("empty: %v %#v", err, empty)
+	}
+}
+
+// The counts of what a long journey leaves out tell of visits and steps outside a link's range (#369).
+func TestKeepSessionsOfALongJourney(t *testing.T) {
+	var evs []store.Event
+	for i := range int64(6) {
+		evs = append(evs, pv("A", "early", fmt.Sprint("/", i), t0-5*hour+i*minute), pv("A", "in", fmt.Sprint("/", i), t0+i*minute), pv("A", "late", fmt.Sprint("/", i), t0+4*hour+i*minute))
+	}
+	db := fixture(t, append(evs, pv("A", "first", "/", t0-9*hour))...)
+	js, err := JourneyPart(db, "s", "A", nil, JourneyLimit{Sessions: 3, Steps: 100, PerVisit: 4})
+	if err != nil || len(js) != 3 || js[1].SessionID != "in" || js[1].Skipped != 1 || js[2].MoreSteps != 2 {
+		t.Fatalf("%v %+v", err, js)
+	}
+	got, err := KeepSessions(db, params(t0-hour, t0+4*hour+2*minute), js)
+	if err != nil || len(got) != 2 {
+		t.Fatalf("%v %+v", err, got)
+	}
+	if got[0].Skipped != 0 || got[0].MoreSteps != 2 || got[1].MoreSteps != 0 || len(got[1].Steps) != 2 {
+		t.Errorf("%+v", got)
 	}
 }
 

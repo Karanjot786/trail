@@ -63,11 +63,11 @@ On Fly.io, use volume snapshots; see [Fly.io](/install/fly#backups).
 
 ## Cold copy
 
-When Trail is stopped, a plain `cp` of the `.db` file is a complete backup. While it runs, use `.backup` above instead: a copy of the file alone can miss recent writes that are still in the `-wal` file next to it.
+`.backup` above works in every case, also when Trail is stopped. A plain `cp` of the `.db` file is a complete backup only after a clean stop (`systemctl stop`, `docker stop`), which writes everything into that one file. While Trail runs, or after a crash or a kill, recent events are still in the `-wal` file next to it. If that file exists and is not empty, a copy of the `.db` file alone misses them, and on a new server even the tables.
 
 ## Restore
 
-These commands stop Trail, replace the database with the backup and start Trail again. They delete the old `-wal` and `-shm` files, which belong to the old database, and give the file back to the user that Trail runs as. Without that, Trail cannot write to it. Put your backup's name in place of `trail-2026-11-24.db`:
+These commands stop Trail, replace the database with the backup and start Trail again. They delete the old `-wal` and `-shm` files, which belong to the old database, and give the file back to the user that Trail runs as. Without that, Trail cannot write to it and does not start; the error names the file. Put your backup's name in place of `trail-2026-11-24.db`:
 
 ::: code-group
 

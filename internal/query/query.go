@@ -388,7 +388,7 @@ func totals(db DB, p Params, goal *Goal, currency string) (Totals, error) {
 	}
 	var engaged int
 	var dur float64
-	if err := db.QueryRow(cte+`SELECT count(*), coalesce(sum(`+engagedExpr+`),0), coalesce(avg(dur),0) FROM (`+sessionAgg+`)`, args...).
+	if err := db.QueryRow(groupFor(db, p, cte+`SELECT count(*), coalesce(sum(`+engagedExpr+`),0), coalesce(avg(dur),0) FROM (`+sessionAgg+`)`), args...).
 		Scan(&t.Sessions, &engaged, &dur); err != nil {
 		return t, fmt.Errorf("sessions: %w", err)
 	}
@@ -561,7 +561,7 @@ func seriesPoints(db DB, p Params, metric string, b buckets, goal *Goal, currenc
 		durs := make([]float64, n)
 		var eng int
 		var dur float64
-		err = perBucket(cte+`SELECT start, `+engagedExpr+`, dur FROM (`+sessionAgg+`)`, args,
+		err = perBucket(groupFor(db, p, cte+`SELECT start, `+engagedExpr+`, dur FROM (`+sessionAgg+`)`), args,
 			func() []any { return []any{&eng, &dur} },
 			func(i int) { sessions[i]++; engaged[i] += eng; durs[i] += dur })
 		if metric != "sessions" {
@@ -648,7 +648,7 @@ func seriesExtras(db DB, p Params, b buckets, goal *Goal, currency string) ([]Bu
 	if err != nil {
 		return nil, err
 	}
-	err = forRows(db, cte+`SELECT start, source, person FROM (`+sessSrc+`)`, args, func(r *sql.Rows) error {
+	err = forRows(db, groupFor(db, p, cte+`SELECT start, source, person FROM (`+sessSrc+`)`), args, func(r *sql.Rows) error {
 		var ts int64
 		var s, person string
 		if err := r.Scan(&ts, &s, &person); err != nil {

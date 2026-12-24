@@ -127,7 +127,7 @@ With the lists off, agents are still recognised, but by user agent only, and the
 
 ## Rate limit
 
-`/_t/e` is open to the internet, so Trail limits each client IP to `TRAIL_INGEST_RPS` requests per second (default 50), with a burst of twice that. A request over the limit gets `429` with `Retry-After: 1`, and the tracker retries it with backoff. Set `0` to turn the limit off.
+`/_t/e` is open to the internet, so Trail limits each client IP to `TRAIL_INGEST_RPS` requests per second (default 50), with a burst of twice that. A request over the limit gets `429` with `Retry-After: 1`. The tracker sends a refused pageview again with backoff (after 1, 2, 4, 8 and 16 seconds), and a refused batch of other events too when it was sent because the tab was hidden. A batch sent while the visitor leaves the page goes out with `sendBeacon`, whose answer the page cannot read, so that one is not sent again. Set `0` to turn the limit off.
 
 - The client IP comes from [Client IP and proxies](#client-ip): forwarding headers count only from a trusted proxy, so a client cannot dodge its bucket by sending a new `X-Forwarded-For` each time. Behind a proxy, make sure it forwards the visitor's address and is trusted. If not, every visitor looks like one IP and shares one bucket.
 - Trail keeps one bucket per IP, keyed by a hash under a random per-process key, so it never holds a raw IP. An IPv6 visitor is keyed by its /64 network, because one device can use any address in it; all of a household's addresses share one bucket. It tracks up to 100,000 IPs at once and forgets buckets that have refilled.
@@ -195,10 +195,14 @@ trail crawlers import --site ID [--format combined|caddy] [--since auto|RFC3339]
                  # import AI crawler requests from an access log, see AI crawlers
 trail health     # exit 0 if the server on TRAIL_ADDR is healthy (/healthz, the Docker health check)
 trail reset-password  # replace the generated dashboard password in TRAIL_DB and print it; restart afterwards
+trail compact    # return free space inside TRAIL_DB to the disk, see Upgrades
+trail unfold     # prepare TRAIL_DB for a version before v0.2.0, with Trail stopped, see Upgrades
 trail version    # print the version
 ```
 
-In Docker, run them with `docker exec trail /trail <command>`.
+In Docker, run them with `docker exec trail /trail <command>`. With the install script, `TRAIL_DB` is set for the service only, so name it: `sudo -u trail env TRAIL_DB=/var/lib/trail/trail.db trail <command>`.
+
+Run one server per database. A second one on the same file works, but counts private visitors a second time and has its own rate limits, so Trail warns about it in the log. The empty `.lock` file next to the database is how it notices.
 
 ### Health check {#health}
 
@@ -207,6 +211,12 @@ In Docker, run them with `docker exec trail /trail <command>`.
 While events cannot be written, Trail keeps up to 20,000 of them in memory, retries every 30 seconds or sooner, and logs `store: flush failed`. When that is full it answers `503` to the tracker, which sends its events again later. So fix the cause (free some disk space) before you restart: a restart drops what waits in memory if the database still cannot be written. For the same reason, do not let a tool restart Trail on the first red check. Docker alone only reports `unhealthy` and restarts nothing.
 
 `trail seed` uses the ids in `TRAIL_SITES`, or `demo` and `docs` when it is empty. It writes events only, so add the same ids in Settings (or `TRAIL_SITES`) to see them in the dashboard. Do not run it against a production database.
+
+### When an event is on disk {#durability}
+
+Trail answers an event with `204` once it is accepted, and writes the accepted events to the database together: once a second, or as soon as 500 wait. A clean stop writes what is left. A crash, a `kill -9` or the kernel's out-of-memory killer loses what came in since the last write. That is a second of traffic at most, or everything that waits when the database cannot be written (see [Health check](#health)). After a power cut or a crash of the whole machine, events that the operating system had not written yet can be missing too. The database itself stays intact in every case.
+
+Writing more often would not change much. Four writes a second bring the window down to a quarter of a second, but put about half as much again on the disk for the same events, and every write briefly stops the others. If you must not lose a single event, such as a payment, record it in your own system as well.
 
 ## Next
 

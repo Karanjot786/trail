@@ -115,7 +115,7 @@ func testRoutesOn(t *testing.T, path string, demoH http.Handler, dir agentDirect
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := addEnvSites(reg, map[string]string{"s": "example.com"}, t.Logf); err != nil {
+	if _, err := addEnvSites(reg, map[string]string{"s": "example.com"}, t.Logf); err != nil {
 		t.Fatal(err)
 	}
 	return routes(st, geo, reg, time.UTC, a, fstest.MapFS{"index.html": {Data: []byte("app")}}, demoH, 0, nil, dir, appConfig{Version: "test", TZ: "UTC"}), st
@@ -128,14 +128,15 @@ func TestAddEnvSitesKeepsEdits(t *testing.T) {
 	}
 	t.Cleanup(func() { _ = st.Close() })
 	reg, _ := sites.Open(st.DB())
-	if err := addEnvSites(reg, map[string]string{"a": "a.com"}, t.Logf); err != nil {
+	if _, err := addEnvSites(reg, map[string]string{"a": "a.com"}, t.Logf); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := reg.Update(sites.Site{ID: "a", Domain: "edited.com"}); err != nil {
+	edited := "edited.com"
+	if _, err := reg.Update("a", &edited, nil); err != nil {
 		t.Fatal(err)
 	}
 	// A restart with the same TRAIL_SITES must not undo the dashboard edit.
-	if err := addEnvSites(reg, map[string]string{"a": "a.com", "b": "b.com"}, t.Logf); err != nil {
+	if _, err := addEnvSites(reg, map[string]string{"a": "a.com", "b": "b.com"}, t.Logf); err != nil {
 		t.Fatal(err)
 	}
 	if s, _ := reg.Get("a"); s.Domain != "edited.com" {
@@ -144,7 +145,7 @@ func TestAddEnvSitesKeepsEdits(t *testing.T) {
 	if _, ok := reg.Get("b"); !ok {
 		t.Error("new env site not added")
 	}
-	if err := addEnvSites(reg, map[string]string{"c": "https://c.com"}, t.Logf); err == nil {
+	if _, err := addEnvSites(reg, map[string]string{"c": "https://c.com"}, t.Logf); err == nil {
 		t.Error("invalid env domain: want error")
 	}
 }
@@ -167,7 +168,7 @@ func TestAddEnvSitesLeavesOutRefusedEntries(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if err := addEnvSites(reg, env, logf); err != nil {
+		if _, err := addEnvSites(reg, env, logf); err != nil {
 			t.Fatalf("the server does not start: %v", err)
 		}
 		for id, want := range map[string]bool{"a": true, "b": true, "all": false} {
@@ -697,6 +698,11 @@ func TestCompactAndUnfoldSubcommands(t *testing.T) {
 	if err := runUnfold(path, &out); err != nil || !strings.Contains(out.String(), "Unfolded 1 engage rows") {
 		t.Fatalf("unfold: %v %q", err, out.String())
 	}
+	release, _ := store.Serve(path)
+	if err := runUnfold(path, &out); err == nil || !strings.Contains(err.Error(), "stop it") {
+		t.Errorf("unfold under a running server: %v", err)
+	}
+	release()
 	out.Reset()
 	if err := runCompact(path, &out); err != nil || !strings.Contains(out.String(), "Compacted") {
 		t.Fatalf("compact: %v %q", err, out.String())

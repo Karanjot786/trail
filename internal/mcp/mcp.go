@@ -185,7 +185,7 @@ func New(db *sql.DB, reg *sites.Registry, tz *time.Location, opts ...Option) htt
 			rows, _, err := query.Sessions(db, p, in.Person)
 			return rows, err
 		})
-	sdk.AddTool(srv, &sdk.Tool{Name: "get_journey", Description: "One person's sessions and every step in them, oldest first, whatever the range.", Annotations: ro},
+	sdk.AddTool(srv, &sdk.Tool{Name: "get_journey", Description: "One person's visits with the steps in them, oldest first, whatever the range: the first visit and the latest ones, up to 20 visits and 300 steps. skipped counts visits left out before a visit, moreSteps the steps left out of one.", Annotations: ro},
 		func(ctx context.Context, _ *sdk.CallToolRequest, in journeyIn) (*sdk.CallToolResult, any, error) {
 			if err := s.site(ctx, in.Site); err != nil {
 				return nil, nil, err
@@ -203,7 +203,8 @@ func New(db *sql.DB, reg *sites.Registry, tz *time.Location, opts ...Option) htt
 			if err != nil {
 				return wrap[any](nil, stopErr(ctx, s.timeout, err))
 			}
-			js, err := query.Journey(db, in.Site, in.Person, goals)
+			// An assistant's context is far smaller than a browser's memory.
+			js, err := query.JourneyPart(db, in.Site, in.Person, goals, query.JourneyLimit{Sessions: 20, Steps: 300, PerVisit: 100})
 			return wrap(js, stopErr(ctx, s.timeout, err))
 		})
 	report(srv, s, "goal_report", "Conversions, converting visitors and conversion rate for each goal, with the previous period.",

@@ -54,13 +54,17 @@ export function simulateLive(recorded: Live, now: number, span = RECORDED_SPAN_M
     if (e.ts > head - LIVE_WINDOW_MS && e.ts <= head) stream.push({ ...e, ts: e.ts + shift })
   }
   stream.sort((a, b) => b.ts - a.ts)
+  const sources = top(stream, (e) => e.source)
+  const pages = top(stream, (e) => (e.type === 'pageview' ? e.path : ''))
   return {
     asOf: now,
     active: new Set(stream.map((e) => e.person)).size,
     events5m: stream.length,
     countries: top(stream, (e) => e.country),
-    sources: top(stream, (e) => e.source),
-    pages: top(stream, (e) => (e.type === 'pageview' ? e.path : '')),
+    sources,
+    pages,
+    sourcesTotal: sources.length,
+    pagesTotal: pages.length,
     stream,
     streamTotal: stream.length,
   }

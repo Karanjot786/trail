@@ -105,17 +105,18 @@ func TestValidation(t *testing.T) {
 func TestUpdate(t *testing.T) {
 	r, _ := open(t)
 	orig, _ := r.Add(Site{ID: "s", Domain: "example.com"})
-	s, err := r.Update(Site{ID: "s", Domain: "new.com", Origins: []string{"*.vercel.app"}})
+	domain, bad, origins := "new.com", "bad/", []string{"*.vercel.app"}
+	s, err := r.Update("s", &domain, &origins)
 	if err != nil {
 		t.Fatal(err)
 	}
 	if s.Domain != "new.com" || s.Created != orig.Created || !r.Allowed("s", "x.vercel.app") {
 		t.Fatalf("updated %+v", s)
 	}
-	if _, err := r.Update(Site{ID: "nope", Domain: "a.com"}); !errors.Is(err, ErrNotFound) {
+	if _, err := r.Update("nope", &domain, nil); !errors.Is(err, ErrNotFound) {
 		t.Errorf("missing: %v", err)
 	}
-	if _, err := r.Update(Site{ID: "s", Domain: "bad/"}); !errors.Is(err, ErrInvalid) {
+	if _, err := r.Update("s", &bad, nil); !errors.Is(err, ErrInvalid) {
 		t.Errorf("invalid: %v", err)
 	}
 }
@@ -413,7 +414,7 @@ func TestReservedID(t *testing.T) {
 	if _, err := r.Add(Site{ID: "all", Domain: "all.com"}); !errors.Is(err, ErrExists) {
 		t.Errorf("an existing one: %v, want ErrExists", err)
 	}
-	if s, err := r.Update(Site{ID: "all", Domain: "all.dev"}); err != nil || s.Domain != "all.dev" {
+	if s, err := r.Update("all", new("all.dev"), nil); err != nil || s.Domain != "all.dev" {
 		t.Errorf("update: %+v %v", s, err)
 	}
 }
@@ -428,7 +429,7 @@ func TestDomainNeedsADot(t *testing.T) {
 	if _, err := r.Add(Site{ID: "a", Domain: "intranet.example.com", Origins: []string{"intranet"}}); err != nil || !r.Allowed("a", "intranet") || r.Allowed("a", "x.intranet") {
 		t.Errorf("a one-word host among the origins: %v", err)
 	}
-	if _, err := r.Update(Site{ID: "a", Domain: "com"}); !errors.Is(err, ErrInvalid) {
+	if _, err := r.Update("a", new("com"), nil); !errors.Is(err, ErrInvalid) {
 		t.Errorf("update to com: %v, want ErrInvalid", err)
 	}
 	for _, id := range []string{"loc", "old"} {
@@ -443,13 +444,13 @@ func TestDomainNeedsADot(t *testing.T) {
 	if _, err := r.Add(Site{ID: "old", Domain: "intranet"}); !errors.Is(err, ErrExists) { // TRAIL_SITES at every start
 		t.Errorf("an existing one: %v, want ErrExists", err)
 	}
-	if s, err := r.Update(Site{ID: "old", Domain: "intranet", Origins: []string{"wiki"}}); err != nil || len(s.Origins) != 1 || !r.Allowed("old", "app.intranet") {
+	if s, err := r.Update("old", new("intranet"), &[]string{"wiki"}); err != nil || len(s.Origins) != 1 || !r.Allowed("old", "app.intranet") {
 		t.Errorf("other settings of an old site: %+v %v", s, err)
 	}
-	if _, err := r.Update(Site{ID: "old", Domain: "localhost"}); err != nil {
+	if _, err := r.Update("old", new("localhost"), nil); err != nil {
 		t.Errorf("localhost: %v", err)
 	}
-	if _, err := r.Update(Site{ID: "nope", Domain: "com"}); !errors.Is(err, ErrNotFound) && !errors.Is(err, ErrInvalid) {
+	if _, err := r.Update("nope", new("com"), nil); !errors.Is(err, ErrNotFound) && !errors.Is(err, ErrInvalid) {
 		t.Errorf("missing site: %v", err)
 	}
 }

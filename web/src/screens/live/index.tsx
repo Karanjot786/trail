@@ -85,6 +85,7 @@ export default function LiveScreen() {
   }
 
   const list = side === 'country' ? d.countries : side === 'source' ? d.sources : d.pages
+  const listed = side === 'country' ? list.length : side === 'source' ? d.sourcesTotal : d.pagesTotal
   const max = list.reduce((m, x) => Math.max(m, x.count), 0)
   const asOf = hm(d.asOf, tz)
   // The first stream of a newly switched site has nothing to compare with, so nothing is new.
@@ -146,7 +147,7 @@ export default function LiveScreen() {
             </div>
             <div>
               <span className="sk2">Pages open now</span>
-              <span className="sv">{fmtInt(d.pages.length)}</span>
+              <span className="sv">{fmtInt(d.pagesTotal)}</span>
             </div>
           </div>
           {list.length ? (
@@ -169,6 +170,11 @@ export default function LiveScreen() {
             </ul>
           ) : (
             <EmptyState title="No one on the site right now" body="The next visit shows up here within 5 seconds." />
+          )}
+          {listed > list.length && (
+            <p className="panel-def">
+              The {list.length} {side === 'source' ? 'sources' : 'pages'} with the most visitors, of {fmtInt(listed)}.
+            </p>
           )}
           <p className="panel-def">Each visitor appears once, in their latest country and source. Bots and AI crawlers are never counted here.</p>
         </section>

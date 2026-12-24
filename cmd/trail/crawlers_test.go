@@ -53,6 +53,10 @@ func TestCrawlersImportLocal(t *testing.T) {
 		if !strings.Contains(out.String(), want) {
 			t.Errorf("run %d: %s", i, out.String())
 		}
+		// The second run finds nothing new. Without a reason it looks as if the log had no crawlers in it.
+		if said := strings.Contains(out.String(), "skipped 2 AI crawler requests that are not newer than 2026-11-20T04:02:00Z"); said != (i == 1) {
+			t.Errorf("run %d: %s", i, out.String())
+		}
 	}
 	if err := runCrawlers([]string{"import", "--site", "nope", logFile}, nil, &bytes.Buffer{}); err == nil {
 		t.Error("unknown site accepted")

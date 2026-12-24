@@ -3,6 +3,7 @@
 import { useState } from 'react'
 import { Check, Plug, X, Zap } from 'lucide-react'
 import type { NewToken } from '../../api/types'
+import { siteName } from '../../lib/siteName'
 import { useSite } from '../../shell/useSite'
 import { useDemo } from '../../shell/useDataMode'
 import { announce } from '../../shell/announce'
@@ -39,7 +40,7 @@ export default function Assistants() {
   const url = `${location.origin}/mcp`
   const setup = mcpSetup(client, url, token?.token ?? null)
   const label = MCP_CLIENTS.find((c) => c.key === client)!.label
-  const domainOf = (id: string | null) => (id ? (sites.find((x) => x.id === id)?.domain ?? id) : null)
+  const domainOf = (id: string | null) => (id ? siteName(id, sites) : null)
 
   const runTest = async () => {
     if (!token) {

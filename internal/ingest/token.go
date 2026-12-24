@@ -77,25 +77,31 @@ func openVisit(key []byte, site, tok string, now time.Time) (visit, bool) {
 	return visit{Anon: "p_" + hex.EncodeToString(pt[4:15]), Session: hex.EncodeToString(pt[15:23]), Issued: issued, Old: len(pt) > 23 && pt[23] != 0}, true
 }
 
-// Resume maps a valid token to an identity: the anon's live session if it has
+// Resume maps a valid token of site to an identity: the anon's live session if it has
 // one, else the token's own session when it is at most 30 min old (a restart
-// forgot it), else a new session for the same anon.
-func (p *Private) Resume(v visit) (anon, sessionID string) {
+// forgot it, or it gave way to others), else a new session for the same anon.
+func (p *Private) Resume(site string, v visit) (anon, sessionID string) {
+	return p.ResumeFrom(site, v, "", time.Time{})
+}
+
+// ResumeFrom is Resume for a pageview that landed from src, as in IdentifyFrom.
+func (p *Private) ResumeFrom(site string, v visit, src string, made time.Time) (anon, sessionID string) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	t := p.now()
 	p.sweep(t)
 	cur := p.sess[v.Anon]
-	if !p.live(cur, t) {
-		if cur == nil && len(p.sess) >= p.max {
-			return v.Anon, fallbackSession(v.Anon, t)
+	if live := p.live(cur, t); !live || cur.begins(src, made) {
+		id, start := randomID(), t
+		if live {
+			p.follows(id, cur.id, t)
+		} else if t.Sub(v.Issued) <= sessIdle {
+			// The source is forgotten with the session: take this one, so the next pageview
+			// of the same campaign does not split the visit.
+			id, start = v.Session, v.Issued
 		}
-		cur = &session{id: randomID(), start: t}
-		if t.Sub(v.Issued) <= sessIdle {
-			cur = &session{id: v.Session, start: v.Issued}
-		}
-		p.sess[v.Anon] = cur
+		cur = p.begin(site, v.Anon, id, src, start)
 	}
-	cur.last = t
+	p.touch(cur, t)
 	return v.Anon, cur.id
 }

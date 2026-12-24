@@ -98,8 +98,9 @@ func (s *server) siteExport(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	day := s.now().In(s.tz).Format(time.DateOnly)
-	w.Header().Set("Content-Type", "application/x-ndjson")
-	w.Header().Set("Content-Encoding", "gzip")
+	// The file is the gzip data itself. With Content-Encoding a browser unpacks it while saving, and the .gz file
+	// holds plain text.
+	w.Header().Set("Content-Type", "application/gzip")
 	w.Header().Set("Cache-Control", "no-store")
 	w.Header().Set("Content-Disposition", `attachment; filename="trail-`+site.ID+`-events-`+day+`.ndjson.gz"`)
 	// A whole site does not fit in the server's write timeout on a slow connection, or at any
