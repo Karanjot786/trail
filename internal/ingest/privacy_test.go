@@ -6,6 +6,8 @@ import (
 	"testing"
 	"time"
 
+	"trail/internal/enrich"
+	"trail/internal/sites"
 	"trail/internal/store"
 )
 
@@ -120,19 +122,31 @@ func TestUserIDIsCleaned(t *testing.T) {
 }
 
 // The site's own hosts are not a source: a visitor who comes from app.example.com to
-// example.com did not arrive from outside (#40).
+// example.com did not arrive from outside (#40). A wildcard origin such as *.vercel.app also covers
+// other people's sites, so it makes no host the site's own; nor does localhost.
 func TestOwnHostsAreNoReferrer(t *testing.T) {
-	st, h := newHandler(t, map[string]string{"s1": "example.com", "w": "www.shop.test"})
+	st, reg := newRegistry(t, map[string]string{"s1": "example.com", "w": "www.shop.test"})
+	if _, err := reg.Update(sites.Site{ID: "s1", Domain: "example.com", Origins: []string{"example.org", "*.vercel.app"}}); err != nil {
+		t.Fatal(err)
+	}
+	geo, err := enrich.OpenGeo("")
+	if err != nil {
+		t.Fatal(err)
+	}
+	h := New(st, geo, reg)
 	for _, c := range [][3]string{
 		{"s1", "https://example.com/", "https://app.example.com/a"},
 		{"s1", "https://app.example.com/", "https://www.example.com/a"},
 		{"w", "https://cart.www.shop.test/", "https://www.shop.test/a"},
+		{"s1", "https://example.com/", "https://www.example.org/a"},
 		{"s1", "https://example.com/", "https://notexample.com/a"},
+		{"s1", "https://example.com/", "https://friends-blog.vercel.app/links"},
+		{"s1", "https://example.com/", "http://localhost:3000/"},
 	} {
 		postEvent(t, h, map[string]any{"s": c[0], "t": "pageview", "a": "a1", "ss": "x1", "u": c[1], "r": c[2]},
 			map[string]string{"Origin": strings.TrimSuffix(c[1], "/")})
 	}
-	if got := strings.Join(stored(t, st, "referrer_host"), "|"); got != "|||notexample.com" {
+	if got := strings.Join(stored(t, st, "referrer_host"), "|"); got != "||||notexample.com|friends-blog.vercel.app|localhost" {
 		t.Errorf("referrer hosts %q", got)
 	}
 }

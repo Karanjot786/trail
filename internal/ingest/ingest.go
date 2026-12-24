@@ -662,7 +662,7 @@ func (h *handler) event(r *http.Request, p *payload, domain, props string, res e
 	// only what is stored is cut.
 	host, path, utm := enrich.ParseURL(p.U)
 	refHost := enrich.RefHost(p.R, host)
-	if h.sites.Allowed(p.S, refHost) || h.sites.Allowed(p.S, "www."+refHost) {
+	if h.sites.Own(p.S, refHost) || h.sites.Own(p.S, "www."+refHost) {
 		refHost = "" // another host of the same site (RefHost cuts a leading "www.")
 	}
 	path = clip(enrich.Mask(path), maxURL)

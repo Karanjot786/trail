@@ -95,7 +95,7 @@ Do not use it on a site that has `data-mode="full"` on some of its pages: it wou
 
 The cookie and localStorage belong to one hostname. If one site id covers `example.com` and `app.example.com`, a visitor in full mode has an id on each: they count as two visitors, and moving from one to the other starts a new session without an outside source. Someone you [identify](/tracking/identify) with the same id on both is one person. Private visitors are not affected, because the server works out who is who. Trail does not widen the cookie to the whole domain, since every subdomain would then receive it.
 
-A page on one of the site's own hosts (its domain, subdomains and [allowed origins](/operations/configuration#allowed-origins)) is never listed as a source for another one.
+A page on one of the site's own hosts is never listed as a source for another one. Its own hosts are its domain, the subdomains, and the [allowed origins](/operations/configuration#allowed-origins) that name one host. A wildcard such as `*.vercel.app` also covers other people's sites, so a host that only a wildcard allows is still listed as a source.
 
 ## IP addresses
 
