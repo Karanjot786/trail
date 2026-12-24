@@ -66,7 +66,7 @@ install
 runs /opt/trail/trail 0.0.3
 
 echo "== only root and the service may enter the directory of the binary"
-sudo chgrp trail /opt/trail
+sudo chown root:trail /opt/trail # everyone may write in /opt on GitHub's runners, so this user made it
 sudo chmod 0750 /opt/trail
 if ls /opt/trail >/dev/null 2>&1; then die "this user can still enter /opt/trail"; fi
 release 0.0.4

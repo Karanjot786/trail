@@ -255,6 +255,7 @@ wait_running() {
 			addr=$(service_addr "$pid")
 			# As root, which can enter the directory of $BIN when the caller cannot. Not
 			# with env, which takes a path with "=" in it for a variable.
+			# shellcheck disable=SC2016 # the inner sh expands them
 			if as_root sh -c 'TRAIL_ADDR=$1 exec "$2" health' sh "$addr" "$BIN" >/dev/null 2>&1; then
 				return 0
 			fi
