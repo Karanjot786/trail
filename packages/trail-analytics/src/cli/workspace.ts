@@ -14,9 +14,12 @@ export interface Workspace {
 
 const LOCKS: [string, PM][] = [['pnpm-lock.yaml', 'pnpm'], ['yarn.lock', 'yarn'], ['bun.lock', 'bun'], ['bun.lockb', 'bun'], ['package-lock.json', 'npm']];
 
-const readJson = (p: string): any => {
+/** JSON.parse for a file that a Windows editor may have saved with a byte order mark. */
+export const parseJson = (text: string): any => JSON.parse(text.replace(/^\uFEFF/, ''));
+
+export const readJson = (p: string): any => {
   try {
-    return JSON.parse(readFileSync(p, 'utf8'));
+    return parseJson(readFileSync(p, 'utf8'));
   } catch {
     return undefined;
   }

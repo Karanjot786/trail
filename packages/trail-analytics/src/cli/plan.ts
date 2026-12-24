@@ -10,6 +10,7 @@ import { CLOUDFLARE_DEPS, CLOUDFLARE_FILES } from './host';
 import { editLayout, findRootLayouts, findTag, handScriptLines, importsTag, loadsTrail } from './layout';
 import { readNextConfig } from './nextconfig';
 import * as T from './templates';
+import { parseJson } from './workspace';
 
 export interface PlanFs {
   read(rel: string): string | null;
@@ -255,7 +256,7 @@ const SECTIONS = ['dependencies', 'devDependencies'] as const;
 function withTrailDep(raw: string): string | null {
   let pkg: any;
   try {
-    pkg = JSON.parse(raw);
+    pkg = parseJson(raw);
   } catch {
     return null;
   }
@@ -271,7 +272,7 @@ function withTrailDep(raw: string): string | null {
   }
   const indent = /^([ \t]+)"/m.exec(raw)?.[1] ?? '  ';
   const eol = eolOf(raw);
-  const out = JSON.stringify(pkg, null, indent).replace(/\n/g, eol) + (/\n$/.test(raw) ? eol : '');
+  const out = (raw.startsWith('\uFEFF') ? '\uFEFF' : '') + JSON.stringify(pkg, null, indent).replace(/\n/g, eol) + (/\n$/.test(raw) ? eol : '');
   return out === raw ? null : out;
 }
 

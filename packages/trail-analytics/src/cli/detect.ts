@@ -2,7 +2,7 @@ import { existsSync, readFileSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 import { stringValue, unwrapTs, withoutComments } from './ast';
 import { configProp, hasSpread, readAstroConfig } from './astroconfig';
-import { dirsToRoot, findWorkspace, type PM, type Workspace } from './workspace';
+import { dirsToRoot, findWorkspace, readJson, type PM, type Workspace } from './workspace';
 
 export interface Project {
   cwd: string;
@@ -22,13 +22,6 @@ export interface Project {
   trailDep?: string;
 }
 
-const readJson = (p: string): any => {
-  try {
-    return JSON.parse(readFileSync(p, 'utf8'));
-  } catch {
-    return undefined;
-  }
-};
 const isDir = (p: string) => {
   try {
     return statSync(p).isDirectory();

@@ -539,6 +539,17 @@ describe('init', () => {
     for (const f of ['--url', '--site', '--token', '--yes', '--dry-run', '--cwd', '--no-install']) expect(h.text()).toContain(f);
   });
 
+  it('reads a package.json with a byte order mark, and says when one is not JSON', async () => {
+    const d = fixture('next16-app');
+    writeFileSync(join(d, 'package.json'), '\uFEFF' + read(d, 'package.json'));
+    expect((await run(d, ['--yes', '--no-install'])).code).toBe(0);
+    expect(read(d, 'package.json')).toMatch(/^\uFEFF\{[^]*"trail-analytics": "\^/);
+    writeFileSync(join(d, 'package.json'), '{ "dependencies": ');
+    const bad = await run(d, ['--yes', '--no-install']);
+    expect(bad.code).toBe(1);
+    expect(bad.text()).toContain('package.json is not valid JSON');
+  });
+
   it('names a file it cannot write, and finishes on the next run', async () => {
     const d = fixture('next16-app');
     chmodSync(join(d, 'app/layout.tsx'), 0o444);

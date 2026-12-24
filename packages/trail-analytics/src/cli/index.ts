@@ -1,4 +1,4 @@
-import { readFileSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { gitIgnored as gitIgnoredIn, gitTracked as gitTrackedIn, globalPmVersion, spawn as nodeSpawn, spawnOptions, writeChange } from './apply';
 import { HELP, parseArgs } from './args';
@@ -7,6 +7,7 @@ import { checkTrail, detectHost, envSteps } from './host';
 import { mask, renderDiff } from './diff';
 import { verify } from './verify';
 import { envFileFor, nodeFs, plan, readEnvValue } from './plan';
+import { readJson } from './workspace';
 import { ask as askTTY, askSecret as askSecretTTY, readStdin as readStdinNode } from './prompt';
 
 export interface Io {
@@ -40,12 +41,8 @@ const LOCALHOST_NOTE = 'Testing: Trail ignores localhost and automated browsers.
 const CLOUDFLARE_NOTE = 'If Cloudflare sits in front of your site: Security → Bots → "Block AI bots" and the managed robots.txt can stop real AI crawlers; a curl with a fake GPTBot user agent getting 403 is expected.';
 
 const readDeps = (cwd: string): Record<string, string> => {
-  try {
-    const pkg = JSON.parse(readFileSync(join(cwd, 'package.json'), 'utf8'));
-    return { ...pkg.devDependencies, ...pkg.dependencies };
-  } catch {
-    return {};
-  }
+  const pkg = readJson(join(cwd, 'package.json'));
+  return { ...pkg?.devDependencies, ...pkg?.dependencies };
 };
 
 const DONE = 'Done. Deploy, then open Trail → AI visibility: the card turns green when the first crawler request arrives.';
@@ -128,6 +125,10 @@ export async function main(argv: string[], io: Io): Promise<number> {
   const p = plan(project, { url: url.origin + url.pathname.replace(/\/+$/, ''), site: a.site!, token: token! }, nodeFs(cwd, io.gitIgnored ?? gitIgnoredIn(cwd), io.gitTracked ?? gitTrackedIn(cwd)));
 
   if (project.framework === 'unknown') {
+    if (existsSync(join(cwd, 'package.json')) && !readJson(join(cwd, 'package.json'))) {
+      io.stderr(`trail-analytics: ${join(cwd, 'package.json')} is not valid JSON, so init cannot tell the framework\n`);
+      return 1;
+    }
     say(`No Next.js or Astro project found in ${cwd}.\n\n${p.manual.join('\n\n')}\n`);
     return 2;
   }
