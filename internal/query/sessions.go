@@ -316,7 +316,7 @@ var journeySQL = `WITH idm AS (SELECT anon_id, user_id FROM identity_map WHERE s
   (SELECT min(rowid) FROM identity_map WHERE site_id=? GROUP BY anon_id)),
 anons AS (SELECT anon_id FROM idm WHERE user_id=?
   UNION SELECT ? WHERE NOT EXISTS (SELECT 1 FROM idm WHERE anon_id=?))
-SELECT e.session_id, e.ts, e.type, e.path, e.name, e.engaged_ms, e.scroll_pct, e.props, ` + sourceNameExpr + `,
+SELECT e.session_id, e.ts, e.type, e.path, CASE WHEN e.type='identify' THEN e.user_id ELSE e.name END, e.engaged_ms, e.scroll_pct, e.props, ` + sourceNameExpr + `,
   e.country, e.city, e.device, e.agent, e.agent_via, e.dwell_ms
 FROM anons CROSS JOIN events e INDEXED BY events_site_anon_ts LEFT JOIN idm USING(anon_id)
 WHERE e.site_id=? AND e.anon_id=anons.anon_id AND ` + journeyCond + `

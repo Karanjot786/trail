@@ -343,6 +343,12 @@ function PropChips({ props, max = 3 }: { props: Step['props']; max?: number }) {
   )
 }
 
+/** Where an outbound click went, without the scheme and the query string. Demo data of older versions has it as the name. */
+function outTarget(st: Step): string {
+  const url = st.name || (typeof st.props?.url === 'string' ? st.props.url : '')
+  return url.replace(/^https?:\/\//, '').replace(/[?#].*$/, '') || 'another website'
+}
+
 function StepRow({ s, st, landed, tz }: { s: JourneySession; st: Step; landed: boolean; tz: string }) {
   const hits = hitsAt(s, st)
   if (st.type === 'pageview') {
@@ -407,7 +413,7 @@ function StepRow({ s, st, landed, tz }: { s: JourneySession; st: Step; landed: b
         <div className="p">
           <ArrowUpRight aria-hidden="true" size={14} />
           <span>
-            Clicked out to <span className="mono">{st.name || st.path}</span>
+            Clicked out to <span className="mono">{outTarget(st)}</span>
           </span>
         </div>
         <span className="t">{hm(st.ts, tz)}</span>
@@ -420,7 +426,7 @@ function StepRow({ s, st, landed, tz }: { s: JourneySession; st: Step; landed: b
         <div className="p">
           <UserCheck aria-hidden="true" size={14} />
           <span>
-            Identified as <b>{st.name}</b>
+            {st.name ? <>Identified as <b>{st.name}</b></> : 'Identified by the website'}
           </span>
         </div>
         <span className="t">{hm(st.ts, tz)}</span>

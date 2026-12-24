@@ -119,6 +119,7 @@ Subscribe with the [RSS feed](/changelog.xml).
 
 ### Dashboard
 
+- A visitor's journey says which site an outbound click went to, and which user id the visitor was identified as. It showed the visitor's own page, and nothing after "Identified as". In the API and MCP, the `name` of an `identify` step in a journey is the user id; share links still leave it out.
 - The reports on the screen refresh by themselves, not only the Overview totals. When the totals have moved, the lists and the chart follow every 5 minutes, less often when they take the server long, and at once when you come back to the tab. In between, the line under the header gives their age: "Updated 7s ago · reports from 3 min ago". When nothing new happened, only the totals are asked for.
 - A report that failed is tried again by itself until the server answers. Before, it stayed broken until you pressed Try again.
 - A report that failed to load says so everywhere. Recent journeys, What changed, the chart, the row report, a goal's paths and the Events tiles used to show zeros, "Nobody in this range" or a loading state without end.
