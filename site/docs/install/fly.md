@@ -23,7 +23,7 @@ Open `https://<app>.fly.dev` and sign in with `TRAIL_PASSWORD`, or with the gene
 | Key | Value | Why |
 |---|---|---|
 | `[env] TRAIL_DB` | `/data/trail.db` | The file lives on the volume |
-| `[env] TRAIL_TZ` | `Asia/Kolkata` | Change it to your timezone for daily buckets |
+| `[env] TRAIL_TZ` | `UTC` | Change it to your timezone for daily buckets |
 | `[mounts]` | `trail_data` → `/data` | One volume, one machine |
 | `auto_stop_machines` | `off` | Ingest must answer at any time |
 | `min_machines_running` | `1` | |

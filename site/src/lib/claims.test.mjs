@@ -62,3 +62,8 @@ test('the structured data names the systems a release is built for (#345)', () =
   const built = [...new Set(targets.split(' ').map((t) => names[t.split('/')[0]]))]
   assert.equal(/operatingSystem: '([^']+)'/.exec(read('site/src/pages/index.astro'))[1], built.join(', '))
 })
+
+test('the Fly.io page gives the time zone the example sets (#351)', () => {
+  const tz = /TRAIL_TZ = "([^"]+)"/.exec(read('fly.toml.example'))[1]
+  assert.match(read('site/docs/install/fly.md'), new RegExp(`\\| \`\\[env\\] TRAIL_TZ\` \\| \`${tz}\` \\|`))
+})
