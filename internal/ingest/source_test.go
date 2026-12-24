@@ -2,6 +2,9 @@ package ingest
 
 import (
 	"testing"
+
+	"trail/internal/enrich"
+	"trail/internal/sites"
 )
 
 // BUGS.md #46, through the handler: the same two campaign clicks count the same
@@ -45,6 +48,32 @@ func TestPrivateSessionsFollowTheSource(t *testing.T) {
 				t.Errorf("visitors=%d sessions=%d rows=%d, want 1, %d, %d", visitors, sessions, n, c.sessions, len(c.views))
 			}
 		})
+	}
+}
+
+// A site registered with its www host: referrers are kept without "www.", and
+// the site's own pages must still not look like an outside source.
+func TestPrivateSessionsOfAWwwSite(t *testing.T) {
+	st, reg := newRegistry(t, map[string]string{"s1": "www.example.com"})
+	if _, err := reg.Update(sites.Site{ID: "s1", Domain: "www.example.com", Origins: []string{"app.example.com"}}); err != nil {
+		t.Fatal(err)
+	}
+	geo, err := enrich.OpenGeo("")
+	if err != nil {
+		t.Fatal(err)
+	}
+	h := New(st, geo, reg)
+	for _, v := range [][3]string{ // Origin, page URL, referrer
+		{"https://www.example.com", "https://www.example.com/?utm_source=google", ""},
+		{"https://app.example.com", "https://app.example.com/login", "https://www.example.com/"},
+		{"https://www.example.com", "https://www.example.com/pricing", "https://app.example.com/login"},
+	} {
+		if w := postFrom(h, `{"s":"s1","t":"pageview","m":"p","u":"`+v[1]+`","r":"`+v[2]+`"}`, map[string]string{"Origin": v[0]}); w.Code != 204 {
+			t.Fatalf("%s: status %d", v[1], w.Code)
+		}
+	}
+	if visitors, sessions, n := visits(t, st); visitors != 1 || sessions != 1 || n != 3 {
+		t.Errorf("visitors=%d sessions=%d rows=%d, want 1, 1, 3", visitors, sessions, n)
 	}
 }
 

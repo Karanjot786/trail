@@ -353,10 +353,12 @@ func (h *handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		}
 		// The landing source of a pageview: utm_source, else an outside referrer. Hosts the
 		// site itself may send from (its domain, subdomains, extra origins) are not outside.
+		// RefHost has lost its "www.", and the site may be registered with it.
 		var src string
 		if ps[i].T == "pageview" {
-			if src = evs[i].UTMSource; src == "" && !h.sites.Allowed(site.ID, evs[i].RefHost) {
-				src = evs[i].RefHost
+			ref := evs[i].RefHost
+			if src = evs[i].UTMSource; src == "" && !h.sites.Allowed(site.ID, ref) && !h.sites.Allowed(site.ID, "www."+ref) {
+				src = ref
 			}
 		}
 		var a, ss string
