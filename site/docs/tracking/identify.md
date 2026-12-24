@@ -31,7 +31,7 @@ Use an id that means nothing outside your app, such as a database key. Avoid ema
 | `data-mode="full"` | Identifies |
 | `data-mode="private"` and `t.p.js` | Nothing |
 
-In the default mode, the pages come along when `identify` is called on a page that has sent its pageview. A call that waits in the queue before the tracker loads (the npm package queues calls made at app start) upgrades before that pageview, and on a later page of a visit the earlier pages then stay with the private visitor: the person is counted twice for that visit. [Privacy modes](/tracking/privacy#consent) has the details.
+In the default mode, the pages come along when `identify` is called on a page that has sent its pageview. The [npm package](/add/npm) sees to that for a call made when your app starts: it makes the call once the tracker has loaded. A call that waits in a hand-written [queue](/add/script-tag#calls-before-the-script-loads) before the tracker loads upgrades before that pageview, and on a later page of a visit the earlier pages then stay with the private visitor: the person is counted twice for that visit. [Privacy modes](/tracking/privacy#consent) has the details.
 
 If the visitor has said no with `consent(false)`, `identify` does nothing until they say yes. That holds in every open tab, not only the one where they said no.
 

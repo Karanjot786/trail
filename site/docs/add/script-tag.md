@@ -83,7 +83,7 @@ The tag is `defer`, so code that runs earlier cannot call `trail` yet. Define a 
 
 Before the tracker loads, call the stub with the method name first, as in `trail('track', 'Signup', { plan: 'pro' })`. Once it has loaded, `window.trail` is the real API: `trail.track('Signup')`. If the same code can run on either side of that moment, the [npm package](/add/npm) handles both for you.
 
-A queued `trail('consent', false)` is applied before anything is sent.
+A queued `trail('consent', false)` is applied before anything is sent. A queued `trail('consent', true)` or `trail('identify', id)` is applied before the page's first pageview too, and in the default mode that [leaves the earlier pages of the visit behind](/tracking/privacy#consent). Make those two calls once the tracker has loaded, from the tag's `load` event, or use the npm package, which does this for you.
 
 The stub printed here up to v0.2.0 pushed `arguments` instead of an array. A tracker from v0.2.0 or older stops when it meets such an entry and records nothing on that page. Newer trackers accept both forms, so a page that still has the old stub needs no change once the server is upgraded.
 

@@ -1,6 +1,6 @@
 # trail-analytics
 
-Client SDK for [Trail](https://github.com/Karanjot786/trail), self-hosted web analytics. It adds the tracker script, queues calls made before it loads, and gives you typed `track`, `identify`, `reset` and `pageview`. About 0.9 kB gzipped, no runtime dependencies.
+Client SDK for [Trail](https://github.com/Karanjot786/trail), self-hosted web analytics. It adds the tracker script, queues calls made before it loads, and gives you typed `track`, `identify`, `reset` and `pageview`. About 1.3 kB gzipped, no runtime dependencies.
 
 ```sh
 npm i trail-analytics
@@ -96,7 +96,7 @@ function Banner() {
 }
 ```
 
-`consent()` is queued until the tracker loads and replayed in order, like `track`.
+Calls made before the tracker loads are kept and made in order, like `track`. `consent(false)` is applied before anything is sent. In the default mode, the `consent(true)` or `identify()` that first upgrades a visitor is made once the tracker has loaded and sent the page's pageview, with the calls that follow it: the server needs that pageview to join the pages the visitor saw before, so a visitor who signs in and is identified when the app starts stays one visitor and keeps their campaign.
 
 ## Do Not Track and Global Privacy Control
 

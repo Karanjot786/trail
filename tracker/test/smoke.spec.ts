@@ -1,6 +1,8 @@
 import { test, expect, type Page } from '@playwright/test';
+import { build } from 'esbuild';
 import { readFileSync } from 'node:fs';
 import http from 'node:http';
+import { fileURLToPath } from 'node:url';
 import { gunzipSync, gzipSync } from 'node:zlib';
 
 type Ev = Record<string, any>;
@@ -1343,6 +1345,30 @@ test.describe('consent upgrade (#35, #123)', () => {
     expect(pv.ss).toBe(ev.ss);
     expect(landing).toMatchObject({ m: 'f', ss: ev.ss, k: 'TOK' });
   });
+});
+
+// The npm package as an app uses it, bundled from its source: inject() and the app's first calls
+// run before the tracker file has arrived.
+test('npm package: identify() at app start upgrades after the page\'s private pageview (#35, #123)', async ({ page }) => {
+  const sdk = await build({
+    entryPoints: [fileURLToPath(new URL('../../packages/trail-analytics/src/index.ts', import.meta.url))],
+    bundle: true,
+    format: 'iife',
+    globalName: 'TA',
+    write: false,
+  });
+  const body = `<!doctype html><meta charset="utf-8"><script>${sdk.outputFiles[0].text}\nTA.inject({ site: 'demo', dev: true }); TA.identify('u1');</script>`;
+  await page.route('**/app.html', (r) => r.fulfill({ contentType: 'text/html', body }));
+  const c = await capture(page, [], { 'x-trail-k': 'TOK', 'access-control-expose-headers': 'x-trail-k' });
+  await page.goto('/app.html');
+  await expect.poll(() => c.of('pageview').length).toBe(1);
+  await page.waitForTimeout(200); // the token arrives
+  await hide(page);
+  await expect.poll(() => c.of('identify').length).toBe(1);
+  // The server knows the visit, and the pages before this one, by this page's private pageview:
+  // the identify must come after it and carry its token, or the person is counted twice.
+  expect(c.of('pageview')[0]).toMatchObject({ m: 'p', a: '' });
+  expect(c.of('identify')[0]).toMatchObject({ m: 'f', uid: 'u1', k: 'TOK' });
 });
 
 // The server puts a token on the answer to a pageview only (internal/ingest), and the page keeps it:
