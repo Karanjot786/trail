@@ -1829,12 +1829,29 @@ test('docs: the SvelteKit server hook hands the tracker on unbroken (#323)', asy
   });
   await new Promise<void>((r) => srv.listen(0, '127.0.0.1', r));
   try {
-    const { transform } = await import('esbuild');
-    const out = await transform(code!.replace("'https://stats.example.com'", `'http://127.0.0.1:${(srv.address() as any).port}'`), { loader: 'ts', format: 'esm' });
-    const { handle } = await import('data:text/javascript,' + encodeURIComponent(out.code));
+    // The hook imports SvelteKit's env module and the package: the first is given here, the second is its source.
+    const env = { TRAIL_URL: `http://127.0.0.1:${(srv.address() as any).port}`, TRAIL_SITE: 'demo', TRAIL_CRAWL_TOKEN: 'tk_0123456789abcdef' };
+    const out = await build({
+      stdin: { contents: code, loader: 'ts', resolveDir: fileURLToPath(new URL('.', import.meta.url)) },
+      bundle: true,
+      write: false,
+      format: 'esm',
+      platform: 'node',
+      alias: { 'trail-analytics/crawl': fileURLToPath(new URL('../../packages/trail-analytics/src/crawl/index.ts', import.meta.url)) },
+      plugins: [
+        {
+          name: 'sveltekit-env',
+          setup(b) {
+            b.onResolve({ filter: /^\$env\/dynamic\/private$/ }, (a) => ({ path: a.path, namespace: 'env' }));
+            b.onLoad({ filter: /.*/, namespace: 'env' }, () => ({ contents: `export const env = ${JSON.stringify(env)}` }));
+          },
+        },
+      ],
+    });
+    const { handle } = await import('data:text/javascript,' + encodeURIComponent(out.outputFiles[0].text));
     const call = (request: Request) => handle({ event: { url: new URL(request.url), request, getClientAddress: () => '203.0.113.9' }, resolve: () => new Response('the app') });
 
-    const res: Response = await call(new Request('http://site.test/_t/t.js', { headers: { 'accept-encoding': 'gzip, br' } }));
+    const res: Response = await call(new Request('http://site.test/t/t.js', { headers: { 'accept-encoding': 'gzip, br' } }));
     const bytes = Buffer.from(await res.arrayBuffer());
     // a browser decodes the bytes it receives by the Content-Encoding header it receives
     const text = res.headers.get('content-encoding') ? gunzipSync(bytes).toString() : bytes.toString();
@@ -1843,7 +1860,7 @@ test('docs: the SvelteKit server hook hands the tracker on unbroken (#323)', asy
     if (len != null) expect(Number(len)).toBe(bytes.length);
     expect(res.headers.get('content-type')).toContain('javascript');
 
-    const sent = await call(new Request('http://site.test/_t/e', { method: 'POST', body: '[{"t":"pageview"}]' }));
+    const sent = await call(new Request('http://site.test/t/e', { method: 'POST', body: '[{"t":"pageview"}]' }));
     expect(sent.status).toBe(204);
     expect(sent.headers.get('x-trail-accepted')).toBe('1');
     expect(posted).toEqual(['[{"t":"pageview"}]']);
