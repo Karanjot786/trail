@@ -94,6 +94,7 @@ describe('verify', () => {
       ['src before site', { src: '/t/t.js', api: '/t/e', site: 'plumb' }, '/t/t.js', '/t/e'],
       ['the full build', { site: 'plumb', src: '/t/t.x.js', forms: true, api: '/t/e' }, '/t/t.x.js', '/t/e'],
       ['hash router', { site: 'plumb', hash: true }, '/_t/t.js', '/_t/e'],
+      ['query pageviews', { site: 'plumb', query: true }, '/_t/t.js', '/_t/e'],
       ['props passed as undefined', { site: 'plumb', src: '$undefined', env: '$undefined' }, '/_t/t.js', '/_t/e'],
     ])('Next.js component: %s', async (_n, props, js, e) => {
       const r = await run(flight(props), { [js]: JS, [e]: OK });

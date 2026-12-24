@@ -56,7 +56,7 @@ func unquote(re *regexp.Regexp, s string) string {
 
 // trailProps are the props of trail-analytics' Analytics component.
 var trailProps = map[string]bool{"site": true, "src": true, "api": true, "env": true, "dev": true, "route": true, "vitals": true,
-	"rage": true, "forms": true, "errors": true, "hash": true, "mode": true, "dnt": true}
+	"rage": true, "forms": true, "errors": true, "hash": true, "query": true, "mode": true, "dnt": true}
 
 // nextTags looks for the component's props in the flight data. The page belongs
 // to the tracked site and can be hostile, so the work grows with its length
