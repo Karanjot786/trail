@@ -9,6 +9,7 @@
 package main
 
 import (
+	"bytes"
 	"context"
 	"crypto/rand"
 	"database/sql"
@@ -237,6 +238,10 @@ func seedDB(path string, o seedOpts, now time.Time) error {
 	return errors.Join(err, st.Close())
 }
 
+// shutdownWait is how long open requests get to finish after a stop signal. The
+// last events are written after it, and the shortest common kill timeout is 5 s (Fly.io).
+const shutdownWait = 3 * time.Second
+
 func runServe() error {
 	envSites, err := parseSites(os.Getenv("TRAIL_SITES"))
 	if err != nil {
@@ -297,7 +302,9 @@ func runServe() error {
 
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
-	st.Start(ctx)
+	// Not on ctx: the writer runs until st.Close, so events are still stored every
+	// second while the server shuts down, whenever the process gets killed.
+	st.Start(context.Background())
 	// AI agent lists and key directories: fetched in the background and
 	// refreshed daily; ingest never waits on them.
 	dir := agents.NewDirectory(agents.DirOptions{Disabled: listsOff})
@@ -335,16 +342,24 @@ func runServe() error {
 		WriteTimeout:      writeTimeout,
 		IdleTimeout:       60 * time.Second,
 	}
+	ln, err := net.Listen("tcp", srv.Addr)
+	if err != nil {
+		return errors.Join(err, st.Close())
+	}
 	errc := make(chan error, 1)
-	go func() { errc <- srv.ListenAndServe() }()
+	go func() { errc <- srv.Serve(ln) }()
 	log.Printf("trail listening on %s (sites: %d, api tokens: %d)", srv.Addr, len(reg.List()), len(tokens))
 
 	select {
 	case err = <-errc:
 	case <-ctx.Done():
-		shutCtx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+		shutCtx, cancel := context.WithTimeout(context.Background(), shutdownWait)
 		defer cancel()
 		err = srv.Shutdown(shutCtx)
+		if errors.Is(err, context.DeadlineExceeded) {
+			log.Printf("shutdown: closing connections that are still open after %s", shutdownWait)
+			err = srv.Close()
+		}
 	}
 	if errors.Is(err, http.ErrServerClosed) {
 		err = nil
@@ -443,6 +458,12 @@ type appConfig struct {
 	DBFile    string         `json:"dbFile"`
 }
 
+// writeFailLimit is how long event writes must keep failing before /healthz
+// reports it. It has to outlast an ordinary lock (a backup, a big transaction):
+// something may restart the server on a red check, and the waiting events are
+// only in memory. A variable for the tests.
+var writeFailLimit = time.Minute
+
 func routes(st *store.Store, geo *enrich.Geo, reg *sites.Registry, tz *time.Location, a *auth.Auth, dist fs.FS, demoH http.Handler, rps float64, ips *netx.Resolver, dir agentDirectory, cfg appConfig) *http.ServeMux {
 	a.SetLookup(func(plain string) (auth.Token, bool) { return meta.LookupToken(st.DB(), plain) })
 	// Failed logins are counted per visitor, not per proxy.
@@ -484,6 +505,10 @@ func routes(st *store.Store, geo *enrich.Geo, reg *sites.Registry, tz *time.Loca
 		defer cancel()
 		if err := st.DB().PingContext(ctx); err != nil {
 			http.Error(w, "database unavailable", http.StatusServiceUnavailable)
+			return
+		}
+		if st.FailingFor() >= writeFailLimit {
+			http.Error(w, "events cannot be written to the database, see the server log", http.StatusServiceUnavailable)
 			return
 		}
 		_, _ = io.WriteString(w, "ok\n")
@@ -630,7 +655,8 @@ func runHealth(addr string, timeout time.Duration) error {
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode != http.StatusOK {
-		return fmt.Errorf("healthz: %s", resp.Status)
+		reason, _ := io.ReadAll(io.LimitReader(resp.Body, 200))
+		return fmt.Errorf("healthz: %s: %s", resp.Status, bytes.TrimSpace(reason))
 	}
 	return nil
 }

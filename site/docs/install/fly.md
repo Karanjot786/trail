@@ -24,6 +24,7 @@ Open `https://<app>.fly.dev` and sign in with `TRAIL_PASSWORD`, or with the gene
 |---|---|---|
 | `[env] TRAIL_DB` | `/data/trail.db` | The file lives on the volume |
 | `[env] TRAIL_TZ` | `UTC` | Change it to your timezone for daily buckets |
+| `kill_timeout` | `30` (seconds) | Time to write the last events on a restart. Fly's default is 5 |
 | `[mounts]` | `trail_data` → `/data` | One volume, one machine |
 | `auto_stop_machines` | `off` | Ingest must answer at any time |
 | `min_machines_running` | `1` | |

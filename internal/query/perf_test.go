@@ -94,13 +94,19 @@ type perfCase struct {
 	fn   func() error
 }
 
-// perfRun times every case and fails one that is over perfBudget scaled by the machine's current
-// speed (never below 1×, capped at 8× so a gross regression still fails anywhere).
+// perfScale is how much slower than perfRefIdle this machine is right now: never below 1×, capped
+// at 8× so a gross regression still fails anywhere.
+func perfScale(tb testing.TB) float64 {
+	tb.Helper()
+	return min(max(float64(perfRef(tb))/float64(perfRefIdle), 1), 8)
+}
+
+// perfRun times every case and fails one that is over perfBudget scaled by perfScale.
 func perfRun(t *testing.T, cases []perfCase) {
 	t.Helper()
 	var table strings.Builder
 	for _, c := range cases {
-		scale := min(max(float64(perfRef(t))/float64(perfRefIdle), 1), 8)
+		scale := perfScale(t)
 		budget := time.Duration(float64(perfBudget) * scale)
 		d := perfFastest(t, c.fn)
 		fmt.Fprintf(&table, "%-28s %6.1f ms  (budget %6.1f ms)\n", c.name, float64(d.Microseconds())/1000, float64(budget.Microseconds())/1000)

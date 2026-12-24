@@ -5,6 +5,8 @@
 #   fly deploy
 app = "your-trail-app"
 primary_region = "sin"
+# Time to write the last events when the machine stops (the default is 5 s).
+kill_timeout = 30
 
 [build]
   dockerfile = "Dockerfile"

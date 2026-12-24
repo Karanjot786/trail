@@ -1,12 +1,17 @@
 package store
 
 import (
+	"bytes"
 	"context"
 	"database/sql"
 	"errors"
 	"fmt"
+	"log"
+	"os"
 	"path/filepath"
 	"strings"
+	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 )
@@ -403,5 +408,162 @@ func TestCloseFlushesPending(t *testing.T) {
 	defer s2.Close()
 	if n := count(t, s2, "SELECT count(*) FROM events"); n != 300 {
 		t.Fatalf("rows after reopen=%d, want 300", n)
+	}
+}
+
+// Close writes everything that was accepted, also when more events wait than one
+// flush takes (a backlog left by a write outage).
+func TestCloseWritesTheWholeBacklog(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "b.db")
+	s, err := Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	s.pendCap = 100
+	for range 350 {
+		s.Enqueue(ev("pageview"))
+	}
+	if err := s.Close(); err != nil {
+		t.Fatal(err)
+	}
+	s2, err := Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s2.Close()
+	if n := count(t, s2, "SELECT count(*) FROM events"); n != 350 {
+		t.Fatalf("%d of 350 accepted events were stored", n)
+	}
+}
+
+// When the final writes fail too, the log counts every event that is lost, not
+// only the batch that was tried, and Close reports the error.
+func TestCloseCountsEveryLostEvent(t *testing.T) {
+	s, err := Open(filepath.Join(t.TempDir(), "l.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	s.pendCap = 100
+	limitDisk(t, s)
+	for range 350 {
+		s.Enqueue(bigEv())
+	}
+	var logs bytes.Buffer
+	log.SetOutput(&logs)
+	defer log.SetOutput(os.Stderr)
+	if err := s.Close(); err == nil {
+		t.Error("Close hid the failed write")
+	}
+	if !strings.Contains(logs.String(), "350 events lost at shutdown") {
+		t.Errorf("log: %q", logs.String())
+	}
+	if err := s.Close(); err != nil {
+		t.Errorf("second Close: %v", err)
+	}
+}
+
+// An event that arrives after the final flush is refused, so the client keeps it.
+func TestEnqueueRefusedAfterClose(t *testing.T) {
+	s, err := Open(filepath.Join(t.TempDir(), "r.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := s.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if s.Enqueue(ev("pageview")) {
+		t.Fatal("accepted an event that can never be written")
+	}
+}
+
+// Events that arrive while the store closes are either written or refused.
+func TestCloseWhileEventsArrive(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "w.db")
+	s, err := Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	s.every = time.Millisecond
+	s.Start(context.Background())
+	var accepted atomic.Int64
+	var wg sync.WaitGroup
+	for range 4 {
+		wg.Go(func() {
+			for s.Enqueue(ev("pageview")) {
+				accepted.Add(1)
+				time.Sleep(50 * time.Microsecond)
+			}
+		})
+	}
+	time.Sleep(50 * time.Millisecond)
+	if err := s.Close(); err != nil {
+		t.Fatal(err)
+	}
+	wg.Wait()
+	s2, err := Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s2.Close()
+	if n := count(t, s2, "SELECT count(*) FROM events"); int64(n) != accepted.Load() {
+		t.Fatalf("stored %d of %d accepted events", n, accepted.Load())
+	}
+}
+
+// FailingFor measures the current run of failed writes and is 0 again after a success.
+func TestFailingFor(t *testing.T) {
+	s := openTest(t)
+	limitDisk(t, s)
+	for range 300 {
+		s.Enqueue(bigEv())
+	}
+	if d := s.FailingFor(); d != 0 {
+		t.Fatalf("before any write: %v", d)
+	}
+	_ = s.Flush()
+	if d := s.FailingFor(); d != 0 {
+		t.Fatalf("after one failure: %v, want 0", d)
+	}
+	time.Sleep(20 * time.Millisecond)
+	_ = s.Flush()
+	if d := s.FailingFor(); d < 20*time.Millisecond || d > time.Minute {
+		t.Fatalf("after two failures 20 ms apart: %v", d)
+	}
+	freeDisk(t, s)
+	if err := s.Flush(); err != nil {
+		t.Fatal(err)
+	}
+	if d := s.FailingFor(); d != 0 {
+		t.Fatalf("after a success: %v, want 0", d)
+	}
+}
+
+// Close writes the waiting events before it waits for the pre-fold backup, which can take minutes:
+// a process manager may kill the process first.
+func TestCloseWritesBeforeWaitingForBackup(t *testing.T) {
+	s := unfoldedDB(t, 5)
+	started, release := make(chan struct{}), make(chan struct{})
+	old := backupFn
+	backupFn = func(*sql.DB, string) (string, error) {
+		close(started)
+		<-release
+		return "", errors.New("stopped by the test")
+	}
+	defer func() { backupFn = old }()
+	s.foldTick()
+	<-started
+	s.Enqueue(pv("/last", 9e9))
+	done := make(chan error, 1)
+	go func() { done <- s.Close() }()
+	n := 0
+	for end := time.Now().Add(5 * time.Second); n == 0 && time.Now().Before(end); time.Sleep(10 * time.Millisecond) {
+		n = count(t, s, "SELECT count(*) FROM events WHERE path='/last'")
+	}
+	close(release)
+	if err := <-done; err != nil {
+		t.Fatal(err)
+	}
+	if n != 1 {
+		t.Fatal("the last event was not written while the backup ran")
 	}
 }

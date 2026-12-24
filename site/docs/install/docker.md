@@ -10,16 +10,18 @@ The image `ghcr.io/karanjot786/trail` is built for `linux/amd64` and `linux/arm6
 | Tag | What it is |
 |---|---|
 | `latest` | The newest release |
-| `0.3`, `0.3.1` | A release line, or one exact release |
+| `0.2`, `0.2.0` | A release line, or one exact release |
 | `edge` | The `main` branch, rebuilt on every push |
 
 ## One command
 
 ```sh
-docker run -d --name trail --restart unless-stopped \
+docker run -d --name trail --restart unless-stopped --stop-timeout 30 \
   -p 8080:8080 -v trail-data:/data \
   ghcr.io/karanjot786/trail
 ```
+
+`--stop-timeout 30` gives Trail time to write the last events when the container stops while the database is busy. Docker's default is 10 seconds.
 
 The first start prints a generated dashboard password:
 
@@ -31,7 +33,7 @@ Open `http://<server>:8080` and log in. To choose the password yourself, add `-e
 
 The image sets `TRAIL_DB=/data/trail.db` and `TRAIL_ADDR=:8080`. Use a named volume as above: it takes the ownership of the image's `/data`, so the non-root user can write there. For a bind mount, run `sudo chown 65532:65532 /path/on/host` first.
 
-`docker ps` shows `healthy` once the server answers `/healthz`. You can check it by hand with `docker exec trail /trail health`.
+`docker ps` shows `healthy` once the server answers `/healthz`. You can check it by hand with `docker exec trail /trail health`. It turns `unhealthy` when events cannot be written for a few minutes, for example on a full disk; see [Health check](/operations/configuration#health).
 
 Plain HTTP is fine for a trial. For real sites, serve Trail over HTTPS: use Compose below, or publish the port on `127.0.0.1` only (`-p 127.0.0.1:8080:8080`) and put your own proxy in front (see [HTTPS](#https)).
 

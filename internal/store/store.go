@@ -51,6 +51,11 @@ type Store struct {
 	mu                                  sync.Mutex // serialises Flush and guards closed
 	qmu                                 sync.Mutex // serialises producers so a batch is admitted whole
 	closed                              bool
+	closing                             bool               // Close has begun: refuse new events; guarded by qmu
+	stopWriter                          context.CancelFunc // stops the writer goroutine (nil until Start)
+	wwg                                 sync.WaitGroup     // joins that goroutine at Close
+	failingSince                        time.Time          // first failure of the current run of failed writes; guarded by mu
+	failingFor                          atomic.Int64       // see FailingFor
 	dropped                             atomic.Int64
 	failed                              atomic.Int64
 	pending                             []Event        // drained from the queue, not yet committed; guarded by mu
@@ -286,11 +291,11 @@ func migrateCrawlHits(db *sql.DB) error {
 // DB exposes the underlying database for read queries.
 func (s *Store) DB() *sql.DB { return s.db }
 
-// Dropped reports how many events were discarded because the queue was full.
+// Dropped reports how many events were refused because the queue was full or the store was closing.
 func (s *Store) Dropped() int64 { return s.dropped.Load() }
 
-// Enqueue queues e for the next flush. It never blocks: a full queue refuses
-// the event and reports false.
+// Enqueue queues e for the next flush. It never blocks: a full queue or a closing
+// store refuses the event and reports false.
 func (s *Store) Enqueue(e Event) bool { return s.EnqueueBatch([]Event{e}) }
 
 // EnqueueBatch queues all of evs or none. It never blocks. On refusal it counts
@@ -299,7 +304,7 @@ func (s *Store) Enqueue(e Event) bool { return s.EnqueueBatch([]Event{e}) }
 func (s *Store) EnqueueBatch(evs []Event) bool {
 	s.qmu.Lock()
 	// Only Flush receives from the queue, so free space can only grow while qmu is held.
-	if cap(s.queue)-len(s.queue) < len(evs) {
+	if s.closing || cap(s.queue)-len(s.queue) < len(evs) {
 		s.qmu.Unlock()
 		s.dropped.Add(int64(len(evs)))
 		return false
@@ -324,6 +329,10 @@ func (s *Store) Pending() int {
 	defer s.mu.Unlock()
 	return len(s.pending)
 }
+
+// FailingFor reports how long event writes have kept failing: the time between the first and the
+// latest failure since a write last worked. It is 0 while writes work and after a single failure.
+func (s *Store) FailingFor() time.Duration { return time.Duration(s.failingFor.Load()) }
 
 // Failed reports events dropped because SQLite rejected the row itself.
 func (s *Store) Failed() int64 { return s.failed.Load() }
@@ -350,14 +359,19 @@ func nextBackoff(d time.Duration) time.Duration {
 	return min(d*2, 30*time.Second)
 }
 
+// logFailureEvery is how often a write outage that goes on is logged again.
+const logFailureEvery = 5 * time.Minute
+
 // Start runs the background writer: it flushes every second, or as soon as
-// 500 events are waiting, until ctx is cancelled. After a failed write it backs
-// off (1 s doubling to 30 s) and keeps the batch for retry.
+// 500 events are waiting, until ctx is cancelled or the store is closed. After a
+// failed write it backs off (1 s doubling to 30 s) and keeps the batch for retry.
 func (s *Store) Start(ctx context.Context) {
-	go func() {
+	ctx, s.stopWriter = context.WithCancel(ctx)
+	s.wwg.Go(func() {
 		t := time.NewTicker(s.every)
 		defer t.Stop()
 		var backoff time.Duration
+		var logged time.Time
 		for {
 			select {
 			case <-ctx.Done():
@@ -374,8 +388,9 @@ func (s *Store) Start(ctx context.Context) {
 				s.foldTick()
 				continue
 			}
-			if backoff == 0 {
-				log.Printf("store: flush failed, keeping %d events for retry: %v", s.Pending(), err)
+			if backoff == 0 || time.Since(logged) >= logFailureEvery {
+				logged = time.Now()
+				log.Printf("store: flush failed, keeping %d events for retry (%d refused since start): %v", s.Pending()+len(s.queue), s.Dropped(), err)
 			}
 			backoff = nextBackoff(backoff)
 			select {
@@ -384,7 +399,7 @@ func (s *Store) Start(ctx context.Context) {
 			case <-time.After(backoff):
 			}
 		}
-	}()
+	})
 }
 
 // Flush writes the queued events, plus any batch a failed write left pending, in one
@@ -396,6 +411,11 @@ func (s *Store) Flush() error {
 	if s.closed {
 		return nil
 	}
+	return s.flush()
+}
+
+// flush is Flush for a caller that holds mu.
+func (s *Store) flush() error {
 	for n := len(s.queue); n > 0 && len(s.pending) < s.pendCap; n-- {
 		s.pending = append(s.pending, <-s.queue)
 	}
@@ -405,12 +425,19 @@ func (s *Store) Flush() error {
 	err := s.write(s.pending)
 	if err == nil {
 		s.pending = nil
-		return nil
+	} else if !retryable(err) {
+		err = s.salvage()
 	}
-	if retryable(err) {
-		return err
+	switch {
+	case err == nil:
+		s.failingSince = time.Time{}
+		s.failingFor.Store(0)
+	case s.failingSince.IsZero():
+		s.failingSince = time.Now()
+	default:
+		s.failingFor.Store(int64(time.Since(s.failingSince)))
 	}
-	return s.salvage()
+	return err
 }
 
 // salvage writes pending events one by one after a data error.
@@ -490,21 +517,30 @@ func (s *Store) write(batch []Event) error {
 	return tx.Commit()
 }
 
-// Close flushes pending events and closes the database.
+// Close stops the writer, writes every accepted event and closes the database. Events that arrive
+// meanwhile are refused, so none is accepted and then lost. The first write that fails ends the
+// attempt (a locked database is waited for, up to 5 s); what is lost then is counted in the log.
 func (s *Store) Close() error {
-	s.bwg.Wait() // a running backup holds a read transaction
-	flushErr := s.Flush()
+	if s.stopWriter != nil {
+		s.stopWriter()
+	}
+	s.wwg.Wait()
+	s.qmu.Lock()
+	s.closing = true
+	s.qmu.Unlock()
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if s.closed {
-		return flushErr
+		return nil
 	}
 	s.closed = true
-	if n := len(s.pending); n > 0 {
-		log.Printf("store: %d events lost at shutdown: %v", n, flushErr)
+	var err error
+	for err == nil && len(s.pending)+len(s.queue) > 0 { // one flush takes pendCap events at most
+		err = s.flush()
 	}
-	if err := s.db.Close(); err != nil {
-		return err
+	if n := len(s.pending) + len(s.queue); n > 0 {
+		log.Printf("store: %d events lost at shutdown: %v", n, err)
 	}
-	return flushErr
+	s.bwg.Wait() // a running backup holds a read transaction; wait after the writes, it can take minutes
+	return errors.Join(err, s.db.Close())
 }

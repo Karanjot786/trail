@@ -3,7 +3,7 @@
 # The build stages run on the builder's own platform and cross-compile, so a
 # multi-arch build (linux/amd64 + linux/arm64) needs no emulation.
 
-# Build the tracker (-> internal/ingest/t.js) and the dashboard (-> web/dist)
+# Build the tracker (-> internal/ingest/t.js, t.p.js, t.x.js) and the dashboard (-> web/dist)
 FROM --platform=$BUILDPLATFORM node:22-alpine AS assets
 RUN npm i -g pnpm@10
 WORKDIR /src
@@ -25,7 +25,7 @@ WORKDIR /src
 COPY go.mod go.sum ./
 RUN go mod download
 COPY . .
-COPY --from=assets /src/internal/ingest/t.js internal/ingest/t.js
+COPY --from=assets /src/internal/ingest/ internal/ingest/
 COPY --from=assets /src/web/dist web/dist
 RUN CGO_ENABLED=0 GOOS=$TARGETOS GOARCH=$TARGETARCH \
     go build -trimpath -ldflags="-s -w -X main.version=${VERSION}" -o /trail ./cmd/trail

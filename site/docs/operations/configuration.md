@@ -185,14 +185,18 @@ trail serve      # run the server
 trail seed       # fill TRAIL_DB with ~30 days of generated data, for trying the dashboard
 trail crawlers import --site ID [--format combined|caddy] [--since auto|RFC3339] [--url URL --token T] FILE|-
                  # import AI crawler requests from an access log, see AI crawlers
-trail health     # exit 0 if the server on TRAIL_ADDR answers /healthz (the Docker health check)
+trail health     # exit 0 if the server on TRAIL_ADDR is healthy (/healthz, the Docker health check)
 trail reset-password  # replace the generated dashboard password in TRAIL_DB and print it; restart afterwards
 trail version    # print the version
 ```
 
 In Docker, run them with `docker exec trail /trail <command>`.
 
-`GET /healthz` answers `200 ok` without a login when the server and its database respond, and `503` when the database does not. Point uptime monitors and load balancers at it.
+### Health check {#health}
+
+`GET /healthz` answers `200 ok` without a login. It answers `503` when the database does not respond, or when no event could be written for a minute or more, for example on a full disk. A short lock, such as a backup, does not turn it red. Point uptime monitors at it.
+
+While events cannot be written, Trail keeps up to 20,000 of them in memory, retries every 30 seconds or sooner, and logs `store: flush failed`. When that is full it answers `503` to the tracker, which sends its events again later. So fix the cause (free some disk space) before you restart: a restart drops what waits in memory if the database still cannot be written. For the same reason, do not let a tool restart Trail on the first red check. Docker alone only reports `unhealthy` and restarts nothing.
 
 `trail seed` uses the ids in `TRAIL_SITES`, or `demo` and `docs` when it is empty. It writes events only, so add the same ids in Settings (or `TRAIL_SITES`) to see them in the dashboard. Do not run it against a production database.
 

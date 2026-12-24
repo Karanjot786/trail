@@ -37,6 +37,7 @@ jobs:
           TRAIL_DB=/tmp/smoke/t.db /tmp/smoke/trail serve > /tmp/smoke/log 2>&1 &
           for i in $(seq 1 20); do /tmp/smoke/trail health && break; sleep 0.5; done
           grep -q 'Log in with:' /tmp/smoke/log
+          /tmp/smoke/trail health # the loop above also ends when it never answered
       - name: Publish
         env:
           GH_TOKEN: ${{ github.token }}

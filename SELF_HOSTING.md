@@ -94,7 +94,7 @@ stats.example.com {
 sudo systemctl reload caddy
 ```
 
-Options for the script, set as environment variables: `TRAIL_VERSION=v0.3.0` pins a release, `TRAIL_ADDR=:8080` listens on every interface, `TRAIL_INSTALL_DIR=$HOME/.local/bin` installs elsewhere, and `TRAIL_NO_SERVICE=1` skips systemd. For example:
+Options for the script, set as environment variables: `TRAIL_VERSION=v0.2.0` pins a release, `TRAIL_ADDR=:8080` listens on every interface, `TRAIL_INSTALL_DIR=/opt/trail` installs elsewhere, and `TRAIL_NO_SERVICE=1` skips systemd. The service cannot run a binary in a home directory, so use one only together with `TRAIL_NO_SERVICE=1`:
 
 ```sh
 curl -fsSL https://raw.githubusercontent.com/karanjot786/trail/main/install.sh | TRAIL_NO_SERVICE=1 TRAIL_INSTALL_DIR=$HOME/.local/bin sh
@@ -132,9 +132,10 @@ Schema changes run at startup, so an update is a new binary or image over the sa
 
 | Install | Update |
 |---|---|
-| Docker | `docker pull ghcr.io/karanjot786/trail && docker rm -f trail`, then the same `docker run` as before |
+| Docker | `docker pull ghcr.io/karanjot786/trail && docker stop -t 30 trail && docker rm trail`, then the same `docker run` as before. Not `docker rm -f`: it kills Trail before it can write the last events |
 | Compose | `docker compose pull && docker compose up -d` |
 | Binary | run the install script again: it replaces the binary and restarts the service, leaving `/etc/trail.env` and the data alone |
+| From source | `git pull && make build`, then `sudo install -m 0755 trail /usr/local/bin/trail && sudo systemctl restart trail` |
 
 What an update changes for people:
 
@@ -142,7 +143,7 @@ What an update changes for people:
 - IPv6 visitors get a new private-mode id once, and share a rate-limit bucket per /64 network. IPv4 is unchanged.
 - The server no longer sets the `_t_id` cookie; the script does. On Safari, script-written storage expires after 7 days without a visit.
 
-Pin a version (`ghcr.io/karanjot786/trail:0.3`, `TRAIL_VERSION=v0.3.0`) if you want to choose when to move. Read the [changelog](site/docs/changelog.md) before a big jump. The tracker is embedded, so your sites get the new `t.js` once the server restarts.
+Pin a version (`ghcr.io/karanjot786/trail:0.2`, `TRAIL_VERSION=v0.2.0`) if you want to choose when to move. Read the [changelog](site/docs/changelog.md) before a big jump. The tracker is embedded, so your sites get the new `t.js` once the server restarts.
 
 ### Upgrading: history fold
 
@@ -222,13 +223,13 @@ Commands, run as `trail <command>` (`docker exec trail /trail <command>` in Dock
 | Command | What it does |
 |---|---|
 | `serve` | Run the server (the default) |
-| `health` | Exit 0 if the local server answers `/healthz`. The Docker health check uses it |
+| `health` | Exit 0 if the local server is healthy (`/healthz`), else print the reason. The Docker health check uses it |
 | `reset-password` | Replace the generated password and print the new one. Restart Trail afterwards |
 | `version` | Print the version |
 | `seed` | Fill `TRAIL_DB` with fake data, for trying the dashboard |
 | `crawlers import` | Import AI crawler hits from server logs |
 
-`GET /healthz` returns `200 ok` when the server and its database answer, for uptime monitors and load balancers. It needs no login.
+`GET /healthz` returns `200 ok` for uptime monitors, and needs no login. It returns `503` when the database does not answer, or when no event could be written for a minute or more (a full disk, for example). Events wait in memory meanwhile, so fix the cause before you restart Trail. See [Health check](site/docs/operations/configuration.md#health).
 
 ## Reverse proxies and the visitor IP
 
@@ -274,7 +275,7 @@ To load the tracker from your own site's domain (it survives more ad blockers), 
 - **Caddy cannot get a certificate.** Check that the domain's DNS points at this server and that ports 80 and 443 are open in the firewall and the cloud provider's security group: `docker compose logs caddy` says which.
 - **Signed out after every restart.** You set `TRAIL_SECRET` to a value that changes on each start. Unset it, or fix it to one value.
 - **Every visit has the same country, or is rate limited together.** Your proxy's IP is not trusted, so Trail sees the proxy instead of the visitor. See [Reverse proxies](#reverse-proxies-and-the-visitor-ip).
-- **The container is `unhealthy`.** `docker logs trail` shows why the server stopped answering; `docker exec trail /trail health` checks it by hand.
+- **The container is `unhealthy`.** `docker exec trail /trail health` gives the reason and `docker logs trail` the details. `events cannot be written` usually means a full disk: free some space, and Trail stores the waiting events by itself. Do not restart it first.
 - **Events do not show up, or the install check says Blocked.** The check separates failures from warnings (bot protection on your site, a robots.txt that blocks AI crawlers). Preview hosts need an allowed-origin pattern such as `*-acme.vercel.app`. Rocket Loader needs `data-cfasync="false"` on the script tag.
 - **Events do not show up.** Work through [Troubleshooting](site/docs/operations/troubleshooting.md): it covers the script tag, status codes and allowed origins.
 
