@@ -21,6 +21,7 @@ Subscribe with the [RSS feed](/changelog.xml).
 
 - **A share link shows nothing from outside its range.** Its viewer could open a listed visitor and read every earlier visit of that person, with pages and event properties, although the link is for fixed dates. A journey in a share link now starts and ends with the range, its visits are numbered within it, and the visitor list no longer says how often a person came in total. The dashboard still shows the whole history. In the private modes this concerned one day at most, because visitors there get a new id every day.
 - A share link no longer gives out session IDs, which in full mode are also kept in the visitor's browser, nor the allowed origins of the site, which can name a staging host. The dialog that creates a link now says that page paths, event properties and error messages are visible as they were recorded.
+- The install screens no longer say that no consent banner is needed, and the prompt they copy for an AI assistant no longer tells it to leave one out. Whether a site needs a banner depends on the site; by default Trail stores nothing in the browser before `consent(true)` or `identify()`.
 
 ### Installing, updating and running
 
