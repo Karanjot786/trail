@@ -24,6 +24,8 @@ export class HttpError extends Error {
   constructor(
     readonly status: number,
     message: string,
+    /** The Retry-After header: the same request can work later. */
+    readonly retryAfter?: string,
   ) {
     super(message)
   }
@@ -74,7 +76,7 @@ function check(res: TransportResponse, path: string): TransportResponse {
   if (res.status === 401) throw new Unauthorized()
   const msg = errorText(res.body, path, res.status)
   if (res.status === 410) throw new Gone(msg)
-  throw new HttpError(res.status, msg)
+  throw new HttpError(res.status, msg, res.headers['retry-after'])
 }
 
 /** A copy of `q` with extra params set; empty and undefined values are skipped. */

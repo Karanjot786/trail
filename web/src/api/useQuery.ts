@@ -26,6 +26,8 @@ export interface QueryResult<T> {
   loading: boolean
   stale: boolean
   refetch: () => void
+  /** The key that the shown data belongs to: an older one while the data of a new key loads. */
+  of: string | null
   /** When the shown data arrived (ms), or null. */
   updatedAt: number | null
 }
@@ -201,7 +203,7 @@ export function useQuery<T>(key: string, fn: (signal: AbortSignal) => Promise<T>
   const loading = useRef(false)
   const wasLoading = useRef(false)
   // The last data this hook showed, so a new key keeps the previous numbers on screen while it loads.
-  const shown = useRef<{ data?: unknown; at: number | null; scope: string; view: string }>({ at: null, scope: '', view: '' })
+  const shown = useRef<{ data?: unknown; at: number | null; scope: string; view: string; key: string | null }>({ at: null, scope: '', view: '', key: null })
   // Previous data is only ever shown within the same site (and share link).
   const scope = `${prefix}|${site}`
   const view = apiQuery(state).toString()
@@ -387,7 +389,7 @@ export function useQuery<T>(key: string, fn: (signal: AbortSignal) => Promise<T>
     }
   }, [enabled, failed, entry?.fails, pause, run])
 
-  if (entry && entry.data !== undefined) shown.current = { data: entry.data, at: entry.at, scope, view }
+  if (entry && entry.data !== undefined) shown.current = { data: entry.data, at: entry.at, scope, view, key }
   const prevOk = keepPrevious && shown.current.scope === scope && (keepOnError || !entry?.error)
   const data = (entry?.data ?? (prevOk ? shown.current.data : undefined)) as T | undefined
   // Reports only: they are what a range or filter changes. A failed one has its own notice.
@@ -410,6 +412,7 @@ export function useQuery<T>(key: string, fn: (signal: AbortSignal) => Promise<T>
     loading: loading.current || (enabled && !entry),
     stale: at != null && Date.now() - at > STALE_AFTER_MS,
     refetch: run,
+    of: entry?.data !== undefined ? key : prevOk ? shown.current.key : null,
     updatedAt: at,
   }
 }

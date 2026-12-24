@@ -106,7 +106,7 @@ These are the routes behind **Settings** in the dashboard. `GET` works with a re
 | Route | Body or parameters | Returns |
 |---|---|---|
 | `GET /api/v1/sites` | none | `[{id, domain, origins, created, lastEventAt, events24h, rejected24h?}]`. `rejected24h`, there when it is not 0, counts events refused for their address. `created` and `lastEventAt` are Unix ms, and `lastEventAt` is `null` before the first event |
-| `POST /api/v1/sites` | JSON `{id, domain, origins?}` | `201` with the site. `400` for a bad id, domain or origin, and `409` if the id exists or the data of a deleted site with that id is still being removed |
+| `POST /api/v1/sites` | JSON `{id, domain, origins?}` | `201` with the site. `400` for a bad id, domain or origin, and `409` if the id exists. A `409` with `Retry-After` means that the data of a deleted site with that id is still being removed: the same request works a little later |
 | `PATCH /api/v1/sites/{id}` | JSON `{domain?, origins?}`. The id cannot change | `200` with the site, or `404` |
 | `DELETE /api/v1/sites/{id}` | `?purge=1` also deletes the site's events, goals and identities. `?purge=0` (the default) keeps them | `204`, or `404`. Any other `purge` value is `400` |
 | `GET /api/v1/sites/{id}/status` | none | `{lastEventAt, events24h, rejected24h}`, or `404` |

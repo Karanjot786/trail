@@ -191,10 +191,11 @@ function AddSite({ heading, first, onCreated }: { heading: RefObject<HTMLHeading
     try {
       onCreated(await api.createSite({ id: sid, domain: d.domain, origins: [] }))
     } catch (e) {
-      if (e instanceof HttpError && e.status === 409) {
+      // A 409 with Retry-After: the data of a deleted website with this ID is still being removed. The ID is free again soon.
+      if (e instanceof HttpError && e.status === 409 && !e.retryAfter) {
         setErr({ field: 'id', text: `That ID is taken. Try ${sid}-2.` })
         idRef.current?.focus()
-      } else if (e instanceof HttpError && e.status === 400) setErr({ field: 'form', text: e.message })
+      } else if (e instanceof HttpError && (e.status === 400 || e.status === 409)) setErr({ field: 'form', text: e.message })
       else writeFailed(e)
     } finally {
       setBusy(false)

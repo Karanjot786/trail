@@ -73,6 +73,11 @@ describe('Onboarding', () => {
     fireEvent.click(screen.getByRole('button', { name: /Add website/ }))
     await flush()
     expect(screen.getByRole('alert').textContent).toBe('That ID is taken. Try example-2.')
+    // The data of a deleted website with this ID is still being removed: the ID is free again soon.
+    mocked(api.createSite).mockRejectedValue(new HttpError(409, 'the data is still being removed', '60'))
+    fireEvent.click(screen.getByRole('button', { name: /Add website/ }))
+    await flush()
+    expect(screen.getByRole('alert').textContent).toBe('the data is still being removed')
   })
 
   it('step 2 fills the snippet with this server and the site ID, and mints a crawl token for the init command', async () => {

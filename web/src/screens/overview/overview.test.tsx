@@ -181,6 +181,22 @@ describe('main chart', () => {
     expect(queryByText('Signups (count above)')).toBeNull()
   })
 
+  // A filter keeps the window and the bucket, so those do not say which numbers a series holds.
+  it('does not put the sources and visitors of the old filter next to the new points', async () => {
+    history.replaceState(null, '', '/?site=demo&range=7d&metric=pageviews')
+    const r = render(<OverviewScreen />)
+    await r.findByText('Signups (count above)')
+    api.series = vi.fn(async (_q: URLSearchParams, metric: string) => (metric === 'visitors' ? new Promise(() => {}) : { ...series(metric, false), points: series(metric).points.map((p) => ({ ...p, v: 1 })) }))
+    act(() => navigate({ filters: [{ dim: 'source', value: 'ChatGPT' }] }))
+    const fig = await r.findByRole('figure', { name: 'Page views per day' })
+    await waitFor(() => {
+      act(() => void fireEvent.keyDown(fig, { key: 'Home' }))
+      expect(r.getByTestId('chart-card').textContent).toMatch(/Page views1/)
+    })
+    expect(r.getByTestId('chart-card').textContent).not.toContain('Google')
+    expect(r.getByTestId('chart-card').textContent).not.toContain('Visitors30')
+  })
+
   it('names the figure, zooms into a picked day, and compares with the dashed series', async () => {
     const r = render(<OverviewScreen />)
     const fig = await r.findByRole('figure', { name: 'Visitors per day' })

@@ -29,7 +29,10 @@ const aligned = (d: Series): ChartSeries => ({ ...d, prev: alignPrev(d.points, d
  *  metric and cost the server a scan each, so only the visitors series carries them. */
 export function useSeries(metric: Metric, enabled = true) {
   const { s, q, key } = useApiQuery()
-  return useQuery<ChartSeries>(`chart|${metric}|${key}`, async (sig) => aligned(emptyIsNull(await api.series(q, metric, metric === 'visitors', sig))), { enabled: enabled && !!s.site && s.site !== 'all', report: true })
+  const pre = `chart|${metric}|`
+  const r = useQuery<ChartSeries>(pre + key, async (sig) => aligned(emptyIsNull(await api.series(q, metric, metric === 'visitors', sig))), { enabled: enabled && !!s.site && s.site !== 'all', report: true })
+  // `of` without the metric: two series with the same one are about the same range and filters.
+  return { ...r, of: r.of && r.of.slice(pre.length) }
 }
 
 /** Notes in the range (deploys, campaigns). A failure only hides the diamonds. */
