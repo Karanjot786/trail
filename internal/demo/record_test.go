@@ -34,11 +34,23 @@ func smallPlan(t *testing.T) Plan {
 func TestRecordDeterministic(t *testing.T) {
 	p := smallPlan(t)
 	a, b := t.TempDir(), t.TempDir()
+	// Left by an earlier recording into the same directory, and a file that is not ours.
+	for _, name := range []string{"0123456789abcdef.json", "package.json"} {
+		if err := os.WriteFile(filepath.Join(a, name), []byte("{}"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
 	if _, err := record(context.Background(), sharedDemo(t), p, a, recNow, ist); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := record(context.Background(), sharedDemo(t), p, b, recNow, ist); err != nil {
 		t.Fatal(err)
+	}
+	if _, err := os.Stat(filepath.Join(a, "0123456789abcdef.json")); err == nil {
+		t.Error("a file of the earlier recording is still there")
+	}
+	if err := os.Remove(filepath.Join(a, "package.json")); err != nil {
+		t.Error(err)
 	}
 	files, _ := os.ReadDir(a)
 	if len(files) < 10 {
