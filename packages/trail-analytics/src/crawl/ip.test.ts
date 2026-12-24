@@ -39,6 +39,25 @@ describe('clientAddr', () => {
     else if (want.via === 'cloudflare') expect(r.geo).toBeUndefined();
   });
 
+  // Cloudflare sends cf-ipcity as raw UTF-8, not percent-encoded. Node hands header bytes over as Latin-1 characters;
+  // workerd decodes them. Request here refuses text above U+00FF as Node does, so that form comes from a stand-in.
+  describe.each([
+    ['cloudflare in front of vercel', { 'x-vercel-id': 'a', 'x-vercel-ip-country': 'US', 'x-real-ip': '172.70.1.1' }],
+    ['cloudflare in front of netlify', { 'x-nf-client-connection-ip': '172.70.1.1' }],
+    ['cloudflare in front of a node server', { 'x-forwarded-for': '49.36.1.2, 172.70.1.1' }],
+  ])('%s: a city outside ASCII (#79)', (_n, host) => {
+    const city = (v: string) => {
+      const h = { ...host, 'cf-connecting-ip': '49.36.1.2', 'cf-ipcountry': 'BR', 'cf-ipcity': v } as Record<string, string>;
+      const headers = { get: (k: string) => h[k] ?? null, has: (k: string) => k in h };
+      return clientAddr({ headers } as unknown as Request).geo;
+    };
+    it.each(['São Paulo', 'Łódź', '東京', "Sant'Àgata", 'Cefalà', 'Pune'])('%s, as bytes and as text', (name) => {
+      const want = { country: 'BR', region: '', city: name, source: 'cloudflare' };
+      expect(city(Buffer.from(name, 'utf8').toString('latin1'))).toEqual(want);
+      expect(city(name)).toEqual(want);
+    });
+  });
+
   it('TRAIL_IP_HEADER strips the port', () => {
     expect(clientAddr(rq({ 'cloudfront-viewer-address': '49.36.1.2:51234' }), { ipHeader: 'cloudfront-viewer-address' })).toMatchObject({ ip: '49.36.1.2', via: 'header' });
     expect(clientAddr(rq({ 'cloudfront-viewer-address': '[2405:201::1]:443' }), { ipHeader: 'cloudfront-viewer-address' }).ip).toBe('2405:201::1');

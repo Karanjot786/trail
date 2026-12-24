@@ -1,9 +1,11 @@
 // @vitest-environment node
 import { createHash, createHmac } from 'node:crypto';
 import { existsSync, readFileSync } from 'node:fs';
+import { createServer, type RequestListener, type Server } from 'node:http';
+import { connect, type AddressInfo } from 'node:net';
 import { resolve } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { edgeGeo, forward, proxySignature } from './index';
+import { edgeGeo, express, forward, proxySignature } from './index';
 
 const TOKEN = 'tk_live_abcdefghijklmnop';
 const opts = { url: 'https://trail.example', site: 'demo', token: TOKEN };
@@ -248,5 +250,43 @@ describe('forward', () => {
     const v = JSON.parse(readFileSync(file, 'utf8'));
     const s = await proxySignature(v.token, { site: v.site, t: String(v.t), ip: v.ip, geo: v.geo, geoSrc: v.geoSrc, host: v.host }, new TextEncoder().encode(v.body));
     expect(s).toBe(v.header ?? v.s);
+  });
+});
+
+describe('express() on a real Node server', () => {
+  const open: Server[] = [];
+  const listen = async (h: RequestListener) => {
+    const s = createServer(h);
+    open.push(s);
+    await new Promise<void>((ok) => s.listen(0, '127.0.0.1', ok));
+    return (s.address() as AddressInfo).port;
+  };
+  afterEach(() => open.splice(0).forEach((s) => s.close()));
+
+  it.each(['São Paulo', 'Łódź', '東京', 'Pune'])('Cloudflare sends the city %s as raw UTF-8; Trail gets the same bytes, signed (#79)', async (city) => {
+    const body = '[{"s":"demo"}]';
+    let got: Record<string, string> = {};
+    const trail = await listen((req, res) => {
+      got = req.headers as Record<string, string>;
+      res.writeHead(202).end();
+    });
+    const mw = express({ ...opts, url: `http://127.0.0.1:${trail}` });
+    const site = await listen((req, res) => mw(req, res, () => res.writeHead(500).end()));
+    const answer = await new Promise<string>((ok, fail) => {
+      const c = connect(site, '127.0.0.1');
+      let out = '';
+      c.on('data', (d) => (out += d)).on('end', () => ok(out)).on('error', fail);
+      c.write(
+        Buffer.from(
+          `POST /t/e HTTP/1.1\r\nHost: shop.example\r\nConnection: close\r\nContent-Length: ${body.length}\r\nX-Forwarded-For: 49.36.1.2, 172.70.1.1\r\n` +
+            `CF-Connecting-IP: 49.36.1.2\r\nCF-IPCountry: BR\r\nCF-IPCity: ${city}\r\n\r\n${body}`,
+          'utf8',
+        ),
+      );
+    });
+    expect(answer).toMatch(/^HTTP\/1\.1 202 /);
+    expect(Buffer.from(got['x-trail-geo'], 'latin1').toString('utf8')).toBe(`BR||${city}`);
+    const p = parseProxy(got['x-trail-proxy']);
+    expect(p.s).toBe(expectedSig('demo', p.t, '49.36.1.2', `BR||${city}`, 'cloudflare', 'shop.example', body));
   });
 });

@@ -15,6 +15,19 @@ const dec = (v: string | null) => {
   }
 };
 
+/**
+ * A header value Cloudflare sent as raw UTF-8. Node, Bun and Deno give one character per byte, workerd gives the text:
+ * only bytes that form valid UTF-8 are decoded, so a name that is text already stays as it is.
+ */
+const utf8 = (v: string) => {
+  if (/[^\u0000-\u00ff]/.test(v)) return v;
+  try {
+    return new TextDecoder('utf-8', { fatal: true }).decode(Uint8Array.from(v, (c) => c.charCodeAt(0)));
+  } catch {
+    return v;
+  }
+};
+
 /** Location the host's edge attached to the request: Cloudflare `req.cf`, then Vercel, then Netlify headers. */
 export function edgeGeo(req: Request): EdgeGeo | undefined {
   const cf = (req as { cf?: Record<string, unknown> }).cf;
@@ -139,7 +152,7 @@ function isPrivateIp(ip: string): boolean {
 const cfGeo = (h: Headers): EdgeGeo | undefined => {
   const c = h.get('cf-ipcountry')?.trim().toUpperCase();
   if (!c || c === 'XX' || c === 'T1') return undefined;
-  return { country: c, region: h.get('cf-region-code')?.trim() ?? '', city: dec(h.get('cf-ipcity')), source: 'cloudflare' };
+  return { country: c, region: h.get('cf-region-code')?.trim() ?? '', city: dec(utf8(h.get('cf-ipcity') ?? '')), source: 'cloudflare' };
 };
 
 export interface AddrOptions {
