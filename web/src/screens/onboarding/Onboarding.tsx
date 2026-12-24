@@ -327,7 +327,7 @@ inject({ site: '${site.id}', src: '${host}/_t/t.js', api: '${host}/_t/e' })`
   return (
     <>
       <Head heading={heading} kicker={`Step 2 of 3 · ${site.domain}`} title="Install the script">
-        About 2 KB, no cookies, no consent banner. Your server and site ID are already filled in.
+        About 2 KB. By default it stores nothing in the browser before consent; whether you need a banner <a className="underline underline-offset-[3px]" href="https://trail.karanjot.co.in/docs/tracking/privacy" target="_blank" rel="noreferrer">depends on your site</a>. Your server and site ID are already filled in.
       </Head>
       <div className="set-ids">
         <span className="set-id">

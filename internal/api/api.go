@@ -88,9 +88,10 @@ var (
 	errSiteScope = errors.New("token is limited to another site")
 )
 
-// checkTokenSite refuses a site-bound bearer token on any other site (plan §0.12).
+// checkTokenSite refuses a site-bound bearer token on any other site (plan §0.12). Ask it before
+// whether the site exists, or the answer tells the token's holder which other sites there are.
 func checkTokenSite(r *http.Request, site string) error {
-	if t, ok := auth.TokenFrom(r.Context()); ok && t.Site != "" && t.Site != site {
+	if t, ok := auth.TokenFrom(r.Context()); ok && t.Site != "" && site != "" && t.Site != site {
 		return fmt.Errorf("%w: token is limited to site %s", errSiteScope, t.Site)
 	}
 	return nil
@@ -103,7 +104,7 @@ func New(db *sql.DB, reg *sites.Registry, tz *time.Location, opts ...Option) htt
 
 func newServer(db *sql.DB, reg *sites.Registry, tz *time.Location, opts ...Option) *server {
 	s := &server{db: db, sites: reg, tz: tz, now: time.Now, starts: map[string]startCache{},
-		fetcher: install.NewSafeFetcher(), checks: checkCache{byID: map[string]cachedCheck{}}, agents: noAgents{},
+		fetcher: install.NewSafeFetcher(), checks: checkCache{byID: map[string]*siteChecks{}}, agents: noAgents{},
 		timeout: DefaultReportTimeout, stall: writeStall, clientIP: netx.Default().ClientIP}
 	for _, o := range opts {
 		o(s)
@@ -280,6 +281,10 @@ func (s *server) fail(w http.ResponseWriter, r *http.Request, err error) {
 		http.Error(w, err.Error(), http.StatusConflict)
 	case errors.Is(err, query.ErrNotImplemented):
 		http.Error(w, "not implemented yet", http.StatusNotImplemented)
+	case errors.Is(err, store.ErrBackup):
+		log.Printf("api %s: %v", r.URL.Path, err)
+		http.Error(w, "The website was not removed: its data in the upgrade backup, <database>.pre-fold, could not be deleted. Delete that file or make it writable, then try again.",
+			http.StatusInternalServerError)
 	case query.Stopped(err) && errors.Is(r.Context().Err(), context.DeadlineExceeded):
 		log.Printf("api %s: stopped after %v", r.URL.Path, s.timeout)
 		http.Error(w, s.slowMsg(), http.StatusServiceUnavailable)
@@ -451,7 +456,7 @@ var sortRe = regexp.MustCompile(`^-?[a-zA-Z_]{1,32}$`)
 // paramsFor parses the report parameters. mode says who may send site=all.
 func (s *server) paramsFor(r *http.Request, mode allMode) (query.Params, error) {
 	q := r.URL.Query()
-	p := query.Params{Site: q.Get("site"), Env: q.Get("env"), TZ: s.tz, Filters: map[string]string{}, Now: s.now()}
+	p := query.Params{Site: q.Get("site"), Env: q.Get("env"), TZ: s.tz, Filters: map[string]string{}, Now: s.now(), Shared: inShare(r.Context())}
 	switch {
 	case p.Site == "all":
 		if mode == allNever {
@@ -460,7 +465,7 @@ func (s *server) paramsFor(r *http.Request, mode allMode) (query.Params, error) 
 		if _, ok := auth.TokenFrom(r.Context()); ok && mode == allCookie {
 			return p, fmt.Errorf("%w: site=all works only on /api/v1/sites/summary", query.ErrNeedSite)
 		}
-	case !s.known(p.Site):
+	case checkTokenSite(r, p.Site) == nil && !s.known(p.Site):
 		return p, errors.New("unknown site")
 	}
 	// site=all is every site the token may see (visibleSiteIDs), also for a token of one site.

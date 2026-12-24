@@ -195,7 +195,7 @@ func cleanPath(p string) string {
 			p = "/"
 		}
 	}
-	p = enrich.DecodePath(p) // crawlers differ in what they encode
+	p = enrich.Mask(enrich.DecodePath(p)) // crawlers differ in what they encode; masked as a page view's path
 	if len(p) > maxPath {
 		p = p[:maxPath]
 		for !utf8.ValidString(p) {

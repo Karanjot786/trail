@@ -16,7 +16,13 @@ var revenueDims = map[string]bool{"source": true, "channel": true, "campaign": t
 type touch struct {
 	session, source, channel, campaign, entry, country, device string
 	start                                                      int64
+	hidden                                                     bool // in a share link: a visit the link does not show
 }
+
+// outsideLink stands for the landing page of a first touch that a share link does not show. The
+// touch still names its source, channel, campaign, country and device, so that a shared report
+// credits the same sources as the dashboard.
+const outsideLink = "(outside this link)"
 
 // key is the touch's value for a first-touch dim; empty values read "(none)".
 func (t touch) key(dim string) string {
@@ -85,7 +91,42 @@ ORDER BY person, ts, session_id`
 	if err != nil {
 		return nil, fmt.Errorf("session touches: %w", err)
 	}
-	return out, nil
+	if p.Shared {
+		err = hideOutside(db, p, out)
+	}
+	return out, err
+}
+
+// hideOutside marks the touches a share link does not show, by the rule of JourneyLimit.Within: the visit
+// has no row inside p's range and filters. A landing page opened before the range has no name, also
+// when its visit goes on into the range.
+func hideOutside(db DB, p Params, touches map[string][]touch) error {
+	cte, args, err := base(p)
+	if err != nil {
+		return err
+	}
+	shown := map[string]bool{}
+	err = forRows(db, cte+`SELECT DISTINCT session_id FROM ev`, args, func(r *sql.Rows) error {
+		var sid string
+		if err := r.Scan(&sid); err != nil {
+			return err
+		}
+		shown[sid] = true
+		return nil
+	})
+	if err != nil {
+		return fmt.Errorf("sessions of the link: %w", err)
+	}
+	for _, list := range touches {
+		for i := range list {
+			t := &list[i]
+			t.hidden = !shown[t.session]
+			if t.hidden || t.start < p.From {
+				t.entry = outsideLink
+			}
+		}
+	}
+	return nil
 }
 
 // firstTouch is a person's first session ever, given their sessions oldest first; none reads Direct.
@@ -267,7 +308,7 @@ func visitsBefore(sessions []touch, session string, ts int64) int {
 	}
 	n := 0
 	for _, s := range sessions {
-		if s.session != session && s.start < start {
+		if s.session != session && s.start < start && !s.hidden {
 			n++
 		}
 	}

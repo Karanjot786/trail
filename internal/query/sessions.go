@@ -83,14 +83,15 @@ func sortSpec(sortKey, def string, cols map[string]string) (string, error) {
 var ErrBadSort = errors.New("unknown sort")
 
 // personLabel is how a person is shown: the identified user id, else "Visitor" and the
-// first four characters of the anonymous id.
+// last six characters of the anonymous id. The first ones are the time in ids made by the tracker,
+// the same for everybody who came in the same three days.
 func personLabel(person string, identified bool) string {
 	if identified {
 		return person
 	}
 	short := person
-	if len(short) > 4 {
-		short = short[:4]
+	if len(short) > 6 {
+		short = short[len(short)-6:]
 	}
 	return "Visitor " + strings.ToUpper(short)
 }
@@ -232,6 +233,9 @@ func Sessions(db DB, p Params, person string) ([]SessionRow, int, error) {
 	}
 	where, wargs := "", []any(nil)
 	if person != "" {
+		if person, err = personOf(db, p.Site, person); err != nil {
+			return nil, 0, fmt.Errorf("sessions: %w", err)
+		}
 		where, wargs = " WHERE sx.person=?", []any{person}
 	}
 	sx := cte + `, sx AS (SELECT session_id, person, max(ident) AS ident, min(ts) AS start, max(` + activeEnd + `)-min(ts) AS dur,
@@ -338,6 +342,16 @@ func goalHit(g Goal, s Step) bool {
 	return s.Path == g.Match
 }
 
+// personOf is the person that id stands for now: a user id, or an anon id whose visitor was
+// identified since (a list on the screen or a saved link still has the anon id), else id itself.
+func personOf(db DB, site, id string) (string, error) {
+	person := id
+	err := forRows(db, `SELECT user_id FROM identity_map WHERE site_id=?1 AND anon_id=?2
+  AND NOT EXISTS (SELECT 1 FROM identity_map WHERE site_id=?1 AND user_id=?2) ORDER BY rowid LIMIT 1`,
+		[]any{site, id}, func(r *sql.Rows) error { return r.Scan(&person) })
+	return person, err
+}
+
 var journeyCTE = `WITH idm AS (SELECT anon_id, user_id FROM identity_map WHERE site_id=? AND rowid IN
   (SELECT min(rowid) FROM identity_map WHERE site_id=? GROUP BY anon_id)),
 anons AS (SELECT anon_id FROM idm WHERE user_id=?
@@ -364,8 +378,9 @@ type JourneyLimit struct {
 	Steps    int    // steps of all of them together: sessions are left out until they fit
 	PerVisit int    // steps of one session
 	Session  string // this one too, however old
-	// Within, when set, leaves only the sessions with at least one row inside its env and filters. That comes before the
-	// cut: a share link then shows the latest visits it may show, and counts no other.
+	// Within, when set, leaves what a share link may show: the sessions with at least one row inside its range, env and
+	// filters, without what happened outside the range. That comes before the cut and the numbers: a link then shows the
+	// latest visits it may show, and nothing tells of another one.
 	Within *Params
 }
 
@@ -376,13 +391,13 @@ var DefaultJourney = JourneyLimit{Sessions: 200, Steps: 5000, PerVisit: 500}
 // it are left out.
 func journeyPick(db DB, site, person string, lim JourneyLimit) (ids []string, visit, skipped map[string]int, err error) {
 	type row struct {
-		id         string
-		steps, num int
+		id    string
+		steps int
 	}
 	all := []row{}
 	var from, to int64
 	err = forRows(db, journeyListSQL, []any{site, site, person, person, person, site}, func(r *sql.Rows) error {
-		s := row{num: len(all) + 1}
+		var s row
 		var first, last int64
 		if err := r.Scan(&s.id, &s.steps, &first, &last); err != nil {
 			return err
@@ -436,7 +451,7 @@ func journeyPick(db DB, site, person string, lim JourneyLimit) (ids []string, vi
 			continue
 		}
 		ids = append(ids, s.id)
-		visit[s.id], skipped[s.id] = s.num, gap
+		visit[s.id], skipped[s.id] = i+1, gap
 		gap = 0
 	}
 	return ids, visit, skipped, nil
@@ -452,6 +467,10 @@ func Journey(db DB, site, person string, goals []Goal) ([]JourneySession, error)
 
 // JourneyPart is Journey with a limit of its own.
 func JourneyPart(db DB, site, person string, goals []Goal, lim JourneyLimit) ([]JourneySession, error) {
+	person, err := personOf(db, site, person)
+	if err != nil {
+		return nil, fmt.Errorf("journey: %w", err)
+	}
 	out := []JourneySession{}
 	ids, visit, skipped, err := journeyPick(db, site, person, lim)
 	if err != nil {
@@ -524,14 +543,17 @@ func JourneyPart(db DB, site, person string, goals []Goal, lim JourneyLimit) ([]
 	if err != nil {
 		return nil, fmt.Errorf("journey: %w", err)
 	}
+	if lim.Within != nil {
+		insideRange(out, *lim.Within)
+	}
 	return out, nil
 }
 
-// sessionsWithin returns which of the sessions ids, a person's from from to to, have at least one row inside p's env and
-// filters (the same rows base(p) keeps). Agents are not excluded: a journey is one actor's history (journeyCond), so the
-// actor is not narrowed again here.
+// sessionsWithin returns which of the sessions ids, a person's from from to to, have at least one row inside p's range,
+// env and filters (the same rows base(p) keeps). Of the range only the part from from to to is read. Agents are not
+// excluded: a journey is one actor's history (journeyCond), so the actor is not narrowed again here.
 func sessionsWithin(db DB, p Params, ids []string, from, to int64) (map[string]bool, error) {
-	p.Actor, p.From, p.To = ActorAll, from, to
+	p.Actor, p.From, p.To = ActorAll, max(p.From, from), min(p.To, to)
 	cte, args, err := base(p)
 	if err != nil {
 		return nil, err
@@ -551,4 +573,26 @@ func sessionsWithin(db DB, p Params, ids []string, from, to int64) (map[string]b
 			return nil
 		})
 	return in, err
+}
+
+// insideRange leaves out of the sessions in js what happened outside p's range, so that nothing tells of it (Within).
+func insideRange(js []JourneySession, p Params) {
+	outside := func(ts int64) bool { return ts < p.From || ts > p.To }
+	for i := range js {
+		j := &js[i]
+		end := min(j.Start+j.DurationMs, p.To)
+		// The steps that a long visit leaves out are its last ones. They count only when all of them are inside.
+		if len(j.Steps) > 0 && outside(j.Steps[len(j.Steps)-1].TS) || end == p.To {
+			j.MoreSteps = 0
+		}
+		j.Steps = slices.DeleteFunc(j.Steps, func(s Step) bool { return outside(s.TS) })
+		j.Goals = slices.DeleteFunc(j.Goals, func(g GoalHit) bool { return outside(g.TS) })
+		if j.Start < p.From {
+			j.Start = p.From
+			if len(j.Steps) > 0 {
+				j.Start = j.Steps[0].TS
+			}
+		}
+		j.DurationMs = max(end-j.Start, 0)
+	}
 }

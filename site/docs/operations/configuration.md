@@ -9,7 +9,7 @@ Trail reads its settings from the environment at startup. Nothing is stored in a
 
 | Variable | Default | What it does |
 |---|---|---|
-| `TRAIL_PASSWORD` | generated | Password for the dashboard. When unset, Trail generates one on the first start of a new database, prints it once in the log (`Log in with: ...`) and stores only its SHA-256. `trail reset-password` makes a new one. A set `TRAIL_PASSWORD` always wins |
+| `TRAIL_PASSWORD` | generated | Password for the dashboard. Use 12 characters or more: a shorter one works, but the log warns at every start. When unset, Trail generates one on the first start of a new database, prints it once in the log (`Log in with: ...`) and stores only its SHA-256. `trail reset-password` makes a new one. A set `TRAIL_PASSWORD` always wins |
 | `TRAIL_SITES` | empty | Optional comma list of `id=domain`, e.g. `blog=example.com,docs=docs.example.com`. Each entry is added at startup if the database lacks it; sites you edited in the dashboard keep their edits. A new site needs a domain with a dot (or `localhost`) and an id other than `all`; an entry without that is left out, and the log says so. You can add sites in Settings instead. Events for ids that are not registered are rejected. The domain decides the environment tag (below) |
 | `TRAIL_DB` | `trail.db` (`/data/trail.db` in the Docker image) | Path of the SQLite file |
 | `TRAIL_ADDR` | `:8080` | Listen address. Use `127.0.0.1:8080` behind a local proxy |
@@ -195,7 +195,7 @@ trail crawlers import --site ID [--format combined|caddy] [--since auto|RFC3339]
                  # import AI crawler requests from an access log, see AI crawlers
 trail health     # exit 0 if the server on TRAIL_ADDR is healthy (/healthz, the Docker health check)
 trail reset-password  # replace the generated dashboard password in TRAIL_DB and print it; restart afterwards
-trail compact    # shrink the TRAIL_DB file; needs free disk space, see Upgrades
+trail compact    # shrink the TRAIL_DB file and clear what deleted rows left in it; see Upgrades
 trail unfold     # before going back to a version older than v0.2.0; stop the server first, see Upgrades
 trail demo record --out DIR --plan FILE  # record the static demo (for work on Trail itself)
 trail version    # print the version

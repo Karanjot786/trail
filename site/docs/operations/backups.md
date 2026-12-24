@@ -7,6 +7,8 @@ description: Back up and restore the single SQLite file that holds all Trail dat
 
 Everything Trail records, plus your sites and goals, is in one SQLite file (`TRAIL_DB`). Back up that file and you have backed up Trail.
 
+The file holds your visitors' data, and unless you set `TRAIL_SECRET` and `TRAIL_PASSWORD` also the key that signs logins and the hash of the password. Trail creates it readable only by the user it runs as. A database made by v0.2.0 or older keeps its mode: if other people have accounts on the server and the folder is open to them, close it once with `chmod 600 trail.db*`. Keep your copies closed too.
+
 ## Online snapshot
 
 `sqlite3 .backup` takes a consistent copy while Trail keeps running. Use the command for the way you installed Trail:

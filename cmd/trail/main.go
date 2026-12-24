@@ -32,6 +32,7 @@ import (
 	"syscall"
 	"time"
 	_ "time/tzdata" // zone names work on hosts and images without a zoneinfo database
+	"unicode/utf8"
 
 	"trail/internal/agents"
 	"trail/internal/api"
@@ -62,7 +63,7 @@ const usage = `usage: trail [command]
   serve             run the server (default); settings are TRAIL_ environment variables
   health            exit 0 if the local server answers /healthz
   reset-password    replace the generated dashboard password in TRAIL_DB and print it
-  compact           shrink the TRAIL_DB file; needs free disk space
+  compact           shrink the TRAIL_DB file and clear what deleted rows left in it; needs free disk space
   unfold            before going back to a version older than v0.2.0; stop the server first
   seed              fill TRAIL_DB with fake data (trail seed --help)
   crawlers import   import AI crawler requests from an access log (trail crawlers import --help)
@@ -440,6 +441,12 @@ const (
 	reportTimeout = writeTimeout - 5*time.Second
 )
 
+// What one client IP may ask of the public demo.
+const (
+	demoRPS   = 10
+	demoBurst = 100
+)
+
 // newReportGate makes the gate that bounds how many reports the process runs at once (tests
 // replace it to hold the gate shut).
 var newReportGate = func() *query.Gate { return query.NewGate(query.DefaultSlots(), query.DefaultWait) }
@@ -537,9 +544,9 @@ type appConfig struct {
 // only in memory. A variable for the tests.
 var writeFailLimit = time.Minute
 
-func routes(st *store.Store, geo *enrich.Geo, reg *sites.Registry, tz *time.Location, a *auth.Auth, dist fs.FS, demoH http.Handler, rps float64, ips *netx.Resolver, dir agentDirectory, cfg appConfig) *http.ServeMux {
+func routes(st *store.Store, geo *enrich.Geo, reg *sites.Registry, tz *time.Location, a *auth.Auth, dist fs.FS, demoH http.Handler, rps float64, ips *netx.Resolver, dir agentDirectory, cfg appConfig) http.Handler {
 	a.SetLookup(func(plain string) (auth.Token, bool) { return meta.LookupToken(st.DB(), plain) })
-	// Failed logins are counted per visitor, not per proxy.
+	// Failed logins, and requests to the demo, are counted per visitor, not per proxy.
 	loginIPs := ips
 	if loginIPs == nil {
 		loginIPs = netx.Default()
@@ -606,11 +613,22 @@ func routes(st *store.Store, geo *enrich.Geo, reg *sites.Registry, tz *time.Loca
 	mux.Handle("/mcp/{$}", mcpH) // typed with a slash at the end
 	mux.Handle("/mcp/", http.NotFoundHandler())
 	if demoH != nil {
-		mux.Handle("/api/demo/", demoH) // unauthenticated; rewrites to /api/ itself
+		// Unauthenticated; rewrites to /api/ itself. It runs one report at a time, so one visitor
+		// must not queue hundreds. A page of the dashboard asks for about twenty.
+		mux.Handle("/api/demo/", ingest.LimitByIP(demoH, demoRPS, demoBurst, loginIPs))
 	}
 	mux.Handle("/", spaHandler(dist))
-	return mux
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("X-Content-Type-Options", "nosniff")
+		mux.ServeHTTP(w, r)
+	})
 }
+
+// dashboardCSP lets the dashboard load only its own files and talk only to this server: a second
+// barrier, should text that a visitor sent ever be shown as HTML. Styles may be inline (the theme
+// and the dialogs write them), and one font is inside the stylesheet.
+const dashboardCSP = "default-src 'self'; style-src 'self' 'unsafe-inline'; font-src 'self' data:; img-src 'self' data:; " +
+	"object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'"
 
 // rewrite serves h with the path prefix from replaced by to.
 func rewrite(from, to string, h http.Handler) http.Handler {
@@ -621,6 +639,9 @@ func rewrite(from, to string, h http.Handler) http.Handler {
 		h.ServeHTTP(w, r2)
 	})
 }
+
+// minPassword is the length below which the log warns about TRAIL_PASSWORD.
+const minPassword = 12
 
 // serverAuth builds the dashboard guard. TRAIL_PASSWORD wins; without it the
 // password generated on first start is used, and printed that one time.
@@ -638,6 +659,10 @@ func serverAuth(db *sql.DB, password, secretEnv string, logf func(string, ...any
 		return nil, err
 	}
 	if password != "" {
+		if n := utf8.RuneCountInString(password); n < minPassword {
+			// Not refused: that would stop a server that ran until now.
+			logf("auth: TRAIL_PASSWORD has only %d characters. It protects the data of every website here: use %d or more, or unset it and Trail makes one", n, minPassword)
+		}
 		return auth.New(password, secret), nil
 	}
 	hash, plain, err := meta.GeneratedPassword(db)
@@ -777,7 +802,7 @@ func spaHandler(fsys fs.FS) http.Handler {
 			http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
 			return
 		}
-		w.Header().Set("X-Content-Type-Options", "nosniff")
+		w.Header().Set("Content-Security-Policy", dashboardCSP)
 		w.Header().Set("X-Frame-Options", "DENY")
 		w.Header().Set("Referrer-Policy", "same-origin")
 		if strings.HasPrefix(r.URL.Path, "/share/") {

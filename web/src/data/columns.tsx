@@ -117,6 +117,9 @@ export function panelTabs(panel: string, ctx: ColumnCtx = {}): PanelTab[] {
   return (TABS[panel] ?? []).map((t) => ({ value: t.value, label: t.label, dim: t.dim, columns: t.cols.map((c) => cat[c]), definition: t.definition }))
 }
 
+/** outsideLink in internal/query/revenue.go: in a share link, the landing page of a first visit that the link does not show. */
+export const OUTSIDE_LINK = '(outside this link)'
+
 /** The visible label of a row key. */
 export function rowLabel(dim: Dim, key: string): string {
   if (!key) return dim === 'source' || dim === 'referrer' || dim === 'channel' ? 'Came directly' : '(none)'

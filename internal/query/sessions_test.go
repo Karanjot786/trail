@@ -241,6 +241,15 @@ func TestJourneyEquivalence(t *testing.T) {
 			t.Errorf("%s: got %q want %q", person, got, want)
 		}
 	}
+	// A list or link from before the visitor was identified still names the anon id (#52).
+	if got := strings.Join(ids("A"), ","); got != "sa,sb" {
+		t.Errorf("journey of an anon id that was identified since: %q", got)
+	}
+	p := params(t0-hour, t0+5*hour)
+	p.Limit = 10
+	if rows, total, err := Sessions(db, p, "A"); err != nil || total != 2 || rows[0].Person != "u1" {
+		t.Errorf("sessions of an anon id that was identified since: %d %v %+v", total, err, rows)
+	}
 }
 
 func TestJourneyWithin(t *testing.T) {
@@ -268,20 +277,58 @@ func TestJourneyWithin(t *testing.T) {
 	}
 }
 
+// The counts of what a long journey leaves out tell of visits and steps outside a link's range (#369).
+func TestJourneyWithinOfALongOne(t *testing.T) {
+	var evs []store.Event
+	for i := range int64(6) {
+		evs = append(evs, pv("A", "early", fmt.Sprint("/", i), t0-5*hour+i*minute), pv("A", "in", fmt.Sprint("/", i), t0+i*minute), pv("A", "late", fmt.Sprint("/", i), t0+4*hour+i*minute))
+	}
+	db := fixture(t, append(evs, pv("A", "first", "/", t0-9*hour))...)
+	lim := JourneyLimit{Sessions: 3, Steps: 100, PerVisit: 4}
+	js, err := JourneyPart(db, "s", "A", nil, lim)
+	if err != nil || len(js) != 3 || js[1].SessionID != "in" || js[1].Skipped != 1 || js[2].MoreSteps != 2 {
+		t.Fatalf("%v %+v", err, js)
+	}
+	p := params(t0-hour, t0+4*hour+2*minute-1)
+	lim.Within = &p
+	got, err := JourneyPart(db, "s", "A", nil, lim)
+	if err != nil || len(got) != 2 {
+		t.Fatalf("%v %+v", err, got)
+	}
+	if got[0].Visit != 1 || got[0].Skipped != 0 || got[0].MoreSteps != 2 || got[1].MoreSteps != 0 || len(got[1].Steps) != 2 {
+		t.Errorf("%+v", got)
+	}
+}
+
+// A tracker's visitor ids start with the time, so all visitors of three days had one name (#393).
+func TestLabelsTellVisitorsApart(t *testing.T) {
+	a, b := "19b4e1f07a230118723645", "19b4e1f07a990276115023"
+	db := fixture(t, pv(a, "s1", "/", t0), pv(b, "s2", "/", t0))
+	vs, _, err := Visitors(db, around(), "")
+	if err != nil || len(vs) != 2 || vs[0].Label == vs[1].Label {
+		t.Fatalf("%v %+v", err, vs)
+	}
+	p := around()
+	p.Search = vs[0].Label
+	if found, _, err := Visitors(db, p, ""); err != nil || len(found) != 1 || found[0].Person != vs[0].Person {
+		t.Errorf("search %q: %v %+v", p.Search, err, found)
+	}
+}
+
 // The dashboard's table search: every row in range, over what the row shows (#176).
 func TestVisitorsSearch(t *testing.T) {
 	var evs []store.Event
 	for i := 0; i < 60; i++ {
-		evs = append(evs, pv(fmt.Sprintf("A%03d-%d", i, i), fmt.Sprintf("s%02d", i), "/", t0+int64(i)*minute))
+		evs = append(evs, pv(fmt.Sprintf("zz%06d", i), fmt.Sprintf("s%02d", i), "/", t0+int64(i)*minute))
 	}
 	evs[3].City, evs[3].Browser, evs[3].OS = "Århus", "Firefox", "Linux"
 	evs[4].City = "100%_real"
-	evs = append(evs, identify("A005-5", "s05", "ada@example.com", t0+5*minute+1000))
+	evs = append(evs, identify("zz000005", "s05", "ada@example.com", t0+5*minute+1000))
 	evs[6] = ref(evs[6], "google.com")
 	db := fixture(t, evs...)
 	for q, want := range map[string]string{
-		"visitor a002": "A002-2", "A002": "A002-2", "århus": "A003-3", "ÅRHUS": "A003-3", "firefox": "A003-3", "linux": "A003-3",
-		"100%_": "A004-4", "ADA@": "ada@example.com", "google": "A006-6",
+		"visitor 000002": "zz000002", "000002": "zz000002", "århus": "zz000003", "ÅRHUS": "zz000003", "firefox": "zz000003", "linux": "zz000003",
+		"100%_": "zz000004", "ADA@": "ada@example.com", "google": "zz000006",
 	} {
 		p := around()
 		p.Search, p.Limit = q, 10
@@ -303,7 +350,7 @@ func TestVisitorsSearch(t *testing.T) {
 	if rows, total, err := Visitors(db, p, ""); err != nil || total != 0 || rows == nil {
 		t.Errorf("no match: %v, total %d, %v", rows, total, err)
 	}
-	p.Search = "a002-2" // the hidden rest of an id is not in the table
+	p.Search = "zz000002" // the hidden rest of an id is not in the table
 	if _, total, _ := Visitors(db, p, ""); total != 0 {
 		t.Errorf("matched the hidden part of an id")
 	}

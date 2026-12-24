@@ -50,10 +50,12 @@ Press `S` (or the **+** under the sidebar entries) to save the current filters a
 
 ## Share a read-only link
 
-Open **Share a read-only link…** from `⌘K`. Anyone with the link can open that view, read-only, and pass the link on. It opens on the screen, chart metric and panel tabs you made it on. The site, range, comparison and filters are fixed; the rest the viewer can change. You choose:
+Open **Share a read-only link…** from `⌘K`. Anyone with the link can open that view, read-only, and pass the link on. It opens on the screen, chart metric and panel tabs you made it on. The site, range, comparison and filters are fixed; the rest the viewer can change. A visitor's journey shows only what they did inside the range and filters. You choose:
 
 - **Expires after**: 1 day, 7 days, 30 days or never.
 - **Hide revenue**: removes Revenue everywhere in the shared view.
+
+Visitors are shown as "Visitor K7QD": no visitor or session IDs, no names from `identify`. Page paths, event names, event properties and error messages are shown as your site sent them, so do not share a site that puts names or email addresses there. Settings, such as a site's allowed origins, are left out. Goals and revenue are [credited to a visitor's first visit](/dashboard/revenue), also when it was before the range: the link shows its source, campaign, country and device, but lists its landing page as "(outside this link)". **Live** always shows the last five minutes.
 
 Every active link is listed in [Settings → Sharing](/dashboard/settings#sharing), where you can revoke it. A revoked link stops working at once.
 

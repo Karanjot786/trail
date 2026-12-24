@@ -24,7 +24,7 @@ func init() {
 
 // labelExpr is personLabel in SQL, over a row with person and ident.
 func labelExpr(t string) string {
-	return "CASE WHEN " + t + ".ident THEN " + t + ".person ELSE 'Visitor '||upper(substr(" + t + ".person,1,4)) END"
+	return "CASE WHEN " + t + ".ident THEN " + t + ".person ELSE 'Visitor '||upper(substr(" + t + ".person,-6)) END"
 }
 
 // searchCond keeps rows whose shown columns, joined with spaces, contain p.Search (case ignored), and

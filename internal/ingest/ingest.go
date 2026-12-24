@@ -19,6 +19,7 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"unicode"
 	"unicode/utf8"
 
 	"trail/internal/agents"
@@ -349,6 +350,7 @@ func (h *handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	var firstErr string
 	for i := range ps {
 		p := &ps[i]
+		p.UID = strings.TrimSpace(p.UID)
 		msg := validate(p, true)
 		var props string
 		if msg == "" {
@@ -460,21 +462,19 @@ func (h *handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 				}
 			}
 		}
-		// The landing source of a pageview: utm_source, else an outside referrer. Hosts the
-		// site itself may send from (its domain, subdomains, extra origins) are not outside.
-		// RefHost has lost its "www.", and the site may be registered with it.
+		// The landing source of a pageview: utm_source, else an outside referrer (event has
+		// dropped the site's own hosts).
 		var src string
 		if ps[i].T == "pageview" {
-			ref := evs[i].RefHost
-			if src = evs[i].UTMSource; src == "" && !h.sites.Allowed(site.ID, ref) && !h.sites.Allowed(site.ID, "www."+ref) {
-				src = ref
+			if src = evs[i].UTMSource; src == "" {
+				src = evs[i].RefHost
 			}
 		}
 		var a, ss string
-		// A token from before today's salt belongs to yesterday's rotation: resuming it would
+		// A token for an id of yesterday's salt, whenever it was issued, is not resumed: that would
 		// keep one private id across the boundary for a tab that stays open. Identify issues
 		// today's id instead (and keeps a still-live yesterday visit by its own rule).
-		if hasVisit && !v.Issued.Before(startOfDay(h.priv.now().In(h.priv.tz))) {
+		if hasVisit && !v.Old && !v.Issued.Before(startOfDay(h.priv.now().In(h.priv.tz))) {
 			a, ss = h.priv.ResumeFrom(site.ID, v, src, made)
 		} else {
 			a, ss = h.priv.IdentifyFrom(ps[i].S, res.IP, r.UserAgent(), src, made)
@@ -483,7 +483,8 @@ func (h *handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			// Only a pageview hands out a token (the last one of a batch: the page the browser is
 			// on). The answer to anything else would name the session that is live now, which after
 			// a long read or with two tabs open is not the one this page belongs to.
-			tok, _ = sealVisit(h.key, site.ID, visit{Anon: a, Session: ss, Issued: h.priv.now()})
+			tok, _ = sealVisit(h.key, site.ID, visit{Anon: a, Session: ss, Issued: h.priv.now(),
+				Old: h.priv.Yesterdays(a, site.ID, res.IP, r.UserAgent())})
 		} else if hasVisit && (ps[i].T == "engage" || made.Sub(v.Issued) <= sessIdle) {
 			// Time on page belongs to the pageview that handed out this token, however late
 			// it arrives: after 30 idle minutes, or after midnight. Stored anywhere else it
@@ -495,6 +496,13 @@ func (h *handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 	if tok != "" {
 		w.Header().Set("X-Trail-K", tok)
+	}
+	for i := range evs {
+		if evs[i].SessionID == "" {
+			// A sender of its own, not the tracker: without a session id everybody it reports
+			// would be in one session. "|" keeps the key apart from the ids of private visitors.
+			_, evs[i].SessionID = h.priv.Resume(site.ID, visit{Anon: site.ID + "|" + evs[i].AnonID})
+		}
 	}
 
 	if ag := h.classify(r, site.ID, res); ag.ID != "" {
@@ -611,6 +619,8 @@ func validate(p *payload, knownSite bool) string {
 		return "identify needs uid"
 	case p.T == "identify" && len(p.UID) > maxUID:
 		return "uid too long"
+	case p.T == "identify" && strings.ContainsFunc(p.UID, unicode.IsControl):
+		return "uid has control characters"
 	}
 	return ""
 }
@@ -629,7 +639,7 @@ func realUID(uid string) bool {
 
 // cleanURL keeps scheme, host and path of an absolute URL and drops the rest: a query string
 // or a fragment can hold a reset token, an OAuth code or an email address, and no report
-// reads them. A % that starts no escape is written as %25: browsers leave it as it is in the
+// reads them. The path is masked as a page's own. A % that starts no escape is written as %25: browsers leave it as it is in the
 // addresses they send, and url.Parse refuses it. Anything that still does not parse as such a URL
 // is not stored at all.
 func cleanURL(raw string) string {
@@ -645,7 +655,7 @@ func cleanURL(raw string) string {
 	if err != nil || u.Host == "" {
 		return ""
 	}
-	return (&url.URL{Scheme: u.Scheme, Host: u.Host, Path: u.Path, RawPath: u.RawPath}).String()
+	return enrich.Mask((&url.URL{Scheme: u.Scheme, Host: u.Host, Path: u.Path, RawPath: u.RawPath}).String())
 }
 
 // trimOutbound reduces the url prop of an outbound click to cleanURL. The tracker sends the
@@ -819,9 +829,12 @@ func (h *handler) event(r *http.Request, p *payload, domain, props string, res e
 	host, path, utm := enrich.ParseURL(p.U)
 	ref := cleanURL(p.R)
 	refHost := enrich.RefHost(ref, host)
-	path = clip(path, maxURL)
+	if h.sites.Own(p.S, refHost) || h.sites.Own(p.S, "www."+refHost) {
+		refHost = "" // another host of the same site (RefHost cuts a leading "www.")
+	}
+	path = clip(enrich.Mask(path), maxURL)
 	uid := p.UID
-	if len(uid) > maxUID {
+	if len(uid) > maxUID || strings.ContainsFunc(uid, unicode.IsControl) {
 		uid = "" // count the visit, but as nobody known
 	}
 	device, browser, os, bot := enrich.ParseUA(r.UserAgent())
@@ -830,7 +843,7 @@ func (h *handler) event(r *http.Request, p *payload, domain, props string, res e
 		// Private and consent-denied visitors: country only.
 		region, city = "", ""
 	}
-	route := enrich.DecodePath(p.RT) // the router's, encoded as in the address bar
+	route := enrich.Mask(enrich.DecodePath(p.RT)) // the router's, encoded as in the address bar
 	if route == "" && path != "" {
 		route = enrich.DeriveRoute(path)
 	}

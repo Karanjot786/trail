@@ -93,13 +93,13 @@ export default function Install() {
       <Card
         icon={Terminal}
         title={`Install on ${site.domain}`}
-        sub="One script, about 2 KB, no cookies. Your host and site ID are filled in."
+        sub="One script, about 2 KB, no cookies by default. Your host and site ID are filled in."
         actions={
           <Button
             size="sm"
             onClick={async () => {
               const ok = await copyText(
-                `Add Trail analytics to this project. Load ${host}/_t/t.js with defer, data-site="${site.id}" and data-api="${host}/_t/e" on every page (in the root layout for frameworks). Do not add cookies or a consent banner; Trail needs neither.`,
+                `Add Trail analytics to this project. Load ${host}/_t/t.js with defer, data-site="${site.id}" and data-api="${host}/_t/e" on every page (in the root layout for frameworks). By default Trail stores nothing in the browser until trail.consent(true) or trail.identify() is called. Do not call either without the visitor's agreement, and do not set data-mode="full" on your own. Whether the site needs a consent banner is for its owner to decide.`,
               )
               if (ok) toast('Prompt copied. Paste it into your AI assistant.', { tone: 'good' })
               else toast('Could not copy the prompt. Your browser blocked the clipboard.', { tone: 'bad' })

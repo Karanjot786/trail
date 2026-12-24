@@ -198,6 +198,14 @@ func (p *Private) IdentifyFrom(site, ip, ua, src string, made time.Time) (anon, 
 	return anon, cur.id
 }
 
+// Yesterdays reports whether anon is the id that yesterday's salt gives this client.
+func (p *Private) Yesterdays(anon, site, ip, ua string) bool {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	s := p.salts[p.now().In(p.tz).AddDate(0, 0, -1).Format(dayLayout)]
+	return s != nil && anonID(s, site, ip, ua) == anon
+}
+
 // begin starts a session of anon in place of the one it has. When there is no room, the site with the most
 // sessions gives up its longest idle one, so a busy site cannot cut the visits on another one in pieces. A
 // visitor who loses a session this way keeps its id through the visit token (Resume).

@@ -143,7 +143,8 @@ func TestSafeFetcherRefusesPrivate(t *testing.T) {
 			t.Errorf("%q accepted", bad)
 		}
 	}
-	for addr, want := range map[string]bool{"8.8.8.8": true, "2606:4700::1111": true, "192.168.1.1": false, "fd00::1": false, "::ffff:10.0.0.1": false, "224.0.0.1": false} {
+	for addr, want := range map[string]bool{"8.8.8.8": true, "2606:4700::1111": true, "192.168.1.1": false, "fd00::1": false, "::ffff:10.0.0.1": false, "224.0.0.1": false,
+		"64:ff9b:1::a00:1": false, "168.63.129.16": false, "168.63.129.17": true, "::127.0.0.1": false, "3fff::1": false} {
 		if got := PublicAddr(netip.MustParseAddr(addr)); got != want {
 			t.Errorf("PublicAddr(%s) = %v", addr, got)
 		}

@@ -45,6 +45,11 @@ func (s *server) reportRoutes(mux *http.ServeMux) {
 	}))
 	mux.HandleFunc("GET /api/visitors", s.handle(func(p query.Params, r *http.Request) (any, error) {
 		rows, total, err := query.Visitors(s.q(r), p, r.URL.Query().Get("q"))
+		if inShare(r.Context()) {
+			for i := range rows {
+				rows[i].VisitsAll = rows[i].Visits // how often they came outside the range is not the link's to tell
+			}
+		}
 		return list{rows, total}, err
 	}))
 	mux.HandleFunc("GET /api/sessions", s.handle(func(p query.Params, r *http.Request) (any, error) {
@@ -62,9 +67,9 @@ func (s *server) reportRoutes(mux *http.ServeMux) {
 		}
 		lim := query.DefaultJourney
 		lim.Session = r.URL.Query().Get("session")
-		// A share link's viewer sees only the sessions inside the link's env and filters;
+		// A share link's viewer sees only what is inside the link's range, env and filters;
 		// the dashboard keeps the person's whole history.
-		if inShare(r.Context()) && (len(p.Filters) > 0 || p.Env != "all") {
+		if inShare(r.Context()) {
 			lim.Within = &p
 		}
 		return query.JourneyPart(s.q(r), p.Site, person, goals, lim)

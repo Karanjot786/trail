@@ -6,8 +6,10 @@ import (
 	"encoding/json"
 	"io"
 	"net/http"
+	"net/http/httptest"
 	"path/filepath"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -55,6 +57,61 @@ func TestSiteCheckRouteCached(t *testing.T) {
 	}
 	if w := get(h, "/api/sites/nope/check"); w.Code != http.StatusNotFound {
 		t.Errorf("unknown site: %d", w.Code)
+	}
+}
+
+// slowFetch answers after a while, like a real website, with a page that loads the tracker from Trail's host.
+type slowFetch struct{ n atomic.Int32 }
+
+func (f *slowFetch) Fetch(ctx context.Context, _ string) (install.Page, error) {
+	f.n.Add(1)
+	select {
+	case <-time.After(100 * time.Millisecond):
+	case <-ctx.Done():
+		return install.Page{}, ctx.Err()
+	}
+	return install.Page{Status: 200, Header: http.Header{},
+		Body: []byte(`<script src="https://trail.example/_t/t.js" data-site="s" data-api="https://trail.example/_t/e"></script>`)}, nil
+}
+
+func TestSiteCheckCallersShareOneFetchOnly(t *testing.T) {
+	st, err := store.Open(filepath.Join(t.TempDir(), "c.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer st.Close()
+	reg, _ := sites.Open(st.DB())
+	if _, err := reg.Add(sites.Site{ID: "s", Domain: "example.com"}); err != nil {
+		t.Fatal(err)
+	}
+	f := &slowFetch{}
+	h := New(st.DB(), reg, time.UTC, WithFetcher(f))
+	check := func(ctx context.Context, host string) string {
+		r := httptest.NewRequest(http.MethodGet, "/api/sites/s/check", nil).WithContext(ctx)
+		r.Host = host
+		w := httptest.NewRecorder()
+		h.ServeHTTP(w, r)
+		return w.Body.String()
+	}
+	// A caller that gives up leaves a good answer for the others, not its own error.
+	gone, cancel := context.WithTimeout(t.Context(), 10*time.Millisecond)
+	defer cancel()
+	check(gone, "trail.example")
+	// Many at once are one visit to the website (#69), and nobody gets the text made for the
+	// Host header of somebody else (#68).
+	var wg sync.WaitGroup
+	for i := range 20 {
+		host := []string{"trail.example", "evil.example"}[i%2]
+		wg.Go(func() {
+			body := check(t.Context(), host)
+			if strings.Contains(body, "could not load") || (host == "trail.example") == strings.Contains(body, "evil.example") {
+				t.Errorf("%s got %s", host, body)
+			}
+		})
+	}
+	wg.Wait()
+	if n := f.n.Load(); n != 1 {
+		t.Errorf("the website was fetched %d times", n)
 	}
 }
 

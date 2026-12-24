@@ -134,6 +134,7 @@ type Params struct {
 	Search        string   // Visitors and Sessions: keep rows whose shown text contains it
 	SearchCountry []string // with Search: country codes that match too (a reader sees and types names)
 	Actor         string   // "" or "human": people only; "all": people and AI agents
+	Shared        bool     // asked through a share link: a visit outside its range and filters gives no page and no count (outsideLink)
 	lookback      int64    // ms: also read folded pageviews that started up to this long before From and are still in dwell at From
 }
 

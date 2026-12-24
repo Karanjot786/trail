@@ -53,6 +53,7 @@ func backup(ctx context.Context, db *sql.DB, dbPath string) (string, error) {
 	}
 	tmp := dst + ".tmp"
 	_ = os.Remove(tmp) // left by an interrupted run
+	createPrivate(tmp)
 	if _, err := db.ExecContext(ctx, `VACUUM INTO ?`, tmp); err != nil {
 		_ = os.Remove(tmp)
 		return "", fmt.Errorf("backup to %s: %w", dst, err)

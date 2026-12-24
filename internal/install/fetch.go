@@ -41,12 +41,21 @@ var ErrPrivateAddr = errors.New(errPrivateMsg)
 
 // blocked are the special-purpose ranges netip has no predicate for.
 var blocked = []netip.Prefix{
-	netip.MustParsePrefix("0.0.0.0/8"),      // this network
-	netip.MustParsePrefix("100.64.0.0/10"),  // carrier-grade NAT
-	netip.MustParsePrefix("192.0.0.0/24"),   // IETF protocol assignments
-	netip.MustParsePrefix("198.18.0.0/15"),  // benchmarking
-	netip.MustParsePrefix("240.0.0.0/4"),    // reserved, broadcast
-	netip.MustParsePrefix("64:ff9b::/96"),   // NAT64 (can reach IPv4 private space)
+	netip.MustParsePrefix("0.0.0.0/8"),        // this network
+	netip.MustParsePrefix("100.64.0.0/10"),    // carrier-grade NAT
+	netip.MustParsePrefix("192.0.0.0/24"),     // IETF protocol assignments
+	netip.MustParsePrefix("198.18.0.0/15"),    // benchmarking
+	netip.MustParsePrefix("240.0.0.0/4"),      // reserved, broadcast
+	netip.MustParsePrefix("64:ff9b::/96"),     // NAT64 (can reach IPv4 private space)
+	netip.MustParsePrefix("64:ff9b:1::/48"),   // NAT64 for one network's own use (the same)
+	netip.MustParsePrefix("::/96"),            // IPv4-compatible (deprecated, embeds IPv4)
+	netip.MustParsePrefix("168.63.129.16/32"), // Azure's platform address, reachable from its machines
+	netip.MustParsePrefix("192.0.2.0/24"),     // documentation, as are the next three
+	netip.MustParsePrefix("198.51.100.0/24"),
+	netip.MustParsePrefix("203.0.113.0/24"),
+	netip.MustParsePrefix("3fff::/20"),
+	netip.MustParsePrefix("192.88.99.0/24"), // 6to4 relays (deprecated)
+	netip.MustParsePrefix("5f00::/16"),      // segment routing inside one network
 	netip.MustParsePrefix("2001:db8::/32"),  // documentation
 	netip.MustParsePrefix("fec0::/10"),      // site-local (deprecated)
 	netip.MustParsePrefix("::ffff:0:0/96"),  // IPv4-mapped (checked unmapped too)

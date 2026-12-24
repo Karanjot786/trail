@@ -74,7 +74,7 @@
     {
       "ts": 1795149299852,
       "person": "56b2a7bda145121bddc187320ac89db2",
-      "label": "Visitor 56B2",
+      "label": "Visitor C89DB2",
       "sessionId": "867046d090870de8a14aeb54c82cdc1f",
       "type": "pageview",
       "path": "/docs/components",
@@ -86,7 +86,7 @@
     {
       "ts": 1795149273518,
       "person": "0a2b97602c26eaf364713e5b45661d3c",
-      "label": "Visitor 0A2B",
+      "label": "Visitor 661D3C",
       "sessionId": "1e7daf60aebb590540a3f1b815eab00f",
       "type": "pageview",
       "path": "/signup",
@@ -98,7 +98,7 @@
     {
       "ts": 1795149259524,
       "person": "b42d122dc52323db109cac7a9d0d203f",
-      "label": "Visitor B42D",
+      "label": "Visitor 0D203F",
       "sessionId": "f4000fae084994f5d9aa1ce327b26925",
       "type": "pageview",
       "path": "/docs/components/tutorial",
@@ -110,7 +110,7 @@
     {
       "ts": 1795149249172,
       "person": "56b2a7bda145121bddc187320ac89db2",
-      "label": "Visitor 56B2",
+      "label": "Visitor C89DB2",
       "sessionId": "867046d090870de8a14aeb54c82cdc1f",
       "type": "pageview",
       "path": "/changelog",
@@ -122,7 +122,7 @@
     {
       "ts": 1795149233104,
       "person": "9459777509bd9dac40d8bdcac835e8a0",
-      "label": "Visitor 9459",
+      "label": "Visitor 35E8A0",
       "sessionId": "e0e46e164b5026b8637b30657e047007",
       "type": "event",
       "path": "/pricing",
@@ -134,7 +134,7 @@
     {
       "ts": 1795149232184,
       "person": "9459777509bd9dac40d8bdcac835e8a0",
-      "label": "Visitor 9459",
+      "label": "Visitor 35E8A0",
       "sessionId": "e0e46e164b5026b8637b30657e047007",
       "type": "pageview",
       "path": "/pricing",
@@ -146,7 +146,7 @@
     {
       "ts": 1795149227643,
       "person": "b42d122dc52323db109cac7a9d0d203f",
-      "label": "Visitor B42D",
+      "label": "Visitor 0D203F",
       "sessionId": "f4000fae084994f5d9aa1ce327b26925",
       "type": "pageview",
       "path": "/blog/117",
@@ -158,7 +158,7 @@
     {
       "ts": 1795149219553,
       "person": "0a2b97602c26eaf364713e5b45661d3c",
-      "label": "Visitor 0A2B",
+      "label": "Visitor 661D3C",
       "sessionId": "1e7daf60aebb590540a3f1b815eab00f",
       "type": "pageview",
       "path": "/",
@@ -194,7 +194,7 @@
     {
       "ts": 1795149176355,
       "person": "57579d3fa4ae1b7f503f33d547ecb582",
-      "label": "Visitor 5757",
+      "label": "Visitor ECB582",
       "sessionId": "eec8bfe5437b209013e56fcd4a98548f",
       "type": "pageview",
       "path": "/",
@@ -206,7 +206,7 @@
     {
       "ts": 1795149172558,
       "person": "56b2a7bda145121bddc187320ac89db2",
-      "label": "Visitor 56B2",
+      "label": "Visitor C89DB2",
       "sessionId": "867046d090870de8a14aeb54c82cdc1f",
       "type": "pageview",
       "path": "/",

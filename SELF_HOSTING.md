@@ -153,7 +153,7 @@ Pin a version (`ghcr.io/karanjot786/trail:0.2`, `TRAIL_VERSION=v0.2.0`) if you w
 
 The first start of a release that stores engagement on the pageview row (a visit's engaged time and scroll depth are folded into the pageview, instead of one extra row per engage) folds your existing history in the background, in small steps, while Trail keeps collecting. Totals stay the same; single sessions at the edge of a range, or under an hour filter, can show another duration ([why](site/docs/operations/upgrades.md)).
 
-- **Backup.** Before the first step, Trail copies the database to `<db>.pre-fold` (`VACUUM INTO`). It needs about 1.2 times the database size free in that folder; without it the fold waits and the log says how much. `TRAIL_FOLD_NO_BACKUP=1` skips the copy. Delete the file once you are sure that you keep the new version.
+- **Backup.** Before the first step, Trail copies the database to `<db>.pre-fold` (`VACUUM INTO`). It needs about 1.2 times the database size free in that folder; without it the fold waits and the log says how much. `TRAIL_FOLD_NO_BACKUP=1` skips the copy. Trail never deletes the file, and it holds all your data from before the upgrade, so delete it once you are sure that you keep the new version. Only a website that you remove together with its data is removed from it too.
 - **Disk.** Deleted rows leave free space inside the file. Files up to 256 MB are compacted automatically once the fold is done. That needs about twice as much free space as the file holds data, on top of the backup; with less, Trail leaves it out and the log says so. For a larger file, or later, run `trail compact` in a quiet hour: `docker exec trail /trail compact`, or `sudo -u trail env TRAIL_DB=/var/lib/trail/trail.db trail compact`.
 - **Roll back.** Stop Trail, run `trail unfold` with the newer version (it rewrites the engage rows older ones read), then start the older one. The command is `sudo -u trail env TRAIL_DB=/var/lib/trail/trail.db trail unfold`, or `docker run --rm --volumes-from trail ghcr.io/karanjot786/trail unfold` with the image tag you are leaving, or `docker compose run --rm trail unfold`. Restoring `<db>.pre-fold` also works but loses events collected since.
 - **Export.** The NDJSON export now carries a `dwell_ms` field, and has no engage rows for folded pageviews.
@@ -207,7 +207,7 @@ None are required.
 
 | Variable | Default | What it does |
 |---|---|---|
-| `TRAIL_PASSWORD` | generated | Dashboard password. Unset: one is generated on first start, printed once in the log, and only its hash is stored. 5 wrong passwords from one address lock it out for 15 minutes (see [Login lock](site/docs/operations/configuration.md#login-lock)); failures are logged as `auth: failed login from ...` |
+| `TRAIL_PASSWORD` | generated | Dashboard password, 12 characters or more (a shorter one works, with a warning in the log). Unset: one is generated on first start, printed once in the log, and only its hash is stored. 5 wrong passwords from one address lock it out for 15 minutes (see [Login lock](site/docs/operations/configuration.md#login-lock)); failures are logged as `auth: failed login from ...` |
 | `TRAIL_SECRET` | stored in the database | Signs session cookies, 32+ characters. Unset: a random key is created on first start and kept in the database, so logins survive restarts |
 | `TRAIL_DB` | `trail.db` (`/data/trail.db` in Docker, `/var/lib/trail/trail.db` with install.sh) | Path of the SQLite file |
 | `TRAIL_ADDR` | `:8080` | Listen address. `127.0.0.1:8080` keeps it private behind a local proxy |
@@ -229,13 +229,11 @@ Commands, run as `trail <command>` (`docker exec trail /trail <command>` in Dock
 | `serve` | Run the server (the default) |
 | `health` | Exit 0 if the local server is healthy (`/healthz`), else print the reason. The Docker health check uses it |
 | `reset-password` | Replace the generated password and print the new one. Restart Trail afterwards |
-| `compact` | Shrink the `TRAIL_DB` file. Needs free disk space |
-| `unfold` | Prepare the database for a version older than v0.2.0. Stop the server first |
+| `compact` | Shrink the `TRAIL_DB` file, and clear what deleted rows left in it. Needs free disk space |
+| `unfold` | Prepare the database for a version older than v0.2.0, see [Upgrading](#upgrading-history-fold). Stop the server first |
 | `version` | Print the version |
 | `seed` | Fill `TRAIL_DB` with fake data, for trying the dashboard |
 | `crawlers import` | Import AI crawler hits from server logs |
-| `compact` | Return free space inside the database file to the disk |
-| `unfold` | Prepare the database for a version before v0.2.0, see [Upgrading](#upgrading-history-fold) |
 
 `GET /healthz` returns `200 ok` for uptime monitors, and needs no login. It returns `503` when the database does not answer, or when no event could be written for a minute or more (a full disk, for example). Events wait in memory meanwhile, so fix the cause before you restart Trail. See [Health check](site/docs/operations/configuration.md#health).
 
@@ -250,6 +248,8 @@ stats.example.com {
 	reverse_proxy 127.0.0.1:8080
 }
 ```
+
+Once HTTPS works and will stay, you can tell browsers never to use plain HTTP for this name: add `header Strict-Transport-Security max-age=31536000` inside the braces (nginx: `add_header Strict-Transport-Security max-age=31536000 always;`). Trail does not send it by itself, because a browser that saw it once refuses the address over plain HTTP for a year.
 
 **nginx:**
 

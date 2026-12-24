@@ -68,7 +68,7 @@ No password or secret to set up: the first start prints a generated dashboard pa
 
 | Variable | Default | Notes |
 |---|---|---|
-| `TRAIL_PASSWORD` | generated | Dashboard login password. Unset: generated on first start and printed once in the log; `trail reset-password` makes a new one |
+| `TRAIL_PASSWORD` | generated | Dashboard login password, 12 characters or more. Unset: generated on first start and printed once in the log; `trail reset-password` makes a new one |
 | `TRAIL_DB` | `trail.db` (`/data/trail.db` in Docker) | SQLite file path |
 | `TRAIL_ADDR` | `:8080` | Listen address |
 | `TRAIL_SITES` | empty | Optional `id=domain,id2=domain2`, added at startup if missing. Sites edited in the dashboard keep their edits. You can also add sites in **Settings** |
@@ -199,13 +199,13 @@ Definitions:
 - **Visitors**: distinct people with at least one non-bot pageview in the range. Someone whose only activity in the range is an event, for example from a tab opened before it began, is not a visitor of that range. A person is the user id from `identify` if there is one, otherwise the anonymous id. In full mode, after consent and after `identify` a person is counted once however many days they come. A private visitor (no cookie: private mode, and the default mode before consent) is a new visitor each day, so over a range of several days that part of Visitors adds up the daily visitors. The Overview says how many of the visitors that is. See [what private counting cannot do](https://trail.karanjot.co.in/docs/tracking/privacy#limits).
 - **Engaged session**: 10 s or more of visible time, or 2+ pageviews, or any custom event or identify.
 - **Bounce rate**: `1 - engaged sessions / sessions`.
-- **Online**: distinct anonymous ids with any event in the last 5 minutes.
+- **Online**: distinct people (counted as above) with any event in the last 5 minutes.
 
 ## Geo
 
 Countries work out of the box. The binary embeds the DB-IP Lite Country database (about 8.5 MB), so there is nothing to download or configure. The lookup happens in memory; the IP is never stored or sent anywhere.
 
-For region and city, download `dbip-city-lite-YYYY-MM.mmdb` from <https://db-ip.com/db/lite.php>, put it on the server (for example in `/data`) and set `TRAIL_GEO_DB` to its path. It replaces the built-in database. Private and consent-denied visitors keep country only, whichever database is in use.
+For region and city, download `dbip-city-lite-YYYY-MM.mmdb` from <https://db-ip.com/db/lite.php>, put it on the server (for example in `/data`) and set `TRAIL_GEO_DB` to its path. It replaces the built-in database. Private visitors, which includes everyone in the default mode before consent, keep country only, whichever database is in use.
 
 Settings → Config shows which database is in use and its month. The built-in file is refreshed monthly with `make geo` (`scripts/update-geo.sh`); a scheduled workflow opens a PR with each new edition.
 
@@ -225,7 +225,7 @@ With Docker or Compose the file is in a volume, so the command is different. Tha
 
 | Mode | Set with | Browser storage | Journeys |
 |---|---|---|---|
-| Private until consent (default) | no `data-mode` | none until `trail.consent(true)` or `identify()` | from the visit in which consent is given |
+| Private until consent (default) | no `data-mode` | none until `trail.consent(true)` or `identify()` | within one day; as Full from the visit in which consent is given |
 | Private | `data-mode="private"` or `/_t/t.p.js` | none, ever | within one day |
 | Full | `data-mode="full"` | first-party `_t_id` cookie and localStorage | across visits and devices |
 
@@ -237,7 +237,7 @@ With Docker or Compose the file is in a volume, so the command is different. Tha
 - `trail.consent(true)` moves the pages of the current visit, with its landing page and source, to the new id, so the visitor counts once. People behind one address with the same browser version share a private visit, so pages the others opened in it move too.
 - Referrers and outbound link URLs are stored without their query string and `#fragment`.
 - Do Not Track and Global Privacy Control mean nothing is sent, unless the tag has `data-dnt="off"`.
-- The tracker stamps each event with its age (`c`, in ms) when it sends, so retried and delayed events keep their real time. The server accepts ages up to 7 days and rejects older events with `400`. The raw IP address is never written to disk. It is used in memory for geo, bot checks and the private-mode hash only. No third parties are involved.
+- The tracker stamps each event with its age (`c`, in ms) when it sends, so retried and delayed events keep their real time. The server accepts ages up to 7 days and rejects older events with `400`. Trail never writes the raw IP address to disk (a proxy in front of it may, in its own log). It is used in memory for geo, bot checks and the private-mode hash only. No third parties are involved.
 
 ## Tracker cost
 

@@ -538,11 +538,12 @@ func (s *server) list(ctx context.Context) []site {
 }
 
 func (s *server) site(ctx context.Context, id string) error {
+	// First, or the answer tells the token's holder which other sites there are.
+	if t, ok := auth.TokenFrom(ctx); ok && t.Site != "" && id != "" && t.Site != id {
+		return fmt.Errorf("token is limited to site %s", t.Site)
+	}
 	if _, ok := s.sites.Get(id); !ok {
 		return fmt.Errorf("unknown site %q; call list_sites", id)
-	}
-	if t, ok := auth.TokenFrom(ctx); ok && t.Site != "" && t.Site != id {
-		return fmt.Errorf("token is limited to site %s", t.Site)
 	}
 	return nil
 }

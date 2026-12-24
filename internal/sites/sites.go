@@ -262,6 +262,36 @@ func (r *Registry) Update(id string, domain *string, origins *[]string) (Site, e
 	return s, nil
 }
 
+// Own reports whether host is one of site id's own: its domain, a subdomain of it or an origin
+// written out in full. A wildcard origin says who may send events, not whose site it is:
+// *.vercel.app covers other people's sites too. Nor is a subdomain that is a website of its own here.
+func (r *Registry) Own(id, host string) bool {
+	s, ok := r.Get(id)
+	host = cleanHost(host)
+	if !ok || !s.owns(host) {
+		return false
+	}
+	if host == s.Domain || slices.Contains(s.Origins, host) {
+		return true
+	}
+	r.mu.RLock()
+	defer r.mu.RUnlock()
+	for _, o := range r.sites {
+		if d := strings.TrimPrefix(o.Domain, "www."); strings.HasSuffix(d, "."+s.Domain) && (host == d || strings.HasSuffix(host, "."+d)) {
+			return false
+		}
+	}
+	return true
+}
+
+func (s Site) owns(host string) bool {
+	return host != "" && (host == s.Domain || strings.HasSuffix(host, "."+s.Domain) || slices.Contains(s.Origins, host))
+}
+
+func cleanHost(host string) string {
+	return strings.TrimSuffix(strings.ToLower(strings.Trim(host, "[]")), ".")
+}
+
 // Allowed reports whether a browser on host may send events for site id:
 // the site's domain or any subdomain, an entry in its origins, or a local
 // dev host. host is a bare hostname (no scheme or port).
@@ -270,22 +300,18 @@ func (r *Registry) Allowed(id, host string) bool {
 	if !ok {
 		return false
 	}
-	host = strings.TrimSuffix(strings.ToLower(strings.Trim(host, "[]")), ".")
+	host = cleanHost(host)
 	switch host {
 	case "":
 		return false
 	case "localhost", "127.0.0.1", "::1":
 		return true
 	}
-	if host == s.Domain || strings.HasSuffix(host, "."+s.Domain) {
+	if s.owns(host) {
 		return true
 	}
 	for _, o := range s.Origins {
-		if suffix, ok := strings.CutPrefix(o, "*"); ok {
-			if strings.HasSuffix(host, suffix) { // suffix keeps its leading "."
-				return true
-			}
-		} else if host == o {
+		if suffix, ok := strings.CutPrefix(o, "*"); ok && strings.HasSuffix(host, suffix) { // suffix keeps its leading "."
 			return true
 		}
 	}

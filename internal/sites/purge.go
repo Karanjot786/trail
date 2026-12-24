@@ -4,6 +4,8 @@ import (
 	"fmt"
 	"log"
 	"time"
+
+	"trail/internal/store"
 )
 
 // purgeTables hold per-site rows deleted by Remove with purge.
@@ -38,7 +40,13 @@ var purgeWait = 10 * time.Second
 // events, goals, identities, funnels, notes, share links, site-bound API
 // tokens, saved views and crawler hits go too. They go in small steps, so that other writes
 // get their turn; what a large site still has after purgeWait is deleted in the background.
+// When the backup of an upgrade cannot be cleaned too, the site stays, to try again.
 func (r *Registry) Remove(id string, purge bool) error {
+	if _, ok := r.Get(id); ok && purge {
+		if err := store.CheckBackup(r.bg, r.db); err != nil {
+			return fmt.Errorf("remove site: %w", err)
+		}
+	}
 	if err := r.remove(id, purge); err != nil {
 		return err
 	}
@@ -132,7 +140,7 @@ func (r *Registry) ResumePurges(then func()) error {
 // purge deletes all rows of the removed site id. After a failed step it tries again, until Close.
 func (r *Registry) purge(id string) {
 	var wait time.Duration
-	for step := 0; step <= len(purgeSteps); {
+	for step := 0; step <= len(purgeSteps)+1; {
 		start := time.Now()
 		more, err := r.purgeStep(id, step)
 		if err != nil {
@@ -155,10 +163,14 @@ func (r *Registry) purge(id string) {
 		case <-time.After(wait):
 		}
 	}
+	if err := store.EmptyWAL(r.bg, r.db); err != nil && r.bg.Err() == nil {
+		log.Printf("sites: %v", err)
+	}
 }
 
 // purgeStep runs step number i once and reports whether it must run again. The step after the last of purgeSteps
-// deletes the small tables, whatever is left in the big ones, and the mark, together.
+// cleans the backup of an upgrade. The one after that deletes the small tables, whatever is left in the big ones,
+// and the mark, together.
 func (r *Registry) purgeStep(id string, i int) (more bool, err error) {
 	if i < len(purgeSteps) {
 		res, err := r.db.ExecContext(r.bg, purgeSteps[i], id, purgeRows)
@@ -167,6 +179,13 @@ func (r *Registry) purgeStep(id string, i int) (more bool, err error) {
 		}
 		n, err := res.RowsAffected()
 		return n > 0, err
+	}
+	if i == len(purgeSteps) {
+		var back bool
+		if err := r.db.QueryRowContext(r.bg, `SELECT EXISTS(SELECT 1 FROM sites WHERE id=?)`, id).Scan(&back); err != nil || back {
+			return false, err
+		}
+		return false, store.PurgeBackup(r.bg, r.db, purgeTables, id)
 	}
 	tx, err := r.db.BeginTx(r.bg, nil)
 	if err != nil {

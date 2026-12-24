@@ -1,7 +1,10 @@
 package sites
 
 import (
+	"database/sql"
 	"errors"
+	"fmt"
+	"os"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -192,6 +195,124 @@ func TestRemovePurge(t *testing.T) {
 		if count(table, "keep") == 0 || count(table, "soft") == 0 {
 			t.Errorf("%s: other sites' rows were deleted", table)
 		}
+	}
+}
+
+// Deleting a site's data deletes it from the files too: from the free pages of the database, and
+// from the copy that an upgrade made (#59, #373). Other sites keep theirs in both.
+func TestRemovePurgeLeavesNothingInTheFiles(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "s.db")
+	st, err := store.Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer st.Close()
+	r, err := Open(st.DB())
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, id := range []string{"keep", "gone"} {
+		if _, err := r.Add(Site{ID: id, Domain: id + ".com"}); err != nil {
+			t.Fatal(err)
+		}
+		for i := range 300 {
+			st.Enqueue(store.Event{SiteID: id, Type: "identify", AnonID: fmt.Sprint(id, i), UserID: "MARK-" + id + "@example.com", TS: int64(i)})
+		}
+	}
+	if err := st.Flush(); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := st.DB().Exec(`VACUUM INTO ?`, path+".pre-fold"); err != nil {
+		t.Fatal(err)
+	}
+	if err := r.Remove("gone", true); err != nil {
+		t.Fatal(err)
+	}
+	for _, f := range []string{path, path + "-wal", path + ".pre-fold"} {
+		b, err := os.ReadFile(f)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if n := strings.Count(string(b), "MARK-gone"); n > 0 {
+			t.Errorf("%s still has the deleted site %d times", filepath.Base(f), n)
+		}
+		if f != path+"-wal" && !strings.Contains(string(b), "MARK-keep") {
+			t.Errorf("%s lost the other site", filepath.Base(f))
+		}
+	}
+}
+
+// v0.2.0 left copies of deleted and moved rows in the pages of its files, which no later delete reaches. Trail
+// rebuilds the upgrade's copy by itself, and "trail compact" the database, also while a server uses it (#59, #373).
+func TestPurgedDataOfAnOldDatabaseIsGoneAfterCompact(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "s.db")
+	st, err := store.Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer st.Close()
+	old, err := sql.Open("sqlite", path+"?_pragma=secure_delete(OFF)")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer old.Close()
+	for _, q := range []string{
+		`INSERT INTO sites(id, domain, created) VALUES('gone', 'gone.com', 1), ('keep', 'keep.com', 1)`,
+		`WITH RECURSIVE c(i) AS (SELECT 0 UNION ALL SELECT i+1 FROM c WHERE i<1999)
+			INSERT INTO events(site_id, ts, type, anon_id, session_id, user_id, path)
+			SELECT iif(i%2, 'gone', 'keep'), i, 'pageview', iif(i%2, 'MARK-gone', 'MARK-keep')||(i%97), iif(i%2, 'MARK-gone', 'MARK-keep')||(i%89), '', iif(i%2, '/MARK-gone', '/MARK-keep')||(i%83) FROM c`,
+		`VACUUM INTO '` + path + `.pre-fold'`,
+	} {
+		if _, err := old.Exec(q); err != nil {
+			t.Fatalf("%s: %v", q, err)
+		}
+	}
+	r, err := Open(st.DB())
+	if err != nil {
+		t.Fatal(err)
+	}
+	left := func(f string) int {
+		b, err := os.ReadFile(f)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if f != path+"-wal" && !strings.Contains(string(b), "MARK-keep") {
+			t.Errorf("%s lost the other site", filepath.Base(f))
+		}
+		return strings.Count(string(b), "gone")
+	}
+	if err := r.Remove("gone", true); err != nil {
+		t.Fatal(err)
+	}
+	if n := left(path + ".pre-fold"); n > 0 {
+		t.Errorf("the copy still has the deleted site %d times", n)
+	}
+	if left(path) == 0 {
+		t.Error("nothing is left before the compact, so this test shows nothing")
+	}
+	// A report that is still running keeps the old content in place, and whoever asked to have it gone must hear that.
+	if _, err := st.DB().Exec(`UPDATE sites SET created=2`); err != nil {
+		t.Fatal(err)
+	}
+	report, err := st.DB().Begin()
+	if err != nil {
+		t.Fatal(err)
+	}
+	var n int
+	if err := report.QueryRow(`SELECT count(*) FROM events`).Scan(&n); err != nil {
+		t.Fatal(err)
+	}
+	if err := store.EmptyWAL(t.Context(), st.DB()); err == nil {
+		t.Error("the log of a database in use was reported as empty")
+	}
+	if err := report.Rollback(); err != nil {
+		t.Fatal(err)
+	}
+	if err := store.Compact(path); err != nil {
+		t.Fatal(err)
+	}
+	if n := left(path) + left(path+"-wal"); n > 0 {
+		t.Errorf("the database still has the deleted site %d times", n)
 	}
 }
 

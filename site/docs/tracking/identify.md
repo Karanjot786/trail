@@ -19,7 +19,7 @@ trail.reset();           // on logout
 - With several tabs open, each tab follows the id the browser holds now. After a sign-out and a new sign-in in one tab, the next event from another tab belongs to the new person, even if that tab was never reloaded.
 - `identify()` with no id does nothing: `null`, `undefined`, `''`, `false`, the number `0` and `NaN` are ignored, so `trail.identify(user?.id)` is safe before the user has loaded and `trail.identify(loggedIn && user.id)` is safe for a signed-out visitor. Pass an id that is the number `0` as the string `'0'`. The server also refuses the ids `undefined`, `null`, `NaN`, `[object Object]`, `false` and `true`, which is what an older tracker made of a missing id.
 
-Use an id that means nothing outside your app, such as a database key, of at most 256 bytes. A longer id is not stored: the `identify` call is skipped and the visits stay anonymous. It is not shortened, because two people's ids could then become the same. Avoid email addresses: the id is visible in the dashboard and the API.
+Use an id that means nothing outside your app, such as a database key, of at most 256 bytes. A longer id is not stored: the `identify` call is skipped and the visits stay anonymous. The same goes for an id with a line break or another control character. Spaces around an id are removed. A long id is not shortened, because two people's ids could then become the same. Avoid email addresses: the id is visible in the dashboard and the API.
 
 ## Identify and consent
 

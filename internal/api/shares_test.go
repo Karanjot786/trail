@@ -64,7 +64,7 @@ func newShareFixtureWith(t *testing.T, extra ...store.Event) *shareFixture {
 	}
 	reg, _ := sites.Open(st.DB())
 	for id, d := range map[string]string{"s": "example.com", "o": "other.com"} {
-		if _, err := reg.Add(sites.Site{ID: id, Domain: d}); err != nil {
+		if _, err := reg.Add(sites.Site{ID: id, Domain: d, Origins: []string{"staging.internal.test"}}); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -149,7 +149,8 @@ func TestSharePseudonymStableAndUnlinkable(t *testing.T) {
 	f := newShareFixture(t)
 	_, tok1 := f.share(t, "", false, 0)
 	_, tok2 := f.share(t, "", false, 0)
-	raw := []string{"anonA", "anonB", "alice@example.com"}
+	// Neither ids nor settings; "sa" and "sb" are the session ids (#379, #380).
+	raw := []string{"anonA", "anonB", "alice@example.com", `"sa"`, `"sb"`, "staging.internal.test"}
 	label := func(tok string) string {
 		w := f.get(tok, "visitors?range=7d")
 		var rows []map[string]any
@@ -358,8 +359,52 @@ func TestShareJourneyHonoursForcedFilter(t *testing.T) {
 	if w.Code != 200 {
 		t.Fatalf("journey: %d %s", w.Code, w.Body)
 	}
-	if !strings.Contains(w.Body.String(), `"sa"`) || strings.Contains(w.Body.String(), `"sa2"`) || strings.Contains(w.Body.String(), "/admin") {
+	if !strings.Contains(w.Body.String(), `"path":"/"`) || strings.Contains(w.Body.String(), "/admin") {
 		t.Errorf("share journey ignores the forced filter: %s", w.Body)
+	}
+}
+
+// The link's range is fixed: what a visitor did before it, or how often they came, is not shown (#369).
+func TestShareJourneyKeepsToTheRange(t *testing.T) {
+	old := time.Now().AddDate(0, 0, -20).UnixMilli()
+	f := newShareFixtureWith(t,
+		store.Event{Type: "pageview", AnonID: "anonB", SessionID: "sb0", Path: "/before", TS: old})
+	for _, state := range []string{"range=7d&env=production", "range=7d&env=all"} {
+		_, tok := f.share(t, state, false, 0)
+		_, key, _ := meta.LookupShare(f.db, tok, time.Now())
+		opaque, _ := share.Pseudonym(key, "anonB")
+		w := f.get(tok, "journey?person="+opaque)
+		if strings.Contains(w.Body.String(), "/before") || !strings.Contains(w.Body.String(), "/pricing") || !strings.Contains(w.Body.String(), `"visit":1`) {
+			t.Errorf("%s: journey: %d %s", state, w.Code, w.Body)
+		}
+		if w := f.get(tok, "visitors"); strings.Contains(w.Body.String(), `"visitsTotal":2`) {
+			t.Errorf("%s: visitors: %s", state, w.Body)
+		}
+	}
+}
+
+// Revenue and goals credit a buyer's first visit. When that was before the link's range, the link
+// says where the buyer came from, but not which page they opened or how often they came (#369).
+func TestShareCreditNamesNoPageFromOutsideTheRange(t *testing.T) {
+	old := time.Now().AddDate(0, 0, -20).UnixMilli()
+	f := newShareFixtureWith(t, // the buyer's first page is one that somebody else landed on in the range
+		store.Event{Type: "pageview", AnonID: "anonA", SessionID: "sa0", Path: "/pricing", UTMSource: "chatgpt.com", TS: old})
+	if _, err := f.db.Exec(`INSERT INTO goals (site_id, name, kind, match, created) VALUES ('s', 'Bought', 'event', 'Purchase', 0)`); err != nil {
+		t.Fatal(err)
+	}
+	_, tok := f.share(t, "range=7d", false, 0)
+	for _, c := range []struct{ route, want, not string }{
+		{"revenue", `"visitsBefore":0`, "/pricing"},
+		{"revenue/breakdown?dim=entry", `"key":"(outside this link)"`, "/pricing"},
+		{"revenue/breakdown?dim=source", `"key":"ChatGPT"`, "/pricing"},
+		{"ai-visibility", `"path":"(outside this link)"`, "/pricing"},
+		{"goals/1/detail", `"byVisit":{"first":1,`, "/pricing"},
+		{"breakdown?dim=entry", `"key":"/pricing"`, `"revenueMinor":4900`},
+	} {
+		w := f.get(tok, c.route)
+		if body := w.Body.String(); w.Code != 200 || !strings.Contains(body, c.want) || strings.Contains(body, c.not) {
+			t.Errorf("%s: %d, want %s and not %s: %s", c.route, w.Code, c.want, c.not, body)
+		}
 	}
 }
 
@@ -376,9 +421,10 @@ func TestShareJourneyIsCutAfterTheFilter(t *testing.T) {
 		evs = append(evs, e)
 	}
 	f := newShareFixtureWith(t, evs...)
-	_, tok := f.share(t, "f=country:IN", false, 0)
+	_, tok := f.share(t, "range=90d&f=country:IN", false, 0)
 	_, key, _ := meta.LookupShare(f.db, tok, time.Now())
 	opaque, _ := share.Pseudonym(key, "anonC")
+	last, _ := share.Pseudonym(key, "v249")
 	var js []query.JourneySession
 	if err := json.Unmarshal(f.get(tok, "journey?person="+opaque).Body.Bytes(), &js); err != nil {
 		t.Fatal(err)
@@ -387,7 +433,7 @@ func TestShareJourneyIsCutAfterTheFilter(t *testing.T) {
 	for _, j := range js {
 		total += 1 + j.Skipped
 	}
-	if len(js) != 200 || total != 250 || js[199].SessionID != "v249" || js[199].Visit != 250 {
+	if len(js) != 200 || total != 250 || js[199].SessionID != last || js[199].Visit != 250 {
 		t.Errorf("%d visits listed of %d, want 200 of 250", len(js), total)
 	}
 }

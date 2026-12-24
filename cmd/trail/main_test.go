@@ -468,6 +468,30 @@ func TestDemoRoutes(t *testing.T) {
 	}
 }
 
+// One visitor cannot keep the demo, which has one connection, busy for everybody (#74).
+func TestDemoLimitsEachVisitor(t *testing.T) {
+	h := testRoutesDemo(t, http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {}))
+	ask := func(ip string) int {
+		r := httptest.NewRequest(http.MethodGet, "/api/demo/stats", nil)
+		r.RemoteAddr = ip + ":1234"
+		w := httptest.NewRecorder()
+		h.ServeHTTP(w, r)
+		return w.Code
+	}
+	refused := 0
+	for range 400 {
+		if ask("203.0.113.7") == http.StatusTooManyRequests {
+			refused++
+		}
+	}
+	if refused < 200 {
+		t.Errorf("%d of 400 requests at once were refused", refused)
+	}
+	if code := ask("203.0.113.8"); code != http.StatusOK {
+		t.Errorf("another visitor: %d", code)
+	}
+}
+
 func TestDemoOffByDefault(t *testing.T) {
 	if w := do(testRoutes(t), "GET", "/api/demo/stats?site=demo", "", ""); w.Code != http.StatusUnauthorized {
 		t.Fatalf("demo mounted when off: %d", w.Code)
@@ -685,6 +709,20 @@ func TestCompactAndUnfoldSubcommands(t *testing.T) {
 	}
 	if err := runUnfold(filepath.Join(t.TempDir(), "none.db"), &out); err == nil {
 		t.Error("unfold of a missing database succeeded")
+	}
+}
+
+// Defence in depth for a dashboard that shows text strangers sent (#71).
+func TestSecurityHeaders(t *testing.T) {
+	h := testRoutes(t)
+	for _, p := range []string{"/", "/share/shr_x", "/_t/t.js", "/api/sites", "/api/share/shr_x/meta", "/healthz"} {
+		w := spaGet(h, p)
+		if w.Header().Get("X-Content-Type-Options") != "nosniff" {
+			t.Errorf("%s: no nosniff", p)
+		}
+		if page := p == "/" || p == "/share/shr_x"; page != strings.Contains(w.Header().Get("Content-Security-Policy"), "default-src 'self'") {
+			t.Errorf("%s: policy %q", p, w.Header().Get("Content-Security-Policy"))
+		}
 	}
 }
 
