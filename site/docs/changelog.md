@@ -354,7 +354,7 @@ These are in `trail-analytics` 0.3.1.
 ### Website, docs and demo
 
 - The docker command at the end of the landing page names the published image, `ghcr.io/karanjot786/trail`.
-- The landing page gives the real size of the server binary, 25 MB (it said 14 MB), and the real number of MCP tools, 25 (it said 7). Trail runs on Linux, macOS and FreeBSD; the data for search engines named Windows.
+- The landing page gives the real size of the server binary, 26 MB (it said 14 MB), and the real number of MCP tools, 25 (it said 7). Trail runs on Linux, macOS and FreeBSD; the data for search engines named Windows.
 - An unknown address outside `/docs` shows the 404 page once. It reloaded itself without end, and a `//host` address sent the visitor to that host.
 - In the public demo, visitors and sessions open. Most said "Could not load this". A missing file is a `404`, and an address with `env=all` shows the production data and says so. The demo holds 60 days, not 180.
 - With `TRAIL_DEMO=1`, the Install, API tokens, Sharing and Config settings tabs show read-only notes instead of errors.

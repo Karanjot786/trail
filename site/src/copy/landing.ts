@@ -9,7 +9,7 @@ type Html = string
 
 // Facts the build cannot measure in CI. Each has its source.
 export const facts = {
-  binaryMB: '25 MB', // `trail` from the v0.2.0 linux/amd64 archive, 25,272,482 B; cmd/trail/landing_test.go checks it
+  binaryMB: '26 MB', // `trail` from the v0.3.0 linux/amd64 archive, 26.4 MB; cmd/trail/landing_test.go checks it
   serverRamMB: '30 MB', // about 30 MB resident while running (owner); the label says "about"
   mcpTools: 25, // tools/list on /mcp; internal/mcp/site_claim_test.go checks it
   cookiesBeforeConsent: 0, // default mode writes nothing until trail.consent(true)
