@@ -47,6 +47,12 @@ describe('package exports', () => {
     });
   }
 
+  // TypeScript with moduleResolution "node" (the default of "module": "commonjs") does not read exports.
+  it('names the types of every subpath for the older module resolution too', () => {
+    const types = entries.filter(([k]) => k !== '.').map(([k, v]) => [k.slice(2), [v.import.types]]);
+    expect(pkg.typesVersions).toEqual({ '*': Object.fromEntries(types) });
+  });
+
   // Astro finds the file of an injected route with require.resolve, and Vite needs the ES module.
   it('the Astro route resolves for require too, to the ES module', () => {
     expect(require.resolve('trail-analytics/astro/route')).toBe(resolve(root, 'dist/astro/route.js'));

@@ -38,6 +38,7 @@ Subscribe with the [RSS feed](/changelog.xml).
 - `init` no longer calls an Astro site static when `output` is computed or comes from another file: it says that it could not read the value.
 - The first-party proxy answers `504` for the script after 5 seconds when Trail does not reply. Before, each request held a connection on your server for minutes.
 - The Express adapter answers beacons that a JSON body parser read first. When something else used up the body, it reports an error that names the cause. Before, such requests hung.
+- TypeScript finds the types of `trail-analytics/react`, `/next`, `/crawl` and the other subpaths with `moduleResolution: "node"` too, the default of `module: "commonjs"`.
 - `init` leaves a comment behind your last import, such as `// eslint-disable-line`, on that import.
 - `withTrail(auth((req) => …))` and `withTrail(auth)` type-check with Auth.js v5, so a type error no longer stops the build in the file `init` edited.
 - The Next.js component no longer labels each Pages Router navigation with the route of the page being left. Pages are grouped by path there.
