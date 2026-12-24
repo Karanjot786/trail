@@ -197,8 +197,9 @@ function ignoredByText(gitignore: string | null, name: string): boolean {
 
 export const envFileFor = (p: Pick<Project, 'framework'>) => (p.framework === 'next' ? '.env.local' : '.env');
 
-const ENV_LINE = /^(\s*(?:export\s+)?)([A-Z0-9_]+)(\s*=\s*)(.*?)(\s*)$/;
-const unquote = (v: string) => (/^(["']).*\1$/.test(v) ? v.slice(1, -1) : v);
+/** A dotenv line: a quoted value, or everything up to a `#`; then spaces and a comment. */
+const ENV_LINE = /^(\s*(?:export\s+)?)([A-Z0-9_]+)(\s*=\s*)("[^"]*"|'[^']*'|`[^`]*`|[^#]*?)(\s*(?:#.*)?)$/;
+const unquote = (v: string) => (/^(["'`]).*\1$/.test(v) ? v.slice(1, -1) : v);
 
 /** The value of `key` in a dotenv text, quotes removed, or undefined. */
 export function readEnvValue(text: string | null, key: string): string | undefined {

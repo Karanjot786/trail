@@ -582,6 +582,19 @@ describe('init', () => {
       expect(again.text()).toContain('Nothing to change');
     });
 
+    it('reads a saved token without the comment behind it, and keeps the comment', async () => {
+      for (const quote of ['', '"']) {
+        const d = fixture('next16-app');
+        const line = (site: string) => `TRAIL_CRAWL_TOKEN=${quote}${TOKEN}${quote} # crawl token\nTRAIL_SITE=${site} # the shop\n`;
+        writeFileSync(join(d, '.env.local'), line('old'));
+        const sent: unknown[] = [];
+        const fetch = (async (u: any, init: any) => (sent.push(init?.headers?.authorization), okFetch(u, init))) as unknown as typeof globalThis.fetch;
+        expect((await runNoToken(d, ['--yes', '--no-install'], io({ fetch }))).code).toBe(0);
+        expect(sent).toContain(`Bearer ${TOKEN}`);
+        expect(read(d, '.env.local')).toBe(line('shop') + 'TRAIL_URL=https://trail.example.com\n');
+      }
+    });
+
     it('rejects http for a public host, allows http://localhost:8080', async () => {
       const d = fixture('next16-app');
       const bad = io();
