@@ -381,6 +381,35 @@ describe('Sharing, Data and Config', () => {
     expect(screen.getByRole('button', { name: /revoke/i })).toBeTruthy()
   })
 
+  it('Sharing asks before it revokes, then moves the focus to the next link (#212)', async () => {
+    H.shares = ['aaaaaa', 'bbbbbb'].map((id) => ({ id, label: 'x', site: 'docs', state: '', hideRevenue: false, created: 1, expires: null, lastUsed: null }))
+    visit('/settings/sharing?site=demo')
+    render(<SettingsScreen />)
+    await flush()
+    fireEvent.click(screen.getByRole('button', { name: 'Revoke link …aaaaaa' }))
+    const dlg = await screen.findByRole('dialog', { name: 'Revoke link …aaaaaa?' })
+    expect(api.deleteShare).not.toHaveBeenCalled()
+    fireEvent.click(within(dlg).getByRole('button', { name: 'Revoke link' }))
+    await flush()
+    await flush()
+    expect(api.deleteShare).toHaveBeenCalledWith('aaaaaa')
+    expect(screen.queryByRole('button', { name: 'Revoke link …aaaaaa' })).toBeNull()
+    expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Revoke link …bbbbbb' }))
+  })
+
+  it('single-key shortcuts have a switch (#223)', async () => {
+    H.config = { version: 'v', tz: 'UTC', demo: false, geo: { source: 'custom', build: '1' }, ingestRps: 0, envSites: [], envTokens: 0, dbFile: 'trail.db' }
+    visit('/settings/config?site=demo')
+    render(<SettingsScreen />)
+    await flush()
+    const sw = screen.getByRole('switch', { name: 'Single-key shortcuts' })
+    expect(sw.getAttribute('aria-checked')).toBe('true')
+    fireEvent.click(sw)
+    expect(getUi().keys).toBe(false)
+    fireEvent.click(sw)
+    expect(getUi().keys).toBe(true)
+  })
+
   it('the export link points at the current site', async () => {
     visit('/settings/data?site=docs')
     render(<SettingsScreen />)

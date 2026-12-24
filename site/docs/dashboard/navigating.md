@@ -32,7 +32,7 @@ Press `F` to add a filter from the keyboard, and `Shift X` to clear them all. Br
 - open a saved view;
 - run an action: share a link, save the view, add a website, switch theme, collapse the sidebar.
 
-`?` opens the full list of shortcuts.
+`?` opens the full list of shortcuts. If you dictate, or often press a key by accident, turn the single-key ones off in **Settings → Config and appearance**; `⌘K` keeps working.
 
 ## Saved views
 

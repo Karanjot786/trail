@@ -21,7 +21,7 @@ import { CommandPalette } from './CommandPalette'
 import { ShortcutsSheet } from './ShortcutsSheet'
 import { openSaveView } from './SavedViews'
 import { clearFilters } from './FilterBar'
-import { shellShortcuts, useShortcuts } from './shortcuts'
+import { shellShortcuts, useShortcuts, type ShortcutMap } from './shortcuts'
 import { toggleTheme } from './theme'
 import { getUi, setUi, useUi } from './uiStore'
 import { useShowRevenue, useSite } from './useSite'
@@ -84,7 +84,8 @@ export function Shell() {
   )
   // While a shell overlay (palette, ?, dialogs) is open its own keys win.
   const overlay = ui.palette != null || ui.shortcuts != null || ui.share || ui.addSite || ui.saveView
-  useShortcuts(overlay ? { 'mod+k': () => setUi({ palette: ui.palette ? null : { scope: '', instant: true } }) } : map)
+  const always: ShortcutMap = map['mod+k'] ? { 'mod+k': map['mod+k'] } : {}
+  useShortcuts(overlay || !ui.keys ? always : map)
 
   const unknownSite = !share && s.site !== 'all' && sites.length > 0 && !site
   // The numbers of the last range stay until the new ones are in; faded, they do not pass for the new range's.

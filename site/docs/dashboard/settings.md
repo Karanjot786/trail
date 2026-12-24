@@ -41,7 +41,7 @@ Export every page view and event of a site as gzipped NDJSON. Every panel and ta
 
 ## Config and appearance
 
-The effective configuration the server runs with, and where each value comes from. Secrets are never shown. Also: the current view as an API call, the theme (stored in this browser only), and the keyboard shortcuts.
+The effective configuration the server runs with, and where each value comes from. Secrets are never shown. Also: the current view as an API call, the theme (stored in this browser only), and the keyboard shortcuts, with a switch that turns the single-key ones off in this browser.
 
 ## Next
 

@@ -75,6 +75,7 @@ Subscribe with the [RSS feed](/changelog.xml).
 - A share link opens on the screen it was made on, with its chart metric and panel tabs; it always opened on a default Overview. Whoever has it can change those.
 - Revoking a share link asks first, as revoking a token does. The Share dialog says that a link can be passed on, and shows every choice on phones.
 - On share links the Events screen and the journeys know the goals of the site.
+- Single-key shortcuts can be turned off in Settings > Config and appearance, for people who dictate or press keys by accident. `⌘K` keeps working.
 
 ## v0.2.0: bug-fix pass {#v0-2-0}
 

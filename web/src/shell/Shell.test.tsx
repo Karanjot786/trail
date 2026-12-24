@@ -165,6 +165,93 @@ describe('Shell', () => {
     expect(within(screen.getByTestId('freshness')).getByRole('button', { name: /^All environments\b.*environment$/ })).toBeTruthy()
   })
 
+  it('a search typed for one website does not hide the visitors of the next (#196)', async () => {
+    const p = { person: 'p1', label: 'Visitor K7QD', source: '', city: '', country: '', device: '', browser: '', os: '', visits: 1, visitsTotal: 1, pages: 1, durationMs: 0, firstSeen: 1, lastSeen: 1, identified: false, region: '' }
+    vi.mocked(api.visitors).mockResolvedValue({ rows: [p], total: 1 })
+    visit('/activity/visitors?site=demo')
+    render(<App />)
+    const box = () => screen.findByRole('searchbox') as Promise<HTMLInputElement>
+    fireEvent.change(await box(), { target: { value: 'zzz' } })
+    act(() => go('/activity/visitors?site=docs'))
+    await flush()
+    expect((await box()).value).toBe('')
+    vi.mocked(api.visitors).mockResolvedValue({ rows: [], total: 0 })
+  })
+
+  it('marks the old numbers while a new range loads (#188)', async () => {
+    visit('/?site=demo')
+    render(<App />)
+    await flush()
+    const main = document.getElementById('main')!
+    expect(main.hasAttribute('aria-busy')).toBe(false)
+    let answer = () => {}
+    vi.mocked(api.stats).mockImplementationOnce(() => new Promise((r) => (answer = () => r(baseStats()))))
+    act(() => go('/?site=demo&range=today'))
+    await flush()
+    expect(main.getAttribute('aria-busy')).toBe('true')
+    await act(async () => answer())
+    await flush()
+    expect(main.hasAttribute('aria-busy')).toBe(false)
+  })
+
+  it('a website that was deleted elsewhere is reported as gone, without a claim about its events (#191)', async () => {
+    visit('/?site=demo')
+    render(<App />)
+    await flush()
+    mockState.sites = [site('docs', true)]
+    vi.mocked(api.stats).mockRejectedValue(new HttpError(400, 'unknown site'))
+    act(() => invalidate('stats|'))
+    expect(await screen.findByText('This website no longer exists')).toBeTruthy()
+    expect(document.body.textContent).not.toContain('events are still being recorded')
+    vi.mocked(api.stats).mockImplementation(async () => baseStats())
+  })
+
+  it('keeps a half-written form when the session ends, and goes on after signing in (#193)', async () => {
+    visit('/settings/sites?site=demo')
+    render(<App />)
+    await flush()
+    fireEvent.click((await screen.findAllByRole('button', { name: /Add website/ }))[0])
+    fireEvent.change(await screen.findByLabelText('Domain'), { target: { value: 'half-typed.com' } })
+    act(() => reportError(new Unauthorized()))
+    const login = await screen.findByRole('dialog', { name: 'Your session has ended' })
+    expect(within(login).getByText(/go on where you were/)).toBeTruthy()
+    fireEvent.keyDown(window, { key: 'Escape' })
+    await flush()
+    expect(screen.getByRole('dialog', { name: 'Your session has ended' })).toBeTruthy()
+    fireEvent.change(within(login).getByLabelText('Password'), { target: { value: 'pw' } })
+    fireEvent.submit(login.querySelector('form')!)
+    await flush()
+    await flush()
+    expect(screen.queryByRole('dialog', { name: 'Your session has ended' })).toBeNull()
+    expect((screen.getByLabelText('Domain') as HTMLInputElement).value).toBe('half-typed.com')
+  })
+
+  it('a session that ended before anything was loaded shows only the sign-in', async () => {
+    vi.mocked(api.sites).mockRejectedValueOnce(new Unauthorized())
+    visit('/?site=demo')
+    render(<App />)
+    expect(await screen.findByRole('heading', { name: 'Sign in to Trail' })).toBeTruthy()
+    expect(screen.queryByRole('dialog')).toBeNull()
+  })
+
+  it('single-key shortcuts can be turned off; ⌘K stays (#223)', async () => {
+    visit('/?site=demo')
+    render(<App />)
+    await flush()
+    act(() => setUi({ keys: false }))
+    const theme = document.documentElement.dataset.theme
+    for (const k of ['t', 'f', '?', 'g', 'l']) fireEvent.keyDown(window, { key: k })
+    await flush()
+    expect(document.documentElement.dataset.theme).toBe(theme)
+    expect(screen.queryByRole('dialog')).toBeNull()
+    expect(current().screen).toBe('overview')
+    fireEvent.keyDown(window, { key: 'k', metaKey: true })
+    expect(await screen.findByRole('dialog', { name: 'Command palette' })).toBeTruthy()
+    resetUi() // as a reload reads it
+    expect(getUi().keys).toBe(false)
+    act(() => setUi({ keys: true }))
+  })
+
   it('formats the freshness zone from the server, not the browser, and sends no tz', async () => {
     visit('/?site=demo')
     render(<App />)
