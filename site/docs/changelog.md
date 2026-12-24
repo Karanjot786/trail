@@ -72,6 +72,7 @@ Subscribe with the [RSS feed](/changelog.xml).
 
 - One page is one row in the crawler and AI visibility reports. Crawlers write an address in different ways (`/@ann/x` or `/%40ann/x`), so a page appeared twice, and the encoded one did not match the visits of the same page. Paths are now stored as page views have them, and requests stored earlier are put together when a report is read.
 - A crawled path that holds another address, such as `/web/https://example.com/page`, is stored whole. It was counted as `/page`.
+- A crawler request with an impossible time is not stored. One from a wrong clock, or from a client that sends other units than milliseconds, stayed in the reports as a request from the future.
 - The crawler and AI visibility reports are about two to three times as fast on a site with hundreds of thousands of crawled pages, and need half the memory.
 - ChatGPT agent is recognised again. Its signature also covers the request method and path, and Trail refused every such signature, so the agent was counted as a person. Upgrade the server first, then `trail-analytics` in each site that uses the hook: the new hook sends the method Trail needs for the check.
 - The first visit an AI agent signs with a new key is recognised: Trail fetches the operator's keys and checks the page request again, instead of dropping it. A made-up key id can no longer delay that fetch by 10 minutes.

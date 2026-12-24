@@ -376,11 +376,16 @@ func TestParseCaddyTimeFormats(t *testing.T) {
 func TestLastTSIgnoresTheFuture(t *testing.T) {
 	db := openDB(t)
 	now := time.Now().UnixMilli()
-	if _, err := Ingest(db, "s", []Record{
+	if kept, err := Ingest(db, "s", []Record{
 		{TS: now - 5000, UA: "GPTBot", Path: "/a", Status: 200},
 		{TS: now - 9000, UA: "ClaudeBot", Path: "/b", Status: 200},
 		{TS: now * 1000, UA: "GPTBot", Path: "/far", Status: 200},
-	}, nil); err != nil {
+		{TS: now / 1000, UA: "GPTBot", Path: "/seconds", Status: 200},
+	}, nil); err != nil || kept != 2 {
+		t.Fatalf("kept %d %v, want the two with a real time", kept, err)
+	}
+	// Older versions stored such a row.
+	if _, err := db.Exec(`INSERT INTO crawl_hits(site_id, hour, bot, path, status, n, last_ts) VALUES('s',?,'GPTBot','/far',2,1,?)`, now*1000, now*1000); err != nil {
 		t.Fatal(err)
 	}
 	if ts, err := LastTS(db, "s"); err != nil || ts != now-5000 {
