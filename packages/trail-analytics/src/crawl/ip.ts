@@ -163,7 +163,7 @@ export interface AddrOptions {
    * for, so forwarded headers from it are not believed.
    */
   peer?: string;
-  /** The socket address, used only when no header names the visitor. */
+  /** The socket address: the visitor's when no header names one. Next to `peer` it only shows that Cloudflare connected. */
   socket?: string;
 }
 
@@ -185,7 +185,9 @@ export function clientAddr(req: Request, o: AddrOptions = {}): ClientAddr {
   const real = bareIp(h.get('x-real-ip'));
   const peer = bareIp(o.peer);
   if (peer && !isPrivateIp(peer)) {
-    if (cfc && isCloudflareIp(peer)) return { ip: cfc, via: 'cloudflare', geo: cfGeo(h) };
+    // Express with `trust proxy` gives the visitor that Cloudflare names too: its location headers count, as in the last rule below.
+    const viaCf = cfc === peer && [...xff, bareIp(o.socket)].some(isCloudflareIp);
+    if (cfc && (viaCf || isCloudflareIp(peer))) return { ip: cfc, via: 'cloudflare', geo: cfGeo(h) };
     // Behind a proxy that Express does trust, the peer comes from x-forwarded-for: it is the visitor only when it is the first public one.
     const named = [...xff, real, cfc].filter(Boolean);
     if (named.length && named.find((x) => !isPrivateIp(x)) !== peer) {

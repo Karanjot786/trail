@@ -98,6 +98,19 @@ describe('clientAddr', () => {
     it('a Cloudflare peer vouches for cf-connecting-ip', () => {
       expect(at({ 'cf-connecting-ip': '49.36.1.2', 'x-forwarded-for': '49.36.1.2' }, { peer: '172.70.1.1' })).toEqual(['49.36.1.2', 'cloudflare']);
     });
+    it('keeps the city when the server resolved the visitor behind Cloudflare', () => {
+      const cf = { 'cf-connecting-ip': '49.36.1.2', 'cf-ipcountry': 'IN', 'cf-region-code': 'MH', 'cf-ipcity': 'Pune' };
+      const city = (headers: Record<string, string>, o: Parameters<typeof clientAddr>[1]) => {
+        const r = clientAddr(rq({ ...cf, ...headers }), o);
+        return [r.ip, r.via, r.geo?.city];
+      };
+      // Express with 'trust proxy': Cloudflare and nginx in front, then Cloudflare alone
+      expect(city({ 'x-forwarded-for': '49.36.1.2, 172.70.1.1' }, { peer: '49.36.1.2', socket: '127.0.0.1' })).toEqual(['49.36.1.2', 'cloudflare', 'Pune']);
+      expect(city({ 'x-forwarded-for': '49.36.1.2' }, { peer: '49.36.1.2', socket: '172.70.1.1' })).toEqual(['49.36.1.2', 'cloudflare', 'Pune']);
+      // nothing shows that the request came through Cloudflare, or it names someone else
+      expect(city({ 'x-forwarded-for': '49.36.1.2' }, { peer: '49.36.1.2', socket: '127.0.0.1' })).toEqual(['49.36.1.2', 'socket', undefined]);
+      expect(city({ 'x-forwarded-for': '6.6.6.6, 172.70.1.1', 'cf-connecting-ip': '6.6.6.6' }, { peer: '49.36.1.2' })).toEqual(['49.36.1.2', 'socket-xff', undefined]);
+    });
     it('falls back to a private peer or the socket when no header names the visitor', () => {
       expect(at({}, { peer: '127.0.0.1' })).toEqual(['127.0.0.1', 'private']);
       expect(at({}, { socket: '49.36.1.2' })).toEqual(['49.36.1.2', 'socket']);
