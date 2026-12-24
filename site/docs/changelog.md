@@ -11,6 +11,7 @@ Subscribe with the [RSS feed](/changelog.xml).
 
 ### Accounts and security
 
+- The form for a new API token asks for one website or all of them with radio buttons. Clearing the checkbox of the current website used to select "All sites", so it was easy to make a token that reads every website.
 - Failed logins from many addresses can no longer keep you out of the dashboard. A correct password is answered at once, whatever strangers are doing. The lock after 5 wrong passwords in 15 minutes stays, and IPv6 networks around an address now also have a limit, from 10 per /60 to 80 per /48. See [Login lock](/operations/configuration#login-lock).
 - Another website open in your browser can no longer use up your login attempts. `POST /api/login` from a browser must come from Trail's own page and carry `Content-Type: application/json`, or it gets `403`. Scripts such as `curl` are not affected.
 - **Log out**, at the bottom of the sidebar and in the command palette, ends the session on this browser (`POST /api/logout`).
