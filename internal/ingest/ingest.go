@@ -454,9 +454,9 @@ func (h *handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		// keep one private id across the boundary for a tab that stays open. Identify issues
 		// today's id instead (and keeps a still-live yesterday visit by its own rule).
 		if hasVisit && !v.Issued.Before(startOfDay(h.priv.now().In(h.priv.tz))) {
-			a, ss = h.priv.ResumeFrom(v, src)
+			a, ss = h.priv.ResumeFrom(v, src, made)
 		} else {
-			a, ss = h.priv.IdentifyFrom(ps[i].S, res.IP, r.UserAgent(), src)
+			a, ss = h.priv.IdentifyFrom(ps[i].S, res.IP, r.UserAgent(), src, made)
 		}
 		if ps[i].T == "pageview" {
 			// Only a pageview hands out a token (the last one of a batch: the page the browser is

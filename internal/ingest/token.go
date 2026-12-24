@@ -74,16 +74,16 @@ func openVisit(key []byte, site, tok string, now time.Time) (visit, bool) {
 // Resume maps a valid token to an identity: the anon's live session if it has
 // one, else the token's own session when it is at most 30 min old (a restart
 // forgot it), else a new session for the same anon.
-func (p *Private) Resume(v visit) (anon, sessionID string) { return p.ResumeFrom(v, "") }
+func (p *Private) Resume(v visit) (anon, sessionID string) { return p.ResumeFrom(v, "", time.Time{}) }
 
 // ResumeFrom is Resume for a pageview that landed from src, as in IdentifyFrom.
-func (p *Private) ResumeFrom(v visit, src string) (anon, sessionID string) {
+func (p *Private) ResumeFrom(v visit, src string, made time.Time) (anon, sessionID string) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	t := p.now()
 	p.sweep(t)
 	cur := p.sess[v.Anon]
-	if live := p.live(cur, t); !live || cur.begins(src) {
+	if live := p.live(cur, t); !live || cur.begins(src, made) {
 		if cur == nil && len(p.sess) >= p.max {
 			return v.Anon, fallbackSession(v.Anon, t)
 		}

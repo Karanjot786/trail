@@ -49,8 +49,17 @@ type session struct {
 
 // begins reports whether a pageview from src starts a new session although cur is live: a
 // campaign or an outside site the session did not begin with, as in the first-party rule.
-// Events other than pageviews pass "" and never do.
-func (s *session) begins(src string) bool { return src != "" && src != s.src }
+// Events other than pageviews pass "" and never do. Neither does a pageview made before the
+// session began: it arrived after a later one (the npm package sends a landing page the visitor
+// had left before the tracker loaded, and a refused pageview comes again). It is where the visit
+// began, so the session takes its source.
+func (s *session) begins(src string, made time.Time) bool {
+	if src != "" && made.UnixMilli() < s.start.UnixMilli() { // an event's time is in whole milliseconds
+		s.src = src
+		return false
+	}
+	return src != "" && src != s.src
+}
 
 // chain holds the sessions that came before one session in the same visit, oldest first: each
 // was still live when a pageview from a new source (a campaign, a login provider, a hosted
@@ -135,13 +144,13 @@ func (p *Private) Linked(site string, v visit) (link, bool) {
 // Identify returns the private-mode anon id ("p_" + 22 hex chars) and the
 // server-side session id for a request.
 func (p *Private) Identify(site, ip, ua string) (anon, sessionID string) {
-	return p.IdentifyFrom(site, ip, ua, "")
+	return p.IdentifyFrom(site, ip, ua, "", time.Time{})
 }
 
 // IdentifyFrom is Identify for a pageview that landed from src (a utm_source or
 // an outside referrer host; "" for none): a source the live session did not
-// begin with starts a new one.
-func (p *Private) IdentifyFrom(site, ip, ua, src string) (anon, sessionID string) {
+// begin with starts a new one, unless the pageview was made before that session began.
+func (p *Private) IdentifyFrom(site, ip, ua, src string, made time.Time) (anon, sessionID string) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 
@@ -173,7 +182,7 @@ func (p *Private) IdentifyFrom(site, ip, ua, src string) (anon, sessionID string
 
 	p.sweep(t)
 	cur := p.sess[anon]
-	if live := p.live(cur, t); !live || cur.begins(src) {
+	if live := p.live(cur, t); !live || cur.begins(src, made) {
 		if cur == nil && len(p.sess) >= p.max {
 			// Full of live sessions: keep the event with a stable fallback id.
 			return anon, fallbackSession(anon, t)

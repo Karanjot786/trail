@@ -188,6 +188,19 @@ describe('queue before load', () => {
     expect(loaded()).toEqual([['identify', 'u1']]);
   });
 
+  it('the landing page goes in before a waiting identify(), which joins the visit it began', () => {
+    const start = location.href;
+    identify('u1');
+    inject({ site: 's' });
+    history.pushState(null, '', '/moved-on');
+    const calls: unknown[][] = [];
+    w.__trail = (...a: unknown[]) => calls.push(a);
+    w.trail = { identify: (id: string) => calls.push(['identify', id]) };
+    scripts()[0].dispatchEvent(new Event('load'));
+    history.replaceState(null, '', start);
+    expect(calls).toEqual([['pageview', { u: start, r: '', rt: undefined, c: expect.any(Number) }], ['identify', 'u1']]);
+  });
+
   it('a visitor who said yes on an earlier page: identify() stays in the queue, before the pageview', () => {
     vi.stubGlobal('localStorage', { _t_c: '1' }); // full mode from the start of the page: another user's id must come first
     inject({ site: 's' });

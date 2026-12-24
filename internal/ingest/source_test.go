@@ -80,6 +80,26 @@ func TestPrivateSessionsOfAWwwSite(t *testing.T) {
 	}
 }
 
+// The npm package sends the landing page after the page the visitor had moved on to when the tracker loaded, and a
+// refused pageview comes again after later ones. Such a page is where the visit began: it gives the session its
+// source and does not start another.
+func TestLateLandingPageBelongsToTheVisit(t *testing.T) {
+	c, st, h := lateHandler(t, 9, 0)
+	b := &tab{h: h}
+	c.add(time.Minute)
+	b.post(t, `"t":"pageview","m":"p","u":"https://example.com/pricing","r":"https://news.example.org/"`)
+	b.post(t, `"t":"pageview","m":"p","c":2000,"u":"https://example.com/?utm_source=google","r":"https://news.example.org/"`)
+	c.add(time.Minute)
+	b.post(t, `"t":"pageview","m":"p","u":"https://example.com/?utm_source=google"`) // the same campaign: still that visit
+	if v, s, n := visits(t, st); v != 1 || s != 1 || n != 3 {
+		t.Errorf("visitors=%d sessions=%d rows=%d, want 1, 1, 3", v, s, n)
+	}
+	b.post(t, `"t":"pageview","m":"p","u":"https://example.com/?utm_source=facebook"`)
+	if _, s, _ := visits(t, st); s != 2 {
+		t.Errorf("sessions=%d after another campaign, want 2", s)
+	}
+}
+
 // Events that are not pageviews never start a session by their address.
 func TestPrivateEventsDoNotSplitBySource(t *testing.T) {
 	st, h := setup(t)
