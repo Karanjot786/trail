@@ -65,6 +65,7 @@ Subscribe with the [RSS feed](/changelog.xml).
 - Live says "as of 10:05, not updating" when the server stops answering, and asks again by itself; it said "updated just now" for as long as nobody reloaded.
 - When your session ends, the sign-in covers the page and a half-written goal or funnel is still there afterwards.
 - A website that was deleted in another tab is reported as gone, not as "Refresh failed ... events are still being recorded".
+- Switching website from the command palette or a saved view leaves the open goal instead of saying "This goal no longer exists". A saved view opened from Settings shows on the Overview. A search typed in a table is cleared when you switch website or report tab.
 
 ## v0.2.0: bug-fix pass {#v0-2-0}
 

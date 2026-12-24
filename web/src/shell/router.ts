@@ -103,6 +103,8 @@ export function applyPatch(cur: UrlState, patch: Patch): UrlState {
     if (!('id' in patch)) next.id = null
     if (!('sheet' in patch)) next.sheet = null
   }
+  // A goal or funnel id belongs to one site. (A link without a site gets the first one, and keeps its id.)
+  if (cur.site && next.site !== cur.site && !('id' in patch)) next.id = null
   // A change of range drops a custom comparison when the new range has a different length.
   if (patch.range && patch.range !== cur.range && !('cmp' in patch) && cur.cmp.startsWith('c:')) {
     if (rangeDays(patch.range) !== rangeDays(cur.range)) next.cmp = 'prev'

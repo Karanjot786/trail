@@ -71,6 +71,7 @@ function FullReport({ panel, tab: tabId }: { panel: string; tab: string }) {
         />
       )}
       <LazyTable<BarRowModel>
+        key={tab.value} // the sort, search and page belong to one tab
         columns={columns}
         data={rows}
         total={list?.total}

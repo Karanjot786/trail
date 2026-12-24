@@ -113,14 +113,16 @@ export interface PopoverProps {
   open?: boolean
   onOpenChange?: (open: boolean) => void
   role?: 'dialog'
+  /** Stay inside the window even when the trigger is outside it (the closed drawer). */
+  sticky?: boolean
 }
-export function Popover({ trigger, label, children, align = 'start', side = 'bottom', open, onOpenChange, role }: PopoverProps) {
+export function Popover({ trigger, label, children, align = 'start', side = 'bottom', open, onOpenChange, role, sticky }: PopoverProps) {
   const [o, setO] = useOpen(open, onOpenChange)
   return (
     <PP.Root open={o} onOpenChange={setO}>
       <PP.Trigger asChild>{trigger}</PP.Trigger>
       <PP.Portal>
-        <PP.Content className="pop" role={role} aria-label={label} align={align} side={side} sideOffset={6} collisionPadding={8}>
+        <PP.Content className="pop" role={role} aria-label={label} align={align} side={side} sideOffset={6} collisionPadding={8} sticky={sticky ? 'always' : undefined}>
           {children}
         </PP.Content>
       </PP.Portal>

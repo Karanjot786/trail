@@ -128,7 +128,8 @@ export function Shell() {
               )}
               <Boundary resetKey={location.pathname + location.search}>
                 <Suspense fallback={<ScreenFallback />}>
-                  <Screen />
+                  {/* A search, a sort or an open row belongs to one site. */}
+                  <Screen key={s.site} />
                 </Suspense>
               </Boundary>
             </>

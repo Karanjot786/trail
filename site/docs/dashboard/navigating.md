@@ -36,7 +36,7 @@ Press `F` to add a filter from the keyboard, and `Shift X` to clear them all. Br
 
 ## Saved views
 
-Press `S` (or the **+** under the sidebar entries) to save the current filters as a named view. It appears in the sidebar and applies those filters on the current screen when clicked. A view never includes an open sheet.
+Press `S` (or the **+** under the sidebar entries) to save the current filters as a named view. It appears in the sidebar and applies those filters on the current screen when clicked; from Settings it opens the Overview. Removing a view asks first. A view never includes an open sheet.
 
 ## Share a read-only link
 
