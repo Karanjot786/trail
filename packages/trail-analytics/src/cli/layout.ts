@@ -116,7 +116,10 @@ export function editLayout(src: string, file: string, tag: TagAttrs, keepPaths =
     const op = el.openingElement;
     const edits: Edit[] = [];
     const missing: string[] = [];
-    const want: [string, string][] = [['site', tag.site], ['src', tag.src], ['api', tag.api]];
+    // The private and the full build stay what they are: t.js would store data once the visitor consents.
+    const build = /[^/]*$/.exec(attrText(el, 'src') || (attrText(el, 'mode') === 'private' ? 't.p.js' : ''))![0];
+    const js = /^t\.[px]\.js$/.test(build) ? tag.src.replace(/[^/]*$/, build) : tag.src;
+    const want: [string, string][] = [['site', tag.site], ['src', js], ['api', tag.api]];
     for (const [k, v] of want) {
       if (keepPaths && k !== 'site') continue;
       const a = attrOf(el, k);

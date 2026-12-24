@@ -69,6 +69,18 @@ describe('editLayout', () => {
     expect((editLayout(src, 'app/layout.jsx', TAG) as { after: string }).after).toContain('<Analytics site="shop" dev src="/t/t.js" api="/t/e" />');
   });
 
+  it('keeps the tracker build that the tag asks for', () => {
+    const layout = (attrs: string) => `import { Analytics } from 'trail-analytics/next';\nexport default () => <html><body><Analytics site="shop" ${attrs} /></body></html>;\n`;
+    for (const [before, now] of [
+      ['src="/_t/t.p.js" api="/_t/e"', 'src="/t/t.p.js" api="/t/e"'],
+      ['src="/_t/t.x.js" api="/t/e" vitals', 'src="/t/t.x.js" api="/t/e" vitals'],
+      ['mode="private"', 'mode="private" src="/t/t.p.js" api="/t/e"'],
+    ]) {
+      expect(after(layout(before)).after).toBe(layout(now));
+      expect(editLayout(layout(now), 'app/layout.tsx', TAG)).toBeNull();
+    }
+  });
+
   it('ignores </body> inside comments', () => {
     const r = after(VERCEL + '\n// </body>\n');
     expect(r.after).toContain('<TrailAnalytics');
