@@ -3,12 +3,10 @@ import { mkdirSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import type { Change } from './diff';
 
-export function writeChanges(cwd: string, changes: Change[]): void {
-  for (const c of changes) {
-    const p = join(cwd, c.path);
-    mkdirSync(dirname(p), { recursive: true });
-    writeFileSync(p, c.after);
-  }
+export function writeChange(cwd: string, c: Change): void {
+  const p = join(cwd, c.path);
+  mkdirSync(dirname(p), { recursive: true });
+  writeFileSync(p, c.after);
 }
 
 /** .cmd shims (npm.cmd, pnpm.cmd) need a shell on Windows since the 2024 Node security release. The args are fixed strings, never user input. */

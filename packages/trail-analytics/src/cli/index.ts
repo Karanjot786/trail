@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
-import { gitIgnored as gitIgnoredIn, gitTracked as gitTrackedIn, globalPmVersion, spawn as nodeSpawn, spawnOptions, writeChanges } from './apply';
+import { gitIgnored as gitIgnoredIn, gitTracked as gitTrackedIn, globalPmVersion, spawn as nodeSpawn, spawnOptions, writeChange } from './apply';
 import { HELP, parseArgs } from './args';
 import { detect } from './detect';
 import { checkTrail, detectHost, envSteps } from './host';
@@ -175,8 +175,16 @@ export async function main(argv: string[], io: Io): Promise<number> {
     }
   }
   if (literal) say('Tip: the token is now in your shell history. Next time pipe it: printf %s "$TOKEN" | npx trail-analytics init … --token -\n\n');
-  writeChanges(cwd, p.changes);
-  for (const c of p.changes) say(`${c.before == null ? 'created' : 'updated'} ${c.path}\n`);
+  for (const [i, c] of p.changes.entries()) {
+    try {
+      writeChange(cwd, c);
+    } catch (e) {
+      const rest = p.changes.slice(i).map((x) => x.path).join(', ');
+      io.stderr(`Error: cannot write ${c.path} (${(e as NodeJS.ErrnoException).code ?? (e as Error).message}).\nNot written: ${rest}. ${i ? 'The setup is incomplete, so do not deploy it yet' : 'Nothing was changed'}. Make the file writable and run init again: it does the rest.\n`);
+      return 1;
+    }
+    say(`${c.before == null ? 'created' : 'updated'} ${c.path}\n`);
+  }
   if (install) {
     const pinned = project.ws.pmVersion;
     const have = pinned ? (io.pmVersion ?? globalPmVersion)(install.cmd) : undefined;

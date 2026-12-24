@@ -32,6 +32,7 @@ Subscribe with the [RSS feed](/changelog.xml).
 - When `init` leaves an env file that git tracks alone, the host commands it prints ask for the token. Before, they read it from that file, where it was missing or old.
 - `init` adds the env file to `.gitignore` when a later line, such as `!.env.local`, includes it again. Before, the crawl token could be committed.
 - `init` and `verify` stop when an option has no value (`--token --dry-run`) or a switch has one (`--yes=false`). Before, `init --offline` could write files in what was meant as a dry run.
+- `init` names the file it cannot write and what is still missing, instead of ending with a stack trace.
 - `init` leaves a comment behind your last import, such as `// eslint-disable-line`, on that import.
 - `withTrail(auth((req) => …))` and `withTrail(auth)` type-check with Auth.js v5, so a type error no longer stops the build in the file `init` edited.
 - The Next.js component no longer labels each Pages Router navigation with the route of the page being left. Pages are grouped by path there.

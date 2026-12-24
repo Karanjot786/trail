@@ -1,5 +1,5 @@
 // @vitest-environment node
-import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { chmodSync, cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { spawnSync } from 'node:child_process';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
@@ -537,6 +537,19 @@ describe('init', () => {
     const h = io();
     expect(await main(['init', '--help'], h.io)).toBe(0);
     for (const f of ['--url', '--site', '--token', '--yes', '--dry-run', '--cwd', '--no-install']) expect(h.text()).toContain(f);
+  });
+
+  it('names a file it cannot write, and finishes on the next run', async () => {
+    const d = fixture('next16-app');
+    chmodSync(join(d, 'app/layout.tsx'), 0o444);
+    const r = await run(d, ['--yes', '--no-install']);
+    expect(r.code).toBe(1);
+    expect(r.out.join('')).toContain('created proxy.ts\n');
+    expect(r.err.join('')).toContain('cannot write app/layout.tsx (EACCES)');
+    expect(r.err.join('')).toContain('Not written: app/layout.tsx, .env.local, package.json.');
+    chmodSync(join(d, 'app/layout.tsx'), 0o644);
+    expect((await run(d, ['--yes', '--no-install'])).code).toBe(0);
+    expect(read(d, 'app/layout.tsx')).toContain('<Analytics site="shop"');
   });
 
   it('refuses an option as the value of another one, and a value for a switch', async () => {
