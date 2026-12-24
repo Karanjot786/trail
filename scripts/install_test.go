@@ -35,8 +35,11 @@ esac
 // five times, then the unit has failed. A binary under /home with ProtectHome=true,
 // or in a folder named hidden (closed to the trail user), ends with status 203.
 // After a crash loop it refuses to start the service again until reset-failed.
+// Drop-in files from systemctl edit come after the unit, and the last ExecStart wins.
 const fakeSystemctl = `#!/bin/sh
 echo "$*" >>"$ROOT/systemctl.log"
+unit=$ROOT/etc/systemd/system/trail.service
+units() { for f in "$unit" "$unit".d/*.conf; do [ ! -f "$f" ] || { echo "# $f"; cat "$f"; }; done; }
 stop() {
 	for f in super pid; do # the restart loop first, then the server
 		p=$(cat "$ROOT/$f" 2>/dev/null)
@@ -48,8 +51,7 @@ stop() {
 }
 start() {
 	[ ! -f "$ROOT/limited" ] || { echo "Start request repeated too quickly." >&2; exit 1; }
-	unit=$ROOT/etc/systemd/system/trail.service
-	cmd=$(sed -n 's/^ExecStart=//p' "$unit")
+	cmd=$(units | sed -n 's/^ExecStart=//p' | tail -n 1)
 	run="exec $cmd"
 	case $cmd in
 	"$ROOT"/home/*) ! grep -q '^ProtectHome=true' "$unit" || run="echo 'Failed to locate executable'; exit 203" ;;
@@ -72,6 +74,7 @@ start() {
 }
 case $1 in
 daemon-reload) ;;
+cat) [ -f "$unit" ] || exit 1; units ;;
 reset-failed) rm -f "$ROOT/limited" ;;
 enable) : >"$ROOT/enabled"; case " $* " in *" --now "*) start ;; esac ;;
 restart) stop; start ;;
@@ -297,6 +300,36 @@ func TestInstallReportsAServiceThatNeverAnswers(t *testing.T) {
 	out, err := h.install()
 	if err == nil || strings.Contains(out, "is running") || !strings.Contains(out, "did not answer") {
 		t.Errorf("err=%v\n%s", err, out)
+	}
+}
+
+// The command can come from a drop-in file, which systemctl edit writes. An update
+// goes to the binary that really runs, and a move that the drop-in overrules is not
+// reported as done.
+func TestInstallFollowsADropIn(t *testing.T) {
+	needInstallTools(t)
+	t.Parallel() // the script mostly sleeps
+	h := newInstallHost(t)
+	h.release("1.0")
+	h.mustInstall()
+	h.mustInstall("TRAIL_INSTALL_DIR="+h.root+"/opt/own", "TRAIL_NO_SERVICE=1")
+	unit := h.read(unitFile)
+	if err := os.Mkdir(h.root+"/"+unitFile+".d", 0o755); err != nil {
+		t.Fatal(err)
+	}
+	h.write(unitFile+".d/override.conf", "[Service]\nExecStart=\nExecStart="+h.root+"/opt/own/trail serve\n", 0o644)
+	h.release("1.1")
+	out := h.mustInstall()
+	if !h.running("/opt/own/trail 1.1") || h.read(unitFile) != unit {
+		t.Errorf("last start %q\n%s", h.lastStart(), out)
+	}
+
+	out = h.mustInstall("TRAIL_INSTALL_DIR=" + h.root + "/opt/new")
+	if strings.Contains(out, "trail.service now runs") || !strings.Contains(out, "Note: trail.service runs") {
+		t.Errorf("last start %q\n%s", h.lastStart(), out)
+	}
+	if !h.running("/opt/own/trail 1.1") || h.read(unitFile) != unit {
+		t.Errorf("last start %q, unit:\n%s", h.lastStart(), h.read(unitFile))
 	}
 }
 

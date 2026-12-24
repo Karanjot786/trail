@@ -78,10 +78,17 @@ uses_systemd() {
 	[ "${TRAIL_NO_SERVICE:-}" != 1 ] && [ "$OS" = linux ] && [ -d /run/systemd/system ]
 }
 
-# unit_cmd prints the command line of an installed trail.service.
-unit_cmd() {
+# unit_text prints an installed trail.service with its drop-in files, which
+# `systemctl edit trail` writes. The last ExecStart is the one that counts.
+unit_text() {
 	[ -f "$UNIT" ] || return 0
-	{ cat "$UNIT" 2>/dev/null || as_root cat "$UNIT"; } | sed -n 's/^ExecStart=[-@:+!|]*//p' | tail -n 1
+	text=$(systemctl cat trail 2>/dev/null) || text=$(as_root systemctl cat trail)
+	printf '%s\n' "$text"
+}
+
+# unit_cmd prints the command line that an installed trail.service runs.
+unit_cmd() {
+	unit_text | sed -n 's/^ExecStart=[-@:+!|]*//p' | tail -n 1
 }
 
 # default_dir prints where the service runs its binary from, so that an update
@@ -186,7 +193,8 @@ host_tz() {
 
 # moves_unit tells whether an existing trail.service has to change to run $BIN:
 # only when TRAIL_INSTALL_DIR asks for another place, and only a command that it
-# knows, so not a start script. It sets cmd and old, the path that runs now.
+# knows, so not a start script, and not one that a drop-in file overrules. It sets
+# cmd and old, the path that runs now.
 moves_unit() {
 	cmd=$(unit_cmd)
 	old=${cmd%% *}
@@ -194,9 +202,9 @@ moves_unit() {
 	*" $BIN "*) return 1 ;;
 	esac
 	case ${TRAIL_INSTALL_DIR:+moved}$old in
-	moved/*/trail) return 0 ;;
+	moved/*/trail) [ "$(unit_text | grep -c '^ExecStart=.')" -eq 1 ] ;;
+	*) return 1 ;;
 	esac
-	return 1
 }
 
 # point_unit makes an existing trail.service run $BIN. It changes the path and
@@ -205,7 +213,7 @@ point_unit() {
 	if ! moves_unit; then
 		case " $cmd " in
 		*" $BIN "*) ;;
-		*) say "Note: trail.service runs '$cmd'. If that does not start $BIN, change ExecStart in $UNIT." ;;
+		*) say "Note: trail.service runs '$cmd'. If that does not start $BIN, change its ExecStart; 'systemctl cat trail' shows which file sets it." ;;
 		esac
 		return 0
 	fi
