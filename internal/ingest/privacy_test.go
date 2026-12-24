@@ -161,10 +161,11 @@ func TestAddressesAreMasked(t *testing.T) {
 		"https://example.com/#/invite/jane@example.com",
 		"https://example.com/cart;jsessionid=0A1B2C?x=1",
 		"https://example.com/@jane", "https://example.com/@jane@mastodon.social", "https://example.com/pkg/react@18.2.0/a.b",
+		"https://example.com/docs/jquery@3.6.0.min.js", "https://example.com/u/jane@163.com",
 	} {
 		postEvent(t, h, map[string]any{"s": "s1", "t": "pageview", "a": "a1", "ss": "x1", "u": u, "rt": "", "r": u}, nil)
 	}
-	want := "/unsubscribe/[email]|/unsubscribe/[email]/ok|/reset/[token]|/#/invite/[email]|/cart|/@jane|/@jane@mastodon.social|/pkg/react@18.2.0/a.b"
+	want := "/unsubscribe/[email]|/unsubscribe/[email]/ok|/reset/[token]|/#/invite/[email]|/cart|/@jane|/@jane@mastodon.social|/pkg/react@18.2.0/a.b|/docs/jquery@3.6.0.min.js|/u/[email]"
 	for _, col := range []string{"path", "route"} {
 		if got := strings.Join(stored(t, st, col), "|"); got != want {
 			t.Errorf("%s:\n got %s\nwant %s", col, got, want)
