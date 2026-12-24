@@ -40,7 +40,11 @@ func (s *server) reportRoutes(mux *http.ServeMux) {
 	}))
 	mux.HandleFunc("GET /api/breakdown", s.handleWindow(func(p query.Params, r *http.Request) (any, error) {
 		q := r.URL.Query()
-		return query.Breakdown(s.q(r), p, q.Get("dim"), q.Get("q"), p.Limit)
+		if err := noSort(p); err != nil {
+			return nil, err
+		}
+		rows, total, err := query.BreakdownPage(s.q(r), p, q.Get("dim"), q.Get("q"))
+		return list{rows, total}, err
 	}))
 	mux.HandleFunc("GET /api/sites/summary", s.handleAll(func(p query.Params, r *http.Request) (any, error) {
 		return query.SitesSummary(s.q(r), p, s.visibleSiteIDs(r))
@@ -86,12 +90,22 @@ func (s *server) reportRoutes(mux *http.ServeMux) {
 		return query.Acquisition(s.q(r), p)
 	}))
 	mux.HandleFunc("GET /api/campaigns", s.handle(func(p query.Params, r *http.Request) (any, error) {
-		return query.Campaigns(s.q(r), p)
+		if err := noSort(p); err != nil {
+			return nil, err
+		}
+		rows, total, err := query.CampaignsPage(s.q(r), p)
+		return list{rows, total}, err
 	}))
 	mux.HandleFunc("GET /api/ai-referrals", s.handle(func(p query.Params, r *http.Request) (any, error) {
+		if err := onePage(p); err != nil {
+			return nil, err
+		}
 		return query.AIReferrals(s.q(r), p)
 	}))
 	mux.HandleFunc("GET /api/events", s.handle(func(p query.Params, r *http.Request) (any, error) {
+		if err := onePage(p); err != nil {
+			return nil, err
+		}
 		return query.EventCatalogue(s.q(r), p)
 	}))
 	mux.HandleFunc("GET /api/events/detail", s.handle(func(p query.Params, r *http.Request) (any, error) {
@@ -102,6 +116,9 @@ func (s *server) reportRoutes(mux *http.ServeMux) {
 		return query.EventDetail(s.q(r), p, name)
 	}))
 	mux.HandleFunc("GET /api/goals/report", s.handle(func(p query.Params, r *http.Request) (any, error) {
+		if err := onePage(p); err != nil {
+			return nil, err
+		}
 		return query.GoalReport(s.q(r), p)
 	}))
 	mux.HandleFunc("GET /api/goals/{id}/detail", s.handle(func(p query.Params, r *http.Request) (any, error) {
@@ -134,6 +151,9 @@ func (s *server) reportRoutes(mux *http.ServeMux) {
 		if err != nil || step < 0 {
 			return nil, fmt.Errorf("%w: step must be the number of a step, from 1", errBadRequest)
 		}
+		if err := noSort(p); err != nil {
+			return nil, err
+		}
 		rows, total, err := query.FunnelDropoff(s.q(r), p, id, step)
 		return list{rows, total}, err
 	}))
@@ -141,6 +161,9 @@ func (s *server) reportRoutes(mux *http.ServeMux) {
 		return query.Revenue(s.q(r), p)
 	}))
 	mux.HandleFunc("GET /api/revenue/breakdown", s.handle(func(p query.Params, r *http.Request) (any, error) {
+		if err := onePage(p); err != nil {
+			return nil, err
+		}
 		return query.RevenueBreakdown(s.q(r), p, r.URL.Query().Get("dim"))
 	}))
 	mux.HandleFunc("GET /api/crawlers", s.handle(func(p query.Params, r *http.Request) (any, error) {
@@ -157,6 +180,23 @@ func (s *server) reportRoutes(mux *http.ServeMux) {
 		return query.Agents(s.q(r), p)
 	}))
 	mux.HandleFunc("GET /api/ai-setup", s.aiSetup)
+}
+
+// noSort refuses sort on a list that has one order. The caller would take the first rows for the
+// top ones by the column it named.
+func noSort(p query.Params) error {
+	if p.Sort != "" {
+		return fmt.Errorf("%w: sort works on visitors and sessions only", errBadRequest)
+	}
+	return nil
+}
+
+// onePage is noSort for a list that comes whole: a second page would be the first one again.
+func onePage(p query.Params) error {
+	if p.Offset > 0 {
+		return fmt.Errorf("%w: offset does not work here: this route sends all its rows at once", errBadRequest)
+	}
+	return noSort(p)
 }
 
 // funnelID parses {id} and checks the funnel exists for the site (404 otherwise).

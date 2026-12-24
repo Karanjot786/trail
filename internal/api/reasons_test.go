@@ -120,3 +120,43 @@ func TestSummaryForAOneSiteToken(t *testing.T) {
 		}
 	}
 }
+
+// breakdown and campaigns page with offset and count their rows; a list that cannot page or sort
+// refuses to, instead of sending its first page again (#277).
+func TestListsPageOrSayTheyCannot(t *testing.T) {
+	s := testServer(t)
+	h := s.routes()
+	for i := range 5 {
+		if _, err := s.db.Exec(`INSERT INTO events(site_id, ts, type, anon_id, session_id, path, utm_source, utm_campaign, env)
+VALUES('s',?,'pageview',?,?,?,'mail',?,'production')`, s.now().UnixMilli()-1000, i, i, fmt.Sprintf("/p%d", i), fmt.Sprintf("c%d", i)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, u := range []string{"/api/breakdown?site=s&dim=path", "/api/campaigns?site=s"} {
+		seen := map[string]bool{}
+		for offset := 0; offset < 6; offset += 2 {
+			w := get(h, fmt.Sprintf("%s&limit=2&offset=%d", u, offset))
+			var rows []struct{ Key, Campaign string }
+			if err := json.Unmarshal(w.Body.Bytes(), &rows); err != nil || w.Header().Get("X-Total-Count") != "5" {
+				t.Fatalf("%s from %d: %v, total %q: %s", u, offset, err, w.Header().Get("X-Total-Count"), w.Body)
+			}
+			for _, r := range rows {
+				seen[r.Key+r.Campaign] = true
+			}
+		}
+		if len(seen) != 5 {
+			t.Errorf("%s: three pages of 2 hold %v, want 5 different rows", u, seen)
+		}
+		if w := get(h, u+"&sort=visits"); w.Code != http.StatusBadRequest || !strings.Contains(w.Body.String(), "sort works on") {
+			t.Errorf("%s sorted: %d %s", u, w.Code, w.Body)
+		}
+	}
+	for _, u := range []string{"/api/events?site=s", "/api/ai-referrals?site=s", "/api/goals/report?site=s", "/api/revenue/breakdown?site=s&dim=source"} {
+		if w := get(h, u+"&limit=2"); w.Code != http.StatusOK {
+			t.Errorf("%s: %d %s", u, w.Code, w.Body)
+		}
+		if w := get(h, u+"&offset=2"); w.Code != http.StatusBadRequest || !strings.Contains(w.Body.String(), "offset does not work here") {
+			t.Errorf("%s, second page: %d %s", u, w.Code, w.Body)
+		}
+	}
+}
