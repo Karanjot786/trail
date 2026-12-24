@@ -1,5 +1,5 @@
 /* Layout that only a real browser can check: nothing is cut off, covered or pushed out, at every width the bugs
- * were seen at (#203, #205, #206, #207, #208). Answers are changed on the way to the page, so the long values are
+ * were seen at. Answers are changed on the way to the page, so the long values are
  * there without more seed data. */
 import { expect, test } from './fixtures'
 import type { Page } from '@playwright/test'
@@ -118,6 +118,175 @@ test('funnel names are whole on a phone; the switcher scrolls (#208)', async ({ 
   for (const l of await links.all()) {
     const h = await l.evaluate((e) => ({ cut: e.scrollWidth - e.clientWidth, lines: e.getClientRects().length, tall: e.scrollHeight - e.clientHeight }))
     expect(h).toEqual({ cut: 0, lines: 1, tall: 0 })
+  }
+})
+
+const sideways = (page: Page) => page.evaluate(() => document.documentElement.scrollWidth - innerWidth)
+const HASH = '7f3a9c2e5b1d4e8fa0c6b2d9e4f17a3c7f3a9c2e5b1d4e8f'
+
+test('a long title breaks, so the close button stays on the screen (#209)', async ({ app }) => {
+  await app.page.setViewportSize({ width: 390, height: 844 })
+  await app.goto(`/?site=demo&dr=path|/invite/${HASH}`)
+  const close = (await app.page.getByRole('dialog').getByRole('button', { name: 'Close' }).boundingBox())!
+  expect(close.x + close.width).toBeLessThanOrEqual(390)
+  expect(close.width).toBeGreaterThanOrEqual(28)
+  await patch(app.page, '**/api/goals/1/detail?*', (d) => ({ ...d, goal: { ...d.goal, name: `A_goal_named_${HASH}` } }))
+  await app.goto('/conversions/goals/1?site=demo')
+  const name = app.page.locator('.goal-head .name')
+  await expect(name).toContainText(HASH)
+  expect(await name.evaluate((e) => e.getBoundingClientRect().right)).toBeLessThanOrEqual(374)
+})
+
+test('long names keep the numbers in view, and hidden labels do not widen the page (#210, #229)', async ({ app }) => {
+  const long = 'a-very-long-referrer-name.of-some-company.example.com'
+  await patch(app.page, '**/api/visitors?*', (l) => l.map((p: object, i: number) => (i ? p : { ...p, source: long })))
+  await patch(app.page, '**/api/events?*', (l) => l.map((e: object, i: number) => (i ? e : { ...e, name: `A_custom_event_name_${HASH}` })))
+  await patch(app.page, '**/api/campaigns?*', (l) => l.map((c: object, i: number) => (i ? c : { ...c, campaign: `launch_${HASH}_${HASH}` })))
+  await app.page.setViewportSize({ width: 390, height: 844 })
+  for (const [path, col] of [['/activity/visitors', 'Visits'], ['/activity/events', 'Count']]) {
+    await app.goto(`${path}?site=demo`)
+    await expect(app.page.locator('tbody tr').first()).toContainText(path.includes('events') ? HASH : long)
+    const head = (await app.page.getByRole('columnheader', { name: col }).boundingBox())!
+    expect(head.x + head.width, path).toBeLessThanOrEqual(390)
+    expect(await sideways(app.page), path).toBe(0)
+  }
+  for (const width of [390, 768, 1024]) {
+    await app.page.setViewportSize({ width, height: 844 })
+    await app.goto('/acquisition/campaigns?site=demo')
+    await expect(app.page.locator('tbody tr').first()).toContainText(HASH)
+    expect(await sideways(app.page), `campaigns at ${width}px`).toBe(0)
+  }
+})
+
+test('many goals on Paths scroll in their row, not the page (#211)', async ({ app }) => {
+  await patch(app.page, '**/api/goals?*', (l) => ['Signup', 'Pricing', 'Visited docs', 'Read the pricing', 'Opened changelog', 'Newsletter'].map((name, i) => ({ ...l[0], id: l[0].id + i * 100, name })))
+  await app.page.setViewportSize({ width: 390, height: 844 })
+  await app.goto('/activity/paths?site=demo')
+  const last = app.page.getByRole('radio', { name: 'Newsletter' })
+  await expect(last).toBeAttached()
+  expect(await sideways(app.page)).toBe(0)
+  await last.scrollIntoViewIfNeeded()
+  const box = (await last.boundingBox())!
+  expect(box.x + box.width).toBeLessThanOrEqual(390)
+})
+
+test('on a phone the open Settings section is in view (#216), and icons stay in their line of text (#221)', async ({ app }) => {
+  await app.page.setViewportSize({ width: 390, height: 844 })
+  for (const [tab, name] of [['sharing', 'Sharing'], ['data', 'Data'], ['config', 'Config and appearance']]) {
+    await app.goto(`/settings/${tab}?site=demo`)
+    const box = (await app.page.getByRole('navigation', { name: 'Settings sections' }).getByRole('link', { name }).boundingBox())!
+    expect(box.x, tab).toBeGreaterThanOrEqual(0)
+    expect(box.x + box.width, tab).toBeLessThanOrEqual(390)
+  }
+  await app.goto('/settings/data?site=demo')
+  const cell = app.page.locator('.form-row .v.muted')
+  expect(await cell.evaluate((e) => e.querySelector('svg')!.getBoundingClientRect().top - e.getBoundingClientRect().top)).toBeLessThan(8)
+  expect(await cell.evaluate((e) => { const r = document.createRange(); r.selectNodeContents(e.lastChild!); return r.getClientRects()[0].left - e.querySelector('svg')!.getBoundingClientRect().right })).toBeGreaterThan(0)
+})
+
+test('screen titles are whole on phones, also with a custom range (#217)', async ({ app }) => {
+  for (const width of [360, 390, 430]) {
+    await app.page.setViewportSize({ width, height: 800 })
+    for (const path of ['/conversions/goals?site=demo', '/conversions/goals?site=demo&range=c:2026-11-01~2026-11-30', '/acquisition?site=demo&range=c:2026-10-20~2026-11-21']) {
+      await app.goto(path)
+      expect(await app.page.locator('.top h1').evaluate((e) => e.scrollWidth - e.clientWidth), `${path} at ${width}px`).toBeLessThanOrEqual(0)
+    }
+  }
+})
+
+test('the Share dialog shows every choice on a phone (#218)', async ({ app }) => {
+  await app.page.setViewportSize({ width: 390, height: 844 })
+  await app.goto('/?site=demo')
+  await app.page.getByRole('button', { name: 'Share link' }).click()
+  const dialog = app.page.getByRole('dialog', { name: 'Share a read-only link' })
+  await expect(dialog).toBeVisible()
+  expect(await dialog.evaluate((e) => e.scrollWidth - e.clientWidth)).toBe(0)
+  const [never, seg] = await Promise.all([dialog.getByRole('radio', { name: 'Never' }).boundingBox(), dialog.boundingBox()])
+  expect(never!.x + never!.width).toBeLessThan(seg!.x + seg!.width - 8)
+})
+
+test('S opens the save form inside the window when the menu is closed (#219)', async ({ app }) => {
+  for (const width of [390, 768, 900]) {
+    await app.page.setViewportSize({ width, height: 844 })
+    await app.goto('/?site=demo&f=country:IN')
+    await app.page.keyboard.press('s')
+    const form = app.page.getByRole('dialog', { name: 'Save view' })
+    await expect(form).toBeVisible()
+    await expect.poll(async () => (await form.boundingBox())!.x, { message: `at ${width}px` }).toBeGreaterThanOrEqual(7)
+  }
+})
+
+test('the copy button never covers the command, scrolled or not (#220)', async ({ app }) => {
+  await app.page.setViewportSize({ width: 390, height: 844 })
+  await app.goto('/ai/funnel?site=docs')
+  const block = app.page.locator('.ai-unlock .code').first()
+  const gap = () => block.evaluate((e) => e.querySelector('.copy')!.getBoundingClientRect().left - e.querySelector('pre')!.getBoundingClientRect().right)
+  expect(await block.locator('pre').evaluate((e) => e.scrollWidth - e.clientWidth)).toBeGreaterThan(0)
+  expect(await gap()).toBeGreaterThanOrEqual(0)
+  await block.locator('pre').evaluate((e) => (e.scrollLeft = 9999))
+  expect(await gap()).toBeGreaterThanOrEqual(0)
+})
+
+test('the header never covers what has the focus (#222)', async ({ app }) => {
+  await app.page.setViewportSize({ width: 1440, height: 700 })
+  await app.goto('/?site=demo&f=country:IN')
+  await app.page.waitForLoadState('networkidle')
+  await app.page.locator('.heat [tabindex="0"]').first().focus()
+  const covered: string[] = []
+  for (const key of ['Shift+Tab', 'Tab']) {
+    for (let i = 0; i < 90; i++) {
+      await app.page.keyboard.press(key)
+      const bad = await app.page.evaluate(() => {
+        const e = document.activeElement!
+        if (!document.getElementById('main')!.contains(e)) return ''
+        const under = document.getElementById('top')!.getBoundingClientRect().bottom - e.getBoundingClientRect().top
+        return under > 1 && e.getBoundingClientRect().height < 200 ? `${e.tagName} ${e.textContent!.slice(0, 30)}: ${Math.round(under)}px` : ''
+      })
+      if (bad) covered.push(`${key} ${bad}`)
+    }
+  }
+  expect(covered).toEqual([])
+})
+
+test('What changed keeps its explanation on tablets (#226)', async ({ app }) => {
+  for (const width of [641, 768, 1100, 1440]) {
+    await app.page.setViewportSize({ width, height: 800 })
+    await app.goto('/?site=demo')
+    const link = app.page.getByRole('button', { name: 'How it is worked out' })
+    await expect(link).toBeVisible()
+    const box = (await link.boundingBox())!
+    expect(box.x + box.width, `at ${width}px`).toBeLessThanOrEqual(width - 16)
+  }
+})
+
+test('goal cards fit a window of 320 px (#230)', async ({ app }) => {
+  for (const width of [320, 344]) {
+    await app.page.setViewportSize({ width, height: 800 })
+    await app.goto('/conversions/goals?site=demo')
+    await expect(app.page.locator('.gcard').first()).toBeVisible()
+    expect(await sideways(app.page)).toBe(0)
+    expect(await app.page.locator('.goal-cards').evaluate((g) => Math.max(...[...g.children].map((c) => c.getBoundingClientRect().right)) - g.getBoundingClientRect().right)).toBeLessThanOrEqual(0)
+  }
+})
+
+test('the globe leaves the caption of Live readable (#231)', async ({ app }) => {
+  for (const width of [390, 600, 768, 1024, 1440]) {
+    await app.page.setViewportSize({ width, height: 900 })
+    await app.goto('/live?site=demo')
+    await app.page.waitForTimeout(200)
+    // Nothing is painted on the canvas behind the caption.
+    const painted = await app.page.evaluate(() => {
+      const c = document.querySelector<HTMLCanvasElement>('canvas.globe')!
+      const [a, b] = [c.getBoundingClientRect(), document.createRange()]
+      b.selectNodeContents(document.querySelector('.live-hero .upd')!)
+      const t = b.getBoundingClientRect()
+      const k = c.width / a.width
+      const px = c.getContext('2d')!.getImageData((t.left - a.left) * k, (t.top - a.top) * k, t.width * k, t.height * k).data
+      let n = 0
+      for (let i = 3; i < px.length; i += 4) if (px[i]) n++
+      return n
+    })
+    expect(painted, `at ${width}px`).toBe(0)
   }
 })
 

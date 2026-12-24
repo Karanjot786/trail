@@ -77,6 +77,8 @@ Subscribe with the [RSS feed](/changelog.xml).
 - On share links the Events screen and the journeys know the goals of the site.
 - Single-key shortcuts can be turned off in Settings > Config and appearance, for people who dictate or press keys by accident. `⌘K` keeps working.
 - Live: the tile and the list count the same events, the globe no longer runs behind the caption, and an empty list does not ask you to select one.
+- On phones: long names no longer push the numbers of a table, the close button of a sheet or a goal card off the screen, many goals on Paths scroll in their row, and the open section of Settings is in view.
+- The copy button no longer covers the end of a command, the header no longer covers the control that has the keyboard, and the red button of a dialog is readable in the light theme.
 
 ## v0.2.0: bug-fix pass {#v0-2-0}
 

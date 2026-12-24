@@ -37,6 +37,14 @@ for (const theme of ['dark', 'light'] as const) {
       })
     }
 
+    test(`axe: the question before a website is removed (${theme})`, async ({ app }) => {
+      await app.goto('/settings/sites')
+      await app.page.locator('.srow button', { hasText: 'Remove' }).first().click()
+      await expect(app.page.locator('.dialog .btn-danger')).toBeVisible()
+      const r = await new AxeBuilder({ page: app.page }).include('.dialog').analyze()
+      expect(r.violations.map((v) => `${v.impact} ${v.id} ${v.nodes[0]?.target.join(' ')}`)).toEqual([])
+    })
+
     for (const tab of ['funnel', 'crawlers', 'agents']) {
       test(`axe: /ai/${tab} (${theme})`, async ({ app }) => {
         await app.goto(`/ai/${tab}`)

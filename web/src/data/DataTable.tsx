@@ -198,7 +198,8 @@ export default function DataTable<T>(props: DataTableProps<T>) {
         )}
       </div>
 
-      <div className="overflow-x-auto">
+      {/* Positioned, so that the screen-reader texts in it scroll with it; else they widen the page. */}
+      <div className="relative overflow-x-auto">
         <table className="w-full border-collapse text-small" aria-busy={loading || undefined}>
           <caption className="sr-only">{caption ?? noun}</caption>
           <thead>
