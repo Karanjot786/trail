@@ -2,6 +2,7 @@ package ingest
 
 import (
 	"net/http"
+	"strings"
 	"testing"
 	"time"
 
@@ -94,5 +95,26 @@ func TestFullModeWithoutSessionID(t *testing.T) {
 	ss := stored(t, st, "session_id")
 	if ss[0] == "" || ss[0] == ss[1] || ss[0] != ss[2] || ss[0] == ss[3] {
 		t.Errorf("sessions %q, want a1 and a2 apart, and a new one for a1 after an hour", ss)
+	}
+}
+
+// Spaces around a user id do not make another person, and control characters are no id (#51).
+func TestUserIDIsCleaned(t *testing.T) {
+	st, h := setup(t)
+	identify := func(uid string) int {
+		return postEvent(t, h, map[string]any{"s": "s1", "t": "identify", "a": "a1", "ss": "x1", "uid": uid, "u": "https://example.com/"}, nil)
+	}
+	if code := identify(" user 1\t"); code != http.StatusNoContent {
+		t.Errorf("padded id: %d", code)
+	}
+	for _, bad := range []string{"   ", "user\n1", "user\x00"} {
+		if code := identify(bad); code != http.StatusBadRequest {
+			t.Errorf("identify %q: %d, want 400", bad, code)
+		}
+	}
+	// On other events the visit counts, as nobody known.
+	postEvent(t, h, map[string]any{"s": "s1", "t": "pageview", "a": "a1", "ss": "x1", "uid": "user\n1", "u": "https://example.com/"}, nil)
+	if got := strings.Join(stored(t, st, "user_id"), "|"); got != "user 1|" {
+		t.Errorf("stored %q", got)
 	}
 }

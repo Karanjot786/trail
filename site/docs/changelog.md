@@ -64,6 +64,7 @@ Subscribe with the [RSS feed](/changelog.xml).
 - On a site that sends its own event named `Outbound link`, that event and the built-in row for outbound clicks no longer show each other's properties in the Events list. The name is still the built-in row's: opening or filtering by either row shows the outbound clicks, so pick another name for your own event.
 - An event sent without a name (`trail.track('')`, `trail.track(undefined)` or an empty `data-trail` attribute) no longer adds a row with no name to the Events list. The row could not be opened or filtered and was missing from the Overview's Events panel, so the two disagreed. Such an event is not an event on any screen now, and "people who sent an event" no longer counts someone who only sent nameless ones. The rows stay in the database and in the raw export.
 - Events posted by your own code in full mode without a session id (`ss`) are grouped into sessions per visitor, after the same 30 minutes as everybody's. They all fell into one session. The tracker always sends a session id.
+- Spaces around the id passed to `identify` are removed, and an id with a line break or another control character is refused. Such ids counted as separate people.
 
 ### Revenue
 

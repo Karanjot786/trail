@@ -19,6 +19,7 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"unicode"
 	"unicode/utf8"
 
 	"trail/internal/agents"
@@ -326,6 +327,7 @@ func (h *handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	var firstErr string
 	for i := range ps {
 		p := &ps[i]
+		p.UID = strings.TrimSpace(p.UID)
 		msg := validate(p, true)
 		var props string
 		if msg == "" {
@@ -491,6 +493,8 @@ func validate(p *payload, knownSite bool) string {
 		return "identify needs uid"
 	case p.T == "identify" && len(p.UID) > maxUID:
 		return "uid too long"
+	case p.T == "identify" && strings.ContainsFunc(p.UID, unicode.IsControl):
+		return "uid has control characters"
 	}
 	return ""
 }
@@ -655,7 +659,7 @@ func (h *handler) event(r *http.Request, p *payload, domain, props string, res e
 	refHost := enrich.RefHost(p.R, host)
 	path = clip(path, maxURL)
 	uid := p.UID
-	if len(uid) > maxUID {
+	if len(uid) > maxUID || strings.ContainsFunc(uid, unicode.IsControl) {
 		uid = "" // count the visit, but as nobody known
 	}
 	device, browser, os, bot := enrich.ParseUA(r.UserAgent())
