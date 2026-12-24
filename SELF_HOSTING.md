@@ -64,6 +64,8 @@ TRAIL_TZ=Europe/Berlin               # optional, default UTC
 TRAIL_SITES=blog=example.com         # optional, you can add sites in the dashboard
 ```
 
+Every other setting [below](#environment-variables) goes there too, except `TRAIL_DB` and `TRAIL_ADDR`. A `compose.yaml` from v0.2.0 or earlier passes on only the ones above; download it again to use the others.
+
 Trail's port is not published; only Caddy reaches it, over the private Compose network, so the visitor IP that Caddy forwards is trusted with no extra setup.
 
 If ports 80 and 443 are already taken by another proxy on the server, skip Compose: run option 1 with `-p 127.0.0.1:8080:8080` and point your existing proxy at it (see [Reverse proxies](#reverse-proxies-and-the-visitor-ip)).
