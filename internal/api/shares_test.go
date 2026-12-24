@@ -364,7 +364,7 @@ func TestShareJourneyKeepsToTheRange(t *testing.T) {
 func TestShareCreditNamesNoPageFromOutsideTheRange(t *testing.T) {
 	old := time.Now().AddDate(0, 0, -20).UnixMilli()
 	f := newShareFixtureWith(t, // the buyer's first page is one that somebody else landed on in the range
-		store.Event{Type: "pageview", AnonID: "anonA", SessionID: "sa0", Path: "/pricing", UTMSource: "news", TS: old})
+		store.Event{Type: "pageview", AnonID: "anonA", SessionID: "sa0", Path: "/pricing", UTMSource: "chatgpt.com", TS: old})
 	if _, err := f.db.Exec(`INSERT INTO goals (site_id, name, kind, match, created) VALUES ('s', 'Bought', 'event', 'Purchase', 0)`); err != nil {
 		t.Fatal(err)
 	}
@@ -372,7 +372,8 @@ func TestShareCreditNamesNoPageFromOutsideTheRange(t *testing.T) {
 	for _, c := range []struct{ route, want, not string }{
 		{"revenue", `"visitsBefore":0`, "/pricing"},
 		{"revenue/breakdown?dim=entry", `"key":"(outside this link)"`, "/pricing"},
-		{"revenue/breakdown?dim=source", `"key":"news"`, "/pricing"},
+		{"revenue/breakdown?dim=source", `"key":"ChatGPT"`, "/pricing"},
+		{"ai-visibility", `"path":"(outside this link)"`, "/pricing"},
 		{"goals/1/detail", `"byVisit":{"first":1,`, "/pricing"},
 		{"breakdown?dim=entry", `"key":"/pricing"`, `"revenueMinor":4900`},
 	} {
