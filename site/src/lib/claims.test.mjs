@@ -67,3 +67,8 @@ test('the Fly.io page gives the time zone the example sets (#351)', () => {
   const tz = /TRAIL_TZ = "([^"]+)"/.exec(read('fly.toml.example'))[1]
   assert.match(read('site/docs/install/fly.md'), new RegExp(`\\| \`\\[env\\] TRAIL_TZ\` \\| \`${tz}\` \\|`))
 })
+
+test('every release tag has its changelog entry (#353)', () => {
+  const headings = [...read('site/docs/changelog.md').matchAll(/^## (v\d+\.\d+\.\d+)\b/gm)].map((m) => m[1])
+  assert.deepEqual(headings, ['v0.2.0', 'v0.1.1', 'v0.1.0'])
+})

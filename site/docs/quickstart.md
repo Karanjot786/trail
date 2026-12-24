@@ -25,7 +25,7 @@ TRAIL_PASSWORD=change-me TRAIL_SITES=mysite=localhost ./trail
 ```
 :::
 
-The log ends with `trail listening on :8080 (sites: 1, api tokens: 0)`. `TRAIL_SITES` is optional. It adds a site id (`mysite`) with its domain at startup. You can also add sites in the dashboard (step 3). Events for ids that do not exist are rejected.
+The log then says `trail listening on :8080 (sites: 1, api tokens: 0)`. `TRAIL_SITES` is optional. It adds a site id (`mysite`) with its domain at startup. You can also add sites in the dashboard (step 3). Events for ids that do not exist are rejected.
 
 ### Add the script to a page
 

@@ -26,6 +26,7 @@ Subscribe with the [RSS feed](/changelog.xml).
 - Settings → Install said it updates by itself once the snippet is live, and did not. It now checks again every 30 seconds until events arrive. The README's description of the panel matches it.
 - Demo and `VITE_MOCK=1` development: the dashboard could open with "Couldn't reach the Trail server" when a cancelled request shared a file with the next one. CONTRIBUTING now names the docs folder and how to record the mock data.
 - Docs: the Fly.io page said the example config sets `TRAIL_TZ` to `Asia/Kolkata`. It sets `UTC`.
+- Public site: shared demo links have a title and a preview, the docs home is titled 'Trail docs' once, the changelog has entries for v0.1.0 and v0.1.1, and the quickstart no longer says the server log ends with the listening line.
 - `trail-analytics` (next release): a `hash` option for `inject`, the React and Next.js components and the Astro integration, so apps with a hash router count every route.
 - Docs: the Self-hosting page is now at `/docs/install` with no trailing slash. 'Copy page' works on it, its ChatGPT and Claude links point at a file that exists, and the sitemap, sidebar and README links no longer go through a redirect.
 - Changelog feed: every item linked to a heading that does not exist. Because the links changed, feed readers may show the items as new once.
@@ -47,6 +48,18 @@ Bug-fix pass. Worth knowing before you upgrade:
 - The first start folds your history into the pageview rows in the background and copies the database to `<db>.pre-fold` first (about 1.2 times the database size free; `TRAIL_FOLD_NO_BACKUP=1` skips it). Files over 256 MB: run `trail compact` afterwards. To roll back, stop Trail and run `trail unfold` before starting the older binary. See [Upgrades](/operations/upgrades).
 - The first start also builds new indexes before accepting events, so it takes longer once on a large database.
 - `trail-analytics` 0.3 proxies answer `503` when `TRAIL_SITE` or `TRAIL_CRAWL_TOKEN` is missing.
+
+## v0.1.1 {#v0-1-1}
+
+<time datetime="2026-11-22">2026-11-22</time>
+
+Install fixes: the install check follows a site's own `www` or apex redirect and names the host it refused, and the Compose steps save `DOMAIN` to `.env` so later commands work. The public demo moved to `/demo` on this site.
+
+## v0.1.0 {#v0-1-0}
+
+<time datetime="2026-11-22">2026-11-22</time>
+
+The first tagged release. It holds everything in the entries below.
 
 ## AI visibility {#ai-visibility}
 
