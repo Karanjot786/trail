@@ -377,6 +377,12 @@ const (
 	reportTimeout = writeTimeout - 5*time.Second
 )
 
+// What one client IP may ask of the public demo.
+const (
+	demoRPS   = 10
+	demoBurst = 100
+)
+
 // newReportGate makes the gate that bounds how many reports the process runs at once (tests
 // replace it to hold the gate shut).
 var newReportGate = func() *query.Gate { return query.NewGate(query.DefaultSlots(), query.DefaultWait) }
@@ -466,7 +472,7 @@ var writeFailLimit = time.Minute
 
 func routes(st *store.Store, geo *enrich.Geo, reg *sites.Registry, tz *time.Location, a *auth.Auth, dist fs.FS, demoH http.Handler, rps float64, ips *netx.Resolver, dir agentDirectory, cfg appConfig) *http.ServeMux {
 	a.SetLookup(func(plain string) (auth.Token, bool) { return meta.LookupToken(st.DB(), plain) })
-	// Failed logins are counted per visitor, not per proxy.
+	// Failed logins, and requests to the demo, are counted per visitor, not per proxy.
 	loginIPs := ips
 	if loginIPs == nil {
 		loginIPs = netx.Default()
@@ -531,7 +537,9 @@ func routes(st *store.Store, geo *enrich.Geo, reg *sites.Registry, tz *time.Loca
 	mux.Handle("/api/share/", shareH) // read-only links; the token is the credential
 	mux.Handle("/mcp", a.API(mcp.New(st.DB(), reg, tz, mcp.WithReportTimeout(reportTimeout), mcp.WithReportGate(gate))))
 	if demoH != nil {
-		mux.Handle("/api/demo/", demoH) // unauthenticated; rewrites to /api/ itself
+		// Unauthenticated; rewrites to /api/ itself. It runs one report at a time, so one visitor
+		// must not queue hundreds. A page of the dashboard asks for about twenty.
+		mux.Handle("/api/demo/", ingest.LimitByIP(demoH, demoRPS, demoBurst, loginIPs))
 	}
 	mux.Handle("/", spaHandler(dist))
 	return mux

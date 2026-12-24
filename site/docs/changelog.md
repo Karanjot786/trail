@@ -19,6 +19,7 @@ Subscribe with the [RSS feed](/changelog.xml).
 - The install check visits your website once for all callers that ask at the same time, not once for each. Its answer names the Trail host that you opened: a read token used under another host name could put a foreign script address into the suggested fix for 30 seconds. And a check that its caller gave up no longer shows everybody else an error.
 - The install check also refuses the platform address of Azure and a few more special address ranges.
 - A new database, and the copy made before an upgrade, can be read only by the user Trail runs as. Other users of the same machine could read them, and with them visitor data and the key that signs logins. The install script's folder was already closed. An existing database keeps its mode: see [Backups](/operations/backups).
+- One visitor of the public demo (`TRAIL_DEMO=1`) can no longer keep it busy for everybody: each address gets 10 requests a second, with a burst of 100.
 
 ### Privacy and share links
 

@@ -389,6 +389,30 @@ func TestDemoRoutes(t *testing.T) {
 	}
 }
 
+// One visitor cannot keep the demo, which has one connection, busy for everybody (#74).
+func TestDemoLimitsEachVisitor(t *testing.T) {
+	h := testRoutesDemo(t, http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {}))
+	ask := func(ip string) int {
+		r := httptest.NewRequest(http.MethodGet, "/api/demo/stats", nil)
+		r.RemoteAddr = ip + ":1234"
+		w := httptest.NewRecorder()
+		h.ServeHTTP(w, r)
+		return w.Code
+	}
+	refused := 0
+	for range 400 {
+		if ask("203.0.113.7") == http.StatusTooManyRequests {
+			refused++
+		}
+	}
+	if refused < 200 {
+		t.Errorf("%d of 400 requests at once were refused", refused)
+	}
+	if code := ask("203.0.113.8"); code != http.StatusOK {
+		t.Errorf("another visitor: %d", code)
+	}
+}
+
 func TestDemoOffByDefault(t *testing.T) {
 	if w := do(testRoutes(t), "GET", "/api/demo/stats?site=demo", "", ""); w.Code != http.StatusUnauthorized {
 		t.Fatalf("demo mounted when off: %d", w.Code)
