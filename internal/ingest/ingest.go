@@ -660,7 +660,7 @@ func (h *handler) event(r *http.Request, p *payload, domain, props string, res e
 	if h.sites.Allowed(p.S, refHost) || h.sites.Allowed(p.S, "www."+refHost) {
 		refHost = "" // another host of the same site (RefHost cuts a leading "www.")
 	}
-	path = clip(path, maxURL)
+	path = clip(enrich.Mask(path), maxURL)
 	uid := p.UID
 	if len(uid) > maxUID || strings.ContainsFunc(uid, unicode.IsControl) {
 		uid = "" // count the visit, but as nobody known
@@ -671,7 +671,7 @@ func (h *handler) event(r *http.Request, p *payload, domain, props string, res e
 		// Private and consent-denied visitors: country only.
 		region, city = "", ""
 	}
-	route := p.RT
+	route := enrich.Mask(p.RT)
 	if route == "" && path != "" {
 		route = enrich.DeriveRoute(path)
 	}
@@ -680,7 +680,7 @@ func (h *handler) event(r *http.Request, p *payload, domain, props string, res e
 		Host: clip(host, maxHost), Path: path, Route: clip(route, maxURL),
 		UTMSource: clip(utm[0], maxUTM), UTMMedium: clip(utm[1], maxUTM), UTMCampaign: clip(utm[2], maxUTM),
 		UTMTerm: clip(utm[3], maxUTM), UTMContent: clip(utm[4], maxUTM),
-		RefHost: clip(refHost, maxHost), RefURL: clip(p.R, maxURL),
+		RefHost: clip(refHost, maxHost), RefURL: clip(enrich.Mask(p.R), maxURL),
 		Name: clip(p.N, maxName), Props: props,
 		Country: country, Region: region, City: city, GeoSrc: geoSrc,
 		Device: device, Browser: clip(browser, maxLabel), OS: clip(os, maxLabel),

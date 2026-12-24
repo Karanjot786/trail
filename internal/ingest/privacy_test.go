@@ -136,3 +136,29 @@ func TestOwnHostsAreNoReferrer(t *testing.T) {
 		t.Errorf("referrer hosts %q", got)
 	}
 }
+
+// Emails, signed tokens and Java session ids in an address are not stored (#387).
+func TestAddressesAreMasked(t *testing.T) {
+	st, h := setup(t)
+	for _, u := range []string{
+		"https://example.com/unsubscribe/jane@example.com",
+		"https://example.com/unsubscribe/jane%40example.com/ok",
+		"https://example.com/reset/eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiI0MiJ9.c2lnbmF0dXJl",
+		"https://example.com/#/invite/jane@example.com",
+		"https://example.com/cart;jsessionid=0A1B2C?x=1",
+		"https://example.com/@jane", "https://example.com/@jane@mastodon.social", "https://example.com/pkg/react@18.2.0/a.b",
+	} {
+		postEvent(t, h, map[string]any{"s": "s1", "t": "pageview", "a": "a1", "ss": "x1", "u": u, "rt": "", "r": u}, nil)
+	}
+	want := "/unsubscribe/[email]|/unsubscribe/[email]/ok|/reset/[token]|/#/invite/[email]|/cart|/@jane|/@jane@mastodon.social|/pkg/react@18.2.0/a.b"
+	for _, col := range []string{"path", "route"} {
+		if got := strings.Join(stored(t, st, col), "|"); got != want {
+			t.Errorf("%s:\n got %s\nwant %s", col, got, want)
+		}
+	}
+	for _, r := range stored(t, st, "referrer_url") {
+		if strings.Contains(r, "jane@example") || strings.Contains(r, "jane%40example") || strings.Contains(r, "eyJ") || strings.Contains(r, "0A1B2C") {
+			t.Errorf("referrer %s", r)
+		}
+	}
+}
