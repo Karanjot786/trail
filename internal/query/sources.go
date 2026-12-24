@@ -345,14 +345,15 @@ WHERE k!=''` + search + ` ORDER BY 4 DESC, 2 DESC, 1 LIMIT ? OFFSET ?`
 	return rows, total, nil
 }
 
-// entryTopSources sets each entry row's most common landing source (ties: by name).
+// entryTopSources sets each entry row's top landing source: the one that brought the most people,
+// as the row's visitors are counted (ties: by name).
 func entryTopSources(db DB, p Params, cte string, args []any, rows []Row) error {
 	idx := map[string]int{}
 	for i, r := range rows {
 		idx[r.Key] = i
 	}
 	best := map[string]int{}
-	err := forRows(db, groupFor(db, p, cte+sessRows()+`SELECT entry, source, count(*) FROM ss GROUP BY 1, 2 ORDER BY 1, 3 DESC, 2`), args,
+	err := forRows(db, groupFor(db, p, cte+sessRows()+`SELECT entry, source, count(DISTINCT person) FROM ss GROUP BY 1, 2 ORDER BY 1, 3 DESC, 2`), args,
 		func(r *sql.Rows) error {
 			var entry, src string
 			var n int
