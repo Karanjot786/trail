@@ -8,7 +8,7 @@ const CHROME = 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.
 /** The tracker builds, at whatever folder the site serves them from. */
 const TRACKER = /(?:^|\/)t(?:\.[a-z]+)?\.js(?:[?#]|$)/;
 /** The props of <Analytics>. A payload object with any other key belongs to another component. */
-const PROPS = new Set(['site', 'src', 'api', 'env', 'dev', 'route', 'vitals', 'rage', 'forms', 'errors', 'mode', 'dnt']);
+const PROPS = new Set(['site', 'src', 'api', 'env', 'dev', 'route', 'vitals', 'rage', 'forms', 'errors', 'hash', 'mode', 'dnt']);
 
 /** A fetch that adds the browser's headers. */
 type Get = (url: string, init?: { method?: string; redirect?: 'follow'; headers?: Record<string, string>; body?: string }) => Promise<Response>;

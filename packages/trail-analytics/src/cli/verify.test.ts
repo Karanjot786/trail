@@ -1,4 +1,5 @@
 // @vitest-environment node
+import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { main, type Io } from './index';
 import { verify } from './verify';
@@ -26,6 +27,17 @@ const base = (over: Record<string, Route> = {}) => ({
   ...over,
 });
 const by = (cs: Awaited<ReturnType<typeof verify>>, n: string) => cs.find((c) => c.name === n)!;
+
+it('verify and the install check know every prop of <Analytics> (#427)', () => {
+  // Both take an object with a prop they do not know for another component's, and say Trail is not on the page.
+  const read = (f: string) => readFileSync(new URL(f, import.meta.url), 'utf8');
+  const props = Array.from(/export interface InjectProps \{\n([\s\S]*?)\n\}/.exec(read('../index.ts'))![1].matchAll(/^  (\w+)\??:/gm), (m) => m[1]);
+  const inVerify = Array.from(/const PROPS = new Set\(\[([^\]]*)\]/.exec(read('./verify.ts'))![1].matchAll(/'(\w+)'/g), (m) => m[1]);
+  const inCheck = Array.from(/var trailProps = map\[string\]bool\{([^}]*)\}/.exec(read('../../../../internal/install/script.go'))![1].matchAll(/"(\w+)": true/g), (m) => m[1]);
+  expect(props).toContain('site');
+  expect(inVerify).toEqual(expect.arrayContaining(props));
+  expect(inCheck.sort()).toEqual(inVerify.sort());
+});
 
 describe('verify', () => {
   it('finds a server-rendered tag', async () => {
@@ -81,6 +93,7 @@ describe('verify', () => {
       ['mode before src', { site: 'plumb', mode: 'private', src: '/t/t.p.js', api: '/t/e' }, '/t/t.p.js', '/t/e'],
       ['src before site', { src: '/t/t.js', api: '/t/e', site: 'plumb' }, '/t/t.js', '/t/e'],
       ['the full build', { site: 'plumb', src: '/t/t.x.js', forms: true, api: '/t/e' }, '/t/t.x.js', '/t/e'],
+      ['hash router', { site: 'plumb', hash: true }, '/_t/t.js', '/_t/e'],
       ['props passed as undefined', { site: 'plumb', src: '$undefined', env: '$undefined' }, '/_t/t.js', '/_t/e'],
     ])('Next.js component: %s', async (_n, props, js, e) => {
       const r = await run(flight(props), { [js]: JS, [e]: OK });

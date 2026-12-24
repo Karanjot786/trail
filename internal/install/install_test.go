@@ -312,6 +312,7 @@ func TestFindTrackerNextProps(t *testing.T) {
 		{"api follows src", "Analytics", `{"site":"n16","src":"` + trail + `/_t/t.js"}`, trail + "/_t/t.js", trail + "/_t/e", CodeOK},
 		{"props passed as undefined", "Analytics", `{"site":"n16","src":"$undefined","api":"$undefined","env":"$undefined"}`, "/_t/t.js", "/_t/e", CodeOK},
 		{"flags", "Analytics", `{"dev":true,"site":"n16","dnt":false}`, "/_t/t.js", "/_t/e", CodeOK},
+		{"hash router", "Analytics", `{"site":"n16","hash":true}`, "/_t/t.js", "/_t/e", CodeOK},
 		{"wrong site id", "Analytics", `{"env":"production","site":"wrong"}`, "/_t/t.js", "/_t/e", CodeWrongSiteID},
 		{"another component's site prop", "Banner", `{"site":"n16"}`, "", "", CodeScriptMissing},
 		{"another component's props", "Analytics", `{"site":"n16","theme":"dark"}`, "", "", CodeScriptMissing},
