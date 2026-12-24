@@ -138,7 +138,8 @@ export const api = {
     list<Person>('/visitors', withParams(q, { q: opts.q, search: opts.search, ...listParams(opts) }), signal),
   sessions: (q: URLSearchParams, opts: ListOpts & { person?: string; search?: string } = {}, signal?: AbortSignal) =>
     list<SessionRow>('/sessions', withParams(q, { person: opts.person, search: opts.search, ...listParams(opts) }), signal),
-  journey: (q: URLSearchParams, person: string, signal?: AbortSignal) => get<JourneySession[]>('/journey', withParams(q, { person }), signal),
+  /** `session` names a visit that must be in the list, however old it is. */
+  journey: (q: URLSearchParams, person: string, signal?: AbortSignal, session?: string) => get<JourneySession[]>('/journey', withParams(q, { person, session }), signal),
   events: (q: URLSearchParams, opts: ListOpts = {}, signal?: AbortSignal) => list<EventRow>('/events', withParams(q, listParams(opts)), signal),
   eventDetail: (q: URLSearchParams, name: string, signal?: AbortSignal) => get<EventDetail>('/events/detail', withParams(q, { name }), signal),
 

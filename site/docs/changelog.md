@@ -56,6 +56,10 @@ Subscribe with the [RSS feed](/changelog.xml).
 - Reports no longer hang in time zones where daylight saving starts at midnight (`America/Santiago`, `America/Havana`, `Atlantic/Azores`, `Asia/Beirut` and others). A request whose range, or comparison range, held the day without a midnight never finished and kept a CPU core busy, from the dashboard with such a `TRAIL_TZ`, the API's `tz` parameter, MCP or a share link; with exact `from` and `to` it also used up memory. Such a day now starts at 01:00. The public demo (`TRAIL_DEMO=1`) rebuilt its sample data without a pause for the last hour before such a day; it now does so once, at 01:05.
 - **Export all events** saves a real gzip file. A browser unpacked it while saving, so `trail-…-events-….ndjson.gz` held plain text and `gunzip` refused it. Files saved earlier are complete: rename them to `.ndjson`. The answer now has `Content-Type: application/gzip` and no `Content-Encoding`.
 - The dashboard loads much less. Its scripts and styles are sent compressed and kept by the browser until the next version, instead of about 640 KB again on every page load, and the JSON answers of the dashboard, the API and share links are compressed for clients that accept it.
+- Reports on a short range no longer read the site's whole history. The Today view of every screen with sessions (totals, sources, entry and exit pages, campaigns, the Sessions list) got slower with every month of data, whatever today's traffic was. On a site with 390,000 events over a year, the Sessions list for Today takes a third of the time.
+- The Overview asks for the chart's sources and goals once, not once for each of its seven tiles.
+- The journey of a person with a very long history, such as a login that an office shares or a screen that never closes, is cut to the first visit and the latest ones: up to 200 visits, 5,000 steps together and 500 steps in one visit. The journey says what it leaves out, and a link to an older visit still opens it. It used to be one answer of many megabytes. `get_journey` in MCP lists up to 20 visits and 300 steps, so that it fits an assistant's context. In the API, `skipped` and `moreSteps` count what is left out.
+- Live lists the 50 pages and sources with the most visitors, and counts all of them (`pagesTotal`, `sourcesTotal`). During a rush the full list was downloaded every 5 seconds.
 
 ### Visitors, sessions and goals
 
@@ -111,6 +115,8 @@ Subscribe with the [RSS feed](/changelog.xml).
 
 ### Dashboard
 
+- Typing in an open menu, such as the website list, finds the item that starts with those letters. It triggered the page's single-key shortcuts, so a name with an s, f or t changed the theme or opened another dialog.
+- Two websites with the same domain can be told apart: the website list, the All websites cards, the command palette, API tokens, share links and assistants show the id behind the domain when it is not unique.
 - The reports on the screen refresh by themselves, not only the Overview totals. When the totals have moved, the lists and the chart follow every 5 minutes, less often when they take the server long, and at once when you come back to the tab. In between, the line under the header gives their age: "Updated 7s ago · reports from 3 min ago". When nothing new happened, only the totals are asked for.
 - A report that failed is tried again by itself until the server answers. Before, it stayed broken until you pressed Try again.
 - A report that failed to load says so everywhere. Recent journeys, What changed, the chart, the row report, a goal's paths and the Events tiles used to show zeros, "Nobody in this range" or a loading state without end.

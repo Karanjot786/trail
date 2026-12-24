@@ -260,7 +260,7 @@ WHERE k!=''` + search + order
 // are then the pages where those sessions left, each with its views in those sessions.
 func exitRows(db DB, cte string, args []any, search string, tail []any) ([]Row, error) {
 	sqlText := cte + `SELECT k, v.visitors, v.views, x.exits FROM
-  (SELECT exitp AS k, count(*) AS exits FROM (SELECT session_id, max(ts), path AS exitp FROM sev WHERE type='pageview' GROUP BY session_id) GROUP BY exitp) x
+  (SELECT exitp AS k, count(*) AS exits FROM (SELECT session_id, max(ts), path AS exitp FROM sev WHERE type='pageview' GROUP BY +session_id) GROUP BY exitp) x
   JOIN (SELECT path, count(DISTINCT person) AS visitors, count(*) AS views FROM sev WHERE type='pageview' GROUP BY path) v ON v.path=x.k
 WHERE k!=''` + search + ` ORDER BY 4 DESC, 2 DESC, 1 LIMIT ?`
 	rows := []Row{}

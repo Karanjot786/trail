@@ -143,6 +143,13 @@ func TestPlanGuard(t *testing.T) {
 				t.Errorf("full scan of events: %q\n%s", l, q)
 			}
 		}
+		// A range must start from a range seek. An index with the grouping column second gives the groups in order,
+		// and the planner prefers it, but then reads the site's whole history for a report on today.
+		for _, l := range lines {
+			if wholeSite.MatchString(l) && strings.Contains(q, "ts BETWEEN") {
+				t.Errorf("reads the whole history for a range: %q\n%s", l, q)
+			}
+		}
 		for _, old := range []string{"events_site_user_ts", "events_site_type_name_ts"} {
 			if strings.Contains(plan, old) {
 				t.Errorf("plan uses dropped index %s\n%s", old, q)
@@ -175,6 +182,9 @@ func TestPlanGuard(t *testing.T) {
 		t.Errorf("only %d name lookups were checked, the classifier lost its statements", named)
 	}
 }
+
+// wholeSite matches a plan line that seeks events by the site alone.
+var wholeSite = regexp.MustCompile(`events_site_\w+ \(site_id=\?\)$`)
 
 // nameLookup matches a WHERE that looks an event up by name: purchaseWhere, eventWhere, goalWhere's
 // event branch and the ev CTE filters built from them.

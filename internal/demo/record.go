@@ -297,7 +297,7 @@ func (r *recorder) perCombo(plan Plan, path string, b url.Values) error {
 	case "/series":
 		for _, m := range plan.Metrics {
 			kv := []string{"metric", m}
-			if plan.SeriesExtras {
+			if plan.SeriesExtras && m == "visitors" { // the dashboard asks for the extras once
 				kv = append(kv, "extras", "1")
 			}
 			if _, err := r.get(path, with(b, kv...)); err != nil {

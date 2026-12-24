@@ -253,11 +253,11 @@ func evWhere(p Params, skipPage bool) (string, []any, error) {
 			// Sources are sent only on the landing pageview, so keep whole sessions whose
 			// landing pageview matches; a row filter would make every session a bounce.
 			sb.WriteString(" AND e.session_id IN (SELECT session_id FROM (SELECT session_id, min(ts), " + d.expr +
-				" AS v FROM events WHERE site_id=? AND type='pageview' AND ts BETWEEN ? AND ? GROUP BY session_id) WHERE v=?)")
+				" AS v FROM events WHERE site_id=? AND type='pageview' AND ts BETWEEN ? AND ? GROUP BY +session_id) WHERE v=?)")
 			args = append(args, p.Site, lo, p.To, v)
 		case dimExit:
 			sb.WriteString(" AND e.session_id IN (SELECT session_id FROM (SELECT session_id, max(ts), path" +
-				" AS v FROM events WHERE site_id=? AND type='pageview' AND ts BETWEEN ? AND ? GROUP BY session_id) WHERE v=?)")
+				" AS v FROM events WHERE site_id=? AND type='pageview' AND ts BETWEEN ? AND ? GROUP BY +session_id) WHERE v=?)")
 			args = append(args, p.Site, lo, p.To, v)
 		case dimEvent:
 			// An event filter keeps whole sessions that fired the event.
@@ -415,7 +415,7 @@ SELECT `+sumMinor("CASE WHEN cur=? THEN amt END")+`, coalesce(sum(cur=?),0), coa
 // columns of a min() aggregate from the row holding the minimum, i.e. the landing pageview.
 var sessSrc = `SELECT session_id, person, min(ts) AS start, ` + sourceNameExpr + ` AS source, ` + channelExpr + ` AS channel,
   ` + aiSourceExpr + ` AS ai, path AS entry, country, city, device, browser, os, referrer_host, utm_source, utm_medium, utm_campaign, utm_term, utm_content
-FROM sev WHERE type='pageview' GROUP BY session_id`
+FROM sev WHERE type='pageview' GROUP BY +session_id`
 
 var seriesMetrics = map[string]bool{
 	"visitors": true, "pageviews": true, "sessions": true, "duration": true,

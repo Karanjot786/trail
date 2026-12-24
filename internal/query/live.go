@@ -9,9 +9,13 @@ import (
 
 const liveStreamCap = 50
 
+// liveListCap is how many sources and pages Live lists. A visit spike on a large site opens thousands of pages at once, and
+// the dashboard asks every 5 seconds.
+const liveListCap = 50
+
 // Live returns the five minutes of activity ending at p.Now: people active, pageviews and
 // custom events (the stream, newest first, capped at 50 with the full count), and the
-// countries, landing sources and current pages of the active people.
+// countries, landing sources and current pages of the active people (sources and pages: the top 50, with the full count).
 func Live(db DB, p Params) (LiveResult, error) {
 	now := p.now().UnixMilli()
 	res := LiveResult{AsOf: now, Countries: []KeyCount{}, Sources: []KeyCount{}, Pages: []KeyCount{}, Stream: []LiveEvent{}}
@@ -78,6 +82,8 @@ FROM last LEFT JOIN src USING(session_id) LEFT JOIN lastpv USING(person)`, sargs
 		return res, fmt.Errorf("live tallies: %w", err)
 	}
 	res.Countries, res.Sources, res.Pages = tally(countries), tally(sources), tally(pages)
+	res.SourcesTotal, res.PagesTotal = len(res.Sources), len(res.Pages)
+	res.Sources, res.Pages = res.Sources[:min(len(res.Sources), liveListCap)], res.Pages[:min(len(res.Pages), liveListCap)]
 	return res, nil
 }
 

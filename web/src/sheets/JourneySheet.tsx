@@ -40,7 +40,11 @@ function shortId(id: string): string {
 export function Journey({ person, session, row, label }: { person: string; session?: string; row?: SessionRow; label: string }) {
   const { q, key, tz, share } = useAq()
   const j = useQuery<JourneySession[]>(`journey|${key}|${person}`, async (sig) => api.journey(q, person, sig), { keepPrevious: false })
-  const sessions = useMemo(() => [...(j.data ?? [])].sort((a, b) => a.start - b.start), [j.data])
+  // A long journey lists the first visit and the latest ones. A link to one in between asks for it by name.
+  const absent = !!session && !!j.data?.some((x) => x.skipped) && !j.data.some((x) => x.sessionId === session)
+  const one = useQuery<JourneySession[]>(`journey|${key}|${person}|${session}`, async (sig) => api.journey(q, person, sig, session), { enabled: absent, keepPrevious: false })
+  const data = (absent && one.data) || j.data
+  const sessions = useMemo(() => [...(data ?? [])].sort((a, b) => a.start - b.start), [data])
   const body = useRef<HTMLDivElement>(null)
   const [newestFirst, setNewestFirst] = useState(false)
   // The journey lists every visit; the ones outside the selected range are greyed and labelled, so the
@@ -108,7 +112,9 @@ export function Journey({ person, session, row, label }: { person: string; sessi
   const first = sessions[0]
   const last = sessions[sessions.length - 1]
   const firstPage = first.steps.find((x) => x.type === 'pageview')?.path ?? ''
-  const lastPage = [...last.steps].reverse().find((x) => x.type === 'pageview')?.path ?? ''
+  const total = sessions.reduce((a, x) => a + 1 + (x.skipped ?? 0), 0)
+  const cut = total > sessions.length || sessions.some((x) => x.moreSteps)
+  const lastPage = last.moreSteps ? '' : [...last.steps].reverse().find((x) => x.type === 'pageview')?.path ?? ''
   const pages = sessions.reduce((a, x) => a + x.steps.filter((st) => st.type === 'pageview').length, 0)
   const time = sessions.reduce((a, x) => a + (x.durationMs || 0), 0)
   const days = spanDays(sessions, tz)
@@ -176,18 +182,24 @@ export function Journey({ person, session, row, label }: { person: string; sessi
           <div>
             <span className="k">Visits</span>
             <span className="v" data-span-days={days}>
-              {fmtInt(sessions.length)}
-              <small>{visitsPhrase(sessions.length, days).replace(/^\S+ visits? ?/, '')}</small>
-              {outside > 0 && <small data-testid="visits-in-range">{fmtInt(sessions.length - outside)} in range</small>}
+              {fmtInt(total)}
+              <small>{visitsPhrase(total, days).replace(/^\S+ visits? ?/, '')}</small>
+              {outside > 0 && !cut && <small data-testid="visits-in-range">{fmtInt(sessions.length - outside)} in range</small>}
             </span>
           </div>
           <div>
             <span className="k">Pages</span>
-            <span className="v">{fmtInt(pages)}</span>
+            <span className="v">
+              {fmtInt(pages)}
+              {cut && <small>listed below</small>}
+            </span>
           </div>
           <div>
             <span className="k">Time on site</span>
-            <span className="v">{fmtDur(time)}</span>
+            <span className="v">
+              {fmtDur(time)}
+              {cut && <small>in the visits below</small>}
+            </span>
           </div>
           <div>
             <span className="k">{matches.length > 1 ? 'Goals' : 'Goal'}</span>
@@ -251,8 +263,9 @@ export function Journey({ person, session, row, label }: { person: string; sessi
 
       <div className="jtools">
         <b>Timeline</b>
-        <span className="muted">
-          {fmtInt(sessions.length)} {sessions.length === 1 ? 'visit' : 'visits'}, {fmtInt(pages)} {pages === 1 ? 'page' : 'pages'}
+        <span className="muted" data-testid="journey-count">
+          {total > sessions.length && `the first and the latest, ${fmtInt(sessions.length)} of `}
+          {fmtInt(total)} {total === 1 ? 'visit' : 'visits'}, {fmtInt(pages)} {pages === 1 ? 'page' : 'pages'}
         </span>
         <span className="spacer" />
         <span className="muted kbds" aria-hidden="true">
@@ -268,7 +281,8 @@ export function Journey({ person, session, row, label }: { person: string; sessi
         const i = sessions.indexOf(x)
         const before = k > 0 ? shown[k - 1] : null
         const gap = before == null ? null : newestFirst ? gapText(Math.max(0, before.start - sessionEnd(x)), 'earlier') : gapText(Math.max(0, x.start - sessionEnd(before)))
-        return <Visit key={x.sessionId} s={x} i={i} gap={gap} out={!inRange(x)} tz={tz} current={x.sessionId === session} />
+        const skipped = (newestFirst ? before?.skipped : x.skipped) ?? 0
+        return <Visit key={x.sessionId} s={x} skipped={skipped} i={i} gap={gap} out={!inRange(x)} tz={tz} current={x.sessionId === session} />
       })}
       <p className="jnote">
         Everything this person did in the last 180 days, {tz.split('/').pop()?.replace(/_/g, ' ')} time. Time on a page is the gap until the next step; the last page of a visit counts until the
@@ -278,11 +292,11 @@ export function Journey({ person, session, row, label }: { person: string; sessi
   )
 }
 
-function Visit({ s, i, gap, out, tz, current }: { s: JourneySession; i: number; gap: string | null; out: boolean; tz: string; current: boolean }) {
+function Visit({ s, i, skipped, gap, out, tz, current }: { s: JourneySession; i: number; skipped: number; gap: string | null; out: boolean; tz: string; current: boolean }) {
   const steps = foldSteps(s.steps)
   const firstPv = steps.findIndex((x) => x.type === 'pageview')
   const pv = steps.filter((x) => x.type === 'pageview').length
-  const exit = [...steps].reverse().find((x) => x.type === 'pageview')?.path ?? ''
+  const exit = s.moreSteps ? '' : [...steps].reverse().find((x) => x.type === 'pageview')?.path ?? ''
   const n = visitNo(s, i)
   return (
     <>
@@ -294,6 +308,7 @@ function Visit({ s, i, gap, out, tz, current }: { s: JourneySession; i: number; 
             <i />
           </span>
           {gap}
+          {skipped > 0 && ` · ${fmtInt(skipped)} ${skipped === 1 ? 'visit' : 'visits'} not listed`}
         </div>
       )}
       <section className={`visit${out ? ' out' : ''}`} aria-labelledby={`visit-${s.sessionId}`}>
@@ -317,6 +332,13 @@ function Visit({ s, i, gap, out, tz, current }: { s: JourneySession; i: number; 
           {steps.map((st, k) => (
             <StepRow key={`${st.ts}-${k}`} s={s} st={st} landed={k === firstPv} tz={tz} />
           ))}
+          {!!s.moreSteps && (
+            <li className="step">
+              <div className="p">
+                {fmtInt(s.moreSteps)} more {s.moreSteps === 1 ? 'step' : 'steps'} not listed
+              </div>
+            </li>
+          )}
           {exit && (
             <li className="step left">
               <div className="p">

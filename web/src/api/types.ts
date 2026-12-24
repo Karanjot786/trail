@@ -72,6 +72,7 @@ export interface LiveEvent { ts: number; person: string; label: string; sessionI
 export interface Live {
   asOf: number; active: number; events5m: number
   countries: { key: string; count: number }[]; sources: { key: string; count: number }[]; pages: { key: string; count: number }[]
+  sourcesTotal: number; pagesTotal: number // sources and pages list the top 50
   stream: LiveEvent[]; streamTotal: number
 }
 
@@ -93,6 +94,8 @@ export interface JourneySession {
   agent: string                         // AI agent id, '' for people
   via: AgentVia | ''                    // how the agent was recognised, '' for people
   verified: boolean                     // via is ip, relay or sig
+  skipped?: number                      // visits just before this one that a long journey leaves out
+  moreSteps?: number                    // later steps of this visit that are left out
 }
 
 export interface Acquisition { referred: number; ai: number; tagged: number } // distinct people

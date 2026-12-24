@@ -39,7 +39,7 @@ A bad parameter returns `400` with a plain-text reason. A report that takes long
 | `GET /api/v1/series` | `metric` = `visitors`, `pageviews` or `bounce` | `{bucket, points:[{t, v}]}`, hourly or daily. `bounce` points also carry `n`, the sessions behind the value: with `n` 0 there was nothing to measure |
 | `GET /api/v1/breakdown` | `dim`, optional `q` (substring) and `limit` (default 100, max 1000) | `[{key, visitors, pageviews, total}]`. `total` is filled for `dim=event` |
 | `GET /api/v1/visitors` | optional `q` (part of the person id), `search` (part of what the table shows: label, city, country, source, device, browser or system), `limit` (default 100, max 1000) and `offset`. The `X-Total-Count` header has the total | `[{person, identified, firstSeen, lastSeen, visits, country, device, source}]` |
-| `GET /api/v1/journey` | `person` | That person's sessions, newest first, each with `{sessionId, start, source, steps:[{ts, type, path, name, engagedMs, scrollPct, props}]}` |
+| `GET /api/v1/journey` | `person`, optional `session` | That person's sessions, oldest first, each with `{sessionId, start, source, visit, steps:[{ts, type, path, name, engagedMs, scrollPct, props}]}`. A long history is cut to the first session and the latest ones, up to 200 sessions with 5,000 steps together and 500 steps each: `skipped` is how many sessions were left out just before one, `moreSteps` how many steps at its end. `session` names one that must be there |
 | `GET /api/v1/goals` | | `[{id, name, kind, match}]` |
 | `GET /api/v1/goals/report` | | `[{id, name, kind, match, conversions, visitors, rate, baseVisitors, prev:{...}}]`. `rate` is `visitors` / `baseVisitors` |
 | `GET /api/v1/delivery` | | `{events, retried, retriedRate}` |

@@ -70,7 +70,9 @@ func (s *server) reportRoutes(mux *http.ServeMux) {
 		if err != nil {
 			return nil, err
 		}
-		js, err := query.Journey(s.q(r), p.Site, person, goals)
+		lim := query.DefaultJourney
+		lim.Session = r.URL.Query().Get("session")
+		js, err := query.JourneyPart(s.q(r), p.Site, person, goals, lim)
 		if err != nil {
 			return nil, err
 		}
