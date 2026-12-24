@@ -65,6 +65,7 @@ type Store struct {
 	backingUp                           atomic.Bool    // the pre-fold backup goroutine is running
 	bwg                                 sync.WaitGroup // joins that goroutine at Close
 	noFold                              atomic.Bool    // true: engage events are stored as rows (tests write unfolded history)
+	knownOnly                           atomic.Bool    // see KnownSitesOnly
 }
 
 // Open opens (or creates) the database at path, enabling WAL and a 5 s busy timeout.
@@ -299,6 +300,11 @@ func migrateCrawlHits(db *sql.DB) error {
 // DB exposes the underlying database for read queries.
 func (s *Store) DB() *sql.DB { return s.db }
 
+// KnownSitesOnly makes the writer leave out events of sites that are not in the sites table. Ingest checks the site
+// when a request arrives, but its events are written up to a second later, and a site can be deleted in between:
+// they would stay behind for good, and come back with a new site of the same id.
+func (s *Store) KnownSitesOnly() { s.knownOnly.Store(true) }
+
 // Dropped reports how many events were refused because the queue was full or the store was closing.
 func (s *Store) Dropped() int64 { return s.dropped.Load() }
 
@@ -508,7 +514,20 @@ func (s *Store) write(batch []Event) error {
 		return fmt.Errorf("lock: %w", err)
 	}
 	marks := agentMarks{}
+	gone := map[string]bool{} // sites of this batch: true when deleted
 	for _, e := range batch {
+		if s.knownOnly.Load() {
+			if _, seen := gone[e.SiteID]; !seen {
+				var known bool
+				if err := tx.QueryRow(`SELECT EXISTS(SELECT 1 FROM sites WHERE id=?)`, e.SiteID).Scan(&known); err != nil {
+					return fmt.Errorf("find site: %w", err)
+				}
+				gone[e.SiteID] = !known
+			}
+			if gone[e.SiteID] {
+				continue
+			}
+		}
 		if err := marks.apply(tx, &e); err != nil {
 			return fmt.Errorf("agent session: %w", err)
 		}

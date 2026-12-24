@@ -115,7 +115,7 @@ func testRoutesOn(t *testing.T, path string, demoH http.Handler, dir agentDirect
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := addEnvSites(reg, map[string]string{"s": "example.com"}); err != nil {
+	if _, err := addEnvSites(reg, map[string]string{"s": "example.com"}); err != nil {
 		t.Fatal(err)
 	}
 	return routes(st, geo, reg, time.UTC, a, fstest.MapFS{"index.html": {Data: []byte("app")}}, demoH, 0, nil, dir, appConfig{Version: "test", TZ: "UTC"}), st
@@ -128,14 +128,15 @@ func TestAddEnvSitesKeepsEdits(t *testing.T) {
 	}
 	t.Cleanup(func() { _ = st.Close() })
 	reg, _ := sites.Open(st.DB())
-	if err := addEnvSites(reg, map[string]string{"a": "a.com"}); err != nil {
+	if _, err := addEnvSites(reg, map[string]string{"a": "a.com"}); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := reg.Update(sites.Site{ID: "a", Domain: "edited.com"}); err != nil {
+	edited := "edited.com"
+	if _, err := reg.Update("a", &edited, nil); err != nil {
 		t.Fatal(err)
 	}
 	// A restart with the same TRAIL_SITES must not undo the dashboard edit.
-	if err := addEnvSites(reg, map[string]string{"a": "a.com", "b": "b.com"}); err != nil {
+	if _, err := addEnvSites(reg, map[string]string{"a": "a.com", "b": "b.com"}); err != nil {
 		t.Fatal(err)
 	}
 	if s, _ := reg.Get("a"); s.Domain != "edited.com" {
@@ -144,7 +145,7 @@ func TestAddEnvSitesKeepsEdits(t *testing.T) {
 	if _, ok := reg.Get("b"); !ok {
 		t.Error("new env site not added")
 	}
-	if err := addEnvSites(reg, map[string]string{"c": "https://c.com"}); err == nil {
+	if _, err := addEnvSites(reg, map[string]string{"c": "https://c.com"}); err == nil {
 		t.Error("invalid env domain: want error")
 	}
 }

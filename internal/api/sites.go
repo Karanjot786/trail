@@ -113,18 +113,7 @@ func (s *server) updateSite(w http.ResponseWriter, r *http.Request) {
 	if !readJSON(w, r, &in) {
 		return
 	}
-	site, ok := s.sites.Get(r.PathValue("id"))
-	if !ok {
-		s.fail(w, r, sites.ErrNotFound)
-		return
-	}
-	if in.Domain != nil {
-		site.Domain = *in.Domain
-	}
-	if in.Origins != nil {
-		site.Origins = *in.Origins
-	}
-	site, err := s.sites.Update(site)
+	site, err := s.sites.Update(r.PathValue("id"), in.Domain, in.Origins)
 	if err != nil {
 		s.fail(w, r, err)
 		return
@@ -134,7 +123,7 @@ func (s *server) updateSite(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
-// deleteSite stops ingest for the site. ?purge=1 also deletes its data.
+// deleteSite stops ingest for the site. ?purge=1 also deletes its data; for a large site that goes on after the answer.
 func (s *server) deleteSite(w http.ResponseWriter, r *http.Request) {
 	purge := r.URL.Query().Get("purge")
 	if purge != "" && purge != "0" && purge != "1" {

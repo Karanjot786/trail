@@ -28,6 +28,12 @@ Subscribe with the [RSS feed](/changelog.xml).
 - On Fly.io, Trail now sees each visitor's address instead of the app's own. Before, everyone shared one login lock and one rate limit, countries were wrong, and private-mode visitors with the same browser were merged. Past visits are not corrected. If you listed the app's address in `TRAIL_TRUSTED_PROXIES` as a workaround, you can remove it.
 - A tab left open across a Trail upgrade reloads itself once when it needs a file of the old version, instead of going white. A missing file under `/assets/` is now a `404`, not the dashboard page.
 
+### Websites and stored data
+
+- Websites that are added, edited or removed at the same moment all take effect. The server could keep an old copy of the list in memory, so a website that was just created was refused as "unknown site" until the next change or a restart, and a removed one stayed active. When two people edited the domain and the allowed origins of one website at once, one of the edits was lost although both got `200`.
+- **Deleting a website with its data leaves nothing behind.** Events that arrived in the last second before the deletion, or while it ran, were stored afterwards and came back when the same id was added again.
+- Deleting a large website no longer holds up the others. It was one long write, and while it ran the other websites' crawler reports and any saved setting failed, and under heavy traffic their events were refused. The data now goes in small steps. The website itself is gone at once; when its data takes longer than about 10 seconds, the rest is deleted in the background, also after a restart. Until then, adding a website with the same id answers `409`.
+
 ### Long reports and exports
 
 - A report that takes longer than 25 seconds is stopped and answers `503` with the reason (an MCP tool returns an error that says so). It used to run on past the server's 30 second limit and end as a closed connection with no status, which a browser silently asks for again. The server log names the route: `api /api/breakdown: stopped after 25s`.

@@ -222,7 +222,7 @@ func (s *server) fail(w http.ResponseWriter, r *http.Request, err error) {
 		http.Error(w, err.Error(), http.StatusNotFound)
 	case errors.Is(err, meta.ErrGone):
 		http.Error(w, err.Error(), http.StatusGone)
-	case errors.Is(err, sites.ErrExists) || errors.Is(err, meta.ErrExists):
+	case errors.Is(err, sites.ErrExists) || errors.Is(err, sites.ErrPurging) || errors.Is(err, meta.ErrExists):
 		http.Error(w, err.Error(), http.StatusConflict)
 	case errors.Is(err, query.ErrNotImplemented):
 		http.Error(w, "not implemented yet", http.StatusNotImplemented)

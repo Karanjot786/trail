@@ -287,7 +287,15 @@ func runServe() error {
 	}
 	reg, err := sites.Open(st.DB())
 	if err == nil {
-		err = addEnvSites(reg, envSites)
+		var late map[string]string
+		late, err = addEnvSites(reg, envSites)
+		if err == nil {
+			err = reg.ResumePurges(func() {
+				if _, err := addEnvSites(reg, late); err != nil {
+					log.Print(err)
+				}
+			})
+		}
 	}
 	var a *auth.Auth
 	if err == nil {
@@ -344,6 +352,7 @@ func runServe() error {
 	}
 	ln, err := net.Listen("tcp", srv.Addr)
 	if err != nil {
+		reg.Close()
 		return errors.Join(err, st.Close())
 	}
 	errc := make(chan error, 1)
@@ -364,6 +373,7 @@ func runServe() error {
 	if errors.Is(err, http.ErrServerClosed) {
 		err = nil
 	}
+	reg.Close() // the rest of a site's data is deleted after the next start
 	return errors.Join(err, st.Close())
 }
 
@@ -395,14 +405,20 @@ func trustedProxies() (*netx.Resolver, error) {
 }
 
 // addEnvSites registers TRAIL_SITES entries that the database lacks. Sites
-// already there keep any edits made in the dashboard.
-func addEnvSites(reg *sites.Registry, env map[string]string) error {
+// already there keep any edits made in the dashboard. late are the entries that
+// have to wait until the data of a deleted site with the same id is gone.
+func addEnvSites(reg *sites.Registry, env map[string]string) (late map[string]string, err error) {
+	late = map[string]string{}
 	for id, domain := range env {
-		if _, err := reg.Add(sites.Site{ID: id, Domain: domain}); err != nil && !errors.Is(err, sites.ErrExists) {
-			return fmt.Errorf("TRAIL_SITES %s: %w", id, err)
+		_, err := reg.Add(sites.Site{ID: id, Domain: domain})
+		switch {
+		case errors.Is(err, sites.ErrPurging):
+			late[id] = domain
+		case err != nil && !errors.Is(err, sites.ErrExists):
+			return nil, fmt.Errorf("TRAIL_SITES %s: %w", id, err)
 		}
 	}
-	return nil
+	return late, nil
 }
 
 // parseAgentLists reads TRAIL_AGENT_LISTS: empty (the default) fetches the

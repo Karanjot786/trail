@@ -204,6 +204,7 @@ func New(st *store.Store, geo *enrich.Geo, reg *sites.Registry, opts ...Option) 
 	if h.priv == nil {
 		h.priv = NewPrivate(time.UTC, time.Now)
 	}
+	st.KnownSitesOnly()
 	h.key = st.EngageKey()
 	if h.ips == nil {
 		h.ips = netx.Default()

@@ -103,17 +103,18 @@ func TestValidation(t *testing.T) {
 func TestUpdate(t *testing.T) {
 	r, _ := open(t)
 	orig, _ := r.Add(Site{ID: "s", Domain: "example.com"})
-	s, err := r.Update(Site{ID: "s", Domain: "new.com", Origins: []string{"*.vercel.app"}})
+	domain, bad, origins := "new.com", "bad/", []string{"*.vercel.app"}
+	s, err := r.Update("s", &domain, &origins)
 	if err != nil {
 		t.Fatal(err)
 	}
 	if s.Domain != "new.com" || s.Created != orig.Created || !r.Allowed("s", "x.vercel.app") {
 		t.Fatalf("updated %+v", s)
 	}
-	if _, err := r.Update(Site{ID: "nope", Domain: "a.com"}); !errors.Is(err, ErrNotFound) {
+	if _, err := r.Update("nope", &domain, nil); !errors.Is(err, ErrNotFound) {
 		t.Errorf("missing: %v", err)
 	}
-	if _, err := r.Update(Site{ID: "s", Domain: "bad/"}); !errors.Is(err, ErrInvalid) {
+	if _, err := r.Update("s", &bad, nil); !errors.Is(err, ErrInvalid) {
 		t.Errorf("invalid: %v", err)
 	}
 }
