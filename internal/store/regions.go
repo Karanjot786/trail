@@ -18,6 +18,9 @@ func (s *Store) nameRegions(chunk int64) (more bool, err error) {
 		return false, err
 	}
 	lo := atoi(pos)
+	// No event is written between the read and the update: after a purge a new one can get a rowid that was read.
+	s.mu.Lock()
+	defer s.mu.Unlock()
 	rows, err := s.db.Query(`SELECT id, country, region FROM events WHERE id>? AND id<=? AND geo_src<>'' AND region<>''`, lo, lo+chunk)
 	if err != nil {
 		return false, fmt.Errorf("name regions: %w", err)
@@ -44,8 +47,6 @@ func (s *Store) nameRegions(chunk int64) (more bool, err error) {
 	if more {
 		pos = fmt.Sprint(lo + chunk)
 	}
-	s.mu.Lock()
-	defer s.mu.Unlock()
 	tx, err := s.db.Begin()
 	if err != nil {
 		return false, fmt.Errorf("name regions: %w", err)
