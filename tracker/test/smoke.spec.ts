@@ -432,7 +432,9 @@ test.describe('delivery: batching, beacon, retry', () => {
     }
     await expect.poll(() => got.filter((e) => !e.rc && e.t === 'pageview').length).toBe(3);
     await tabs[2].waitForTimeout(2500); // past the first retry delay
-    expect(got.filter((e) => e.rc)).toMatchObject([{ t: 'pageview', rc: 1, u: expect.stringMatching(/full\.html$/) }]);
+    // the time on that page is stored with it (U7), so the pageview is not the only one
+    expect(got.filter((e) => e.rc && e.t === 'pageview')).toMatchObject([{ rc: 1, u: expect.stringMatching(/full\.html$/) }]);
+    expect(got.filter((e) => e.rc && e.t === 'engage').length).toBeLessThanOrEqual(1);
     expect(await tabs[2].evaluate(() => localStorage.getItem('_t_q'))).toBeNull();
   });
 
@@ -1503,6 +1505,30 @@ test.describe('leaving before the answer (#122)', () => {
     expect(seen.filter((e) => e.rc)).toEqual([]);
     expect(await page.evaluate(() => localStorage.getItem('_t_q'))).toBeNull();
   });
+});
+
+// A purchase made while the server restarts: the page knows that its pageview failed.
+test('full mode: a purchase made while the server is down arrives once, on a later page (U7)', async ({ page }) => {
+  let down = false;
+  const got: Ev[] = [];
+  await page.context().route('**/_t/e', async (route) => {
+    if (!down) got.push(...[].concat(JSON.parse(route.request().postData() ?? 'null')));
+    await route.fulfill({ status: down ? 502 : 204 }).catch(() => {});
+  });
+  await page.goto('/index.html');
+  await expect.poll(() => got.length).toBe(1);
+  down = true;
+  await page.goto('/full.html');
+  await expect.poll(() => page.evaluate(() => localStorage.getItem('_t_q'))).toContain('full.html');
+  await trail(page, 'track', 'Purchase', { amount: 19 });
+  await page.goto('/index.html'); // moves on, the server is still down
+  await expect.poll(() => page.evaluate(() => localStorage.getItem('_t_q'))).toContain('Purchase');
+  down = false;
+  await page.context().newPage().then((tab) => tab.goto('/index.html')); // a second tab, and Back
+  await page.goBack();
+  await page.waitForTimeout(4500); // past the retries of every page
+  expect(got.filter((e) => e.n === 'Purchase')).toMatchObject([{ rc: 2, d: { amount: 19 } }]);
+  expect(got.filter((e) => e.t === 'pageview' && e.rc)).toHaveLength(2); // the two pages opened while it was down, once each
 });
 
 test.describe('a refused leave batch (#130)', () => {

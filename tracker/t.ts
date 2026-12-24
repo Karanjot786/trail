@@ -77,21 +77,31 @@ declare const MODE: string;
   };
 
   // delivery: pageview posts at once; everything else waits in q for the leave batch.
-  // Failed events (F, rc counts resends) retry with backoff; in full mode they are also
-  // mirrored in localStorage._t_q and resent on the next page load.
+  // Failed events (rc counts resends) retry with backoff. In full mode they wait in
+  // localStorage._t_q, and the next page load sends them too; otherwise in F.
   // T: {k: the visit token of this page}. Events hold the object, not the token, so one made
   // before the pageview is answered has the token too when it is sent.
   // gone: the pagehide event, from pagehide until the page is shown again.
   let route: string | undefined;
   let q: any[] = [], F: any[] = [], tries = 0, rtm: any, T: any = {}, gone: any;
-  const save = () => off() || (MODE == 'full' && full && ls('_t_q', F[0] ? JSON.stringify(F.slice(-50)) : ''));
-  // denial: drop the queue and any armed retry, wipe everything, keep only _t_c = "0";
+  // Takes what waits for another try. It has one place, so that nothing is sent by two pages:
+  // storage in full mode, where the next page, another tab and a page back from the back/forward
+  // cache find it, and F in private mode or when storage is blocked.
+  const take = (e = F) => {
+    F = [];
+    if (MODE == 'full' && full)
+      try {
+        e = JSON.parse(ls('_t_q')) || e;
+        ls('_t_q', '');
+      } catch {}
+    return e;
+  };
+  // denial: drop the queue and what failed (an armed retry finds nothing), wipe everything, keep only _t_c = "0";
   // data-mode="private" (st false) stops this page only and touches no storage
   const deny = () => {
     stop = 1;
     q = [];
     F = []; // two lists: as one, a delivered event made after a later yes would be saved as failed
-    rtm = clearTimeout(rtm);
     if (MODE == 'full' && st) {
       full = 0;
       rot('');
@@ -126,34 +136,36 @@ declare const MODE: string;
   };
   const fail = (evs: any[]) => {
     evs.map((e) => (e.rc = -~e.rc));
-    F.push(...evs);
-    save();
-    if (tries < 5 && !rtm) rtm = setTimeout(() => ((rtm = 0), post(F.splice(0, 50))), 2 ** tries++ * 1e3); // 1, 2, 4, 8, 16 s
+    F = [...take(), ...evs].slice(-50);
+    MODE == 'full' && full && (ls('_t_q', JSON.stringify(F)), ls('_t_q') && (F = []));
+    if (tries < 5 && !rtm) rtm = setTimeout(() => ((rtm = 0), post(take())), 2 ** tries++ * 1e3); // 1, 2, 4, 8, 16 s
   };
   // c is the event's creation time in memory and in _t_q; on the wire it is the age in ms.
   // Not a JSON.stringify replacer: that would also rewrite a user prop named c inside d.
   // a string body is sent as text/plain, so no preflight
   // off: after consent(false) nothing goes out, not even a retry armed before it
-  // gone: while the page is going away a batch leaves by sendBeacon. Otherwise by fetch, also
-  // when the tab is only hidden: a 503 or 429 answer is then seen and the batch is sent again.
+  // gone: while the page is going away a batch leaves by sendBeacon, whose answer nobody sees. In
+  // full mode, when the last answer was a failure (tries), it waits in storage for the next page
+  // instead of being lost with the server down. Otherwise by fetch, also when the tab is only hidden: a 503 or 429 answer is then seen and the batch is sent again.
   // once: such a leave batch. Any other failure may have come after the server stored it, and a
   // second copy would count a purchase twice, so it is dropped, as a beacon is.
   const post = (evs: any[], once?: any, b = JSON.stringify(evs.map((v: any) => ({ ...v, k: v.k?.k, c: Date.now() - v.c })))) =>
+    !evs[0] ||
     off() ||
     (gone
-      ? n.sendBeacon(api, b) || fail(evs)
+      ? ((full && tries) || !n.sendBeacon(api, b)) && fail(evs)
       : fetch(api, { method: 'POST', keepalive: true, body: b })
           .then((r) => {
             if (/^5|408|429/.test(r.status as any)) throw r.status;
             T.k = r.headers.get('x-trail-k') || T.k;
-            save(); // keeps _t_q in step with F (full mode)
+            tries = 0;
           })
           // A failure landing after a denial is dropped. So is one landing after pagehide: it
           // comes from the unload itself, the keepalive request still arrives, and a resend
           // would count twice.
           .catch((e) => off() || gone || (once && !/429|503/.test(e)) || fail(evs)));
   const flush = (once?: any) => {
-    q[0] && post(q, once);
+    post(q, once);
     q = [];
   };
   const send = (t: string, x?: any) => {
@@ -242,13 +254,8 @@ declare const MODE: string;
   off(); // a stored denial stops here and wipes what is left; a stored yes loads the identity
   source(); // after it, and before the queued calls below, so they share the pageview's session
   w.trailq?.map(([m, ...x]: any) => api_[m]?.(...x));
-  // resend last page's failed events, after the queue so a queued consent(false) wins. At once,
-  // and out of storage: every tab opened before the answer would send its own copy
-  if (MODE == 'full' && full)
-    try {
-      post(JSON.parse(ls('_t_q'))); // throws (null has no map) when there is none
-      ls('_t_q', '');
-    } catch {}
+  // last page's failed events, after the queue so a queued consent(false) wins
+  post(take());
 
   d.addEventListener('visibilitychange', hide); // document, not window: Safari doesn't bubble it to window
   addEventListener('pagehide', leave);
