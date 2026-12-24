@@ -138,32 +138,37 @@ declare const MODE: string;
     evs.map((e) => (e.rc = -~e.rc));
     F = [...take(), ...evs].slice(-50);
     MODE == 'full' && full && (ls('_t_q', JSON.stringify(F)), ls('_t_q') && (F = []));
-    if (tries < 5 && !rtm) rtm = setTimeout(() => ((rtm = 0), post(take())), 2 ** tries++ * 1e3); // 1, 2, 4, 8, 16 s
+    // 1, 2, 4 s and so on up to 512 s, then from 1 s again, for as long as the page is open: it
+    // has to notice that the server is back, or it keeps what comes later for the next page
+    rtm = rtm || setTimeout(() => ((rtm = 0), post(take())), 2 ** (tries++ % 10) * 1e3);
   };
   // c is the event's creation time in memory and in _t_q; on the wire it is the age in ms.
   // Not a JSON.stringify replacer: that would also rewrite a user prop named c inside d.
   // a string body is sent as text/plain, so no preflight
   // off: after consent(false) nothing goes out, not even a retry armed before it
-  // gone: while the page is going away a batch leaves by sendBeacon, whose answer nobody sees. In
-  // full mode, when the last answer was a failure (tries), it waits in storage for the next page
-  // instead of being lost with the server down. Otherwise by fetch, also when the tab is only hidden: a 503 or 429 answer is then seen and the batch is sent again.
-  // once: such a leave batch. Any other failure may have come after the server stored it, and a
-  // second copy would count a purchase twice, so it is dropped, as a beacon is.
+  // once: a leave batch. In full mode, when the last answer was a failure (tries), it is not sent
+  // but waits in storage for the retry or the next page, instead of being lost with the server down.
+  // gone: while the page is going away a batch leaves by sendBeacon, whose answer nobody sees.
+  // Otherwise by fetch, also when the tab is only hidden, and what fails is sent again. The server
+  // may have stored it, with only the answer lost: it leaves out an event it has (resend.go).
   const post = (evs: any[], once?: any, b = JSON.stringify(evs.map((v: any) => ({ ...v, k: v.k?.k, c: Date.now() - v.c })))) =>
     !evs[0] ||
     off() ||
-    (gone
-      ? ((full && tries) || !n.sendBeacon(api, b)) && fail(evs)
+    (full && tries && (once || gone)
+      ? fail(evs)
+      : gone
+      ? n.sendBeacon(api, b) || fail(evs)
       : fetch(api, { method: 'POST', keepalive: true, body: b })
           .then((r) => {
             if (/^5|408|429/.test(r.status as any)) throw r.status;
             T.k = r.headers.get('x-trail-k') || T.k;
             tries = 0;
           })
-          // A failure landing after a denial is dropped. So is one landing after pagehide: it
-          // comes from the unload itself, the keepalive request still arrives, and a resend
-          // would count twice.
-          .catch((e) => off() || gone || (once && !/429|503/.test(e)) || fail(evs)));
+          // A failure landing after a denial is dropped. So is the first send of an event when it
+          // fails after pagehide: that comes from the unload itself, and the keepalive request
+          // still arrives, perhaps after a resend, which the server would then not know as one.
+          // Of two resends it leaves out the later one, whichever that is.
+          .catch(() => off() || (gone && !evs[0].rc) || fail(evs)));
   const flush = (once?: any) => {
     post(q, once);
     q = [];

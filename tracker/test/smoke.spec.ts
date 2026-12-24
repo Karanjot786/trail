@@ -22,7 +22,8 @@ async function capture(page: Page, statuses: number[] = [], headers: Record<stri
     reqs.push(batch);
     events.push(...batch);
     if (delay && !reqs.slice(1).length) await new Promise((r) => setTimeout(r, delay)); // first request only
-    await route.fulfill({ status: statuses.shift() ?? 204, headers });
+    const status = statuses.shift() ?? 204;
+    await (status ? route.fulfill({ status, headers }) : route.abort('connectionreset')); // 0: no answer
   });
   return { events, reqs, types, of: (t: string) => events.filter((e) => e.t === t) };
 }
@@ -464,7 +465,7 @@ test.describe('delivery: batching, beacon, retry', () => {
     await page.route('**/_t/e', (r) => r.abort());
     await page.goto('/full.html');
     await expect.poll(() => page.evaluate(() => localStorage.getItem('_t_q'))).toContain('pageview');
-    await hide(page); // time on this page goes out now (and fails), not in a beacon while the page unloads: Firefox shows those to the route below
+    await hide(page); // time on this page is stored now, not when the page unloads
     await page.unroute('**/_t/e');
     const c = await capture(page);
     await page.addInitScript(() => ((window as any).trailq = [['consent', false]]));
@@ -1531,9 +1532,70 @@ test('full mode: a purchase made while the server is down arrives once, on a lat
   expect(got.filter((e) => e.t === 'pageview' && e.rc)).toHaveLength(2); // the two pages opened while it was down, once each
 });
 
-test.describe('a refused leave batch (#130)', () => {
-  for (const status of [503, 429])
-    test(`a leave batch answered ${status} is sent again (#130)`, async ({ page }) => {
+// An outage: `got` holds what the server took once it was back.
+async function outage(page: Page) {
+  const o = { down: true, asked: 0, got: [] as Ev[], stored: () => page.evaluate(() => localStorage.getItem('_t_q')) };
+  await page.clock.install();
+  await page.route('**/_t/e', async (route) => {
+    o.asked++;
+    if (!o.down) o.got.push(...[].concat(JSON.parse(route.request().postData() ?? 'null')));
+    await route.fulfill({ status: o.down ? 502 : 204 });
+  });
+  await page.goto('/full.html');
+  await expect.poll(o.stored).toContain('pageview');
+  return o;
+}
+
+// On a phone the visitor switches app instead of going to another page.
+test('full mode: a purchase made while the server is down arrives once when the page is only hidden (U7)', async ({ page }) => {
+  const o = await outage(page);
+  await trail(page, 'track', 'Purchase', { amount: 19 });
+  await hide(page);
+  await expect.poll(o.stored).toContain('Purchase');
+  o.down = false;
+  await page.clock.runFor(10000);
+  await expect.poll(() => o.got.filter((e) => e.n === 'Purchase').length).toBe(1);
+  await page.clock.runFor(600000);
+  await page.waitForTimeout(100);
+  expect(o.got.filter((e) => e.n === 'Purchase')).toMatchObject([{ d: { amount: 19 } }]);
+  expect(o.got.filter((e) => e.t === 'pageview')).toHaveLength(1);
+});
+
+// The browser gives up a request when the page goes away, and the retry has taken the purchase out of storage.
+test('full mode: a purchase whose retry is under way when the visitor leaves waits for the next page (U7)', async ({ page }) => {
+  let asked = 0;
+  await page.context().route('**/_t/e', async (route) => {
+    if (++asked === 2) await new Promise((r) => setTimeout(r, 1500)); // the retry, 1 s after the pageview
+    await route.fulfill({ status: 502 }).catch(() => {});
+  });
+  const stored = () => page.evaluate(() => localStorage.getItem('_t_q'));
+  await page.goto('/full.html');
+  await expect.poll(stored).toContain('pageview');
+  await trail(page, 'track', 'Purchase', { amount: 19 });
+  await cycle(page);
+  expect(await stored()).toContain('Purchase');
+  await expect.poll(() => asked).toBe(2);
+  await page.goto('/index.html');
+  await expect.poll(stored).toContain('Purchase');
+});
+
+// The page stopped trying after 31 seconds. From then on it kept what the visitor did for a next page.
+test('full mode: a page that stays open notices that the server is back after a long outage (U7)', async ({ page }) => {
+  const o = await outage(page);
+  for (let i = 1; i < 8; i++) {
+    await expect.poll(async () => o.asked >= i && !!(await o.stored())).toBe(true); // refused, and stored for the next try
+    await page.clock.runFor(2 ** (i - 1) * 1000);
+  }
+  await expect.poll(async () => o.asked >= 8 && !!(await o.stored())).toBe(true); // two minutes
+  o.down = false;
+  await page.clock.runFor(200000);
+  await expect.poll(() => o.got.map((e) => e.t)).toEqual(['pageview']);
+});
+
+test.describe('a leave batch that fails (#130)', () => {
+  // 502 and 0 (the connection broke): the server may have stored it, and leaves out the second copy by its retry count
+  for (const status of [503, 429, 502, 0])
+    test(`a leave batch answered ${status} is sent again (#130, U7)`, async ({ page }) => {
       await page.clock.install();
       const c = await capture(page, [204, status]);
       await page.goto('/full.html');
@@ -1546,30 +1608,6 @@ test.describe('a refused leave batch (#130)', () => {
       const again = c.reqs[2].find((e) => e.n === 'Purchase');
       expect(again).toMatchObject({ t: 'event', rc: 1, d: { amount: 5 } });
       expect(c.of('event')).toHaveLength(2); // the refused one and the resend
-    });
-
-  // The server may have stored a batch whose answer never comes, or comes as a proxy's 502.
-  // Events have no id, so a second copy would count a purchase twice.
-  for (const lost of ['connectionreset', 502] as const)
-    test(`a leave batch whose answer is lost (${lost}) is not sent again (#130)`, async ({ page }) => {
-      await page.clock.install();
-      const got: Ev[][] = [];
-      await page.route('**/_t/e', async (route) => {
-        got.push([].concat(JSON.parse(route.request().postData() ?? 'null')));
-        if (got.length !== 2) await route.fulfill({ status: 204 });
-        else if (lost === 502) await route.fulfill({ status: 502 });
-        else await route.abort(lost);
-      });
-      await page.goto('/full.html');
-      await expect.poll(() => got.length).toBe(1);
-      await trail(page, 'track', 'Purchase', { amount: 5 });
-      await cycle(page);
-      await expect.poll(() => got.length).toBe(2);
-      await page.waitForTimeout(100);
-      await page.clock.runFor(40000);
-      await page.waitForTimeout(200);
-      expect(got.flat().filter((e) => e.n === 'Purchase')).toHaveLength(1);
-      expect(await page.evaluate(() => localStorage.getItem('_t_q'))).toBeNull();
     });
 
   test('a full queue sent while the visitor is on the page is still sent again after a network error', async ({ page }) => {

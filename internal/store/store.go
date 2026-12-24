@@ -54,6 +54,7 @@ type Event struct {
 	// tries that one, so the time on a page that was open during the join follows the page.
 	// The engage's own session can be empty: then only FoldSession is tried.
 	FoldSession string
+	request     int64 // which EnqueueBatch call queued the event, set there; see resent
 }
 
 // Store owns the database and the in-memory write queue.
@@ -64,6 +65,7 @@ type Store struct {
 	kick                    chan struct{}
 	mu                      sync.Mutex // serialises Flush and guards closed
 	qmu                     sync.Mutex // serialises producers so a batch is admitted whole
+	requests                int64      // EnqueueBatch calls so far; guarded by qmu
 	closed                  bool
 	closing                 bool               // Close has begun: refuse new events; guarded by qmu
 	stopWriter              context.CancelFunc // stops the writer goroutine (nil until Start)
@@ -357,7 +359,9 @@ func (s *Store) EnqueueBatch(evs []Event) bool {
 		s.dropped.Add(int64(len(evs)))
 		return false
 	}
+	s.requests++
 	for _, e := range evs {
+		e.request = s.requests
 		s.queue <- e
 	}
 	full := len(s.queue) >= batchSize
@@ -558,6 +562,8 @@ func (s *Store) write(batch []Event) error {
 		return fmt.Errorf("lock: %w", err)
 	}
 	marks := agentMarks{}
+	sent := resent{tx: tx}
+	defer sent.close()
 	gone := map[string]bool{} // sites of this batch: true when deleted
 	for _, e := range batch {
 		if s.knownOnly.Load() {
@@ -601,11 +607,26 @@ func (s *Store) write(batch []Event) error {
 				continue
 			}
 		}
-		if _, err := ins.Exec(e.SiteID, e.TS, e.Type, e.AnonID, e.SessionID, e.UserID,
+		if e.Retry > 0 && e.Type != "engage" { // time on page adds up to the same however often it comes
+			if again, err := sent.storedBefore(&e); err != nil {
+				return fmt.Errorf("find resent event: %w", err)
+			} else if again {
+				continue
+			}
+		}
+		res, err := ins.Exec(e.SiteID, e.TS, e.Type, e.AnonID, e.SessionID, e.UserID,
 			e.Host, e.Path, e.Route, e.UTMSource, e.UTMMedium, e.UTMCampaign, e.UTMTerm, e.UTMContent,
 			e.RefHost, e.RefURL, e.Name, e.Props, e.EngagedMs, e.ScrollPct,
-			e.Country, e.Region, e.City, e.Device, e.Browser, e.OS, e.IsBot, e.Env, e.Retry, e.Agent, e.AgentVia, e.GeoSrc); err != nil {
+			e.Country, e.Region, e.City, e.Device, e.Browser, e.OS, e.IsBot, e.Env, e.Retry, e.Agent, e.AgentVia, e.GeoSrc)
+		if err != nil {
 			return fmt.Errorf("insert event: %w", err)
+		}
+		if e.Retry > 0 {
+			id, err := res.LastInsertId()
+			if err != nil {
+				return fmt.Errorf("insert event: %w", err)
+			}
+			sent.take(id, &e)
 		}
 		if fold != nil && e.Type == "pageview" {
 			if err := foldEarlier(tx, early, fold, e); err != nil {

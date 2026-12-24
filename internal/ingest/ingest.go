@@ -150,6 +150,7 @@ type handler struct {
 	cls   Classifier        // nil: no AI agent classification
 	log   *sampler          // rate-limited refusal log
 	key   []byte            // seals visit tokens
+	sent  *copies           // leave batches that a browser sent twice
 }
 
 // Classifier recognises AI browsing agents (agents.Directory).
@@ -200,6 +201,7 @@ func New(st *store.Store, geo *enrich.Geo, reg *sites.Registry, opts ...Option) 
 	for _, o := range opts {
 		o(h)
 	}
+	h.sent = newCopies(h.now)
 	if h.log == nil {
 		h.log = newSampler(time.Minute, time.Now, log.Printf)
 	}
@@ -376,6 +378,11 @@ func (h *handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 	rejected := bad + len(ps) - len(evs)
 	ps = valid
+	once := oneOfAKind(ps)
+	if once && !h.sent.add(body) {
+		w.WriteHeader(http.StatusNoContent) // stored already
+		return
+	}
 
 	// Private events get a server-side identity. One request has one IP and
 	// UA, so Identify runs once; the IP is used only for this hash.
@@ -496,6 +503,9 @@ func (h *handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	if !h.st.EnqueueBatch(evs) {
+		if once {
+			h.sent.forget(body)
+		}
 		w.Header().Set("Retry-After", "5")
 		h.refuse(w, http.StatusServiceUnavailable, "busy", "")
 		return
