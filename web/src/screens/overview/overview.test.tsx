@@ -93,6 +93,19 @@ describe('KPI strip', () => {
     expect(kpiName(d.bounce, m.stats, basis, true, 'USD')).toContain('too little data')
   })
 
+  it('has no average and no rate where nobody came', async () => {
+    const none = { visitors: 0, pageviews: 0, sessions: 0, baseVisitors: 0, durationMs: 0, bounce: 0, convRate: 0 }
+    const { prev } = m.stats
+    m.stats = { ...m.stats, prev: { ...prev!, ...none } }
+    expect((await render(<OverviewScreen />).findByRole('tab', { name: /^Bounce rate/ })).textContent).toContain('No earlier visits')
+    cleanup()
+    invalidate()
+    m.stats = { ...m.stats, ...none, prev }
+    const tab = await render(<OverviewScreen />).findByRole('tab', { name: /^Avg. session/ })
+    expect(tab.textContent).toContain('n/a')
+    expect(tab.textContent).toContain('No visits')
+  })
+
   it('labels revenue with the currency the report names, and says how many visitors had no cookie', async () => {
     m.stats = { ...m.stats, currency: 'EUR', privateVisitors: 300 } // the site list still says USD
     const r = render(<OverviewScreen />)

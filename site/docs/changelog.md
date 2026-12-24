@@ -111,6 +111,7 @@ Subscribe with the [RSS feed](/changelog.xml).
 - Activity > Paths works after you switch websites with a goal picked.
 - The dashboard has its environment picker back: in the line under the header, **Production** opens Preview, Development and All environments. The docs described it, but only `?env=all` in the address worked, so visits from `localhost` could not be found.
 - The tiles on Acquisition count each person once. **Referred visitors** left out everybody who also came directly, and the AI and campaign tiles counted people twice who came through two of them. When a report fails, its tile shows a dash instead of 0% or "none yet", and the tables no longer say that a site with goals has none.
+- The tiles for average session, bounce rate and goal rate say "n/a" when nobody came in the range, not "0s" and "0%", and give no change against an earlier period without visits.
 - The Overview chart no longer shows a bounce rate, goal rate or session length for an hour or day without visits; it was drawn as 0%. A change against fewer than 5 visits says "too little data", as the tiles do. Points of these metrics in `/api/series` carry `n`, the visits or people behind the value.
 - **When people visit** shows the average of one week. The cells, the legend and the text read out showed the total of four weeks and called it the average. Colours, the busiest hour and the API are unchanged.
 - All websites says that its picture and the line of each website are the last 7 days. The caption said that each column of dots is a day of the chosen range.
