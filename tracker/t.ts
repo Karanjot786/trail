@@ -19,7 +19,7 @@ declare const MODE: string;
   const dead =
     !site ||
     (D.dev == null && /^(localhost|127\.|\[::1\])/.test(l.hostname)) ||
-    (D.dnt != 'off' && (n.doNotTrack == '1' || n.globalPrivacyControl));
+    (D.dnt != 'off' && (n.doNotTrack == 1 || n.globalPrivacyControl));
 
   const ls: (k: string, v?: string) => any =
     MODE == 'full'
@@ -160,7 +160,7 @@ declare const MODE: string;
       ? n.sendBeacon(api, b) || fail(evs)
       : fetch(api, { method: 'POST', keepalive: true, body: b })
           .then((r) => {
-            if (/^5|408|429/.test(r.status as any)) throw r.status;
+            if (/^5|408|429/.test(r.status as any)) throw 0;
             T.k = r.headers.get('x-trail-k') || T.k;
             tries = 0;
           })
@@ -210,7 +210,10 @@ declare const MODE: string;
     acc = fl = sc = 0;
     t0 = d.hidden ? 0 : Date.now();
     send('pageview', { r: pu });
-    pu = l.href;
+    // stopped (the visitor said no): this pageview is held back, and consent(true) makes it.
+    // fl = l is that mark. No time compares as more than it, so eng() sends none of the time
+    // spent before the yes. pu stays, so the pageview has the referrer the visitor came with.
+    stop ? (fl = l as any) : (pu = l.href);
   };
   // p: pushState or Back/Forward. A replaceState that changes only the query string is a filter
   // or a search box, not a new page (data-query, in t.x.js, counts it as before).
@@ -248,7 +251,7 @@ declare const MODE: string;
       send('identify');
     },
     reset: () => MODE == 'full' && !off() && full && rot(uuid()),
-    consent: (g: boolean) => (g ? (off(), (stop = dead), grant()) : deny()),
+    consent: (g: boolean) => (g ? (off(), (stop = dead), grant(), fl == (l as any) && page(route)) : deny()),
   };
 
   // queue stub: calls made before load wait in window.trailq as [method, ...args]

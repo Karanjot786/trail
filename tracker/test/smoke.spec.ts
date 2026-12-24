@@ -687,6 +687,76 @@ test.describe('modes and consent', () => {
     expect(c.of('event')[0].m).toBe('f');
   });
 
+  // Refused on an earlier page, accepted on this one: the pageview held back goes out with the yes,
+  // once, with its campaign and referrer and in the session of what follows.
+  for (const url of ['/default.html', '/full.html'])
+    test(`${url}: a no on an earlier page, a yes on a campaign page: that pageview is sent, once`, async ({ page }) => {
+      const c = await capture(page);
+      await page.goto(url);
+      await expect.poll(() => c.of('pageview').length).toBe(1);
+      await trail(page, 'consent', false);
+      const n = c.reqs.length;
+      const referer = 'https://news.example.com/post';
+      await page.goto(url + '?utm_source=spring', { referer });
+      await trail(page, 'track', 'while refused');
+      await cycle(page);
+      await page.waitForTimeout(1000);
+      expect(c.reqs).toHaveLength(n); // still a no: nothing at all
+      expect(await page.evaluate(() => ({ ...localStorage }))).toEqual({ _t_c: '0' });
+
+      await trail(page, 'consent', true);
+      await trail(page, 'consent', true); // a second yes adds nothing
+      await trail(page, 'track', 'Purchase');
+      await cycle(page);
+      await expect.poll(() => c.of('event').length).toBe(1);
+      const sent = c.reqs.slice(n).flat();
+      const pvs = sent.filter((e) => e.t === 'pageview');
+      expect(pvs).toHaveLength(1);
+      expect(pvs[0]).toMatchObject({ m: 'f', r: expect.stringContaining('https://news.example.com/'), u: expect.stringContaining('utm_source=spring'), a: expect.stringMatching(/^[0-9a-f]{14,41}$/) });
+      expect(sent.every((e) => e.a === pvs[0].a && e.ss === pvs[0].ss)).toBe(true);
+      expect(sent.filter((e) => e.t === 'engage').every((e) => e.e < 1000)).toBe(true); // not the time before the yes
+
+      await page.evaluate(() => history.pushState({}, '', '/next')); // the page after it is one more, of the same person
+      await expect.poll(() => c.of('pageview').length).toBe(3);
+      expect(c.of('pageview')[2]).toMatchObject({ a: pvs[0].a, ss: pvs[0].ss });
+    });
+
+  test('a stored no and a yes waiting in the queue: one pageview', async ({ page }) => {
+    const c = await capture(page);
+    await page.addInitScript(() => {
+      localStorage.setItem('_t_c', '0');
+      (window as any).trailq = [['consent', true]];
+    });
+    await page.goto('/default.html');
+    await expect.poll(() => c.of('pageview').length).toBe(1);
+    await page.waitForTimeout(300);
+    expect(c.of('pageview')).toHaveLength(1);
+  });
+
+  test('data-mode=private: a no before load, then a yes: the pageview is sent, nothing is stored', async ({ page }) => {
+    const c = await capture(page);
+    await page.addInitScript(() => ((window as any).trailq = [['consent', false]]));
+    await page.goto('/private.html');
+    await page.waitForTimeout(200);
+    expect(c.reqs).toHaveLength(0);
+    await trail(page, 'consent', true);
+    await trail(page, 'consent', true);
+    await expect.poll(() => c.of('pageview').length).toBe(1);
+    await page.waitForTimeout(200);
+    expect(c.of('pageview')).toHaveLength(1);
+    expect(c.of('pageview')[0]).toMatchObject({ m: 'p', a: '' });
+    expect(await writes(page)).toEqual([]);
+  });
+
+  test('a yes, a no and a yes on one page: its pageview was sent already and is not sent again', async ({ page }) => {
+    const c = await capture(page);
+    await page.goto('/default.html');
+    await expect.poll(() => c.of('pageview').length).toBe(1);
+    for (const g of [true, false, true]) await trail(page, 'consent', g);
+    await page.waitForTimeout(300);
+    expect(c.of('pageview')).toHaveLength(1);
+  });
+
   // A denial empties the queue and the list of failed events. They must stay two lists: as one,
   // every event made after a later yes is also "failed", is written to _t_q when its batch is
   // answered, and is sent a second time by the next page.
