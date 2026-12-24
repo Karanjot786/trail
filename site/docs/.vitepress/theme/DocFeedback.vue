@@ -1,7 +1,9 @@
 <script setup lang="ts">
 // "Was this helpful?" sent as a Trail custom event (dogfooding the tracker).
 // Layout.vue keys this by route, so every page starts unvoted.
-import { nextTick, ref } from 'vue'
+// Shown only when the tracker is on the page: without it a vote goes nowhere (no TRAIL_DOCS_SITE, no /_t
+// rewrite, a blocked script, or a visitor who sent Do Not Track).
+import { nextTick, onMounted, onUnmounted, ref } from 'vue'
 import { useRoute } from 'vitepress'
 
 declare global {
@@ -13,6 +15,13 @@ declare global {
 const route = useRoute()
 const voted = ref(false)
 const thanks = ref<HTMLElement>()
+const tracked = ref(false)
+const check = () => (tracked.value = !!window.trail?.track)
+// The tracker is a deferred script, which may run after this mounts but always runs before "load".
+onMounted(() => {
+  if (!check() && document.readyState !== 'complete') window.addEventListener('load', check, { once: true })
+})
+onUnmounted(() => window.removeEventListener('load', check))
 
 async function vote(helpful: 'yes' | 'no') {
   window.trail?.track?.('Docs feedback', { page: route.path, helpful })
@@ -23,7 +32,7 @@ async function vote(helpful: 'yes' | 'no') {
 </script>
 
 <template>
-  <div class="DocFeedback">
+  <div v-if="tracked" class="DocFeedback">
     <p v-if="voted" ref="thanks" class="thanks" tabindex="-1" role="status">
       <svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true"><path d="m3.5 8.5 3 3 6-7" fill="none" stroke="var(--good)" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>
       Thanks for the feedback.

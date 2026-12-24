@@ -18,6 +18,9 @@ One Vercel project serves the landing page (`/`), the docs (`/docs`) and the das
 Leave the command fields in the dashboard empty, so `vercel.json` decides them. No environment variables are needed.
 `TRAIL_DEMO_URL` changes where the Demo links point, and `SITE_URL` changes the canonical origin.
 
+The docs pages show their "Was this helpful?" row only when the Trail tracker loads on them. That takes
+`TRAIL_DOCS_SITE` (the site id) at build time and a `/_t/*` rewrite in `vercel.json` to your Trail server.
+
 ## What `pnpm build` does
 
 1. Builds the landing page (Astro) and the docs (VitePress) into `dist/`.

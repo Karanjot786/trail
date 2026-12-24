@@ -67,6 +67,40 @@ test('no tracker script unless TRAIL_DOCS_SITE is set', async ({ page }) => {
   await expect(page.locator('script[src="/_t/t.js"]')).toHaveCount(0)
 })
 
+test('no feedback row when a vote would go nowhere (#334)', async ({ page }) => {
+  await page.goto('/docs/quickstart')
+  await expect(page.locator('.VPDocFooter .pager-link').first()).toBeVisible()
+  await page.waitForLoadState('load')
+  await expect(page.locator('.DocFeedback')).toHaveCount(0)
+})
+
+test('the feedback row appears when the tracker runs after the app has mounted (#334)', async ({ page }) => {
+  // Hold one image so "load" comes late, and define the tracker just before it.
+  await page.addInitScript(() => {
+    const w = window as any
+    addEventListener('DOMContentLoaded', () => {
+      const img = new Image()
+      img.src = '/favicon.svg?held'
+      document.body.append(img)
+    })
+    w.__define = () => (w.trail = { track: () => {} })
+  })
+  let release = () => {}
+  const held = new Promise<void>((r) => (release = r))
+  await page.route('**/favicon.svg?held', async (route) => {
+    await held
+    await route.fulfill({ contentType: 'image/svg+xml', body: '<svg xmlns="http://www.w3.org/2000/svg"/>' })
+  })
+  await page.goto('/docs/quickstart', { waitUntil: 'domcontentloaded' })
+  await expect(page.locator('.PageHeader')).toBeVisible()
+  await page.getByRole('button', { name: 'More copy options' }).click() // the app is live
+  await expect(page.getByRole('menu')).toBeVisible()
+  await expect(page.locator('.DocFeedback')).toHaveCount(0)
+  await page.evaluate(() => (window as any).__define())
+  release()
+  await expect(page.locator('.DocFeedback')).toBeVisible()
+})
+
 test('search modal is at most 640px wide and shows excerpts', async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 900 })
   await page.goto('/docs/')
@@ -91,6 +125,7 @@ test('docs home: one h1, search trigger, run command, 8 sections', async ({ page
 })
 
 test('no reload: home card, sidebar, copy menu and feedback stay in the SPA', async ({ page }) => {
+  await page.addInitScript(() => ((window as any).trail = { track: () => {} }))
   await page.goto('/docs/')
   await page.evaluate(() => ((window as any).__marker = 1))
   const docs: string[] = []
