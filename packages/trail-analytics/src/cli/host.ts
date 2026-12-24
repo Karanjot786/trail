@@ -20,16 +20,17 @@ export function detectHost(cwd: string, ws: Workspace, deps: Record<string, stri
 
 const q = (s: string) => `'${s.replace(/'/g, `'\\''`)}'`;
 
-/** Exact commands that set the three variables on the host. The token is read from the env file, never printed. */
-export function envSteps(host: Host, o: { url: string; site: string; envFile: string }): string {
+/** Exact commands that set the three variables on the host. The token is read from the env file, never printed. Without one, the user gives it. */
+export function envSteps(host: Host, o: { url: string; site: string; envFile?: string }): string {
   // The line may have an export, spaces, quotes, a comment or a CR, which are not part of the token.
-  const tok = `"$(sed -nE 's/^ *(export +)?TRAIL_CRAWL_TOKEN *= *[^[:alnum:]]?([[:alnum:]_-]+).*/\\2/p' ${o.envFile})"`;
+  const tok = !o.envFile ? "'<your crawl token>'" : `"$(sed -nE 's/^ *(export +)?TRAIL_CRAWL_TOKEN *= *[^[:alnum:]]?([[:alnum:]_-]+).*/\\2/p' ${o.envFile})"`;
+  const pipe = o.envFile ? `printf %s ${tok} | ` : ''; // both CLIs ask for a value that is not piped in
   switch (host) {
     case 'vercel':
       return [
         `printf %s ${q(o.url)} | npx vercel env add TRAIL_URL --environment production,preview --no-sensitive`,
         `printf %s ${q(o.site)} | npx vercel env add TRAIL_SITE --environment production,preview --no-sensitive`,
-        `printf %s ${tok} | npx vercel env add TRAIL_CRAWL_TOKEN --environment production,preview --sensitive`,
+        `${pipe}npx vercel env add TRAIL_CRAWL_TOKEN --environment production,preview --sensitive`,
         '(needs Vercel CLI 64.6.0 or later)',
         'Redeploy: env changes apply to new deployments only.',
       ].join('\n');
@@ -37,14 +38,14 @@ export function envSteps(host: Host, o: { url: string; site: string; envFile: st
       return [
         `printf %s ${q(o.url)} | npx wrangler secret put TRAIL_URL`,
         `printf %s ${q(o.site)} | npx wrangler secret put TRAIL_SITE`,
-        `printf %s ${tok} | npx wrangler secret put TRAIL_CRAWL_TOKEN`,
+        `${pipe}npx wrangler secret put TRAIL_CRAWL_TOKEN`,
         'Without a wrangler file (a project with cloudflare.config.ts), add --name <your Worker> to each command.',
-        `For local preview put the three TRAIL_ lines of ${o.envFile} in .dev.vars (gitignored). A project with cloudflare.config.ts must also declare the three names as secrets there, or the preview does not get them.`,
+        `For local preview put the three TRAIL_ ${o.envFile ? `lines of ${o.envFile}` : 'variables'} in .dev.vars (gitignored). A project with cloudflare.config.ts must also declare the three names as secrets there, or the preview does not get them.`,
       ].join('\n');
     case 'netlify':
       return [`npx netlify env:set TRAIL_URL ${q(o.url)}`, `npx netlify env:set TRAIL_SITE ${q(o.site)}`, `npx netlify env:set TRAIL_CRAWL_TOKEN ${tok}`].join('\n');
     default: {
-      const base = `Set these in the runtime environment of the server that runs your proxy (Lambda env, SSM parameters your deploy reads, Docker env), then redeploy: TRAIL_URL=${o.url} TRAIL_SITE=${o.site} TRAIL_CRAWL_TOKEN=<value in ${o.envFile}>.`;
+      const base = `Set these in the runtime environment of the server that runs your proxy (Lambda env, SSM parameters your deploy reads, Docker env), then redeploy: TRAIL_URL=${o.url} TRAIL_SITE=${o.site} TRAIL_CRAWL_TOKEN=<${o.envFile ? `value in ${o.envFile}` : 'your crawl token'}>.`;
       return host === 'aws' ? `${base}\nIf verify shows a CloudFront address as your IP, set TRAIL_IP_HEADER=cloudfront-viewer-address and add that header to your CloudFront origin request policy.` : base;
     }
   }

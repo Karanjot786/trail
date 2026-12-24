@@ -29,6 +29,7 @@ Subscribe with the [RSS feed](/changelog.xml).
 - `init` keeps `t.p.js` and `t.x.js` in an existing tag, and uses `t.p.js` for `mode="private"`. Before, it switched such a tag to `t.js`, which can store data after consent. If an earlier `init` changed your tag, set `src="/t/t.p.js"` again.
 - `init` reads a token with a comment behind it in the env file, as in `TRAIL_CRAWL_TOKEN=trl_… # note`, and keeps the comment when it changes the line.
 - The commands `init` prints for Vercel, Cloudflare and Netlify read the token correctly from a line with quotes, `export`, spaces, a comment or Windows line ends. Before, they set a broken or empty token.
+- When `init` leaves an env file that git tracks alone, the host commands it prints ask for the token. Before, they read it from that file, where it was missing or old.
 - `init` leaves a comment behind your last import, such as `// eslint-disable-line`, on that import.
 - `withTrail(auth((req) => …))` and `withTrail(auth)` type-check with Auth.js v5, so a type error no longer stops the build in the file `init` edited.
 - The Next.js component no longer labels each Pages Router navigation with the route of the page being left. Pages are grouped by path there.

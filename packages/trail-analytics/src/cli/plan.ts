@@ -28,6 +28,8 @@ export interface Plan {
   changes: Change[];
   manual: string[];
   warnings: string[];
+  /** The env file, when the token is or will be in it. */
+  envFile?: string;
   install?: { cmd: string; args: string[]; cwd: string };
 }
 
@@ -219,6 +221,7 @@ function planEnv(fs: PlanFs, p: Project, o: PlanOptions, out: Plan) {
   if (tracked) {
     out.manual.push(`${file} is tracked by git, so init will not write the token into it. Run: git rm --cached ${file} && echo ${file} >> .gitignore, then rerun init. Or set the three variables only in your host (see below).`);
   } else {
+    out.envFile = file;
     const lines = (before ?? '').split(/\r?\n/);
     const seen = new Set<string>();
     for (let i = 0; i < lines.length; i++) {

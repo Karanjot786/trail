@@ -152,7 +152,7 @@ export async function main(argv: string[], io: Io): Promise<number> {
   for (const m of p.manual) say(`Manual step: ${m}\n\n`);
   const exit = p.manual.length ? 2 : 0;
   const host = detectHost(cwd, project.ws, readDeps(cwd));
-  say(`Environment (set before you deploy):\n${envSteps(host, { url: url.origin + url.pathname.replace(/\/+$/, ''), site: a.site!, envFile })}\n\n${LOCALHOST_NOTE}\n\n${CLOUDFLARE_NOTE}\n\n`);
+  say(`Environment (set before you deploy):\n${envSteps(host, { url: url.origin + url.pathname.replace(/\/+$/, ''), site: a.site!, envFile: p.envFile })}\n\n${LOCALHOST_NOTE}\n\n${CLOUDFLARE_NOTE}\n\n`);
   const finish = (code: number) => {
     if (dry) say(`${DRY_BANNER}\n`);
     return code;
@@ -187,7 +187,7 @@ export async function main(argv: string[], io: Io): Promise<number> {
       return 1;
     }
   }
-  say(`\n${envFile} is only for local runs: set TRAIL_URL, TRAIL_SITE and TRAIL_CRAWL_TOKEN on your host before you deploy (commands above).\n${open || DONE}\n`);
+  say(`\n${p.envFile ? `${envFile} is only for local runs: set` : 'Set'} TRAIL_URL, TRAIL_SITE and TRAIL_CRAWL_TOKEN on your host before you deploy (commands above).\n${open || DONE}\n`);
   return exit;
 }
 

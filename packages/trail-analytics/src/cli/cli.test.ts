@@ -620,6 +620,20 @@ describe('init', () => {
       expect(read(d, '.env.local')).toBe('OTHER=1\n');
       expect(r.text()).toContain('tracked by git');
       expect(r.text()).toContain('git rm --cached .env.local');
+      // The token is not in that file, so no step may read it there.
+      for (const [host, step] of [
+        ['vercel.json', '\nnpx vercel env add TRAIL_CRAWL_TOKEN'],
+        ['netlify.toml', "env:set TRAIL_CRAWL_TOKEN '<your crawl token>'"],
+        ['wrangler.toml', '\nnpx wrangler secret put TRAIL_CRAWL_TOKEN'],
+        ['none', 'TRAIL_CRAWL_TOKEN=<your crawl token>'],
+      ]) {
+        const h = fixture('next16-app');
+        writeFileSync(join(h, '.env.local'), 'OTHER=1\n');
+        writeFileSync(join(h, host), '');
+        const text = (await run(h, ['--yes', '--no-install'], io({ gitTracked: (f) => f === '.env.local' }))).text();
+        expect(text).toContain(step);
+        expect(text.slice(text.indexOf('Environment (set'))).not.toContain('.env.local');
+      }
     });
 
     it('updates a changed TRAIL_URL and token on rerun', async () => {
