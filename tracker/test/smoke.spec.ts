@@ -1546,6 +1546,36 @@ test.describe('back/forward cache (#124)', () => {
     expect(c.of('engage')[1].e).toBeLessThan(3000);
   });
 
+  // While this page sat in the back/forward cache, the visitor went on in the same session on
+  // the next page. The restored page goes on in it too, as a reloaded one would: the session
+  // in storage is the current one, not the copy this page kept from before it was left.
+  test('a restored page goes on in the session that the next page kept alive (#124)', async ({ page }) => {
+    await page.clock.install();
+    const c = await capture(page);
+    await page.goto('/full.html');
+    await expect.poll(() => c.of('pageview').length).toBe(1);
+    const ss = c.of('pageview')[0].ss;
+    await page.evaluate(() => dispatchEvent(new PageTransitionEvent('pagehide', { persisted: true })));
+    const next = await page.context().newPage(); // stands for the next page in this tab
+    await next.goto('/full.html');
+    for (let i = 0; i < 2; i++) {
+      await page.clock.fastForward('20:00'); // one clock for the pages of a context
+      await next.evaluate(() => (window as any).trail.track('still here'));
+    }
+    expect(JSON.parse(await next.evaluate(() => localStorage.getItem('_t_s')!)).id).toBe(ss);
+    await next.close();
+    await page.clock.fastForward(10000);
+    await page.evaluate(() => dispatchEvent(new PageTransitionEvent('pageshow', { persisted: true }))); // Back
+    await expect.poll(() => c.of('pageview').length).toBe(2);
+    expect(c.of('pageview')[1].ss).toBe(ss);
+    // idle for real: 31 minutes later nothing kept the session alive, and it is a new one
+    await page.clock.fastForward('31:00');
+    await trail(page, 'track', 'late');
+    await hide(page);
+    await expect.poll(() => c.of('event').length).toBe(1);
+    expect(c.of('event')[0].ss).not.toBe(ss);
+  });
+
   test('an ordinary load is not counted twice by pageshow (#124)', async ({ page }) => {
     const c = await capture(page);
     await page.goto('/full.html');

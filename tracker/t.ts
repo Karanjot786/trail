@@ -57,6 +57,15 @@ declare const MODE: string;
       : (0 as any);
   const rot = MODE == 'full' ? (v: string) => (setA(v), ls('_t_s', ''), ls('_t_u', '')) : (0 as any);
 
+  // the session in storage, if there is one
+  const load: () => void =
+    MODE == 'full'
+      ? () => {
+          try {
+            S = JSON.parse(ls('_t_s')) || S;
+          } catch {}
+        }
+      : (0 as any);
   // session {id,last,start,src}: 30 min idle, 24 h cap, new utm/external referrer
   const sess = (src: string) => {
     if (MODE != 'full' || !full) return;
@@ -98,9 +107,7 @@ declare const MODE: string;
           const v = d.cookie.match(/\b_t_id=([^;]+)/)?.[1] || ls('_t_id') || a || uuid();
           if (v != a) {
             setA(v);
-            try {
-              S = JSON.parse(ls('_t_s')) || S;
-            } catch {}
+            load();
           }
           U = ls('_t_u') || U;
           full || ((full = 1), (P = sess(sr)));
@@ -247,7 +254,9 @@ declare const MODE: string;
   addEventListener('pagehide', leave);
   // back from the back/forward cache: a pageview, as when the browser reloads the page instead.
   // t0 = 0: Chromium shows the page first, and that moment must not count for the view before
-  addEventListener('pageshow', (e) => e.persisted && page((gone = t0 = 0)));
+  // load(): the session as the pages visited since left it, not this page's copy from before,
+  // or a visitor who was active there all along begins a new session here after 30 minutes
+  addEventListener('pageshow', (e) => e.persisted && (MODE == 'full' && full && load(), page((gone = t0 = 0))));
   addEventListener('scroll', scroll); // scroll events can't be cancelled, so no passive flag needed
   addEventListener('popstate', nav);
   (['pushState', 'replaceState'] as const).map((k) => {
