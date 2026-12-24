@@ -1,8 +1,10 @@
 package api
 
 import (
+	"compress/gzip"
 	"context"
 	"encoding/json"
+	"io"
 	"net/http"
 	"path/filepath"
 	"strings"
@@ -74,7 +76,18 @@ func TestSitesIncludeFeatures(t *testing.T) {
 func TestSiteExportGzip(t *testing.T) {
 	h := setup(t)
 	w := get(h, "/api/sites/s/export")
-	if w.Code != 200 || w.Header().Get("Content-Encoding") != "gzip" || !strings.HasPrefix(w.Header().Get("Content-Disposition"), "attachment;") {
+	if w.Code != 200 || w.Header().Get("Content-Type") != "application/gzip" || !strings.HasPrefix(w.Header().Get("Content-Disposition"), "attachment;") {
 		t.Fatalf("export: %d %v", w.Code, w.Header())
+	}
+	// A browser would unpack a Content-Encoding and save plain text under the name .ndjson.gz.
+	if ce := w.Header().Get("Content-Encoding"); ce != "" {
+		t.Errorf("Content-Encoding %q", ce)
+	}
+	zr, err := gzip.NewReader(w.Body)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if b, err := io.ReadAll(zr); err != nil || !strings.Contains(string(b), `"type":"pageview"`) {
+		t.Errorf("the file holds %q, %v", b, err)
 	}
 }
