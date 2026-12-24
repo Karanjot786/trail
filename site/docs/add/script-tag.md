@@ -88,7 +88,7 @@ The tracker records a pageview on load, on every `history.pushState`, and on bac
 
 ## Check the tag
 
-Open the page and look in the network panel for `POST /_t/e` with status `204`. The site's **Install** panel under Settings switches from "Waiting for the first event…" to "Receiving data", and the header shows **1 online**. If nothing arrives, see [Troubleshooting](/operations/troubleshooting).
+Open the page and look in the network panel for `POST /_t/e` with status `204`. The site's **Install** panel under Settings switches from "Waiting for first event" to "Receiving data", and the header shows **1 online**. If nothing arrives, see [Troubleshooting](/operations/troubleshooting).
 
 ## Next
 

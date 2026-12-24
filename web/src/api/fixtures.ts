@@ -1,8 +1,8 @@
 // The fixtures transport (plan §0.13, Task F1-8): serves recorded JSON from {base}demo-data with no server
 // (/demo/demo-data in the demo build, whose Vite base is /demo/).
-// index.json maps canonical fixture keys to files. Unrecorded combinations fall back, in order: drop filters
-// beyond the first, drop all filters, cmp → prev, range → 30d, site → demo. A fallback answers with
-// `x-trail-preset: 1` and the shell shows "The demo shows preset views…". Writes answer 403. Live is replayed.
+// index.json maps canonical fixture keys to files. Unrecorded combinations fall back, in order: env →
+// production, drop filters beyond the first, drop all filters, cmp → prev, range → 30d, site → demo.
+// A fallback answers with `x-trail-preset: 1` and the shell shows "The demo shows preset views…". Writes answer 403. Live is replayed.
 import { fixtureKey, type Transport, type TransportResponse } from './transport'
 import type { Live } from './types'
 import { simulateLive } from './liveSim'
@@ -28,6 +28,10 @@ export function fallbacks(params: URLSearchParams): URLSearchParams[] {
     if (next.toString() !== p.toString()) out.push(next)
     p = next
   }
+  // The demo has production data only.
+  step((q) => {
+    if (q.has('env')) q.set('env', 'production')
+  })
   step((q) => {
     const fs = q.getAll('f')
     q.delete('f')
@@ -51,7 +55,7 @@ function describe(p: URLSearchParams, asked: URLSearchParams): string {
   const range = p.get('range')
   const f = p.get('f')
   const r = range ? rangeLabel(range as never)[0].toLowerCase() : 'the default range'
-  return `${r}${f ? ` filtered by ${f.replace(':', ' ')}` : ', with no filters'}${p.get('site') !== asked.get('site') ? ` on the ${p.get('site')} site` : ''}`
+  return `${r}${f ? ` filtered by ${f.replace(':', ' ')}` : ', with no filters'}${p.get('site') !== asked.get('site') ? ` on the ${p.get('site')} site` : ''}${p.get('env') !== asked.get('env') ? ' in production' : ''}`
 }
 
 function envelope(raw: unknown): { status: number; body: unknown; headers: Record<string, string> } {
@@ -72,10 +76,11 @@ export function createFixtureTransport(base = `${import.meta.env.BASE_URL}demo-d
       setRecordedAt(idx.recordedAt ?? null)
       return idx
     }))
-  const loadFile = (file: string, signal?: AbortSignal) => {
+  // One fetch serves every caller, so no single caller's signal may cancel it: each checks its own afterwards.
+  const loadFile = (file: string) => {
     let p = files.get(file)
     if (!p) {
-      p = fetchImpl(`${base}/${file}.json`, { signal }).then((r) => {
+      p = fetchImpl(`${base}/${file}.json`).then((r) => {
         if (!r.ok) throw new Error(`fixture ${file}: ${r.status}`)
         return r.json()
       })
@@ -106,7 +111,8 @@ export function createFixtureTransport(base = `${import.meta.env.BASE_URL}demo-d
         for (const key of candidates) {
           const file = idx.keys[key]
           if (!file) continue
-          const res = envelope(await loadFile(file, signal))
+          const res = envelope(await loadFile(file))
+          signal?.throwIfAborted()
           const headers: Record<string, string> = { 'content-type': 'application/json', ...res.headers }
           let body = res.body
           if (path === '/live' && body && typeof body === 'object' && 'stream' in body) body = simulateLive(body as Live, Date.now())
@@ -120,7 +126,8 @@ export function createFixtureTransport(base = `${import.meta.env.BASE_URL}demo-d
             rows = rows.slice(off, off + lim)
             body = rows
           } else if (Array.isArray(body) && headers['x-total-count'] == null) headers['x-total-count'] = String(body.length)
-          if (i > 0) {
+          // A journey is the person's whole history: the recorded one is right for every range and filter.
+          if (i > 0 && path !== '/journey') {
             headers['x-trail-preset'] = '1'
             markPreset(describe(tries[i], core))
           }

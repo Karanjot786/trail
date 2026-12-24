@@ -6,7 +6,7 @@ import { api } from '../../api/client'
 import type { ApiToken, NewToken } from '../../api/types'
 import { invalidate, useQuery } from '../../api/useQuery'
 import { useSite } from '../../shell/useSite'
-import { useDataMode } from '../../shell/useDataMode'
+import { useDemo } from '../../shell/useDataMode'
 import { writeFailed } from '../../shell/writes'
 import { useUrlState } from '../../state/useUrlState'
 import { Button } from '../../ui/button'
@@ -22,8 +22,8 @@ import { TokenForm } from './TokenForm'
 export default function Tokens() {
   const { site: current } = useUrlState()
   const { sites } = useSite()
-  const { mode } = useDataMode()
-  const tokens = useQuery('tokens', (sig) => api.tokens(sig), { enabled: mode === 'http' })
+  const demo = useDemo()
+  const tokens = useQuery('tokens', (sig) => api.tokens(sig), { enabled: !demo })
   const [form, setForm] = useState(false)
   const [fresh, setFresh] = useState<NewToken | null>(null)
   const [revoking, setRevoking] = useState<ApiToken | null>(null)
@@ -42,7 +42,7 @@ export default function Tokens() {
     }
   }
 
-  if (mode === 'fixtures') return <EmptyState title="API tokens live on your own server" body="The demo is read-only, so it has no tokens. On your Trail server this page lists and creates them." />
+  if (demo) return <EmptyState title="API tokens live on your own server" body="The demo is read-only, so it has no tokens. On your Trail server this page lists and creates them." />
 
   return (
     <Card

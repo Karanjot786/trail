@@ -19,7 +19,9 @@ import { inject } from 'trail-analytics';
 inject({ site: 'mysite' }); // adds <script defer src="/_t/t.js" data-site="mysite">, once
 ```
 
-`inject` options map to the script attributes: `site` (required), `src` (default `/_t/t.js`), `api`, `env`, `dev`, `route`, `vitals`, `rage`, `forms`, `errors`, `mode` (`'full'` or `'private'`) and `dnt` (`false` sends `data-dnt="off"`). Calling it twice does nothing the second time.
+`inject` options map to the script attributes: `site` (required), `src` (default `/_t/t.js`), `api`, `env`, `dev`, `route`, `vitals`, `rage`, `forms`, `errors`, `hash`, `mode` (`'full'` or `'private'`) and `dnt` (`false` sends `data-dnt="off"`). Calling it twice does nothing the second time.
+
+Pass `hash` if your app uses a [hash router](/add/script-tag#hash-routers) (`#/page`), with `inject` or with `<Analytics site="mysite" hash />`. Without it only the first view is counted. The Astro integration takes it too: `trail({ site: 'mysite', hash: true })`.
 
 ## Track events and identify users
 

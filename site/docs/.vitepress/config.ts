@@ -3,13 +3,15 @@ import { defineConfig, type DefaultTheme, type HeadConfig } from 'vitepress'
 import { DEMO_URL, DOCS_BASE, GITHUB_URL, SITE_URL } from './site'
 import { sidebar } from './sidebar'
 import { head, transformHead, sitemap } from './seo'
-import { llms } from './llms'
+import { llms, finishLlmsFiles } from './llms'
 import { formatStars, getStars } from '../../src/lib/github-stars.mjs'
 
 export default defineConfig<DefaultTheme.Config>({
   base: DOCS_BASE,
   outDir: '../dist/docs',
   cleanUrls: true,
+  // /docs/install, without the slash that a folder's index page would get (the host redirects it away).
+  rewrites: { 'install/index.md': 'install.md' },
   appearance: 'force-dark',
   lang: 'en-US',
   title: 'Trail docs',
@@ -22,6 +24,7 @@ export default defineConfig<DefaultTheme.Config>({
     : head,
   transformHead,
   sitemap,
+  buildEnd: (site) => finishLlmsFiles(site.outDir),
   markdown: { theme: 'github-dark-default', codeCopyButton: { tooltipText: 'Copy code' }, image: { lazyLoad: true } },
   vite: {
     plugins: llms(),

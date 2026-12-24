@@ -3,7 +3,7 @@ import { Link2 } from 'lucide-react'
 import { api } from '../../api/client'
 import { invalidate, useQuery } from '../../api/useQuery'
 import { useSite } from '../../shell/useSite'
-import { useDataMode } from '../../shell/useDataMode'
+import { useDemo } from '../../shell/useDataMode'
 import { writeFailed } from '../../shell/writes'
 import { Button } from '../../ui/button'
 import { Badge } from '../../ui/small'
@@ -14,12 +14,12 @@ import { ago, Card, fmtDate } from './parts'
 
 export default function Sharing() {
   const { sites } = useSite()
-  const { mode } = useDataMode()
-  const shares = useQuery('shares', (sig) => api.shares(sig), { enabled: mode === 'http', staleMs: 0 })
+  const demo = useDemo()
+  const shares = useQuery('shares', (sig) => api.shares(sig), { enabled: !demo, staleMs: 0 })
   const now = Date.now()
   const list = (shares.data ?? []).filter((x) => x.expires == null || x.expires > now)
 
-  if (mode === 'fixtures') return <EmptyState title="Share links live on your own server" body="The demo is read-only, so it has no share links." />
+  if (demo) return <EmptyState title="Share links live on your own server" body="The demo is read-only, so it has no share links." />
 
   const revoke = async (id: string) => {
     try {

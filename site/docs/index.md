@@ -1,6 +1,7 @@
 ---
 layout: home
 title: Trail docs
+titleTemplate: false
 description: Self-hosted web analytics. Run one Go binary, add one script tag, read the numbers.
 hero:
   name: Trail docs

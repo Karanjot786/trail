@@ -10,7 +10,7 @@ import (
 	"trail/internal/query"
 )
 
-// aiPlan is smallPlan plus the AI agents plan's actor=all combo and agent journeys.
+// aiPlan is smallPlan plus the AI agents plan's actor=all combo and routes.
 func aiPlan(t *testing.T) Plan {
 	t.Helper()
 	p := smallPlan(t)
@@ -23,8 +23,6 @@ func aiPlan(t *testing.T) Plan {
 	p.Routes.PerCombo = []string{"/stats", "/series", "/breakdown", "/visitors", "/ai-visibility", "/agents"}
 	p.Routes.Static = append(p.Routes.Static, "/ai-setup")
 	p.BreakdownDims = []string{"path"}
-	p.Details.Journeys.LatestPeople = 1
-	p.Details.Journeys.AgentPeople = 10
 	return p
 }
 

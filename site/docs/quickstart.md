@@ -5,7 +5,7 @@ description: Run Trail, add the script to a page and see your first visitor onli
 
 # Quickstart
 
-You need Docker, or Go 1.26+ with Node 22+ and pnpm to build from source. It takes about two minutes. For a server with HTTPS, see [Self-hosting](/install/).
+You need Docker, or Go 1.26+ with Node 22+ and pnpm to build from source. It takes about two minutes. For a server with HTTPS, see [Self-hosting](/install).
 
 <div class="steps">
 
@@ -25,7 +25,7 @@ TRAIL_PASSWORD=change-me TRAIL_SITES=mysite=localhost ./trail
 ```
 :::
 
-The log ends with `trail listening on :8080 (sites: 1, api tokens: 0)`. `TRAIL_SITES` is optional. It adds a site id (`mysite`) with its domain at startup. You can also add sites in the dashboard (step 3). Events for ids that do not exist are rejected.
+The log then says `trail listening on :8080 (sites: 1, api tokens: 0)`. `TRAIL_SITES` is optional. It adds a site id (`mysite`) with its domain at startup. You can also add sites in the dashboard (step 3). Events for ids that do not exist are rejected.
 
 ### Add the script to a page
 
