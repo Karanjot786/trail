@@ -277,6 +277,11 @@ func compactRoom(db *sql.DB, path string) (need int64, err error) {
 	return need, nil
 }
 
+const (
+	compactWait  = 30 * time.Second       // how long Compact goes on trying to empty the write-ahead log
+	compactPause = 500 * time.Millisecond // between two tries, for the writers that a try holds up
+)
+
 // Compact runs VACUUM on the database at path, returning freed pages to the disk. It needs about
 // twice as much free space as the file holds data.
 func Compact(path string) error {
@@ -292,9 +297,15 @@ func Compact(path string) error {
 		return fmt.Errorf("compact: %w", err)
 	}
 	// The new pages are in the write-ahead log. While a server uses the database, nothing else moves them into
-	// the file, and the file keeps its size and what was deleted from it.
-	if err := EmptyWAL(s.bg, s.db); err != nil {
-		log.Printf("compact: %v. When deleted data has to be gone from the disk, run it again", err)
+	// the file, and the file keeps its size and what was deleted from it. The server itself does, when it sees how large
+	// the log has become (trimWAL): two cannot do it at once, and SQLite turns the second away without any wait. So this
+	// tries again until the server is done, or a report that was running.
+	err = EmptyWAL(s.bg, s.db)
+	for end := time.Now().Add(compactWait); err != nil && time.Now().Before(end); err = EmptyWAL(s.bg, s.db) {
+		time.Sleep(compactPause)
+	}
+	if err != nil {
+		log.Printf("compact: %v. The file may keep its old size and what was deleted from it: run it again", err)
 	}
 	return setSetting(s.db, "fold_compacted", "1")
 }

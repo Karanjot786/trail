@@ -294,6 +294,33 @@ func TestCloseStopsTheBackup(t *testing.T) {
 	}
 }
 
+// Beside a running server, Compact waits for whatever keeps the write-ahead log in place, here a report that takes longer
+// than one try, so that the file has its new size when it returns.
+func TestCompactWaitsForTheLog(t *testing.T) {
+	s := unfoldedDB(t, 3)
+	defer s.Close()
+	bigWrite(t, s, 5)
+	report, err := s.db.Begin()
+	if err != nil {
+		t.Fatal(err)
+	}
+	var n int
+	if err := report.QueryRow(`SELECT count(*) FROM events`).Scan(&n); err != nil {
+		t.Fatal(err)
+	}
+	time.AfterFunc(2500*time.Millisecond, func() { _ = report.Rollback() })
+	said := logLines(t)
+	if err := Compact(s.path); err != nil {
+		t.Fatal(err)
+	}
+	if fi, err := os.Stat(s.path + "-wal"); err != nil || fi.Size() > 1<<20 {
+		t.Errorf("the log after a compact: %v, %v", fi, err)
+	}
+	if strings.Contains(said.String(), "run it again") {
+		t.Errorf("said %q", said)
+	}
+}
+
 func TestCompactChecksTheRealNeed(t *testing.T) {
 	s := unfoldedDB(t, 3)
 	bigWrite(t, s, 5)
