@@ -13,7 +13,7 @@ Work down the list. Most problems turn up in the first four steps.
 
    | Status | Meaning |
    |---|---|
-   | `204` with `X-Trail-Accepted: n` | Stored. `X-Trail-Rejected: n` counts events in the batch that were skipped as invalid. The valid ones are kept |
+   | `204` with `X-Trail-Accepted: n` | Accepted. It is in the database within about a second ([details](/operations/configuration#durability)). `X-Trail-Rejected: n` counts events in the batch that were skipped as invalid. The valid ones are kept |
    | `400` | A batch with no valid events, an unknown site id, or a batch with mixed sites. The response body says which |
    | `403` | The page's host is not allowed for this site. The body is empty. See the next step |
    | `413` | Body over 64 KB |
@@ -29,7 +29,8 @@ Work down the list. Most problems turn up in the first four steps.
 9. **Cloudflare Rocket Loader on?** It defers and rewrites scripts, which can delay or interfere with the tracker. Add `data-cfasync="false"` to the script tag. See [Cloudflare Rocket Loader](/add/script-tag#cloudflare-rocket-loader).
 10. **Hash-router site with one pageview?** Add `data-hash`; see [Hash routers](/add/script-tag#hash-routers).
 11. **A panel says "Could not load this"?** The dashboard shows the same message for every failed report; the server log has the reason. A report is stopped after 25 seconds and answers `503`; the log line is `api /api/…: stopped after 25s`. It means the site has more events in the chosen range than the server can read in that time. Pick a shorter range or remove filters; a server with more CPU cores answers faster. With the log line `api /api/…: no turn after 30s` the report never started: Trail runs one report of a site per CPU core at a time (at least two), and the others wait up to 30 seconds, which keeps memory flat when many requests arrive together. The panel asks again by itself after a pause of up to 5 minutes; **Try again** asks at once. If it happens often, several people or scripts are asking for heavy ranges of the same site, or of many sites, at once; give the server more cores or space the requests out. To read the server's own text, open the request in the browser's network panel.
-12. **Still stuck?** Run the server in the foreground, watch its log while you load the page, and [open an issue](https://github.com/karanjot786/trail/issues) with what you saw.
+12. **Trail does not start, with `readonly database` or `unable to open database file`?** The database file, or its folder, belongs to another user. This happens when root copies a backup into place. Give it back to the user Trail runs as, see [Restore](/operations/backups#restore).
+13. **Still stuck?** Run the server in the foreground, watch its log while you load the page, and [open an issue](https://github.com/karanjot786/trail/issues) with what you saw.
 
 ## The install check
 
