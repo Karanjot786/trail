@@ -188,6 +188,28 @@ describe('Install', () => {
   })
 })
 
+describe('Install while nothing arrives', () => {
+  it('asks again by itself until events arrive, as the card says it does (#349)', async () => {
+    vi.useFakeTimers()
+    try {
+      H.check = { state: 'waiting', lastEventAt: null, checks: [] } as unknown as InstallCheck
+      visit('/settings/install?site=docs')
+      render(<SettingsScreen />)
+      await act(() => vi.advanceTimersByTimeAsync(100))
+      expect(api.siteCheck).toHaveBeenCalledTimes(1)
+      expect(screen.getByTestId('install-state').textContent).toContain('Waiting for first event')
+      H.check = { state: 'receiving', lastEventAt: 2, checks: [] } as unknown as InstallCheck
+      await act(() => vi.advanceTimersByTimeAsync(31_000))
+      expect(screen.getByTestId('install-state').textContent).toContain('Receiving data')
+      const calls = mocked(api.siteCheck).mock.calls.length
+      await act(() => vi.advanceTimersByTimeAsync(120_000))
+      expect(api.siteCheck).toHaveBeenCalledTimes(calls)
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+})
+
 describe('Install with warnings', () => {
   it('receiving with a warning shows it and still offers Watch it live', async () => {
     H.check = { state: 'receiving', checkedAt: 1, lastEventAt: 5, checks: [ck('page', 'pass'), ck('origin', 'warn', 'origin_not_allowed', 'Add *-acme.vercel.app to the allowed origins')] }
