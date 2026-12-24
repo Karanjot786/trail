@@ -294,4 +294,9 @@ func TestCrawledPagesJoinWhateverTheEncoding(t *testing.T) {
 	if len(v.Pages) != 1 || v.Pages[0].Crawled != 5 || v.Pages[0].Fetched != 3 || v.Pages[0].Visits != 1 {
 		t.Errorf("AI pages: %+v", v.Pages)
 	}
+	p := thirtyDays()
+	p.Filters = map[string]string{"path": "/@ann/x"}
+	if n, _, err := CrawlTotal(db, p); err != nil || n != 8 {
+		t.Errorf("filtered by the page: %d %v", n, err)
+	}
 }

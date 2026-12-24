@@ -57,7 +57,9 @@ inject({ site: 'mysite' }); // idempotent, no-op on the server
 track('signup_clicked', { plan: 'pro' });
 ```
 
-`inject` options: `site` (required), `src` (default `/_t/t.js`), `api`, `env`, `dev`, `route`, `vitals`, `rage`, `forms`, `errors`, `mode` (`'full' | 'private'`), `dnt`. They map to the tracker's `data-*` attributes.
+`inject` options: `site` (required), `src` (default `/_t/t.js`), `api`, `env`, `dev`, `route`, `vitals`, `rage`, `forms`, `errors`, `hash`, `mode` (`'full' | 'private'`), `dnt`. They map to the tracker's `data-*` attributes.
+
+If your app uses a hash router (`#/page`), pass `hash`, or only the first view is counted: `<Analytics site="mysite" hash />`, `inject({ site: 'mysite', hash: true })` or, in Astro, `trail({ site: 'mysite', hash: true })`.
 
 ## Modes
 
@@ -71,11 +73,11 @@ track('signup_clicked', { plan: 'pro' });
 <Analytics site="mysite" mode="private" /> // loads /_t/t.p.js
 ```
 
-`t.p.js` is 1.5 KB gzipped (1,532 B), much smaller than the full `t.js`. An explicit `src` always wins over the mode default.
+`t.p.js` is about 1.5 KB gzipped, smaller than the full `t.js`. An explicit `src` always wins over the mode default.
 
 ## Extras
 
-`vitals` (Core Web Vitals), `rage` (rage clicks), `forms` (form submits, records the form id or name, never field values) and `errors` (JS errors, at most 5 per page) are opt-in. `t.x.js` loads only when `data-vitals`, `data-rage`, `data-forms` or `data-errors` is set.
+`vitals` (Core Web Vitals), `rage` (rage clicks), `forms` (form submits, records the form id or name, never field values) and `errors` (JS errors, at most 5 per page) are opt-in. `t.x.js` loads only when `data-vitals`, `data-rage`, `data-forms`, `data-errors` or `data-hash` is set.
 
 ```tsx
 <Analytics site="mysite" vitals forms errors />

@@ -2,6 +2,7 @@
 // (`fixtures`), and whether the current view fell back to a preset. The fixtures transport writes here.
 import { useSyncExternalStore } from 'react'
 import { dataMode } from '../api/transport'
+import { useUrlState } from '../state/useUrlState'
 
 interface Store {
   /** The URL (path + query) whose requests needed a fallback, with what was shown instead. */
@@ -48,4 +49,11 @@ export function useDataMode(): DataMode {
     () => store,
   )
   return { mode: dataMode(), preset: s.presetUrl != null && s.presetUrl === here(), presetLabel: s.presetLabel, recordedAt: s.recordedAt }
+}
+
+/** The demo in either form: the recorded one, or /demo on a server with TRAIL_DEMO=1. Neither has the owner's
+ *  routes (install check, export, config, tokens, share links), and neither takes writes. */
+export function useDemo(): boolean {
+  const { prefix } = useUrlState()
+  return useDataMode().mode === 'fixtures' || prefix === '/demo'
 }

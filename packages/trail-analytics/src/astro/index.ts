@@ -65,7 +65,7 @@ export const STATIC_WARNING =
  * Server output: adds request-time crawler reporting and serves the tracker first-party at /t/t.js.
  * Static output: loads the tracker straight from TRAIL_URL.
  */
-export default function trail(opts: { site?: string; url?: string } = {}): AstroIntegration {
+export default function trail(opts: { site?: string; url?: string; hash?: boolean } = {}): AstroIntegration {
   return {
     name: 'trail-analytics',
     hooks: {
@@ -88,7 +88,7 @@ export default function trail(opts: { site?: string; url?: string } = {}): Astro
         }
         injectScript(
           'head-inline',
-          `(function(){if(document.querySelector('script[data-trail]'))return;var s=document.createElement('script');s.defer=true;s.src=${JSON.stringify(src)};s.setAttribute('data-trail','');s.dataset.site=${JSON.stringify(site)};s.dataset.api=${JSON.stringify(api)};document.head.appendChild(s)})();`,
+          `(function(){if(document.querySelector('script[data-trail]'))return;var s=document.createElement('script');s.defer=true;s.src=${JSON.stringify(src)};s.setAttribute('data-trail','');s.dataset.site=${JSON.stringify(site)};s.dataset.api=${JSON.stringify(api)};${opts.hash ? "s.dataset.hash='';" : ''}document.head.appendChild(s)})();`,
         );
       },
     },

@@ -54,6 +54,7 @@ describe('apiCall', () => {
 
 describe('siteFromForm', () => {
   it('derives the id from the domain and cleans the domain', () => {
+    expect(siteFromForm('all', 'all.com')).toMatchObject({ ok: false, field: 'id' })
     expect(siteFromForm('', 'https://shop.example.com/')).toEqual({ ok: true, site: { id: suggestId('shop.example.com'), domain: 'shop.example.com', origins: [] } })
   })
   it('keeps an id the person typed', () => {

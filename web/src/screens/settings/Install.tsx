@@ -1,12 +1,13 @@
 // Settings → Install (plan F5-2): one install state for the status line, the test visit and the checklist,
 // all read from GET /api/sites/{id}/check. A test visit opens the site and polls the check every 2 s for 60 s.
+// Until events arrive the check is also read every 30 s, as long as the server caches it.
 import { useEffect, useState } from 'react'
 import { Activity, Copy, Terminal } from 'lucide-react'
 import { api } from '../../api/client'
 import { useQuery } from '../../api/useQuery'
 import { FRAMEWORKS, installStatus, silence, snippet, testVisitArrived, type FrameworkKey } from '../../lib/install'
 import { useSite } from '../../shell/useSite'
-import { useDataMode } from '../../shell/useDataMode'
+import { useDemo } from '../../shell/useDataMode'
 import { RouteLink } from '../../shell/RouteLink'
 import { announce } from '../../shell/announce'
 import { useUrlState } from '../../state/useUrlState'
@@ -21,18 +22,22 @@ import { Card } from './parts'
 
 const POLL_MS = 2_000
 const TEST_MS = 60_000
+const WAIT_MS = 30_000
 type Test = { before: number | null; until: number } | { result: 'ok' | 'timeout' } | null
 
 export default function Install() {
   const s = useUrlState()
   const { site } = useSite()
-  const { mode } = useDataMode()
+  const demo = useDemo()
   const [fw, setFw] = useState<FrameworkKey>('html')
   const [test, setTest] = useState<Test>(null)
   const id = site?.id ?? ''
-  const live = mode === 'http'
+  const live = !demo
   const testing = !!test && 'until' in test
-  const check = useQuery(`install-check|${id}`, (sig) => api.siteCheck(id, sig), { enabled: !!id && live, staleMs: 0, pollMs: testing ? POLL_MS : undefined })
+  const [receiving, setReceiving] = useState(false)
+  const pollMs = testing ? POLL_MS : receiving ? undefined : WAIT_MS
+  const check = useQuery(`install-check|${id}`, (sig) => api.siteCheck(id, sig), { enabled: !!id && live, staleMs: 0, pollMs })
+  useEffect(() => setReceiving(check.data?.state === 'receiving'), [check.data])
 
   useEffect(() => setTest(null), [id])
   useEffect(() => {

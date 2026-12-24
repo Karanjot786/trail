@@ -9,6 +9,7 @@ import (
 
 	"trail/internal/install"
 	"trail/internal/query"
+	"trail/internal/sites"
 )
 
 // checkTTL is how long an install check result is reused per site.
@@ -37,7 +38,7 @@ func (s *server) siteCheck(w http.ResponseWriter, r *http.Request) {
 	site, ok := s.sites.Get(r.PathValue("id"))
 	if !ok || !s.siteOK(w, r, site.ID) {
 		if !ok {
-			http.NotFound(w, r)
+			s.fail(w, r, sites.ErrNotFound)
 		}
 		return
 	}
@@ -63,7 +64,7 @@ func (s *server) siteCheck(w http.ResponseWriter, r *http.Request) {
 func (s *server) siteExport(w http.ResponseWriter, r *http.Request) {
 	site, ok := s.sites.Get(r.PathValue("id"))
 	if !ok {
-		http.NotFound(w, r)
+		s.fail(w, r, sites.ErrNotFound)
 		return
 	}
 	day := s.now().In(s.tz).Format(time.DateOnly)

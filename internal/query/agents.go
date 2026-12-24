@@ -94,9 +94,9 @@ WHERE site_id=? AND agent<>'' AND ts BETWEEN ? AND ?`
 
 // Agents is the AI agents report: sessions of AI browsing agents that ran the site's script,
 // verified (ip, relay or sig) or claimed (UA only), per bucket, per agent, per page, and the
-// newest 50 sessions. Conversions are agent sessions that hit the conversion goal.
+// newest 50 sessions. Filters do not apply (IgnoredFilters names them). Conversions are agent sessions that hit the conversion goal.
 func Agents(db DB, p Params) (AgentsResult, error) {
-	res := AgentsResult{Window: p.Win, Series: []AgentPoint{}, Agents: []AgentRow{}, Pages: []AgentPage{}, Latest: []AgentSession{}}
+	res := AgentsResult{Window: p.Win, IgnoredFilters: ignoredFilters(p), Series: []AgentPoint{}, Agents: []AgentRow{}, Pages: []AgentPage{}, Latest: []AgentSession{}}
 	if err := needSite(p); err != nil {
 		return res, err
 	}
@@ -180,13 +180,14 @@ func Agents(db DB, p Params) (AgentsResult, error) {
 		return a.Name < b.Name
 	})
 
-	res.Pages = agentPages(pathViews, pathSess)
+	res.Pages, res.PagesTotal = agentPages(pathViews, pathSess)
 	res.Latest = latestAgentSessions(sessions)
 	return res, nil
 }
 
-// agentPages ranks the paths agents viewed by pageviews, naming each path's busiest agent.
-func agentPages(views map[string]map[string]int, sess map[string]map[string]bool) []AgentPage {
+// agentPages ranks the paths agents viewed by pageviews, naming each path's busiest agent:
+// the top 50, and how many there are.
+func agentPages(views map[string]map[string]int, sess map[string]map[string]bool) ([]AgentPage, int) {
 	out := make([]AgentPage, 0, len(views))
 	for path, byAgent := range views {
 		pg := AgentPage{Path: path, Sessions: len(sess[path])}
@@ -205,10 +206,7 @@ func agentPages(views map[string]map[string]int, sess map[string]map[string]bool
 		}
 		return out[i].Path < out[j].Path
 	})
-	if len(out) > maxAgentPages {
-		out = out[:maxAgentPages]
-	}
-	return out
+	return out[:min(len(out), maxAgentPages)], len(out)
 }
 
 // latestAgentSessions is the newest 50 sessions, newest first.

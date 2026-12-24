@@ -1,6 +1,7 @@
 package query
 
 import (
+	"strings"
 	"testing"
 	"time"
 )
@@ -132,8 +133,47 @@ func TestWindowCustomCmpClamped(t *testing.T) {
 	if !w.Basis.Custom || w.PrevFrom == nil || *w.PrevFrom != at(2026, 9, 3, 0, 0) || *w.PrevTo != at(2026, 9, 9, 10, 5) {
 		t.Fatalf("custom cmp: %+v", w)
 	}
-	if w.Basis.Text != "vs Sep 3 – Sep 9 up to 10:05 (the period you chose)" {
+	// On a new site the range itself starts at the first day with data: that is no comparison.
+	if n := mustWin(t, "7d", "c:2026-10-01", at(2026, 11, 18, 9, 0)); !n.Basis.None || n.PrevFrom != nil {
+		t.Fatalf("a new site is compared with itself: %+v", n.Basis)
+	}
+	// The period that was chosen has no data; the text says which one stands in for it.
+	if w.Basis.Text != "vs Sep 3 – Sep 9 up to 10:05 (the first days with data)" {
 		t.Fatalf("text %q", w.Basis.Text)
+	}
+}
+
+// A comparison that cannot be made as asked is never named "the period you chose" (#271, #279):
+// the usual comparison stands in for the dashboard, and CmpInvalid has the reason for the API and MCP.
+func TestWindowCmpThatCannotBeUsed(t *testing.T) {
+	for _, c := range []struct{ rk, cmp, reason string }{
+		{"7d", "c:2026-11-15", "on or before 2026-11-14"}, // was moved to Nov 14: the window against itself
+		{"7d", "c:2030-01-01", "on or before 2026-11-14"},
+		{"lastmonth", "c:2026-11-10", "on or before 2026-10-21"}, // was moved to Oct 21 – Nov 20
+		{"today", "c:2026-11-21", "on or before 2026-11-20"},
+		{"7d", "c:2026-02-30", "bad cmp"}, {"7d", "c:", "bad cmp"}, {"7d", "bogus", "bad cmp"}, {"7d", "NONE", "bad cmp"},
+	} {
+		w, def := mustWin(t, c.rk, c.cmp, 0), mustWin(t, c.rk, "prev", 0)
+		if !strings.Contains(w.CmpInvalid, c.reason) {
+			t.Errorf("%s %s: reason %q, want %q", c.rk, c.cmp, w.CmpInvalid, c.reason)
+		}
+		if w.Basis != def.Basis || *w.PrevFrom != *def.PrevFrom || *w.PrevTo != *def.PrevTo {
+			t.Errorf("%s %s: %+v, want the usual comparison %+v", c.rk, c.cmp, w.Basis, def.Basis)
+		}
+	}
+	// An earlier start that overlaps the window, up to the window's own first day, is what was asked for.
+	for _, cmp := range []string{"prev", "none", "", "c:2026-11-10", "c:2026-11-14"} {
+		w := mustWin(t, "7d", cmp, 0)
+		if w.CmpInvalid != "" || w.Basis.Custom != strings.HasPrefix(cmp, "c:") {
+			t.Errorf("%q: reason %q custom %v", cmp, w.CmpInvalid, w.Basis.Custom)
+		}
+	}
+	from, to := exactIST()
+	for cmp, reason := range map[string]string{"c:2026-11-19": "end before", "c:x": "bad cmp", "bogus": "bad cmp", "prev": "", "none": "", "": "", "c:2026-11-15": ""} {
+		w := ExactWindow(from, to, cmp, winNow, ist, 0)
+		if (reason == "") != (w.CmpInvalid == "") || !strings.Contains(w.CmpInvalid, reason) {
+			t.Errorf("exact window, %q: reason %q, want %q", cmp, w.CmpInvalid, reason)
+		}
 	}
 }
 

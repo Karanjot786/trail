@@ -2,6 +2,9 @@ import { describe, expect, it, vi } from 'vitest'
 import { existsSync, readFileSync } from 'node:fs'
 import { createFixtureTransport, fallbacks } from './fixtures'
 import { fixtureKey } from './transport'
+import { markPreset } from '../shell/useDataMode'
+
+vi.mock('../shell/useDataMode', async (orig) => ({ ...(await orig<typeof import('../shell/useDataMode')>()), markPreset: vi.fn() }))
 
 const q = (s: string) => new URLSearchParams(s)
 
@@ -38,6 +41,14 @@ describe('fixtures transport', () => {
     const res = await t.get('/stats', q('site=demo&range=wtd&cmp=prev'))
     expect(res.body).toEqual({ visitors: 1 })
     expect(res.headers['x-trail-preset']).toBe('1')
+  })
+
+  it('a journey is the whole history, so another range or filter is not a preset (#327)', async () => {
+    const key = fixtureKey('/journey', q('site=demo&range=30d&cmp=prev&env=production&person=p'))
+    const { t } = transport({ j: [{ sessionId: 's' }] }, { [key]: 'j' })
+    const res = await t.get('/journey', q('site=demo&range=90d&cmp=none&env=production&f=country:IN&person=p'))
+    expect(res.body).toEqual([{ sessionId: 's' }])
+    expect(res.headers['x-trail-preset']).toBeUndefined()
   })
 
   it('applies limit and offset to a recorded list and sets x-total-count', async () => {
@@ -80,6 +91,34 @@ describe('fixtures transport', () => {
       'site=demo&range=7d',
       'site=demo&range=30d',
     ])
+  })
+
+  it('the demo has production data only: another environment falls back to it, and says so (#347)', async () => {
+    const key = fixtureKey('/stats', q('site=demo&range=7d&cmp=prev&env=production'))
+    const { t } = transport({ a: { visitors: 7 } }, { [key]: 'a' })
+    const res = await t.get('/stats', q('site=demo&range=7d&cmp=prev&env=all'))
+    expect(res.status).toBe(200)
+    expect(res.body).toEqual({ visitors: 7 })
+    expect(res.headers['x-trail-preset']).toBe('1')
+    expect(markPreset).toHaveBeenLastCalledWith('last 7 days, with no filters in production')
+  })
+
+  it('a request that is cancelled does not take the next one with it (#350)', async () => {
+    // React's StrictMode starts the first load, cancels it and starts it again, sharing the file fetch.
+    const key = fixtureKey('/sites', q(''))
+    const fetchImpl = (async (url: string, init?: RequestInit) => {
+      const body = String(url).endsWith('index.json') ? { recordedAt: 1, now: 1, tz: 'UTC', keys: { [key]: 's' } } : [{ id: 'demo' }]
+      await new Promise((r) => setTimeout(r, 5))
+      init?.signal?.throwIfAborted()
+      return new Response(JSON.stringify(body))
+    }) as unknown as typeof fetch
+    const t = createFixtureTransport('/demo-data', fetchImpl)
+    const first = new AbortController()
+    const cancelled = t.get('/sites', q(''), first.signal)
+    const wanted = t.get('/sites', q(''), new AbortController().signal)
+    first.abort()
+    await expect(cancelled).rejects.toMatchObject({ name: 'AbortError' })
+    expect((await wanted).body).toEqual([{ id: 'demo' }])
   })
 
   it('the keys in keys.json round-trip through fixtureKey', () => {

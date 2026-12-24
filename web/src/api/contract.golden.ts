@@ -602,6 +602,7 @@ export const eventDetail = {
   "props": [
     {
       "key": "x",
+      "distinct": 1,
       "rows": [
         {
           "value": "x",
@@ -611,6 +612,7 @@ export const eventDetail = {
       ]
     }
   ],
+  "propsTotal": 1,
   "latest": [
     {
       "ts": 1,
@@ -720,6 +722,8 @@ export const goalDetail = {
       "revenueMinor": 1
     }
   ],
+  "sourcesTotal": 1,
+  "landingsTotal": 1,
   "byVisit": {
     "first": 1,
     "second": 1,
@@ -753,7 +757,8 @@ export const pathsReport = {
       "people": 1,
       "share": 0.5
     }
-  ]
+  ],
+  "rowsTotal": 1
 } satisfies PathsReport
 
 export const funnelStep = {
@@ -980,6 +985,10 @@ export const crawlers = {
       "lastSeen": 1,
       "share": 0.5
     }
+  ],
+  "pagesTotal": 1,
+  "ignoredFilters": [
+    "x"
   ]
 } satisfies Crawlers
 
@@ -1059,11 +1068,15 @@ export const aiVisibility = {
       "lastCrawled": 1
     }
   ],
+  "pagesTotal": 1,
   "conv": {
     "goalId": 1,
     "name": "x"
   },
-  "verifiedShare": 0.5
+  "verifiedShare": 0.5,
+  "ignoredFilters": [
+    "x"
+  ]
 } satisfies AIVisibility
 
 export const agentRow = {
@@ -1163,6 +1176,7 @@ export const agents = {
       "topAgent": "x"
     }
   ],
+  "pagesTotal": 1,
   "latest": [
     {
       "sessionId": "x",
@@ -1177,6 +1191,9 @@ export const agents = {
       "entry": "x",
       "goals": 1
     }
+  ],
+  "ignoredFilters": [
+    "x"
   ]
 } satisfies Agents
 

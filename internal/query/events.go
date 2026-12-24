@@ -362,7 +362,7 @@ func EventDetail(db DB, p Params, name string) (EventDetailResult, error) {
 	if err != nil {
 		return res, err
 	}
-	if res.Props, err = eventPropRows(db, cte, args, name, where, wargs); err != nil {
+	if res.Props, res.PropsTotal, err = eventPropRows(db, cte, args, name, where, wargs); err != nil {
 		return res, fmt.Errorf("event props: %w", err)
 	}
 	err = forRows(db, cte+`SELECT ts, person, ident, session_id, props, `+outboundTargetSQ+` FROM ev WHERE `+where+
@@ -387,8 +387,9 @@ func EventDetail(db DB, p Params, name string) (EventDetailResult, error) {
 	return res, nil
 }
 
-// eventPropRows breaks the event down by every property value: count and distinct people.
-func eventPropRows(db DB, cte string, args []any, name, where string, wargs []any) ([]EventPropRows, error) {
+// eventPropRows breaks the event down by property value, count and distinct people: the 20 most
+// used properties, and how many there are.
+func eventPropRows(db DB, cte string, args []any, name, where string, wargs []any) ([]EventPropRows, int, error) {
 	type val struct {
 		v             string
 		count, people int
@@ -416,7 +417,7 @@ func eventPropRows(db DB, cte string, args []any, name, where string, wargs []an
 			return nil
 		})
 		if err != nil {
-			return nil, err
+			return nil, 0, err
 		}
 		for h, v := range hosts {
 			v.people = len(people[h])
@@ -434,7 +435,7 @@ func eventPropRows(db DB, cte string, args []any, name, where string, wargs []an
 			return nil
 		})
 		if err != nil {
-			return nil, err
+			return nil, 0, err
 		}
 	}
 	keys := make([]string, 0, len(byKey))
@@ -459,6 +460,7 @@ func eventPropRows(db DB, cte string, args []any, name, where string, wargs []an
 			}
 			return vs[i].v < vs[j].v
 		})
+		distinct := len(vs)
 		if len(vs) > maxPropValues {
 			vs = vs[:maxPropValues]
 		}
@@ -466,9 +468,9 @@ func eventPropRows(db DB, cte string, args []any, name, where string, wargs []an
 		for i, v := range vs {
 			rows[i] = EventPropValue{Value: v.v, Count: v.count, People: v.people}
 		}
-		out = append(out, EventPropRows{Key: k, Rows: rows})
+		out = append(out, EventPropRows{Key: k, Distinct: distinct, Rows: rows})
 	}
-	return out, nil
+	return out, len(byKey), nil
 }
 
 // needSite rejects site=all (and a missing site) for per-site reports.

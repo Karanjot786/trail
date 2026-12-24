@@ -122,7 +122,7 @@ export const REASON: Record<ReasonCode, string> = {
 /** "No events for 7 days" when a site that has sent events has been silent for a day or more, else null. */
 export function silence(lastEventAt: number | null, now: number): string | null {
   const days = lastEventAt == null ? 0 : Math.floor((now - lastEventAt) / 86_400_000)
-  return days < 1 ? null : `No events for ${days === 1 ? 'a day' : `${days} days`}`
+  return !(days >= 1) ? null : `No events for ${days === 1 ? 'a day' : `${days} days`}`
 }
 
 /** The one-line install state, read from the same response as the checklist. */
@@ -171,6 +171,7 @@ export function suggestId(input: string): string {
     .filter(Boolean)
   if (labels.length > 1) labels.pop() // TLD
   if (labels.length > 1 && GENERIC.has(labels[labels.length - 1])) labels.pop()
+  if (labels.join('-') === 'all') return 'all-site' // "all" means every site; the server refuses it as an id
   return labels
     .join('-')
     .replace(/[^a-z0-9-]+/g, '-')

@@ -15,17 +15,17 @@ export function transformHead(ctx: TransformContext): HeadConfig[] {
   const { pageData } = ctx
   const path = pageData.relativePath.replace(/(^|\/)index\.md$/, '').replace(/\.md$/, '')
   const canonical = path ? `${SITE_URL}/docs/${path}` : `${SITE_URL}/docs`
-  const md = `/docs/${pageData.relativePath}`
   return [
     ['link', { rel: 'canonical', href: canonical }],
     ['meta', { property: 'og:title', content: pageData.frontmatter.title ?? pageData.title }],
     ['meta', { property: 'og:description', content: pageData.frontmatter.description ?? pageData.description }],
     ['meta', { property: 'og:url', content: canonical }],
-    ['link', { rel: 'alternate', type: 'text/markdown', href: md }],
+    // The markdown copy's <link> comes from the llms plugin, which knows which pages have one.
   ]
 }
 
 export const sitemap: SiteConfig['sitemap'] = {
   hostname: SITE_URL + '/',
-  transformItems: (items) => [{ url: '' }, ...items.map((i) => ({ ...i, url: 'docs/' + i.url }))],
+  // No trailing slash: the host redirects it away.
+  transformItems: (items) => [{ url: '' }, ...items.map((i) => ({ ...i, url: ('docs/' + i.url).replace(/\/$/, '') }))],
 }

@@ -67,8 +67,14 @@ runs /opt/trail/trail 0.0.3
 
 echo "== only root and the service may enter the directory of the binary"
 sudo chown root:trail /opt/trail # everyone may write in /opt on GitHub's runners, so this user made it
+if command -v setfacl >/dev/null; then sudo setfacl -b /opt/trail; fi # an ACL inherited from /opt would still let this user in
 sudo chmod 0750 /opt/trail
-if ls /opt/trail >/dev/null 2>&1; then die "this user can still enter /opt/trail"; fi
+if ls /opt/trail >/dev/null 2>&1; then
+	id >&2
+	ls -ld /opt /opt/trail >&2
+	getfacl /opt /opt/trail >&2 || true
+	die "this user can still enter /opt/trail"
+fi
 release 0.0.4
 install
 sudo chmod 0755 /opt/trail

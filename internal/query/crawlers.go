@@ -44,21 +44,45 @@ func crawlConfigured(db DB, site string) (bool, error) {
 	return ok, nil
 }
 
-// CrawlTotal returns the crawler requests whose hour falls in [from, to], and whether crawler ingest is set up.
-func CrawlTotal(db DB, site string, from, to int64) (int, bool, error) {
-	ok, err := crawlConfigured(db, site)
+// crawlWhere is the WHERE clause for p's crawler requests. They are counted by page and by hour,
+// so of all filters only path can apply; ignoredFilters names the others.
+func crawlWhere(p Params) (string, []any) {
+	where, args := "site_id=? AND hour BETWEEN ? AND ?", []any{p.Site, p.From, p.To}
+	if path, ok := p.Filters["path"]; ok {
+		// Rows of older versions have the path as the crawler wrote it.
+		where, args = where+" AND (path=? OR instr(path,'%')>0 AND trail_path(path)=?)", append(args, path, path)
+	}
+	return where, args
+}
+
+// ignoredFilters are the dimensions of p's filters that a report does not apply, sorted; applied
+// are those it does.
+func ignoredFilters(p Params, applied ...string) []string {
+	var out []string
+	for dim := range p.Filters {
+		if !slices.Contains(applied, dim) {
+			out = append(out, dim)
+		}
+	}
+	slices.Sort(out)
+	return out
+}
+
+// CrawlTotal returns the crawler requests whose hour falls in p's window, and whether crawler ingest is set up.
+func CrawlTotal(db DB, p Params) (int, bool, error) {
+	ok, err := crawlConfigured(db, p.Site)
 	if err != nil || !ok {
 		return 0, ok, err
 	}
 	var n int
-	if err := db.QueryRow(`SELECT coalesce(sum(n),0) FROM crawl_hits WHERE site_id=? AND hour BETWEEN ? AND ?`, site, from, to).
-		Scan(&n); err != nil {
+	where, args := crawlWhere(p)
+	if err := db.QueryRow(`SELECT coalesce(sum(n),0) FROM crawl_hits WHERE `+where, args...).Scan(&n); err != nil {
 		return 0, true, fmt.Errorf("crawl total: %w", err)
 	}
 	return n, true, nil
 }
 
-// crawlWindow widens a single-day window to the last 7 days (crawlers visit too rarely for hourly
+// crawlWindow widens a single-day window to the 7 days that end on it (crawlers visit too rarely for hourly
 // buckets), comparing with the 7 days before when the window had a comparison. When the window
 // ends inside its last day (Today ends at now), the comparison ends at the same time of day on
 // its own last day, as ResolveWindow does for every running range: 7 whole days against 6 days
@@ -76,6 +100,9 @@ func crawlWindow(p Params) Params {
 	hadPrev := p.Win.PrevFrom != nil
 	w := p.Win
 	w.Key, w.Label, w.Bucket = "7d", "Last 7 days", "day"
+	if !sameDay(end, time.UnixMilli(nowMs(p)).In(loc)) { // a day that is over: the seven days up to it
+		w.Key, w.Label = "c:"+start.Format(time.DateOnly)+"~"+end.Format(time.DateOnly), RangeLabel(start, end)
+	}
 	w.From, w.To = start.UnixMilli(), p.To
 	w.PrevFrom, w.PrevTo = nil, nil
 	w.Basis = Basis{Text: "no comparison", Short: "no comparison", None: true}
@@ -91,7 +118,7 @@ func crawlWindow(p Params) Params {
 			text += " up to " + end.Format("15:04")
 		}
 		w.PrevFrom, w.PrevTo = &pf, &pt
-		w.Basis = Basis{Text: text, Short: "vs previous 7 days", Why: "a single day is widened to the last 7 days"}
+		w.Basis = Basis{Text: text, Short: "vs previous 7 days", Why: "a single day is widened to the 7 days that end on it"}
 	}
 	starts := bucketStarts(w.From, w.To, "day", loc)
 	w.LastBucket = max(bucketAt(starts, nowMs(p)), 0)
@@ -110,7 +137,8 @@ func Crawlers(db DB, p Params) (CrawlersResult, error) {
 		return res, err
 	}
 	p = crawlWindow(p)
-	res.Window = p.Win
+	res.Window, res.IgnoredFilters = p.Win, ignoredFilters(p, "path")
+	where, args := crawlWhere(p)
 	ok, err := crawlConfigured(db, p.Site)
 	if err != nil {
 		return res, err
@@ -124,8 +152,8 @@ func Crawlers(db DB, p Params) (CrawlersResult, error) {
 	}
 	byBot := map[string]int{}
 	byCat := map[string]int{}
-	err = forRows(db, `SELECT hour, bot, sum(n) FROM crawl_hits WHERE site_id=? AND hour BETWEEN ? AND ? GROUP BY hour, bot`,
-		[]any{p.Site, p.From, p.To}, func(r *sql.Rows) error {
+	err = forRows(db, `SELECT hour, bot, sum(n) FROM crawl_hits WHERE `+where+` GROUP BY hour, bot`,
+		args, func(r *sql.Rows) error {
 			var hour int64
 			var bot string
 			var n int
@@ -159,8 +187,9 @@ func Crawlers(db DB, p Params) (CrawlersResult, error) {
 	if pp, has := p.Prev(); has && ok {
 		prevBot, prevCat = map[string]int{}, map[string]int{}
 		total := 0
-		err = forRows(db, `SELECT bot, sum(n) FROM crawl_hits WHERE site_id=? AND hour BETWEEN ? AND ? GROUP BY bot`,
-			[]any{p.Site, pp.From, pp.To}, func(r *sql.Rows) error {
+		where, args := crawlWhere(pp)
+		err = forRows(db, `SELECT bot, sum(n) FROM crawl_hits WHERE `+where+` GROUP BY bot`,
+			args, func(r *sql.Rows) error {
 				var bot string
 				var n int
 				if err := r.Scan(&bot, &n); err != nil {
@@ -224,14 +253,15 @@ func Crawlers(db DB, p Params) (CrawlersResult, error) {
 		return a < b
 	})
 
-	if res.Pages, err = crawlPages(db, p, res.Total); err != nil {
+	if res.Pages, res.PagesTotal, err = crawlPages(db, p, res.Total); err != nil {
 		return res, err
 	}
 	return res, nil
 }
 
-// crawlPages ranks paths by crawler requests, naming each path's busiest crawler.
-func crawlPages(db DB, p Params, total int) ([]CrawlPage, error) {
+// crawlPages ranks paths by crawler requests, naming each path's busiest crawler: the top 50, and
+// how many there are.
+func crawlPages(db DB, p Params, total int) ([]CrawlPage, int, error) {
 	type botCount struct {
 		bot string
 		n   int
@@ -244,8 +274,9 @@ func crawlPages(db DB, p Params, total int) ([]CrawlPage, error) {
 	byPath := map[string]*agg{}
 	// The rows are added up here and not by GROUP BY: with some 400,000 paths that is four times as fast, and
 	// the rows of older versions can spell one path in several ways.
-	err := forRows(db, `SELECT path, bot, n, last_ts FROM crawl_hits WHERE site_id=? AND hour BETWEEN ? AND ?`,
-		[]any{p.Site, p.From, p.To}, func(r *sql.Rows) error {
+	where, args := crawlWhere(p)
+	err := forRows(db, `SELECT path, bot, n, last_ts FROM crawl_hits WHERE `+where,
+		args, func(r *sql.Rows) error {
 			var path, bot string
 			var n int
 			var last int64
@@ -268,7 +299,7 @@ func crawlPages(db DB, p Params, total int) ([]CrawlPage, error) {
 			return nil
 		})
 	if err != nil {
-		return nil, fmt.Errorf("crawl pages: %w", err)
+		return nil, 0, fmt.Errorf("crawl pages: %w", err)
 	}
 	out := []CrawlPage{}
 	for path, a := range byPath {
@@ -287,7 +318,7 @@ func crawlPages(db DB, p Params, total int) ([]CrawlPage, error) {
 		pg.Crawler = top.bot
 		pg.Provider, pg.Category = crawlerInfo(top.bot)
 	}
-	return out, nil
+	return out, len(byPath), nil
 }
 
 // keepTop adds x to top, the first k rows seen so far in the order of before. Sorting hundreds of thousands

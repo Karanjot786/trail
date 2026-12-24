@@ -13,9 +13,9 @@ make seed         # fake data in dev.db
 make dev          # run the server against dev.db
 ```
 
-Dashboard against mock data, no server needed: `cd web && VITE_MOCK=1 pnpm dev`.
+Dashboard against mock data, no server needed: `cd web && pnpm install && pnpm fixtures && VITE_MOCK=1 pnpm dev`, then open the `/demo/` address it prints. `pnpm fixtures` records the data with Go; run it again when the API changes.
 
-Landing page and docs: `cd site && pnpm install && pnpm dev`. Docs pages are Markdown in `site/src/content/docs/docs/`. Every env var, attribute, route or tool name a page mentions must exist in the code; check with `grep` before you commit.
+Landing page and docs: `cd site && pnpm install && pnpm dev`. Docs pages are Markdown in `site/docs/`. Every env var, attribute, route or tool name a page mentions must exist in the code; check with `grep` before you commit.
 
 ## Rules of the road
 

@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
+	"fmt"
 	"log"
 	"net/http"
 	"net/http/httptest"
@@ -13,6 +14,8 @@ import (
 	"sync"
 	"testing"
 	"time"
+
+	sdk "github.com/modelcontextprotocol/go-sdk/mcp"
 
 	"trail/internal/auth"
 	"trail/internal/query"
@@ -79,10 +82,19 @@ type rpcResp struct {
 
 func rpc(t *testing.T, h http.Handler, method string, params any) (int, rpcResp) {
 	t.Helper()
+	return rpcAs(t, h, "", method, params)
+}
+
+// rpcAs is rpc from a client that names its protocol version, as the official SDKs do ("" = none).
+func rpcAs(t *testing.T, h http.Handler, version, method string, params any) (int, rpcResp) {
+	t.Helper()
 	body, _ := json.Marshal(map[string]any{"jsonrpc": "2.0", "id": 1, "method": method, "params": params})
 	r := httptest.NewRequest(http.MethodPost, "/mcp", strings.NewReader(string(body)))
 	r.Header.Set("Content-Type", "application/json")
 	r.Header.Set("Accept", "application/json, text/event-stream")
+	if version != "" {
+		r.Header.Set("MCP-Protocol-Version", version)
+	}
 	w := httptest.NewRecorder()
 	h.ServeHTTP(w, r)
 	var out rpcResp
@@ -165,6 +177,7 @@ func TestToolsListed(t *testing.T) {
 	var res struct {
 		Tools []struct {
 			Name        string          `json:"name"`
+			Description string          `json:"description"`
 			InputSchema json.RawMessage `json:"inputSchema"`
 		} `json:"tools"`
 	}
@@ -183,6 +196,9 @@ func TestToolsListed(t *testing.T) {
 	for _, tl := range res.Tools {
 		if !want[tl.Name] {
 			t.Errorf("unexpected tool %q", tl.Name)
+		}
+		if tl.Name == "get_journey" && !strings.Contains(tl.Description, "oldest first") { // as query.Journey sorts (#274)
+			t.Errorf("get_journey: %s", tl.Description)
 		}
 		if !strings.Contains(string(tl.InputSchema), `"object"`) {
 			t.Errorf("%s: inputSchema %s", tl.Name, tl.InputSchema)
@@ -310,9 +326,15 @@ func TestMCPBadRange(t *testing.T) {
 		{"site": "s", "env": "staging"},
 		{"site": "s", "filters": map[string]any{"password": "x"}},
 	} {
-		if res := callTool(t, h, "get_stats", args); !res.IsError {
-			t.Errorf("%v: want isError", args)
+		for _, tool := range []string{"get_stats", "get_crawlers", "get_agents", "get_ai_visibility", "list_notes"} { // the reports of #272 too
+			if res := callTool(t, h, tool, args); !res.IsError {
+				t.Errorf("%s %v: want isError", tool, args)
+			}
 		}
+	}
+	res := callTool(t, h, "get_crawlers", map[string]any{"site": "s", "filters": map[string]any{"path": "/", "country": "ZZ"}})
+	if !strings.Contains(string(res.StructuredContent), `"ignoredFilters":["country"]`) {
+		t.Errorf("get_crawlers by country: %s", res.StructuredContent)
 	}
 	if res := callTool(t, h, "get_breakdown", map[string]any{"site": "s", "dim": "1;drop"}); !res.IsError {
 		t.Error("bad dim: want isError")
@@ -385,6 +407,12 @@ func TestReadTokenCannotAddNote(t *testing.T) {
 	res := callTool(t, tokenCtx(h, auth.Token{ID: "n", Name: "n", Scope: "notes"}), "add_note", args)
 	if res.IsError || !strings.Contains(string(res.StructuredContent), `"label":"Deploy 42"`) {
 		t.Fatalf("notes token: %+v", res)
+	}
+	for _, ts := range []int64{fixedNow.Unix(), 1e18} { // seconds, and a time far ahead (#287)
+		bad := map[string]any{"site": "s", "label": "x", "ts": ts}
+		if res := callTool(t, tokenCtx(h, auth.Token{ID: "n", Name: "n", Scope: "notes"}), "add_note", bad); !res.IsError || !strings.Contains(res.Content[0].Text, "milliseconds") {
+			t.Errorf("ts %d: %+v", ts, res)
+		}
 	}
 	var n int
 	_ = db.QueryRow(`SELECT count(*) FROM notes`).Scan(&n)
@@ -782,5 +810,222 @@ VALUES('s', ?, 'event', 'Purchase', 'A', 'A1', '/', ?, 'production')`, when, `{"
 	}
 	if se.Currency != "USD" {
 		t.Errorf("get_series currency %q, want USD", se.Currency)
+	}
+}
+
+// everyTool is one valid call of each read tool, on a site with a goal (id 1) and a funnel (id 1).
+var everyTool = map[string]map[string]any{
+	"list_sites": {}, "get_stats": {"site": "s"}, "get_series": {"site": "s", "metric": "visitors"},
+	"get_breakdown": {"site": "s", "dim": "path"}, "list_visitors": {"site": "s"}, "get_sessions": {"site": "s"},
+	"get_journey": {"site": "s", "person": "A"}, "goal_report": {"site": "s"}, "get_goal": {"site": "s", "id": 1},
+	"get_campaigns": {"site": "s"}, "get_ai_referrals": {"site": "s"}, "list_events": {"site": "s"},
+	"get_event": {"site": "s", "name": "Outbound link"}, "list_funnels": {"site": "s"}, "get_funnel": {"site": "s", "id": 1},
+	"get_funnel_dropoff": {"site": "s", "id": 1, "step": 1}, "get_revenue": {"site": "s"}, "get_heatmap": {"site": "s"},
+	"get_live": {"site": "s"}, "what_changed": {"site": "s"}, "get_crawlers": {"site": "s"},
+	"get_ai_visibility": {"site": "s"}, "get_agents": {"site": "s"}, "list_notes": {"site": "s"},
+}
+
+// Protocol versions 2025-06-18 and 2025-11-25 define structuredContent as an object, and the
+// official TypeScript and Python clients refuse the whole answer when it is a list (#266). Those
+// clients get a list as text only. A client that names no version (a script) or a later one keeps
+// the list in both places.
+func TestMCPStructuredContentFitsTheClient(t *testing.T) {
+	h, db := setup(t)
+	if _, err := query.CreateGoal(db, "s", query.Goal{Name: "Home", Kind: "page", Match: "/"}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := query.CreateFunnel(db, "s", query.Funnel{Name: "F", WindowMs: 3600_000,
+		Steps: []query.FunnelStep{{Kind: "page", Match: "/"}, {Kind: "page", Match: "/x"}}}); err != nil {
+		t.Fatal(err)
+	}
+	call := func(version, name string) toolResult {
+		code, out := rpcAs(t, h, version, "tools/call", map[string]any{"name": name, "arguments": everyTool[name]})
+		var res toolResult
+		if code != 200 || out.Error != nil || json.Unmarshal(out.Result, &res) != nil || res.IsError || len(res.Content) != 1 {
+			t.Fatalf("%s as %q: %d %s", name, version, code, out.Result)
+		}
+		return res
+	}
+	lists := 0
+	for name := range everyTool {
+		script := call("", name)
+		if string(script.StructuredContent) != script.Content[0].Text {
+			t.Errorf("%s for a script: structured %s, text %s", name, script.StructuredContent, script.Content[0].Text)
+		}
+		isList := strings.HasPrefix(script.Content[0].Text, "[")
+		if isList {
+			lists++
+		}
+		for _, v := range []string{"2025-06-18", "2025-11-25"} {
+			res := call(v, name)
+			if res.Content[0].Text == "" || strings.HasPrefix(res.Content[0].Text, "[") != isList {
+				t.Errorf("%s as %s: text %q", name, v, res.Content[0].Text)
+			}
+			if isList && res.StructuredContent != nil {
+				t.Errorf("%s as %s: structuredContent %.60s, want none for a list", name, v, res.StructuredContent)
+			}
+			if !isList && !strings.HasPrefix(string(res.StructuredContent), "{") {
+				t.Errorf("%s as %s: structuredContent %.60s, want the object", name, v, res.StructuredContent)
+			}
+		}
+	}
+	if lists != 12 {
+		t.Errorf("%d tools answer with a list, want 12", lists)
+	}
+}
+
+// A client of protocol version 2026-07-28, which allows any JSON value, gets lists as before.
+func TestMCPListsForANewClient(t *testing.T) {
+	h, _ := setup(t)
+	srv := httptest.NewServer(h)
+	defer srv.Close()
+	c := sdk.NewClient(&sdk.Implementation{Name: "test", Version: "1"}, nil)
+	cs, err := c.Connect(context.Background(), &sdk.StreamableClientTransport{Endpoint: srv.URL}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer cs.Close()
+	if v := cs.InitializeResult().ProtocolVersion; v < "2026-07-28" {
+		t.Skipf("the SDK negotiated %s", v)
+	}
+	res, err := cs.CallTool(context.Background(), &sdk.CallToolParams{Name: "list_sites", Arguments: map[string]any{}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if l, ok := res.StructuredContent.([]any); !ok || len(l) != 1 {
+		t.Errorf("structuredContent %#v, want the list", res.StructuredContent)
+	}
+}
+
+// One POST is one message: a JSON-RPC batch ran hundreds of reports for one unit of the rate
+// limit (#270).
+func TestMCPRefusesABatch(t *testing.T) {
+	h, db := setup(t)
+	h = tokenCtx(h, auth.Token{ID: "n", Name: "n", Scope: "notes"})
+	post := func(body string) *httptest.ResponseRecorder {
+		r := httptest.NewRequest(http.MethodPost, "/mcp", strings.NewReader(body))
+		r.Header.Set("Content-Type", "application/json")
+		w := httptest.NewRecorder()
+		h.ServeHTTP(w, r)
+		return w
+	}
+	note := `{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"add_note","arguments":{"site":"s","label":"x"}}}`
+	for _, body := range []string{"[" + note + "]", " \r\n\t[" + note + "," + strings.Replace(note, `"id":1`, `"id":2`, 1) + "]", "[]"} {
+		if w := post(body); w.Code != http.StatusBadRequest || !strings.Contains(w.Body.String(), "one JSON-RPC message") {
+			t.Errorf("%.20q: %d %s", body, w.Code, w.Body)
+		}
+	}
+	var n int
+	if err := db.QueryRow(`SELECT count(*) FROM notes`).Scan(&n); err != nil || n != 0 {
+		t.Errorf("a refused batch wrote %d notes (%v)", n, err)
+	}
+	if w := post(" \n" + note); w.Code != 200 || !strings.Contains(w.Body.String(), `"label"`) {
+		t.Errorf("a single message after white space: %d %s", w.Code, w.Body)
+	}
+	for _, body := range []string{strings.Repeat(" ", maxBody+1) + "[", note + strings.Repeat(" ", maxBody)} {
+		if w := post(body); w.Code != http.StatusRequestEntityTooLarge {
+			t.Errorf("%d bytes: %d, want 413", len(body), w.Code)
+		}
+	}
+	if w := post(""); w.Code != http.StatusBadRequest {
+		t.Errorf("empty body: %d", w.Code)
+	}
+}
+
+// A comparison that cannot be made as asked, and times that are not in milliseconds, are errors
+// that say why (#271, #279, #287). The tool used to compare with another period without a word, and
+// to answer a range in seconds with zeros of 1970.
+func TestMCPRefusesWhatItWouldMisread(t *testing.T) {
+	h, _ := setup(t)
+	sec := float64(fixedNow.Unix())
+	for _, c := range []struct {
+		args map[string]any
+		want string
+	}{
+		{map[string]any{"range": "7d", "cmp": "c:2026-11-21"}, "on or before 2026-11-20"}, // the data starts today, so 7d is one day
+		{map[string]any{"range": "24h", "cmp": "c:2026-11-20"}, "must end before the range begins"},
+		{map[string]any{"cmp": "bogus"}, `bad cmp "bogus"`},
+		{map[string]any{"cmp": "c:bogus"}, "bad cmp"},
+		{map[string]any{"range": "7days"}, `bad range "7days"`},
+		{map[string]any{"range": map[string]any{"from": sec - 3600, "to": sec}}, "milliseconds"},
+		{map[string]any{"range": map[string]any{"from": sec * 1e6, "to": sec * 1e6}}, "milliseconds"},
+		{map[string]any{"range": map[string]any{"from": 1e30, "to": 1e30}}, "milliseconds"},
+		{map[string]any{"range": map[string]any{"from": -1e30, "to": sec * 1000}}, "bad range"},
+	} {
+		c.args["site"] = "s"
+		res := callTool(t, h, "get_stats", c.args)
+		if !res.IsError || !strings.Contains(res.Content[0].Text, c.want) {
+			t.Errorf("%v: %+v, want an error with %q", c.args, res.Content, c.want)
+		}
+	}
+	for _, cmp := range []string{"prev", "none", "c:2026-11-01"} {
+		if res := callTool(t, h, "get_stats", map[string]any{"site": "s", "range": "7d", "cmp": cmp}); res.IsError {
+			t.Errorf("cmp %s: %+v", cmp, res.Content)
+		}
+	}
+}
+
+// limit works as in the read API (#278): above 1000 it is 1000, however large; below 0 it is an
+// error. 0 is what a client sends that fills in every argument, and means the default.
+func TestMCPLimit(t *testing.T) {
+	h, _ := setup(t)
+	for limit, rows := range map[any]int{1: 1, 2: 2, 0: 3, 5000: 3, 1e9: 3, 1e30: 3} {
+		res := callTool(t, h, "list_visitors", map[string]any{"site": "s", "limit": limit})
+		var got []any
+		if err := json.Unmarshal([]byte(res.Content[0].Text), &got); err != nil || res.IsError || len(got) != rows {
+			t.Errorf("limit %v: %.200s, want %d rows", limit, res.Content[0].Text, rows)
+		}
+	}
+	for _, tool := range []string{"list_visitors", "get_sessions", "get_breakdown"} {
+		args := map[string]any{"site": "s", "limit": -3}
+		if tool == "get_breakdown" {
+			args["dim"] = "path"
+		}
+		res := callTool(t, h, tool, args)
+		if !res.IsError || !strings.Contains(res.Content[0].Text, "limit must be") {
+			t.Errorf("%s, limit -3: %+v", tool, res.Content)
+		}
+	}
+	_, out := rpc(t, h, "tools/list", map[string]any{})
+	if n := strings.Count(string(out.Result), `"limit":{"type":"integer"`); n != 5 {
+		t.Errorf("%d limits are declared as integers, want 5: %s", n, out.Result)
+	}
+}
+
+// An empty event name is told as such, and is no failed query in the log (#282).
+func TestMCPGetEventNeedsAName(t *testing.T) {
+	h, _ := setup(t)
+	var logs syncBuffer
+	log.SetOutput(&logs)
+	defer log.SetOutput(os.Stderr)
+	res := callTool(t, h, "get_event", map[string]any{"site": "s", "name": ""})
+	if !res.IsError || !strings.Contains(res.Content[0].Text, "name is required") || logs.String() != "" {
+		t.Errorf("%+v, log %q", res.Content, logs.String())
+	}
+}
+
+// get_campaigns and get_funnel_dropoff take a limit like the other lists (#293): they stopped at
+// 100 rows, did not say so, and there was no way to get the rest.
+func TestMCPCampaignsAndDropoffLimit(t *testing.T) {
+	h, db := setup(t)
+	for i := range 120 {
+		if _, err := db.Exec(`INSERT INTO events(site_id, ts, type, anon_id, session_id, path, utm_source, utm_campaign, env)
+VALUES('s',?,'pageview',?,?,'/start','mail',?,'production')`, fixedNow.UnixMilli()-1000, fmt.Sprint("c", i), fmt.Sprint("c", i), fmt.Sprint("camp", i)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err := query.CreateFunnel(db, "s", query.Funnel{Name: "F", WindowMs: 3600_000,
+		Steps: []query.FunnelStep{{Kind: "page", Match: "/start"}, {Kind: "page", Match: "/x"}}}); err != nil {
+		t.Fatal(err)
+	}
+	for tool, args := range map[string]map[string]any{"get_campaigns": {"site": "s"}, "get_funnel_dropoff": {"site": "s", "id": 1, "step": 1}} {
+		for limit, want := range map[int]int{0: 100, 5: 5, 1000: 120} {
+			args["limit"] = limit
+			res := callTool(t, h, tool, args)
+			var rows []any
+			if err := json.Unmarshal(res.StructuredContent, &rows); err != nil || res.IsError || len(rows) != want {
+				t.Errorf("%s limit %d: %d rows, want %d (%v)", tool, limit, len(rows), want, res.IsError)
+			}
+		}
 	}
 }

@@ -11,7 +11,7 @@ export const sidebar: DefaultTheme.Sidebar = [
   {
     text: 'Install',
     items: [
-      { text: 'Self-hosting', link: '/install/' },
+      { text: 'Self-hosting', link: '/install' },
       { text: 'Docker and Compose', link: '/install/docker' },
       { text: 'Fly.io', link: '/install/fly' },
       { text: 'Binary, systemd and Caddy', link: '/install/binary' },

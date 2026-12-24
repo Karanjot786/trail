@@ -57,7 +57,7 @@ func TestParamsRangeKeyResolves(t *testing.T) {
 
 func TestParamsBadTZIs400(t *testing.T) {
 	h := setup(t)
-	for _, tz := range []string{"Mars/Base", "../../etc/passwd", strings.Repeat("A", 65)} {
+	for _, tz := range []string{"Mars/Base", "Local", "../../etc/passwd", strings.Repeat("A", 65)} {
 		w := get(h, "/api/stats?site=s&range=7d&tz="+url.QueryEscape(tz))
 		if w.Code != http.StatusBadRequest || !strings.Contains(w.Body.String(), "bad tz") {
 			t.Errorf("tz %q: %d %s", tz, w.Code, w.Body)
@@ -136,7 +136,7 @@ func TestParamsSiteAllOnlyWhereAllowed(t *testing.T) {
 
 func TestParamsLimitClamped(t *testing.T) {
 	s := testServer(t)
-	for in, want := range map[string]int{"5000": 1000, "0": 1, "-3": 1, "junk": 100, "": 100, "250": 250} {
+	for in, want := range map[string]int{"5000": 1000, "": 100, "250": 250} { // 0, negative and junk: TestLimitAndOffsetMustBeNumbers
 		p, err := s.params(req("/api/visitors?site=s&limit=" + in))
 		if err != nil {
 			t.Fatal(err)
@@ -144,10 +144,6 @@ func TestParamsLimitClamped(t *testing.T) {
 		if p.Limit != want {
 			t.Errorf("limit=%s → %d, want %d", in, p.Limit, want)
 		}
-	}
-	p, _ := s.params(req("/api/visitors?site=s&offset=-4"))
-	if p.Offset != 0 {
-		t.Errorf("negative offset kept: %d", p.Offset)
 	}
 }
 

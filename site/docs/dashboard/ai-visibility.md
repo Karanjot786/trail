@@ -36,7 +36,7 @@ Notes on the steps:
 - **Crawled** and **Fetched for an answer** show **Not set up** until crawler requests reach Trail. The **Unlock AI crawlers** card above the funnel sets that up in one command. Once requests arrive, a status line replaces the card.
 - **Converted** shows **Set up a goal** when the site has no goal. See [Goals](/dashboard/conversions).
 - **Visited** counts the same sessions as the AI referrals report. **Converted** also counts people whose visit from the assistant was before the range, so it can be higher than in that report, which lists only the assistants with a visit in the range. Their provider and landing page are in the tables here, with 0 visits.
-- Crawler data is daily, so a single-day range (today, yesterday or one date) is widened to the last 7 days for every step. For today those are the last six days plus today so far, and they are compared with the 7 days before up to the same time of day, as [Last 7 days](/dashboard/navigating#compare) is. A day that has ended is compared with 7 whole days.
+- Crawler data is daily, so a single-day range (today, yesterday or one date) is widened to the 7 days that end on it for every step. For today those are the last six days plus today so far, and they are compared with the 7 days before up to the same time of day, as [Last 7 days](/dashboard/navigating#compare) is. A day that has ended is compared with 7 whole days.
 
 Below the funnel, a providers table lists crawled, fetched, visits, converted and fetches per visit for each AI provider, and **Pages AI systems requested** lists pages by path. The **Method** note at the bottom repeats the definitions. When Trail could check requests against the IP lists that operators publish, it also says what share of those came from a listed address.
 
@@ -98,6 +98,12 @@ Agents are not people, so by default they are left out of every visitor number: 
 When a site has agent sessions in the selected range, the filter bar shows a **Count AI agents as visitors** toggle. Turning it on adds `actor=all` to the URL, and every report counts agents too. Back undoes it, and **Clear all** keeps it, because it is a scope rather than a filter.
 
 The Overview says what is happening under the KPI strip: "12 AI agent sessions left out" with **Count them as visitors**, or "Includes 12 AI agent sessions" with **Leave them out**.
+
+## Filters
+
+A page filter applies to crawler requests, on the Crawlers tab and in the **Crawled** and **Fetched for an answer** steps. No other filter can: a crawler's request has no country, device or source. **Visited** and **Converted** come from your script and use every filter, so with a country filter the funnel compares the crawls of the whole site with the visits of one country. The Agents tab covers the whole site whatever the filters are.
+
+A line at the top of each tab names the filters that do not apply. The API and MCP send their names in `ignoredFilters`.
 
 ## What cannot be detected
 

@@ -137,6 +137,17 @@ type Params struct {
 	lookback      int64    // ms: also read folded pageviews that started up to this long before From and are still in dwell at From
 }
 
+// CheckFilters refuses a filter on a dimension Trail does not have, also for the reports that
+// apply none.
+func (p Params) CheckFilters() error {
+	for dim := range p.Filters {
+		if _, ok := dims[dim]; !ok {
+			return fmt.Errorf("filter %q: %w", dim, ErrBadDim)
+		}
+	}
+	return nil
+}
+
 // Prev returns the comparison window as Params; false when Win.PrevFrom is nil.
 func (p Params) Prev() (Params, bool) {
 	if p.Win.PrevFrom == nil || p.Win.PrevTo == nil {
@@ -314,7 +325,7 @@ func Stats(db DB, p Params) (StatsResult, error) {
 	if r.AgentSessions, err = agentSessions(db, p); err != nil {
 		return r, err
 	}
-	n, configured, err := CrawlTotal(db, p.Site, p.From, p.To)
+	n, configured, err := CrawlTotal(db, p)
 	if err != nil {
 		return r, err
 	}

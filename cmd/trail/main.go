@@ -568,7 +568,10 @@ func routes(st *store.Store, geo *enrich.Geo, reg *sites.Registry, tz *time.Loca
 	})))
 	mux.Handle("/api/v1/", v1)        // scope matrix of plan §0.12
 	mux.Handle("/api/share/", shareH) // read-only links; the token is the credential
-	mux.Handle("/mcp", a.API(mcp.New(st.DB(), reg, tz, mcp.WithReportTimeout(reportTimeout), mcp.WithReportGate(gate))))
+	mcpH := a.API(mcp.New(st.DB(), reg, tz, mcp.WithReportTimeout(reportTimeout), mcp.WithReportGate(gate)))
+	mux.Handle("/mcp", mcpH)
+	mux.Handle("/mcp/{$}", mcpH) // typed with a slash at the end
+	mux.Handle("/mcp/", http.NotFoundHandler())
 	if demoH != nil {
 		mux.Handle("/api/demo/", demoH) // unauthenticated; rewrites to /api/ itself
 	}
@@ -718,7 +721,7 @@ func parseSecret(s string) ([]byte, error) {
 }
 
 // spaHandler serves the built dashboard, falling back to index.html for
-// client-side routes. Without a build it serves a short notice.
+// client-side routes, to GET and HEAD. Without a build it serves a short notice.
 func spaHandler(fsys fs.FS) http.Handler {
 	index, err := fs.ReadFile(fsys, "index.html")
 	if err != nil {
@@ -730,6 +733,13 @@ func spaHandler(fsys fs.FS) http.Handler {
 	}
 	files := http.FileServerFS(fsys)
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodGet && r.Method != http.MethodHead {
+			// A page is no answer to a request that sends something, such as an API or MCP call to a
+			// mistyped address.
+			w.Header().Set("Allow", "GET, HEAD")
+			http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+			return
+		}
 		w.Header().Set("X-Content-Type-Options", "nosniff")
 		w.Header().Set("X-Frame-Options", "DENY")
 		w.Header().Set("Referrer-Policy", "same-origin")

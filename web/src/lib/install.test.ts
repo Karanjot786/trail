@@ -88,6 +88,7 @@ describe('domain helpers', () => {
     expect(suggestId('Shop')).toBe('shop')
     expect(suggestId('Marketing site')).toBe('marketing-site')
     expect(suggestId('')).toBe('')
+    expect(suggestId('all.com')).toBe('all-site') // "all" is every site (#275)
     expect(suggestId('a'.repeat(60) + '.com')).toHaveLength(40)
   })
   it('parses origins from commas, spaces or lines', () => {

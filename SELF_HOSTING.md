@@ -116,7 +116,7 @@ To build from source instead (Go 1.26+, Node 22+, pnpm): `git clone https://gith
    <script defer src="https://stats.example.com/_t/t.js" data-site="blog"></script>
    ```
 
-4. The panel shows "Waiting for the first event…" until your first visit lands.
+4. The panel shows "Waiting for first event" until your first visit lands.
 
 Lost the generated password? Make a new one and restart:
 

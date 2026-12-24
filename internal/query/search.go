@@ -6,6 +6,8 @@ import (
 	"strings"
 
 	"modernc.org/sqlite"
+
+	"trail/internal/enrich"
 )
 
 // SQLite's lower() folds ASCII only, so "århus" would not find "Århus".
@@ -13,6 +15,10 @@ func init() {
 	sqlite.MustRegisterDeterministicScalarFunction("trail_fold", 1, func(_ *sqlite.FunctionContext, a []driver.Value) (driver.Value, error) {
 		s, _ := a[0].(string)
 		return strings.ToLower(s), nil
+	})
+	sqlite.MustRegisterDeterministicScalarFunction("trail_path", 1, func(_ *sqlite.FunctionContext, a []driver.Value) (driver.Value, error) {
+		s, _ := a[0].(string)
+		return enrich.DecodePath(s), nil
 	})
 }
 

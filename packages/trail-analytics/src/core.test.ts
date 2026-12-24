@@ -46,6 +46,15 @@ describe('inject', () => {
     expect(f.dataset.errors).toBeUndefined();
   });
 
+  it('hash sets data-hash, which counts a hash router, only when true (#342)', () => {
+    inject({ site: 's', hash: true });
+    expect((scripts()[0] as HTMLScriptElement).hasAttribute('data-hash')).toBe(true);
+    document.head.innerHTML = '';
+    delete w.__trail;
+    inject({ site: 's', hash: false });
+    expect((scripts()[0] as HTMLScriptElement).hasAttribute('data-hash')).toBe(false);
+  });
+
   it('omits unset options and false flags', () => {
     inject({ site: 's', dev: false });
     const s = scripts()[0] as HTMLScriptElement;
