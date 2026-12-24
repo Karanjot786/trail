@@ -23,8 +23,7 @@ import { EmptyState, ErrorState, Skeleton } from '../../ui/states'
 import { Tabs } from '../../ui/tabs'
 import LazyTable from '../activity/LazyTable'
 import { GoalDialog } from './GoalDialog'
-import { baseOf } from './Goals'
-import { BarCell, Lede, Method, Stat, StatStrip, StaleState, isNotFound, maxOf, useReport } from './kit'
+import { BarCell, Lede, Method, Stat, StatStrip, StaleState, isNotFound, maxOf, plural, useReport } from './kit'
 
 type GTab = 'overview' | 'sources' | 'pages'
 
@@ -191,11 +190,11 @@ export function GoalDetail({ id, share }: { id: number; share: boolean }) {
                 v={fmtInt(cur.conversions)}
                 s={cmpOn && basis ? <DeltaPill cur={cur.conversions} prev={prev!.conversions} kind="count" goodWhen="up" basis={basis} /> : 'every time it happened'}
               />
-              <Stat k="Converted visitors" v={fmtInt(cur.visitors)} s={`of ${fmtInt(baseOf(cur))} visitors`} />
+              <Stat k="Converted visitors" v={fmtInt(cur.visitors)} s={`of ${plural(cur.baseVisitors, 'visitor')}`} />
               <Stat
                 k="Conversion rate"
                 v={fmtPct(cur.rate)}
-                s={cmpOn && basis ? <DeltaPill cur={cur.rate} prev={prev!.rate} kind="rate" goodWhen="up" basis={basis} n={baseOf(prev!)} /> : undefined}
+                s={cmpOn && basis ? <DeltaPill cur={cur.rate} prev={prev!.rate} kind="rate" goodWhen="up" basis={basis} n={prev!.baseVisitors} /> : undefined}
               />
               <Stat
                 k="Converted on visit 1"
@@ -268,8 +267,14 @@ export function GoalDetail({ id, share }: { id: number; share: boolean }) {
                     </li>
                   ))}
                 </ol>
+              ) : paths.data ? (
+                <EmptyState title="No paths yet" body={`Nobody reached ${goal.name} ${inWindow({ key: s.range })}.`} />
+              ) : paths.error ? (
+                <ErrorState onRetry={paths.refetch} />
               ) : (
-                <EmptyState title={paths.data ? 'No paths yet' : 'Loading paths…'} body={paths.data ? `Nobody reached ${goal.name} ${inWindow({ key: s.range })}.` : undefined} />
+                <div aria-busy="true" style={{ padding: 12 }}>
+                  <Skeleton height={120} />
+                </div>
               )}
             </section>
           </>

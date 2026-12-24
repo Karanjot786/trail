@@ -8,6 +8,26 @@ import (
 
 type utmKey struct{ source, medium, campaign, term, content string }
 
+// utmAny keeps the sessions the Campaigns table lists.
+const utmAny = `(utm_source!='' OR utm_medium!='' OR utm_campaign!='')`
+
+// Acquisition counts each person once per way of arriving, over all their sessions in range. The
+// tables cannot give these numbers: a person who came both ways is in two rows, so adding rows
+// counts them twice and subtracting the Direct row leaves them out.
+func Acquisition(db DB, p Params) (AcquisitionResult, error) {
+	var r AcquisitionResult
+	cte, args, err := base(p)
+	if err != nil {
+		return r, err
+	}
+	if err := db.QueryRow(cte+`SELECT count(DISTINCT CASE WHEN channel<>'Direct' THEN person END),
+  count(DISTINCT CASE WHEN ai<>'' THEN person END), count(DISTINCT CASE WHEN `+utmAny+` THEN person END)
+FROM (`+sessSrc+`)`, args...).Scan(&r.Referred, &r.AI, &r.Tagged); err != nil {
+		return r, fmt.Errorf("acquisition: %w", err)
+	}
+	return r, nil
+}
+
 // Campaigns lists the UTM campaigns of landing pageviews in range, grouped by all five UTM
 // tags, with visitors, sessions and bounce (traffic) and the conversion rate and revenue of
 // the people whose first touch was that campaign.
@@ -17,7 +37,6 @@ func Campaigns(db DB, p Params) ([]Campaign, error) {
 		return nil, err
 	}
 	const utmCols = `utm_source, utm_medium, utm_campaign, utm_term, utm_content`
-	const utmAny = `(utm_source!='' OR utm_medium!='' OR utm_campaign!='')`
 	out := []Campaign{}
 	idx := map[utmKey]int{}
 	err = forRows(db, cte+sessRows()+`SELECT `+utmCols+`, count(DISTINCT person), count(*), sum(eng)

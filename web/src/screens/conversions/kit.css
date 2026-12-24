@@ -171,6 +171,8 @@
 
 /* Shared class names with other screens' CSS: keep F4 layouts independent of load order. */
 .f4 .stat-strip { margin-bottom: 0; }
+.f4 .stat-strip > div { container-type: inline-size; }
+.f4 .stat-strip > div .v:not(.word) { font-size: min(var(--text-stat), calc(100cqi / var(--em, .1))); }
 /* The panel frame (the Overview's panel stylesheet is not loaded on these screens). */
 .f4-panel { display: flex; flex-direction: column; min-width: 0; border: 1px solid var(--border); border-radius: var(--radius-panel); background: var(--surface); }
 .f4-panel .panel-h { display: flex; align-items: center; gap: 8px; min-height: 44px; padding: 6px 8px 0 14px; }
@@ -181,4 +183,5 @@
 .gcard .nums > span, .gcard .m > span:first-child { display: flex; flex-direction: column; min-width: 0; }
 .gcard .rate-big { display: block; }
 .funnel-pick .seg { max-width: 100%; overflow-x: auto; scrollbar-width: none; }
+.funnel-pick .seg a { flex: none; white-space: nowrap; }
 .method a, .lede a, .f4 p a { color: var(--link); text-decoration: underline; text-underline-offset: 3px; }

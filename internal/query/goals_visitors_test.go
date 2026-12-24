@@ -103,13 +103,13 @@ func TestGoalNumbersAgreeEverywhere(t *testing.T) {
 	if hits != 2 || converters != 1 || visitors != 2 {
 		t.Fatalf("direct SQL: %d hits, %d converters, %d visitors", hits, converters, visitors)
 	}
-	want := GoalStats{Conversions: hits, Visitors: converters, Rate: float64(converters) / float64(visitors)}
+	want := GoalStats{Conversions: hits, Visitors: converters, Rate: float64(converters) / float64(visitors), Base: visitors}
 
 	rep, err := GoalReport(db, p)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got := (GoalStats{rep[0].Conversions, rep[0].Visitors, rep[0].Rate}); got != want {
+	if got := (GoalStats{rep[0].Conversions, rep[0].Visitors, rep[0].Rate, rep[0].Base}); got != want {
 		t.Errorf("goals list %+v, want %+v", got, want)
 	}
 	d, err := GoalDetail(db, p, g.ID)

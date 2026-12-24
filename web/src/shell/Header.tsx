@@ -77,7 +77,7 @@ export function Header() {
           {!share && s.screen !== 'settings' && (
             <button type="button" className="btn" aria-label="Share link" aria-haspopup="dialog" aria-expanded={ui.share} onClick={() => setUi({ share: true })}>
               <Link2 size={14} aria-hidden="true" />
-              <span className="lbl-hide">Share link</span>
+              <span className="lbl-hide lbl-share">Share link</span>
             </button>
           )}
         </div>

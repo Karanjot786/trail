@@ -30,6 +30,7 @@ type GoalPrev struct {
 	Conversions int     `json:"conversions"`
 	Visitors    int     `json:"visitors"`
 	Rate        float64 `json:"rate"`
+	Base        int     `json:"baseVisitors"` // all visitors, the number Rate divides by
 }
 
 // GoalRow is one /api/goals/report row. Rate is goal visitors / all visitors (0–1).
@@ -38,6 +39,7 @@ type GoalRow struct {
 	Conversions int      `json:"conversions"`
 	Visitors    int      `json:"visitors"`
 	Rate        float64  `json:"rate"`
+	Base        int      `json:"baseVisitors"`
 	Prev        GoalPrev `json:"prev"`
 }
 
@@ -169,7 +171,7 @@ func GoalReport(db DB, p Params) ([]GoalRow, error) {
 		if err != nil {
 			return nil, err
 		}
-		out = append(out, GoalRow{Goal: g, Conversions: cur.Conversions, Visitors: cur.Visitors, Rate: cur.Rate, Prev: pr})
+		out = append(out, GoalRow{Goal: g, Conversions: cur.Conversions, Visitors: cur.Visitors, Rate: cur.Rate, Base: cur.Base, Prev: pr})
 	}
 	return out, nil
 }
@@ -188,7 +190,7 @@ func allVisitors(db DB, p Params) (int, error) {
 }
 
 func goalNumbers(db DB, p Params, g Goal, total int) (GoalPrev, error) {
-	var n GoalPrev
+	n := GoalPrev{Base: total}
 	cte, args, err := base(p)
 	if err != nil {
 		return n, err

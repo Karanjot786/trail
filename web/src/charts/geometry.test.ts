@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { bucketIndex, laneMarks, niceTicks, pathFor, scaleX, todaySegment } from './geometry'
+import { areaFor, bucketIndex, laneMarks, lonePoints, niceTicks, pathFor, scaleX, todaySegment } from './geometry'
 
 describe('niceTicks', () => {
   it('steps by 1, 2 or 5 × 10^n and reaches past the max', () => {
@@ -38,6 +38,22 @@ describe('pathFor', () => {
   })
   it('returns an empty path for no values', () => {
     expect(pathFor([null, null], x, y)).toBe('')
+  })
+})
+
+describe('values with gaps', () => {
+  const x = (i: number) => i * 10
+  const y = (v: number) => 100 - v
+  it('finds the points a line cannot join', () => {
+    expect(lonePoints([1, null, 2, 3, null, 4])).toEqual([0, 5])
+    expect(lonePoints([5])).toEqual([0])
+    expect(lonePoints([null, 1, 2])).toEqual([])
+  })
+  it('fills each stretch down to its own baseline', () => {
+    expect(areaFor([1, 2, null, 3, 4, null, 5], x, y, 100)).toBe(
+      'M0.0 99.0 L10.0 98.0 L10.0 100 L0.0 100 Z M30.0 97.0 L40.0 96.0 L40.0 100 L30.0 100 Z',
+    )
+    expect(areaFor([null], x, y, 100)).toBe('')
   })
 })
 

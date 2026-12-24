@@ -32,7 +32,7 @@ export function ErrorState({ onRetry, message = 'Could not load this.' }: { onRe
   return (
     <div className="empty" role="alert">
       <b>{message}</b>
-      <p>The last numbers stay on screen. Trail tries again by itself.</p>
+      <p>Trail tries again by itself.</p>
       <div className="acts">
         <Button size="sm" onClick={onRetry}>
           Try again

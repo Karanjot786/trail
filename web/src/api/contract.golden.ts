@@ -9,6 +9,7 @@ import type {
   AIReferral,
   AISetup,
   AIVisibility,
+  Acquisition,
   AgentPage,
   AgentPoint,
   AgentRow,
@@ -215,7 +216,8 @@ export const stats = {
 
 export const point = {
   "t": 1,
-  "v": 0.5
+  "v": 0.5,
+  "n": 1
 } satisfies Point
 
 export const bucketExtra = {
@@ -258,13 +260,15 @@ export const series = {
   "points": [
     {
       "t": 1,
-      "v": 0.5
+      "v": 0.5,
+      "n": 1
     }
   ],
   "prev": [
     {
       "t": 1,
-      "v": 0.5
+      "v": 0.5,
+      "n": 1
     }
   ],
   "extras": [
@@ -520,6 +524,12 @@ export const journeySession = {
   "verified": true
 } satisfies JourneySession
 
+export const acquisition = {
+  "referred": 1,
+  "ai": 1,
+  "tagged": 1
+} satisfies Acquisition
+
 export const campaign = {
   "source": "x",
   "medium": "x",
@@ -578,13 +588,15 @@ export const eventDetail = {
   "series": [
     {
       "t": 1,
-      "v": 0.5
+      "v": 0.5,
+      "n": 1
     }
   ],
   "prevSeries": [
     {
       "t": 1,
-      "v": 0.5
+      "v": 0.5,
+      "n": 1
     }
   ],
   "props": [
@@ -622,7 +634,8 @@ export const goal = {
 export const goalStats = {
   "conversions": 1,
   "visitors": 1,
-  "rate": 0.5
+  "rate": 0.5,
+  "baseVisitors": 1
 } satisfies GoalStats
 
 export const goalRow = {
@@ -633,10 +646,12 @@ export const goalRow = {
   "conversions": 1,
   "visitors": 1,
   "rate": 0.5,
+  "baseVisitors": 1,
   "prev": {
     "conversions": 1,
     "visitors": 1,
-    "rate": 0.5
+    "rate": 0.5,
+    "baseVisitors": 1
   }
 } satisfies GoalRow
 
@@ -660,23 +675,27 @@ export const goalDetail = {
   "cur": {
     "conversions": 1,
     "visitors": 1,
-    "rate": 0.5
+    "rate": 0.5,
+    "baseVisitors": 1
   },
   "prev": {
     "conversions": 1,
     "visitors": 1,
-    "rate": 0.5
+    "rate": 0.5,
+    "baseVisitors": 1
   },
   "series": [
     {
       "t": 1,
-      "v": 0.5
+      "v": 0.5,
+      "n": 1
     }
   ],
   "prevSeries": [
     {
       "t": 1,
-      "v": 0.5
+      "v": 0.5,
+      "n": 1
     }
   ],
   "sources": [
@@ -863,13 +882,15 @@ export const revenue = {
   "series": [
     {
       "t": 1,
-      "v": 0.5
+      "v": 0.5,
+      "n": 1
     }
   ],
   "prevSeries": [
     {
       "t": 1,
-      "v": 0.5
+      "v": 0.5,
+      "n": 1
     }
   ],
   "purchases": [

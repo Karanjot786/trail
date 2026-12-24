@@ -162,6 +162,53 @@ func TestGoalFilterSessionScoped(t *testing.T) {
 	}
 }
 
+// Breakdown keys goal rows by name, so the dashboard, MCP and API callers filter by name; ids keep working.
+func TestGoalFilterByNameOrID(t *testing.T) {
+	other := pv("Z", "z1", "/pricing", t0)
+	other.SiteID = "other"
+	db := fixture(t,
+		pv("A", "s1", "/", t0), pv("A", "s1", "/pricing", t0+1000),
+		pv("B", "s2", "/", t0), pv("B", "s2", "/docs", t0+1000), pv("C", "s3", "/docs", t0),
+		other,
+	)
+	pricing := goalOf(t, db, "Pricing", "page", "/pricing")
+	// A goal named with the digits of another goal's id: the name wins.
+	docs := goalOf(t, db, strconv.FormatInt(pricing.ID, 10), "page", "/docs")
+	elsewhere, err := CreateGoal(db, "other", Goal{Name: "Elsewhere", Kind: "page", Match: "/pricing"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, c := range []struct {
+		filter   string
+		visitors int
+	}{
+		{"Pricing", 1},
+		{docs.Name, 2},
+		{strconv.FormatInt(docs.ID, 10), 2},
+		{"pricing", 0},
+		{"__deleted__", 0},
+		{"Elsewhere", 0},
+		{strconv.FormatInt(elsewhere.ID, 10), 0},
+	} {
+		p := around()
+		p.Filters = map[string]string{"goal": c.filter}
+		if s := mustStats(t, db, p); s.Visitors != c.visitors {
+			t.Errorf("goal=%q: %d visitors, want %d", c.filter, s.Visitors, c.visitors)
+		}
+	}
+	rows, err := Breakdown(db, around(), "goal", "", 10)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, r := range rows {
+		p := around()
+		p.Filters = map[string]string{"goal": r.Key}
+		if s := mustStats(t, db, p); s.Visitors != r.Visitors {
+			t.Errorf("row %q shows %d people, its own filter keeps %d", r.Key, r.Visitors, s.Visitors)
+		}
+	}
+}
+
 func TestDowHourFilter(t *testing.T) {
 	mon := at(2026, 11, 16, 9, 30) // Monday 09:30 IST
 	db := fixture(t, pv("A", "s1", "/", mon), pv("B", "s2", "/", mon+hour), pv("C", "s3", "/", mon+day))
@@ -351,6 +398,63 @@ WHERE site_id='s' AND name='Purchase' AND ts BETWEEN ? AND ?`, p.From, p.To).Sca
 		}
 		if len(rows) > 0 && sum != 5900 {
 			t.Errorf("%s: revenue %d over %d rows, want 5900 (the two buyers with a first touch)", dim, sum, len(rows))
+		}
+	}
+}
+
+// The Acquisition tiles count people, not rows: A comes from Google and directly, B from two AI
+// assistants, C by two campaigns, D only directly, E with a campaign name alone.
+func TestAcquisitionCountsPeopleOnce(t *testing.T) {
+	utm := func(e store.Event, source, campaign string) store.Event {
+		e.UTMSource, e.UTMCampaign = source, campaign
+		return e
+	}
+	db := fixture(t,
+		ref(pv("A", "a1", "/", t0), "google.com"), pv("A", "a2", "/", t0+minute),
+		ref(pv("B", "b1", "/", t0), "chatgpt.com"), ref(pv("B", "b2", "/", t0+minute), "claude.ai"),
+		utm(pv("C", "c1", "/", t0), "news", "one"), utm(pv("C", "c2", "/", t0+minute), "news", "two"),
+		pv("D", "d1", "/", t0),
+		utm(pv("E", "e1", "/", t0), "", "poster"),
+	)
+	got, err := Acquisition(db, around())
+	if err != nil || got != (AcquisitionResult{Referred: 4, AI: 1, Tagged: 2}) {
+		t.Fatalf("%+v, %v", got, err)
+	}
+	p := around()
+	p.Filters = map[string]string{"source": "Google"}
+	if got, err := Acquisition(db, p); err != nil || got != (AcquisitionResult{Referred: 1}) {
+		t.Fatalf("filtered: %+v, %v", got, err)
+	}
+}
+
+// A page's row and the page's own report count the same people: those who viewed it (#470).
+func TestPageRowsAgreeWithTheirReport(t *testing.T) {
+	at := func(e store.Event, path string) store.Event {
+		e.Path, e.Route, e.Country, e.Device = path, path, "IN", "mobile"
+		return e
+	}
+	db := fixture(t,
+		pv("A", "a1", "/pricing", t0), pv("A", "a1", "/signup", t0+1000),
+		pv("B", "b1", "/pricing", t0), at(custom("B", "b1", "Signup", t0+1000), "/signup"),
+		pv("C", "c1", "/pricing", t0), at(identify("C", "c1", "u@x.com", t0+1000), "/signup"),
+		pv("D", "d1", "/pricing", t0), at(purchase("D", "d1", t0+1000, 9, ""), "/buy"),
+	)
+	for _, dim := range []string{"path", "route", "country", "device", "hour"} {
+		rows, err := Breakdown(db, around(), dim, "", 10)
+		if err != nil || len(rows) == 0 {
+			t.Fatalf("%s: %v %v", dim, rows, err)
+		}
+		for _, r := range rows {
+			p := around()
+			p.Filters = map[string]string{dim: r.Key}
+			s := mustStats(t, db, p)
+			if r.Visitors != s.Visitors || r.Pageviews != s.Pageviews || *r.Sessions != s.Sessions {
+				t.Errorf("%s %s: row %d visitors %d views %d sessions, its report %d, %d, %d", dim, r.Key,
+					r.Visitors, r.Pageviews, *r.Sessions, s.Visitors, s.Pageviews, s.Sessions)
+			}
+		}
+		if _, ok := rowsByKey(t, rows)["/buy"]; ok {
+			t.Errorf("%s: /buy was never viewed", dim)
 		}
 	}
 }

@@ -12,6 +12,7 @@ import { announce } from '../../shell/announce'
 import { useUrlState } from '../../state/useUrlState'
 import { Button } from '../../ui/button'
 import { CodeBlock, CopyButton } from '../../ui/code'
+import { copyText } from '../../ui/copy'
 import { EmptyState, ErrorState } from '../../ui/states'
 import { Tabs } from '../../ui/tabs'
 import { toast } from '../../ui/toast'
@@ -89,13 +90,12 @@ export default function Install() {
         actions={
           <Button
             size="sm"
-            onClick={() => {
-              void navigator.clipboard
-                ?.writeText(
-                  `Add Trail analytics to this project. Load ${host}/_t/t.js with defer, data-site="${site.id}" and data-api="${host}/_t/e" on every page (in the root layout for frameworks). Do not add cookies or a consent banner; Trail needs neither.`,
-                )
-                .catch(() => undefined)
-              toast('Prompt copied. Paste it into your AI assistant.', { tone: 'good' })
+            onClick={async () => {
+              const ok = await copyText(
+                `Add Trail analytics to this project. Load ${host}/_t/t.js with defer, data-site="${site.id}" and data-api="${host}/_t/e" on every page (in the root layout for frameworks). Do not add cookies or a consent banner; Trail needs neither.`,
+              )
+              if (ok) toast('Prompt copied. Paste it into your AI assistant.', { tone: 'good' })
+              else toast('Could not copy the prompt. Your browser blocked the clipboard.', { tone: 'bad' })
             }}
           >
             <Copy size={14} aria-hidden="true" />

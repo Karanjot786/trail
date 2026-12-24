@@ -15,6 +15,7 @@ import { viewState } from '../../state/url'
 import { useUrlState } from '../../state/useUrlState'
 import { Button } from '../../ui/button'
 import { CopyButton } from '../../ui/code'
+import { copyText } from '../../ui/copy'
 import { Dialog } from '../../ui/dialog'
 import { Segmented } from '../../ui/tabs'
 import { toast } from '../../ui/toast'
@@ -58,10 +59,10 @@ export function ShareDialog({ open, onOpenChange }: { open: boolean; onOpenChang
       const sh = await createShare({ site: s.site, label: `${range}${filtersLabel}${hideRevenue ? ' · no revenue' : ''}`, state, hideRevenue, ttl })
       const url = sh.url ? absolute(sh.url) : null
       setMade(url)
-      if (url) void navigator.clipboard?.writeText(url).catch(() => undefined)
+      const copied = url != null && (await copyText(url))
       invalidate('shares')
       shares.refetch()
-      toast(`Link copied · read-only · ${expiresText(sh.expires, Date.now())}`, { tone: 'good' })
+      toast(`${copied ? 'Link copied' : 'Link created, but not copied: copy it from the dialog'} · read-only · ${expiresText(sh.expires, Date.now())}`, { tone: copied ? 'good' : 'info' })
     } catch (e) {
       writeFailed(e)
     } finally {

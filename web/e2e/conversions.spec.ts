@@ -70,6 +70,23 @@ chk(36, 'a goal has a Sources tab (converted, rate, revenue); goal filters never
   for (const t of await rates.allInnerTexts()) expect(t).not.toMatch(/\b100%/)
 })
 
+test('a goal row in the Overview Goals panel filters to the people who reached it, not to nobody (#202)', async ({ app }) => {
+  gate()
+  const { page, goto, api, kpi } = app
+  const rows = await api('breakdown', { dim: 'goal', range: '30d' })
+  expect(rows.length).toBeGreaterThan(0)
+  const top = rows[0]
+  await goto('/')
+  await page.getByRole('region', { name: 'Goals', exact: true }).getByText(top.key, { exact: true }).click()
+  await page.getByRole('dialog').getByRole('button', { name: 'Filter dashboard' }).click()
+  await expect(page).toHaveURL(/f=goal/)
+  const st = await api('stats', { range: '30d', f: `goal:${top.key}` })
+  expect(st.visitors).toBeGreaterThan(0)
+  expect(st.sessions).toBeGreaterThanOrEqual(st.visitors)
+  await expect(kpi('Visitors').locator('[data-kpi-value]')).toHaveText(st.visitors.toLocaleString('en-US'))
+  await expect(page.getByRole('main')).not.toContainText('No visits match these filters')
+})
+
 chk(53, 'funnel: one meaning for "left after step N"; the summary agrees with the biggest drop', async ({ page, goto, api }) => {
   const funnels = await api('funnels')
   expect(funnels.length).toBeGreaterThan(0)
@@ -107,4 +124,39 @@ chk(64, 'equal values get equal bars: Revenue tracks share one x', async ({ page
   const xs = await page.locator('[data-bar]').evaluateAll((els) => els.map((e) => Math.round((e.parentElement ?? e).getBoundingClientRect().x)))
   expect(new Set(xs).size).toBeLessThanOrEqual(2)
   expect(num('0')).toBe(0)
+})
+
+// Names are unique per site, and the browsers share one server, so each run names its goal after the project.
+const unique = (base: string) => `${base} ${test.info().project.name} ${test.info().retry}`
+
+test('a goal and a funnel can be edited, and the server keeps the change (#163)', async ({ app }) => {
+  gate()
+  const { page, goto, api } = app
+  const post = async (path: string, data: object) => {
+    const res = await page.request.post(`/api/${path}`, { data: { site: 'demo', ...data } })
+    expect(res.status()).toBe(201)
+    return res.json()
+  }
+  const goal = await post('goals', { name: unique('Draft goal'), kind: 'page', match: '/docs' })
+  const funnel = await post('funnels', { name: unique('Draft funnel'), windowMs: 864e5, steps: [{ kind: 'page', match: '/', label: 'Home' }, { kind: 'page', match: '/docs', label: 'Docs' }] })
+  try {
+    await goto(`/conversions/goals/${goal.id}`)
+    await page.getByRole('button', { name: `Edit ${goal.name}` }).click()
+    await page.getByRole('dialog').getByLabel('Name').fill(unique('Edited goal'))
+    await page.getByRole('dialog').getByRole('button', { name: /save/i }).click()
+    await expect(page.getByRole('dialog')).toHaveCount(0)
+    await expect(page.getByRole('heading', { name: unique('Edited goal') })).toBeVisible()
+    expect((await api('goals')).find((g: any) => g.id === goal.id)).toMatchObject({ name: unique('Edited goal'), match: '/docs' })
+
+    await goto(`/conversions/funnels/${funnel.id}`)
+    await page.getByRole('button', { name: `Edit ${funnel.name}` }).click()
+    await page.getByRole('dialog').getByLabel('Name', { exact: true }).first().fill(unique('Edited funnel'))
+    await page.getByRole('dialog').getByRole('button', { name: /save/i }).click()
+    await expect(page.getByRole('dialog')).toHaveCount(0)
+    await expect(page.getByRole('link', { name: unique('Edited funnel') })).toBeVisible()
+    expect((await api('funnels')).find((f: any) => f.id === funnel.id)).toMatchObject({ name: unique('Edited funnel') })
+  } finally {
+    await page.request.delete(`/api/goals/${goal.id}?site=demo`)
+    await page.request.delete(`/api/funnels/${funnel.id}?site=demo`)
+  }
 })

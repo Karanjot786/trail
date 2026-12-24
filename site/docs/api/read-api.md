@@ -26,7 +26,9 @@ curl -H "Authorization: Bearer $TOKEN" "$TRAIL/api/v1/stats?site=mysite&env=all"
 | `tz` | the server's `TRAIL_TZ` | IANA zone for day boundaries, such as `Europe/Berlin`. An unknown name is a `400`. Where the zone's clocks skip midnight (`America/Santiago` on the day daylight saving starts), that day begins at 01:00 |
 | `f` | none | Filter as `dim:value`, repeatable: `f=country:IN&f=device:mobile` |
 
-Filter and breakdown dimensions: `path`, `route`, `host`, `referrer`, `utm_source`, `utm_medium`, `utm_campaign`, `country`, `device`, `browser`, `os`, `event`.
+Filter and breakdown dimensions: `path`, `route`, `host`, `referrer`, `utm_source`, `utm_medium`, `utm_campaign`, `country`, `device`, `browser`, `os`, `event`, `goal`. A goal filter takes the goal's name, as the `goal` breakdown returns it, or its id.
+
+Money fields end in `Minor` and are hundredths of the currency's main unit, in every currency: `1950` is $19.50 and `50000` is ¥500.
 
 A bad parameter returns `400` with a plain-text reason. A report that takes longer than 25 seconds is stopped and returns `503` with a plain-text reason; ask for a shorter range or fewer filters. A request you abandon is stopped too. Reports run a few at a time (for one site one per CPU, at least two) and the rest wait their turn, so many requests sent at once are answered one after another. Sites take turns, and so do the tokens, share links and dashboard of one site, so a burst from one does not hold up the others. A report that gets no turn within 30 seconds returns `503` saying the server is busy: send it again. The wait is not counted in the 25 seconds, so allow a request up to a minute.
 
@@ -36,12 +38,12 @@ A bad parameter returns `400` with a plain-text reason. A report that takes long
 |---|---|---|
 | `GET /api/v1/sites` | none | `[{id, domain, origins, created, lastEventAt, events24h}]` |
 | `GET /api/v1/stats` | | `{visitors, pageviews, bounce, prev:{...}, online}`. `bounce` is 0 to 1; `prev` is the previous range of the same length. With `range` (as the dashboard and MCP send it) a range that ends today is compared up to the same time of day, see [Compare](/dashboard/navigating#compare) |
-| `GET /api/v1/series` | `metric` = `visitors`, `pageviews` or `bounce` | `{bucket, points:[{t, v}]}`, hourly or daily |
+| `GET /api/v1/series` | `metric` = `visitors`, `pageviews` or `bounce` | `{bucket, points:[{t, v}]}`, hourly or daily. `bounce` points also carry `n`, the sessions behind the value: with `n` 0 there was nothing to measure |
 | `GET /api/v1/breakdown` | `dim`, optional `q` (substring) and `limit` (default 100, max 1000) | `[{key, visitors, pageviews, total}]`. `total` is filled for `dim=event` |
-| `GET /api/v1/visitors` | optional `q` and `limit` | `[{person, identified, firstSeen, lastSeen, visits, country, device, source}]` |
+| `GET /api/v1/visitors` | optional `q` (part of the person id), `search` (part of what the table shows: label, city, country, source, device, browser or system), `limit` (default 100, max 1000) and `offset`. The `X-Total-Count` header has the total | `[{person, identified, firstSeen, lastSeen, visits, country, device, source}]` |
 | `GET /api/v1/journey` | `person` | That person's sessions, newest first, each with `{sessionId, start, source, steps:[{ts, type, path, name, engagedMs, scrollPct, props}]}` |
 | `GET /api/v1/goals` | | `[{id, name, kind, match}]` |
-| `GET /api/v1/goals/report` | | `[{id, name, kind, match, conversions, visitors, rate, prev:{...}}]` |
+| `GET /api/v1/goals/report` | | `[{id, name, kind, match, conversions, visitors, rate, baseVisitors, prev:{...}}]`. `rate` is `visitors` / `baseVisitors` |
 | `GET /api/v1/delivery` | | `{events, retried, retriedRate}` |
 | `POST /api/v1/goals` | JSON `{site, name, kind, match}`; write token | `201` with the goal |
 | `DELETE /api/v1/goals/{id}?site=` | write token | `204` |

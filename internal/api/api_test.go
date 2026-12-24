@@ -258,17 +258,17 @@ func TestAPIGoalReportAndDeliveryShape(t *testing.T) {
 		t.Fatalf("report: %d %s", w.Code, w.Body)
 	}
 	var rows []struct {
-		ID                    int64
-		Name, Kind, Match     string
-		Conversions, Visitors int
-		Rate                  float64
-		Prev                  struct {
-			Conversions, Visitors int
-			Rate                  float64
+		ID                                  int64
+		Name, Kind, Match                   string
+		Conversions, Visitors, BaseVisitors int
+		Rate                                float64
+		Prev                                struct {
+			Conversions, Visitors, BaseVisitors int
+			Rate                                float64
 		}
 	}
 	decodeStrict(t, w.Body.Bytes(), &rows)
-	if len(rows) != 1 || rows[0].Conversions != 1 || rows[0].Visitors != 1 || rows[0].Rate != 1 {
+	if len(rows) != 1 || rows[0].Conversions != 1 || rows[0].Visitors != 1 || rows[0].BaseVisitors != 1 || rows[0].Rate != 1 {
 		t.Fatalf("rows = %+v", rows)
 	}
 	if w := get(h, "/api/goals/report?site=unknown"); w.Code != http.StatusBadRequest {

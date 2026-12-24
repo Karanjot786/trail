@@ -1,6 +1,6 @@
 // Pure geometry for the hand-drawn SVG charts (port of proto-d js/charts.js).
 // Straight segments only: daily counts are discrete, a curve would invent values between buckets.
-// A null value (an hour or day that has not happened) breaks the line; it is never drawn as zero.
+// A null value (an hour or day that has not happened, a rate of nothing) breaks the line; it is never drawn as zero.
 
 const STEPS = [1, 2, 5, 10]
 
@@ -33,6 +33,26 @@ export function pathFor(values: readonly (number | null)[], x: (i: number) => nu
     d += `${pen ? ' L' : d ? ' M' : 'M'}${x(i).toFixed(1)} ${y(v).toFixed(1)}`
     pen = true
   })
+  return d
+}
+
+const real = (v: number | null | undefined) => v != null && Number.isFinite(v)
+
+/** Values with no neighbour: a line has nothing to join there, so they are drawn as dots. */
+export function lonePoints(values: readonly (number | null)[]): number[] {
+  return values.flatMap((v, i) => (real(v) && !real(values[i - 1]) && !real(values[i + 1]) ? [i] : []))
+}
+
+/** The area under pathFor's line down to `base`, closed under each unbroken stretch on its own. */
+export function areaFor(values: readonly (number | null)[], x: (i: number) => number, y: (v: number) => number, base: number): string {
+  let d = ''
+  for (let a = 0; a < values.length; a++) {
+    if (!real(values[a])) continue
+    let b = a
+    while (real(values[b + 1])) b++
+    if (b > a) d += `${d ? ' ' : ''}${pathFor(values.slice(a, b + 1), (i) => x(a + i), y)} L${x(b).toFixed(1)} ${base} L${x(a).toFixed(1)} ${base} Z`
+    a = b
+  }
   return d
 }
 

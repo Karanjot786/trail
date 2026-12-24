@@ -15,7 +15,7 @@ Open your Trail server's address, for example `http://localhost:8080` or `https:
 
 - The eye button shows the password, so you can check it for typos.
 - A wrong password says so. If the dashboard can't reach the server, it says that instead, so you know to check that Trail is running.
-- You stay signed in for 30 days on that browser.
+- You stay signed in for 30 days on that browser. **Log out**, next to Settings at the bottom of the sidebar, ends the session on that browser only. If you lost a device that was signed in, change the password: that signs every browser out.
 
 ### Where is my password?
 
@@ -50,7 +50,7 @@ Pick how your site is built. Your server address and site ID are already in the 
 - **Next.js / Astro**: click **Create token and fill it in**. You get one `npx trail-analytics init` command with a crawl token in it. Run it in your project folder: it adds the script to your root layout and also counts AI crawlers. See [AI crawlers](/add/ai-crawlers).
 - **Other / npm**: `npm i trail-analytics`, then call `inject()` once when your app starts. React, Vue, SvelteKit, WordPress and Hugo snippets are in **Settings → Install**.
 
-Testing on `localhost`? Add `data-dev` to the tag. Those visits are tagged `development`, so pick **All environments** in the header to see them in charts.
+Testing on `localhost`? Add `data-dev` to the tag. Those visits are tagged `development`, so pick **All environments** in the line under the header to see them.
 
 ## 3. Check that it works
 

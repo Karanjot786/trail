@@ -14,6 +14,8 @@ Four tabs, each a paged table:
 | **Events** | event name. A row opens a sheet for that event |
 | **Paths** | way people reached a goal, ranked |
 
+The search box on **Visitors** and **Sessions** looks through every row in the range, not only the loaded ones, for text the row shows: the visitor's name, city, country code and source, plus device, browser and system for visitors or the entry and exit page for sessions. A share link searches only the rows it has loaded.
+
 ## Journeys
 
 Click a visitor to open their journey.

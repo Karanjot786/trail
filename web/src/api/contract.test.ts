@@ -43,7 +43,7 @@ const TYPE_OF: Record<string, [string, boolean]> = {
   sites: ['Site', true], 'sites-summary': ['SiteSummary', true], breakdown: ['Row', true], visitors: ['Person', true],
   sessions: ['SessionRow', true], journey: ['JourneySession', true], campaigns: ['Campaign', true], 'ai-referrals': ['AIReferral', true],
   events: ['EventRow', true], goals: ['Goal', true], 'goals-report': ['GoalRow', true], funnels: ['Funnel', true],
-  dropoff: ['DropoffPerson', true], 'revenue-breakdown': ['RevenueRow', true], views: ['SavedView', true], notes: ['Note', true],
+  acquisition: ['Acquisition', false], dropoff: ['DropoffPerson', true], 'revenue-breakdown': ['RevenueRow', true], views: ['SavedView', true], notes: ['Note', true],
   status: ['SiteStatus', false], check: ['InstallCheck', false], config: ['Config', false], tokens: ['ApiToken', true],
   shares: ['Share', true], whoami: ['WhoAmI', false], 'share-meta': ['ShareMeta', false],
   // B2's golden names for the same shapes

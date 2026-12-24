@@ -43,7 +43,8 @@ export interface Stats extends Totals {
   agentSessions: number                 // AI agent sessions in range, whatever actor is
   currency?: string                     // the site's currency (Features.currency): the ISO code of revenueMinor
 }
-export interface Point { t: number; v: number | null }
+/** n: the sessions, visitors or purchases behind a rate, an average or money; left out for counts. */
+export interface Point { t: number; v: number | null; n?: number }
 export interface BucketExtra { t: number; topSources: { key: string; visitors: number }[]; conversions: number; revenueMinor: number }
 export interface Series {
   window: Window; metric: Metric; bucket: 'hour' | 'day'; points: Point[]; prev: Point[]; extras?: BucketExtra[]
@@ -94,6 +95,7 @@ export interface JourneySession {
   verified: boolean                     // via is ip, relay or sig
 }
 
+export interface Acquisition { referred: number; ai: number; tagged: number } // distinct people
 export interface Campaign { source: string; medium: string; campaign: string; term: string; content: string; visitors: number; sessions: number; bounce: number; convRate: number | null; revenueMinor: number }
 export interface AIReferral { key: string; visitors: number; sessions: number; topEntry: string; convRate: number | null; revenueMinor: number }
 
@@ -107,7 +109,7 @@ export interface EventDetail {
 }
 
 export interface Goal { id: number; name: string; kind: 'page' | 'event'; match: string }
-export interface GoalStats { conversions: number; visitors: number; rate: number }
+export interface GoalStats { conversions: number; visitors: number; rate: number; baseVisitors: number } // rate = visitors / baseVisitors
 export interface GoalRow extends Goal, GoalStats { prev: GoalStats }
 export interface FirstTouchRow { key: string; converted: number; share: number; visitors: number; rate: number; lowBase: boolean; revenueMinor: number }
 export interface GoalDetail {

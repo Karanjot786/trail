@@ -189,6 +189,7 @@ func breakdown(db DB, p Params, dim, q string, limit int, conv map[string]int) (
 	var sqlText string
 	switch d.kind {
 	case dimRow, dimClock:
+		// Only pageviews, as in totals: somebody who merely sent an event from a page did not view it.
 		expr := d.expr
 		if d.kind == dimClock {
 			expr = "CAST(" + p.clockExpr(d, "e.ts") + " AS TEXT)"
@@ -197,7 +198,7 @@ func breakdown(db DB, p Params, dim, q string, limit int, conv map[string]int) (
   count(DISTINCT CASE WHEN eng THEN session_id END), max(country), max(region)
 FROM (SELECT ` + expr + ` AS k, e.person, e.type, e.session_id, e.country, e.region, ` + engagedExpr + ` AS eng
   FROM ev e JOIN (` + sessionAgg + `) a USING(session_id))
-WHERE k!='' AND type<>'engage'` + search + order
+WHERE k!='' AND type='pageview'` + search + order
 	case dimSession:
 		sqlText = cte + sessRows() + `SELECT k, count(DISTINCT person), sum(pv), 0, count(*), sum(eng), '', ''
 FROM (SELECT ` + sessCols[dim] + ` AS k, person, pv, eng FROM ss) WHERE k!=''` + search + order

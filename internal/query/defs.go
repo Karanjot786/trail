@@ -12,7 +12,8 @@ const (
 	// purchaseWhere selects Purchase events (either capitalisation) that carry props. A Purchase
 	// sent without props has no amount and no currency and is not a purchase on any screen.
 	purchaseWhere = "type='event' AND name<>'' AND name IN ('Purchase','purchase') AND json_valid(props)"
-	// amountMinorExpr is a purchase's amount (major units in props) in integer minor units, clamped
+	// amountMinorExpr is a purchase's amount (major units in props) in integer minor units ("minor" is a
+	// hundredth of the main unit in every currency, also for JPY and KWD), clamped
 	// to plus or minus 1e13 (a hundred thousand million in major units), so an absurd or infinite
 	// amount cannot wreck a total. It is total: an amount that is missing or not a number is 0.
 	amountMinorExpr = "CAST(coalesce(max(-1e13, min(1e13, round(coalesce(json_extract(" + propsObj + ",'$.amount'),0)*100))),0) AS INTEGER)"

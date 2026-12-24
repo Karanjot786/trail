@@ -151,6 +151,13 @@ func TestParamsLimitClamped(t *testing.T) {
 	}
 }
 
+func TestParamsSearch(t *testing.T) {
+	p, err := testServer(t).params(req("/api/visitors?site=s&range=7d&search=%20Ada+L%20"))
+	if err != nil || p.Search != "Ada L" {
+		t.Fatalf("search = %q, %v", p.Search, err)
+	}
+}
+
 func TestParamsClockAndConv(t *testing.T) {
 	pinned := time.Date(2026, 11, 20, 10, 5, 0, 0, time.UTC)
 	s := testServer(t, WithClock(func() time.Time { return pinned }))

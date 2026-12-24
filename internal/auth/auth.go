@@ -121,6 +121,21 @@ func fromOtherSite(r *http.Request) bool {
 	return r.Header.Get("Origin") != "" && mt != "application/json"
 }
 
+// Logout handles POST /api/logout behind Require: it takes the session cookie off this browser. Behind
+// Require because the cookie is SameSite=Strict, so another website cannot sign the owner out. A copy of
+// the cookie kept elsewhere stays valid until it expires or the password changes.
+func (a *Auth) Logout(w http.ResponseWriter, r *http.Request) {
+	http.SetCookie(w, &http.Cookie{
+		Name:     cookieName,
+		Path:     "/",
+		MaxAge:   -1,
+		HttpOnly: true,
+		Secure:   r.TLS != nil || r.Header.Get("X-Forwarded-Proto") == "https",
+		SameSite: http.SameSiteStrictMode,
+	})
+	w.WriteHeader(http.StatusNoContent)
+}
+
 // Require rejects requests without a valid, unexpired session cookie with 401.
 func (a *Auth) Require(h http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

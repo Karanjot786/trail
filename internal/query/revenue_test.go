@@ -2,6 +2,7 @@ package query
 
 import (
 	"errors"
+	"fmt"
 	"testing"
 	"time"
 
@@ -123,5 +124,40 @@ func TestRevenueNeedsSite(t *testing.T) {
 	p.Site = "all"
 	if _, err := Revenue(nil, p); !errors.Is(err, ErrNeedSite) {
 		t.Fatal(err)
+	}
+}
+
+// The list of purchases stops at 100; the buckets still know how many there were (#474).
+func TestRevenueSeriesCountsEveryPurchase(t *testing.T) {
+	var evs []store.Event
+	for d := 0; d < 26; d++ {
+		for i := 0; i < 5; i++ {
+			s := fmt.Sprintf("s%d-%d", d, i)
+			evs = append(evs, landing(s, s, "/", "", t0-int64(d)*day), buy(s, s, "10", "USD", t0-int64(d)*day+int64(i)*minute))
+		}
+	}
+	evs = append(evs, buy("s0-0", "s0-0", "10", "EUR", t0+hour)) // another currency is not counted
+	r, err := Revenue(fixture(t, evs...), thirtyDays())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(r.Purchases) != maxPurchases || r.Cur.Purchases != 130 {
+		t.Fatalf("%d listed of %d", len(r.Purchases), r.Cur.Purchases)
+	}
+	sum := 0
+	for i, pt := range r.Series {
+		if pt.V == nil {
+			if pt.N != nil {
+				t.Errorf("bucket %d has not happened but counts %d", i, *pt.N)
+			}
+			continue
+		}
+		if pt.N == nil || float64(*pt.N)*1000 != *pt.V {
+			t.Fatalf("bucket %d: %v purchases for %v", i, pt.N, *pt.V)
+		}
+		sum += *pt.N
+	}
+	if sum != 130 || r.PrevSeries[0].N == nil || *r.PrevSeries[0].N != 0 {
+		t.Fatalf("sum %d, prev %+v", sum, r.PrevSeries[0])
 	}
 }

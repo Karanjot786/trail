@@ -12,6 +12,7 @@ import { navigate, useUrlState } from '../state/useUrlState'
 import { useReportTz } from '../shell/useReportTz'
 import { Avatar } from '../ui/avatar'
 import { Button } from '../ui/button'
+import { copyText } from '../ui/copy'
 import { Sheet } from '../ui/dialog'
 import { EmptyState, ErrorState, Skeleton } from '../ui/states'
 import { toast } from '../ui/toast'
@@ -95,9 +96,9 @@ export function DropoffSheet() {
             )}
             <Button
               size="sm"
-              onClick={() => {
-                void navigator.clipboard?.writeText(location.href).catch(() => undefined)
-                toast('Link to this list copied', { tone: 'good' })
+              onClick={async () => {
+                if (await copyText(location.href)) toast('Link to this list copied', { tone: 'good' })
+                else toast('Could not copy. The link is in your browser’s address bar.', { tone: 'bad' })
               }}
             >
               <Link2 size={14} aria-hidden="true" />

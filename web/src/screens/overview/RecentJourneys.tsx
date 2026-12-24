@@ -8,7 +8,7 @@ import { fmtInt } from '../../lib/format'
 import { valueLabel } from '../../shell/labels'
 import { linkTo, navigate, useUrlState } from '../../state/useUrlState'
 import { Avatar } from '../../ui/avatar'
-import { Skeleton } from '../../ui/states'
+import { ErrorState, Skeleton } from '../../ui/states'
 import { useApiQuery } from './useOverviewData'
 
 export function ago(ms: number, now = Date.now()): string {
@@ -32,7 +32,7 @@ export function steps(r: Pick<SessionRow, 'entry' | 'exit' | 'pages'>): string[]
 export function RecentJourneys({ totalVisitors }: { totalVisitors: number }) {
   const s = useUrlState()
   const { q, key } = useApiQuery()
-  const r = useQuery(`sessions5|${key}`, async (sig) => api.sessions(q, { limit: 5 }, sig), { enabled: !!s.site && s.site !== 'all' })
+  const r = useQuery(`sessions5|${key}`, async (sig) => api.sessions(q, { limit: 5 }, sig), { enabled: !!s.site && s.site !== 'all', report: true })
   const goals = useQuery<Goal[]>(`goals|${s.site}|${s.prefix}`, async (sig) => api.goals(s.site, sig), { enabled: !!s.site && s.site !== 'all' && !s.prefix.startsWith('/share/'), staleMs: 60_000 })
   const goalName = (id: number) => goals.data?.find((g) => g.id === id)?.name ?? 'Goal'
   const rows = r.data?.rows ?? []
@@ -60,7 +60,9 @@ export function RecentJourneys({ totalVisitors }: { totalVisitors: number }) {
           <ArrowRight size={14} aria-hidden="true" />
         </a>
       </div>
-      {r.loading && !r.data ? (
+      {r.error && !r.data ? (
+        <ErrorState onRetry={r.refetch} />
+      ) : !r.data ? (
         <div aria-busy="true">
           <Skeleton height={200} />
         </div>

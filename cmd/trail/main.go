@@ -516,6 +516,7 @@ func routes(st *store.Store, geo *enrich.Geo, reg *sites.Registry, tz *time.Loca
 	mux.Handle("/_t/e", ingest.New(st, geo, reg, ingestOpts...))
 	mux.Handle("/_t/", ingest.TrackerFiles())
 	mux.HandleFunc("POST /api/login", a.Login)
+	mux.Handle("POST /api/logout", a.Require(http.HandlerFunc(a.Logout)))
 	mux.Handle("/api/", a.Require(apiH))
 	cfg.Geo = geo.Info()
 	if cfg.EnvSites == nil {
@@ -705,8 +706,14 @@ func spaHandler(fsys fs.FS) http.Handler {
 				return
 			}
 		}
-		w.Header().Set("Content-Type", "text/html; charset=utf-8")
 		w.Header().Set("Cache-Control", "no-cache")
+		if strings.HasPrefix(name, "assets/") {
+			// A file of another build: an open tab asks for it after an upgrade. The page here would be
+			// read as a script or a stylesheet.
+			http.NotFound(w, r)
+			return
+		}
+		w.Header().Set("Content-Type", "text/html; charset=utf-8")
 		_, _ = w.Write(index)
 	})
 }

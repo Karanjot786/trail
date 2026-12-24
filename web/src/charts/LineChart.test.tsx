@@ -28,6 +28,21 @@ describe('LineChart', () => {
     expect([...container.querySelectorAll('circle')].filter((c) => !c.closest('defs'))).toHaveLength(5)
   })
 
+  it('a day without a value inside the range is a gap that can still be read; a day alone is a dot', () => {
+    const onPick = vi.fn()
+    const { getByRole, container } = render(
+      <LineChart points={pts([0.5, null, 0.4, null, 0.2, 0.3, null])} prev={pts([null, 0.5, null, 0.1, 0.2, 0.3, 0.3])} window={win({ bucket: 'day' })} color="var(--chart-1)" height={240} ariaLabel="Bounce rate per day" kind="rate" onPick={onPick} />,
+    )
+    // The test chart is wide enough for a marker per point; the earlier period has none, so its lone day needs a dot.
+    expect(container.querySelectorAll('circle.pt')).toHaveLength(4)
+    expect(container.querySelectorAll('circle.lone-prev')).toHaveLength(1)
+    const fig = getByRole('figure')
+    fireEvent.keyDown(fig, { key: 'End' })
+    expect(container.querySelector('[aria-live]')!.textContent).toMatch(/no data/)
+    fireEvent.keyDown(fig, { key: 'Enter' })
+    expect(onPick).toHaveBeenCalledWith(6)
+  })
+
   it('draws the previous period as a separate dashed path', () => {
     const { container } = render(
       <LineChart points={pts([3, 5, 8])} prev={pts([2, null, 6])} window={win({ lastBucket: 2 })} color="var(--chart-1)" height={240} ariaLabel="Visitors per day" kind="count" />,

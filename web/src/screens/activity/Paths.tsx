@@ -19,10 +19,12 @@ export default function Paths() {
   const [picked, setPicked] = useState<number | null>(null)
   const list = goals.data ?? []
   const conv = stats.data?.conv?.goalId
-  const goalId = picked ?? (list.some((g) => g.id === conv) ? conv! : (list[0]?.id ?? null))
+  // A goal picked on another website is not in this one's list: fall back to this site's own goal.
+  const known = (id: number | null | undefined) => list.some((g) => g.id === id)
+  const goalId = known(picked) ? picked : known(conv) ? conv! : (list[0]?.id ?? null)
   const enabled = goalId != null
-  const paths = useQuery<PathsReport>(`paths|${key}|${goalId}`, async (sig) => api.paths(q, goalId!, sig), { enabled })
-  const detail = useQuery<GoalDetail>(`goal-detail|${key}|${goalId}`, async (sig) => api.goalDetail(q, goalId!, sig), { enabled })
+  const paths = useQuery<PathsReport>(`paths|${key}|${goalId}`, async (sig) => api.paths(q, goalId!, sig), { enabled, report: true })
+  const detail = useQuery<GoalDetail>(`goal-detail|${key}|${goalId}`, async (sig) => api.goalDetail(q, goalId!, sig), { enabled, report: true })
   const w = stats.data?.window
 
   if (goals.loading && !goals.data) return <Skeleton height={200} />
@@ -50,7 +52,7 @@ export default function Paths() {
   const max = rows.reduce((m, r) => Math.max(m, r.people), 0)
   const bv = detail.data?.byVisit
   const bvTotal = bv ? bv.first + bv.second + bv.later : 0
-  const converters = paths.data?.converters ?? 0
+  const converters = paths.data?.converters
 
   return (
     <>
@@ -63,7 +65,7 @@ export default function Paths() {
           items={list.map((g) => ({ value: String(g.id), label: g.name }))}
         />
         <span className="muted" style={{ fontSize: 'var(--text-small)' }}>
-          {fmtInt(converters)} {converters === 1 ? 'person' : 'people'} reached {goal.name} {w ? inWindow(w) : ''}.
+          {converters == null ? '–' : fmtInt(converters)} {converters === 1 ? 'person' : 'people'} reached {goal.name} {w ? inWindow(w) : ''}.
         </span>
       </div>
       <StatStrip

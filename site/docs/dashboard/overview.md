@@ -27,9 +27,10 @@ Saved views sit under the entries. The site switcher is at the top, with **Add a
 ## The header
 
 - **Site**: one of your sites, or all of them.
-- **Environment**: Production, Preview or All Environments. See [Environments](/operations/configuration#environments).
 - **Range**: the last 24 hours, 7 or 30 days, 3 or 12 months, or a custom range.
 - **Compare**: against the previous period, a custom period, or nothing. See [Compare, filter and share](/dashboard/navigating).
+
+The line under the header says how fresh the numbers are, in which time zone, and from which **environment**: Production (the default), Preview, Development or All environments. Click it to change it; every report and the online count follow. See [Environments](/operations/configuration#environments).
 
 The whole state of the screen, including the open sheet, is in the address, so a link or Back brings you to the same view.
 

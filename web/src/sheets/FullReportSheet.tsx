@@ -31,12 +31,12 @@ function FullReport({ panel, tab: tabId }: { panel: string; tab: string }) {
   const s = useUrlState()
   const { site } = useSite()
   const stats = useStats()
-  const ctx = { goalName: stats.data?.conv?.name ?? null, currency: stats.data?.currency || site?.features.currency || 'USD' }
+  const ctx = { goalName: stats.data && (stats.data.conv?.name ?? null), currency: stats.data?.currency || site?.features.currency || 'USD' }
   const tabs = panelTabs(panel, ctx)
   const tab = tabs.find((t) => t.value === tabId) ?? tabs[0]
   const isShare = s.prefix.startsWith('/share/')
   const q = apiQuery(s)
-  const r = useQuery(`breakdown-all|${tab?.dim}|${q}|${s.prefix}`, async (sig) => api.breakdown(q, tab.dim, { limit: 1000 }, sig), { enabled: !!tab })
+  const r = useQuery(`breakdown-all|${tab?.dim}|${q}|${s.prefix}`, async (sig) => api.breakdown(q, tab.dim, { limit: 1000 }, sig), { enabled: !!tab, report: true })
   if (!tab) return null
   const rows = toRows(r.data?.rows ?? [], tab.dim, tab.columns[0], stats.data?.visitors ?? null)
   const columns: TableColumn<BarRowModel>[] = [
@@ -74,7 +74,7 @@ function FullReport({ panel, tab: tabId }: { panel: string; tab: string }) {
         data={rows}
         total={r.data?.total}
         loading={r.loading && !r.data}
-        error={r.error}
+        error={r.data ? null : r.error}
         onRetry={r.refetch}
         getSearchText={(row) => row.label}
         initialSort={{ id: tab.columns[0]?.id ?? 'name', desc: true }}

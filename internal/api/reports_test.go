@@ -69,6 +69,7 @@ func TestEveryReportRouteServes(t *testing.T) {
 		{"/api/visitors?" + q, func() any { return &[]query.Person{} }},
 		{"/api/sessions?" + q, func() any { return &[]query.SessionRow{} }},
 		{"/api/journey?person=a0&" + q, func() any { return &[]query.JourneySession{} }},
+		{"/api/acquisition?" + q, func() any { return &query.AcquisitionResult{} }},
 		{"/api/campaigns?" + q, func() any { return &[]query.Campaign{} }},
 		{"/api/ai-referrals?" + q, func() any { return &[]query.AIReferral{} }},
 		{"/api/events?" + q, func() any { return &[]query.EventRow{} }},

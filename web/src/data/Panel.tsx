@@ -9,6 +9,7 @@ import { useSite } from '../shell/useSite'
 import { useStats } from '../shell/useStats'
 import { apiQuery, reportSite } from '../state/url'
 import { navigate, useUrlState } from '../state/useUrlState'
+import { copyText } from '../ui/copy'
 import { Menu, MenuCheckbox, MenuItem, MenuLabel, MenuSeparator } from '../ui/menu'
 import { EmptyState, ErrorState, Skeleton } from '../ui/states'
 import { Tabs } from '../ui/tabs'
@@ -68,7 +69,7 @@ export function Panel({ id, title, tabs, definition }: PanelProps) {
   const [exitSort, setExitSort] = useState<'exits' | 'rate'>('exits')
   const headingId = `panel-${id}-h`
 
-  const rowsQ = useQuery(`breakdown|${tab?.dim}|${qs}|${state.prefix}`, async (signal) => api.breakdown(q, tab.dim, { limit: 100 }, signal), { enabled: reportSite(state) })
+  const rowsQ = useQuery(`breakdown|${tab?.dim}|${qs}|${state.prefix}`, async (signal) => api.breakdown(q, tab.dim, { limit: 100 }, signal), { enabled: reportSite(state), report: true })
   const statsQ = useStats()
 
   const allCols = tab?.columns ?? []
@@ -98,12 +99,8 @@ export function Panel({ id, title, tabs, definition }: PanelProps) {
     return p
   }
   const copyCurl = async () => {
-    try {
-      await navigator.clipboard.writeText(curlFor(q, tab.dim, location.origin))
-      toast('Copied the API call')
-    } catch {
-      toast('Could not copy. Your browser blocked the clipboard.', { tone: 'bad' })
-    }
+    if (await copyText(curlFor(q, tab.dim, location.origin))) toast('Copied the API call')
+    else toast('Could not copy. Your browser blocked the clipboard.', { tone: 'bad' })
   }
   const isActive = (r: BarRowModel) => state.filters.some((f) => f.dim === r.dim && f.value === r.key)
 
@@ -165,7 +162,7 @@ export function Panel({ id, title, tabs, definition }: PanelProps) {
         </div>
       )}
       <div className="panel-body" role={tabs.length > 1 ? 'tabpanel' : undefined} aria-labelledby={headingId}>
-        {rowsQ.error ? (
+        {rowsQ.error && !rowsQ.data ? (
           <ErrorState onRetry={rowsQ.refetch} />
         ) : rowsQ.loading && !rowsQ.data ? (
           <>

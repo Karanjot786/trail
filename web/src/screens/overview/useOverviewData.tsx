@@ -1,6 +1,6 @@
 // Overview data hooks. Keys match the shell's (`stats|…`) so one request feeds every reader.
 import { api } from '../../api/client'
-import type { Metric, Note, Series } from '../../api/types'
+import type { Metric, Note, Point, Series } from '../../api/types'
 import { useQuery } from '../../api/useQuery'
 import { useReportTz } from '../../shell/useReportTz'
 import { apiQuery } from '../../state/url'
@@ -13,10 +13,17 @@ export function useApiQuery() {
   return { s, tz, q, key: `${q.toString()}|${s.prefix}` }
 }
 
+/** A rate or an average of nothing is no value: a day without sessions has no bounce rate, it is not a 0% day. */
+export function emptyIsNull(d: Series): Series {
+  if (d.metric !== 'bounce' && d.metric !== 'duration' && d.metric !== 'conversion') return d
+  const f = (p: Point): Point => (p.n === 0 ? { ...p, v: null } : p)
+  return { ...d, points: d.points.map(f), prev: d.prev.map(f) }
+}
+
 /** One metric's series with its previous period and per-bucket extras. */
 export function useSeries(metric: Metric, enabled = true) {
   const { s, q, key } = useApiQuery()
-  return useQuery<Series>(`series|${metric}|${key}`, async (sig) => api.series(q, metric, true, sig), { enabled: enabled && !!s.site && s.site !== 'all' })
+  return useQuery<Series>(`series|${metric}|${key}`, async (sig) => emptyIsNull(await api.series(q, metric, true, sig)), { enabled: enabled && !!s.site && s.site !== 'all', report: true })
 }
 
 /** Notes in the range (deploys, campaigns). A failure only hides the diamonds. */

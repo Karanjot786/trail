@@ -36,6 +36,7 @@ import OverviewScreen from './index'
 import { RowReportSheet } from '../../sheets/RowReportSheet'
 import { FullReportSheet } from '../../sheets/FullReportSheet'
 import { invalidate } from '../../api/useQuery'
+import { navigate } from '../../state/useUrlState'
 import { describeItem } from './WhatChanged'
 import { kpiName } from './KpiStrip'
 import { metricDefs } from './metrics'
@@ -163,6 +164,34 @@ describe('main chart', () => {
     expect(new URLSearchParams(location.search).get('range')).toBe('d:2026-11-15')
   })
 
+  it('says "too little data" for a day with almost nothing behind it, and gives an empty day no rate (#472)', async () => {
+    api.series = vi.fn(async (_q: URLSearchParams, metric: string) => {
+      const s = series(metric)
+      if (metric !== 'bounce') return s
+      const n = [4, 0, 9, 9, 9, 9, 9]
+      const was = [0, 9, 3, 9, 9, 9, 9]
+      return { ...s, points: s.points.map((p, i) => ({ ...p, v: n[i] ? 0.5 : 0, n: n[i] })), prev: s.prev.map((p, i) => ({ ...p, v: was[i] ? 1 : 0, n: was[i] })) }
+    })
+    history.replaceState(null, '', '/?site=demo&range=7d&metric=bounce')
+    const r = render(<OverviewScreen />)
+    const fig = await r.findByRole('figure', { name: 'Bounce rate per day' })
+    const read = (i: number) => {
+      fireEvent.keyDown(fig, { key: 'Home' })
+      for (let k = 0; k < i; k++) fireEvent.keyDown(fig, { key: 'ArrowRight' })
+      return r.getByTestId('chart-card').querySelector('.tt-r.on')!.textContent
+    }
+    expect(read(0)).toMatch(/50%.*no earlier data/)
+    expect(read(1)).toMatch(/n\/a.*no data/)
+    expect(read(2)).toMatch(/50%.*too little data/)
+    expect(read(3)).toMatch(/50%.*50 pt/)
+    fireEvent.click(r.getByRole('button', { name: 'Show as a table' }))
+    const rows = within(r.getByRole('table', { name: 'Bounce rate by day' })).getAllByRole('row').slice(1)
+    expect(rows).toHaveLength(7)
+    expect(rows[0].textContent).toMatch(/no earlier data/)
+    expect(rows[1].textContent).toMatch(/n\/a.*no data/)
+    expect(rows[2].textContent).toMatch(/too little data/)
+  })
+
   it('names the chart and the dashed period in the readout and legend', async () => {
     const r = render(<OverviewScreen />)
     // The readout renders before every query has settled; wait for the content, not a fixed moment.
@@ -201,6 +230,15 @@ describe('heatmap wrapper', () => {
     cell.focus()
     fireEvent.keyDown(cell, { key: 'Enter' })
     expect(new URLSearchParams(location.search).getAll('f')).toEqual(['dow:0', 'hour:3'])
+  })
+
+  it('shows the average of a week, not the four-week total it gets (#469)', async () => {
+    m.heatmap = { ...m.heatmap, cells: m.heatmap.cells.map((row, d) => row.map((v, h) => (d === 0 && h === 20 ? 46 : v))), max: 46, peak: { dow: 0, hour: 20, value: 46 }, clear: true, busiest: null }
+    const r = render(<OverviewScreen />)
+    const grid = await r.findByRole('grid')
+    expect(within(grid).getByRole('gridcell', { name: 'Monday 20:00, 11.5 visitors on average, the busiest hour' }).title).toMatch(/11\.5 avg visitors/)
+    expect(within(grid).getByRole('gridcell', { name: 'Tuesday 02:00, 0.5 visitors on average' })).toBeTruthy()
+    expect(r.container.querySelector('.hm-legend')!.textContent).toMatch(/^011\.5/)
   })
 
   it('shows the count so far when data is sparse', async () => {
@@ -247,9 +285,173 @@ describe('Overview', () => {
     await r.findByRole('button', { name: /demo\.trail\.dev.*525/ })
     expect(r.container.querySelectorAll('.scard')).toHaveLength(2)
   })
+
+  it('site=all says that its picture and lines are the last 7 days, whatever the range (#476)', async () => {
+    m.summary = [{ id: 'demo', domain: 'demo.trail.dev', visitors: 525, prevVisitors: 400, online: 3, spark: [1, 2, 3, 4, 5, 6, 7] }]
+    history.replaceState(null, '', '/?site=all&range=30d')
+    const r = render(<OverviewScreen />)
+    await r.findByRole('img', { name: /last 7 days/ })
+    expect(r.container.querySelector('.terrain-band .cap')!.textContent).toBe('Visitors per day across all websites, over the last 7 days.')
+    expect(r.getByText(/^Lines show the last 7 days\./)).toBeTruthy()
+  })
+})
+
+describe('the reports follow the totals', () => {
+  const REPORTS = ['breakdown', 'series', 'sessions', 'changes']
+  const count = (name: string) => vi.mocked(api[name] as ReturnType<typeof vi.fn>).mock.calls.length
+  const reports = () => REPORTS.map(count)
+  const sum = (n: number[]) => n.reduce((a, b) => a + b, 0)
+  const pass = (ms: number) => act(async () => void (await vi.advanceTimersByTimeAsync(ms)))
+  const look = () => act(async () => void document.dispatchEvent(new Event('visibilitychange')))
+  const visit = () => (m.stats = { ...m.stats, visitors: m.stats.visitors + 1, pageviews: m.stats.pageviews + 1 })
+  /** Every report takes `ms` on the server; the time it is busy with them adds up in `busy`. */
+  function slow(ms: number) {
+    const t = { busy: 0, now: 0, most: 0 }
+    for (const n of REPORTS) {
+      const f = api[n] as (...a: unknown[]) => Promise<unknown>
+      api[n] = vi.fn(async (...a: unknown[]) => {
+        t.most = Math.max(t.most, ++t.now)
+        await new Promise((r) => setTimeout(r, ms))
+        t.now--
+        t.busy += ms
+        return f(...a)
+      })
+    }
+    return t
+  }
+  beforeEach(() => void vi.useFakeTimers())
+  afterEach(() => {
+    cleanup()
+    vi.useRealTimers()
+    m.breakdownRows = 12
+  })
+
+  it('an idle site costs one request a minute (#170)', async () => {
+    render(<OverviewScreen />)
+    await pass(1_000)
+    const [r, s] = [reports(), count('stats')]
+    await pass(30 * 60_000)
+    expect(reports()).toEqual(r)
+    expect(count('stats') - s).toBe(30)
+  })
+
+  it('a busy site refreshes every report, at most every 5 minutes (#170)', async () => {
+    const r = render(<OverviewScreen />)
+    await pass(1_000)
+    const first = reports()
+    expect(sum(first)).toBeGreaterThan(10)
+    m.breakdownRows = 13
+    for (let i = 0; i < 60; i++) {
+      visit()
+      await pass(60_000)
+    }
+    const more = reports().map((n, i) => (n - first[i]) / first[i])
+    expect(Math.min(...more)).toBeGreaterThanOrEqual(9)
+    expect(Math.max(...more)).toBeLessThanOrEqual(12)
+    expect(r.container.textContent).toContain('Show all 13')
+  })
+
+  it('slow reports are refreshed less often and one at a time, so an open tab takes a few percent of the server', async () => {
+    const t = slow(2_000)
+    render(<OverviewScreen />)
+    await pass(60_000)
+    const n = sum(reports())
+    t.busy = t.most = 0
+    for (let i = 0; i < 180; i++) {
+      visit()
+      await pass(60_000)
+    }
+    expect(sum(reports())).toBeGreaterThanOrEqual(n * 2)
+    expect(t.busy / (180 * 60_000)).toBeLessThan(0.05)
+    expect(t.most).toBe(1)
+  })
+
+  it('coming back to the tab refreshes at once, but not again on each look', async () => {
+    render(<OverviewScreen />)
+    await pass(1_000)
+    const first = reports()
+    visit()
+    await pass(65_000)
+    expect(reports()).toEqual(first)
+    await look()
+    await pass(1_000)
+    expect(reports()).toEqual(first.map((n) => n * 2))
+    for (let i = 0; i < 5; i++) {
+      visit()
+      await look()
+      await pass(1_000)
+    }
+    expect(reports()).toEqual(first.map((n) => n * 2))
+  })
+
+  it('a new hour or day refreshes at once: the lists of yesterday do not stay under the totals of today', async () => {
+    render(<OverviewScreen />)
+    await pass(1_000)
+    const first = reports()
+    m.stats = { ...m.stats, window: { ...win, from: win.from + DAY } }
+    await pass(61_000)
+    expect(reports()).toEqual(first.map((n) => n * 2))
+  })
+})
+
+describe('a report that cannot be drawn', () => {
+  it('is drawn again as soon as the range or a filter changes', async () => {
+    const quiet = vi.spyOn(console, 'error').mockImplementation(() => {})
+    const heat = m.heatmap
+    const broken = (q: URLSearchParams) => q.get('range') === '30d'
+    const row = { visitors: 5, pageviews: 5, total: 5 }
+    api.heatmap = vi.fn(async (q: URLSearchParams) => (broken(q) ? { status: 'ok' } : heat))
+    api.breakdown = vi.fn(async (q: URLSearchParams) => ({ rows: broken(q) ? {} : [{ key: 'fine', ...row }], total: 1 }))
+    history.replaceState(null, '', '/?site=demo&range=30d')
+    const r = render(<OverviewScreen />)
+    await waitFor(() => expect(r.getAllByText('Something went wrong here.')).toHaveLength(7))
+    act(() => navigate({ range: '7d' }))
+    await waitFor(() => expect(r.queryAllByText('Something went wrong here.')).toHaveLength(0))
+    expect(await r.findAllByText('fine')).not.toHaveLength(0)
+    quiet.mockRestore()
+  })
+})
+
+describe('a report that failed says so (#167, #168)', () => {
+  const fail = (...names: string[]) => names.forEach((n) => (api[n] = vi.fn(async () => Promise.reject(new Error('500')))))
+
+  it('Recent journeys, the chart and What changed show an error, never an empty or loading state', async () => {
+    fail('sessions', 'series', 'changes')
+    const r = render(<OverviewScreen />)
+    const journeys = within(await r.findByRole('region', { name: /Recent journeys/ }))
+    await journeys.findByRole('alert')
+    expect(journeys.queryByText(/No visits/)).toBeNull()
+    const chart = document.querySelector<HTMLElement>('.chart-card')!
+    expect(chart.querySelector('[role=alert]')).not.toBeNull()
+    expect(chart.querySelector('[aria-busy]')).toBeNull()
+    const changed = within(r.getByRole('region', { name: 'What changed' }))
+    changed.getByRole('alert')
+    api.changes = vi.fn(async () => m.changes)
+    fireEvent.click(changed.getByRole('button', { name: 'Try again' }))
+    await r.findAllByText(/19 visitors/)
+  })
+
+  it('every part of the row report shows an error, never "Nobody" or an endless skeleton', async () => {
+    fail('series', 'visitors', 'breakdown')
+    history.replaceState(null, '', '/?site=demo&range=7d&dr=source|Google')
+    const r = render(<RowReportSheet />)
+    const sheet = within(await r.findByRole('dialog', { name: /Google/ }))
+    await waitFor(() => expect(sheet.getAllByRole('alert')).toHaveLength(4)) // trend, two breakdowns, visitors
+    expect(sheet.queryByText(/Nobody/)).toBeNull()
+    expect(document.querySelectorAll('.sheet .sk')).toHaveLength(0)
+  })
 })
 
 describe('report sheets', () => {
+  it('a goal rate stays readable while the totals cannot be read, and nobody is told there is no goal', async () => {
+    api.stats = vi.fn(async () => Promise.reject(new Error('500')))
+    history.replaceState(null, '', '/?site=demo&range=7d&rep=sources:sources')
+    const r = render(<FullReportSheet />)
+    await r.findByText('source0')
+    expect(document.body.textContent).toContain('source01205%') // 120 visitors, 5%
+    expect(document.body.textContent).not.toContain('no goal on this site yet')
+  })
+
   it('the rep= sheet lists every row (at least 10)', async () => {
     history.replaceState(null, '', '/?site=demo&range=7d&rep=sources:sources')
     const r = render(<FullReportSheet />)

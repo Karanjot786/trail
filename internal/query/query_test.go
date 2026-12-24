@@ -447,6 +447,39 @@ func TestSeriesMetrics(t *testing.T) {
 	check("pageviews", 4)
 }
 
+// Rates, averages and money say how much is behind each bucket, so an empty day is not a 0% day (#472).
+func TestSeriesBase(t *testing.T) {
+	d := at(2026, 11, 18, 9, 0)
+	db := fixture(t,
+		pv("A", "s1", "/", d), pv("A", "s2", "/", d+3*hour), pv("B", "s3", "/", d), purchase("B", "s3", d+1000, 19, ""),
+	)
+	goalOf(t, db, "Signup", "event", "Signup")
+	for metric, want := range map[string]int{"bounce": 3, "duration": 3, "conversion": 2, "revenue": 1} {
+		s := mustSeries(t, db, winParams(t, "7d", "prev"), metric, false)
+		for i, pt := range s.Points {
+			w := 0
+			if i == 4 {
+				w = want
+			}
+			if pt.N == nil || *pt.N != w || pt.V == nil {
+				t.Errorf("%s point %d = %+v, want n %d", metric, i, pt, w)
+			}
+		}
+		if s.Prev[0].N == nil || *s.Prev[0].N != 0 {
+			t.Errorf("%s prev = %+v", metric, s.Prev[0])
+		}
+	}
+	for _, metric := range []string{"visitors", "pageviews", "sessions"} {
+		if s := mustSeries(t, db, winParams(t, "7d", "prev"), metric, false); s.Points[4].N != nil {
+			t.Errorf("%s carries a base", metric)
+		}
+	}
+	// A bucket that has not happened has no base either.
+	if s := mustSeries(t, db, winParams(t, "today", "prev"), "bounce", false); s.Points[23].V != nil || s.Points[23].N != nil {
+		t.Errorf("future bucket = %+v", s.Points[23])
+	}
+}
+
 func TestSeriesRevenueBuckets(t *testing.T) {
 	db := fixture(t,
 		purchase("A", "s1", at(2026, 11, 18, 9, 0), 19, ""),

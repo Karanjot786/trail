@@ -1,5 +1,5 @@
 // THE comparison function (plan §0.9). Every delta in the app is computed here and nowhere else.
-// Frozen after P0. Port of the prototype's TE.compare, with rates as 0–1 fractions and money in minor units.
+// Frozen after P0. Port of the prototype's TE.compare, with rates as 0–1 fractions and money in hundredths.
 //   - fewer than MIN_BASE in the earlier period: counts show the plain difference, never "+700%"
 //   - rates, averages and money backed by fewer than MIN_BASE (`n`: sessions, visitors or purchases): "too little data"
 //   - money at 0 in this period: "no purchases", never a red "-100%"

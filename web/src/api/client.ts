@@ -2,7 +2,7 @@
 // It goes only through getTransport() (§0.13), so no caller knows whether data is live or recorded.
 // Report reads take the caller's query (`apiQuery(state, tz)`), add route params to a copy, and never mutate it.
 import type {
-  Agents, AIReferral, AISetup, AIVisibility, ApiToken, Campaign, Changes, Config, Crawlers, DropoffPerson, EventDetail, EventRow, Funnel,
+  Acquisition, Agents, AIReferral, AISetup, AIVisibility, ApiToken, Campaign, Changes, Config, Crawlers, DropoffPerson, EventDetail, EventRow, Funnel,
   FunnelReport, FunnelStep, Goal, GoalDetail, GoalRow, Heatmap, InstallCheck, JourneySession, Live, Metric,
   NewToken, Note, PathsReport, Person, Revenue, RevenueRow, Row, SavedView, Series, SessionRow, Share, ShareMeta,
   Site, SiteStatus, SiteSummary, Stats, TokenScope, WhoAmI, Dim,
@@ -25,6 +25,12 @@ export class HttpError extends Error {
     super(message)
   }
 }
+/** A 2xx reply that Trail did not write: a sign-in page, a captive portal or a proxy's own page. */
+export class NotTrail extends Error {
+  constructor(path: string) {
+    super(`${path}: the answer did not come from Trail. A proxy or a sign-in page may be in between.`)
+  }
+}
 /** 410: a share link that expired or was revoked. */
 export class Gone extends HttpError {
   constructor(message = 'This link has expired or was revoked') {
@@ -41,6 +47,8 @@ export interface ListOpts {
   offset?: number
   sort?: string
 }
+/** The most rows one request can return (maxLimit in internal/api/api.go). */
+export const MAX_ROWS = 1000
 
 function errorText(body: unknown, path: string, status: number): string {
   if (typeof body === 'string') {
@@ -55,7 +63,11 @@ function errorText(body: unknown, path: string, status: number): string {
 }
 
 function check(res: TransportResponse, path: string): TransportResponse {
-  if (res.status >= 200 && res.status < 300) return res
+  if (res.status >= 200 && res.status < 300) {
+    // Trail answers with JSON, or with nothing after some writes. The transport leaves anything else as text.
+    if (typeof res.body === 'string' && res.body !== '') throw new NotTrail(path)
+    return res
+  }
   if (res.status === 401) throw new Unauthorized()
   const msg = errorText(res.body, path, res.status)
   if (res.status === 410) throw new Gone(msg)
@@ -76,11 +88,14 @@ const site = (id: string) => new URLSearchParams({ site: id })
 const enc = encodeURIComponent
 
 async function get<T>(path: string, p: URLSearchParams, signal?: AbortSignal): Promise<T> {
-  return check(await getTransport().get(path, p, signal), path).body as T
+  const { body } = check(await getTransport().get(path, p, signal), path)
+  if (body === '') throw new NotTrail(path)
+  return body as T
 }
 async function list<T>(path: string, p: URLSearchParams, signal?: AbortSignal): Promise<List<T>> {
   const res = check(await getTransport().get(path, p, signal), path)
-  const rows = Array.isArray(res.body) ? (res.body as T[]) : []
+  if (res.body !== null && !Array.isArray(res.body)) throw new NotTrail(path)
+  const rows = (res.body as T[] | null) ?? []
   const total = Number(res.headers['x-total-count'])
   return { rows, total: Number.isFinite(total) && res.headers['x-total-count'] != null ? total : rows.length }
 }
@@ -94,7 +109,7 @@ export const api = {
   logout: () => send<unknown>('POST', '/logout').then(() => undefined),
 
   // Sites
-  sites: (signal?: AbortSignal) => get<Site[]>('/sites', new URLSearchParams(), signal),
+  sites: (signal?: AbortSignal) => list<Site>('/sites', new URLSearchParams(), signal).then((l) => l.rows),
   sitesSummary: (q: URLSearchParams, signal?: AbortSignal) => get<SiteSummary[]>('/sites/summary', q, signal),
   createSite: (s: { id: string; domain: string; origins: string[] }) => send<Site>('POST', '/sites', s),
   updateSite: (id: string, patch: { domain?: string; origins?: string[] }) => send<Site>('PATCH', `/sites/${enc(id)}`, patch),
@@ -119,30 +134,31 @@ export const api = {
   deleteNote: (siteId: string, id: number) => send<unknown>('DELETE', `/notes/${id}?${site(siteId)}`).then(() => undefined),
 
   // Activity
-  visitors: (q: URLSearchParams, opts: ListOpts & { q?: string } = {}, signal?: AbortSignal) =>
-    list<Person>('/visitors', withParams(q, { q: opts.q, ...listParams(opts) }), signal),
-  sessions: (q: URLSearchParams, opts: ListOpts & { person?: string } = {}, signal?: AbortSignal) =>
-    list<SessionRow>('/sessions', withParams(q, { person: opts.person, ...listParams(opts) }), signal),
+  visitors: (q: URLSearchParams, opts: ListOpts & { q?: string; search?: string } = {}, signal?: AbortSignal) =>
+    list<Person>('/visitors', withParams(q, { q: opts.q, search: opts.search, ...listParams(opts) }), signal),
+  sessions: (q: URLSearchParams, opts: ListOpts & { person?: string; search?: string } = {}, signal?: AbortSignal) =>
+    list<SessionRow>('/sessions', withParams(q, { person: opts.person, search: opts.search, ...listParams(opts) }), signal),
   journey: (q: URLSearchParams, person: string, signal?: AbortSignal) => get<JourneySession[]>('/journey', withParams(q, { person }), signal),
   events: (q: URLSearchParams, opts: ListOpts = {}, signal?: AbortSignal) => list<EventRow>('/events', withParams(q, listParams(opts)), signal),
   eventDetail: (q: URLSearchParams, name: string, signal?: AbortSignal) => get<EventDetail>('/events/detail', withParams(q, { name }), signal),
 
   // Acquisition
+  acquisition: (q: URLSearchParams, signal?: AbortSignal) => get<Acquisition>('/acquisition', q, signal),
   campaigns: (q: URLSearchParams, opts: ListOpts = {}, signal?: AbortSignal) => list<Campaign>('/campaigns', withParams(q, listParams(opts)), signal),
   aiReferrals: (q: URLSearchParams, opts: ListOpts = {}, signal?: AbortSignal) => list<AIReferral>('/ai-referrals', withParams(q, listParams(opts)), signal),
 
   // Conversions
-  goals: (siteId: string, signal?: AbortSignal) => get<Goal[] | null>('/goals', site(siteId), signal).then((g) => g ?? []),
+  goals: (siteId: string, signal?: AbortSignal) => list<Goal>('/goals', site(siteId), signal).then((l) => l.rows),
   createGoal: (siteId: string, g: Omit<Goal, 'id'>) => send<Goal>('POST', '/goals', { site: siteId, ...g }),
-  updateGoal: (siteId: string, id: number, patch: Partial<Omit<Goal, 'id'>>) => send<Goal>('PATCH', `/goals/${id}?${site(siteId)}`, patch),
+  updateGoal: (siteId: string, id: number, patch: Partial<Omit<Goal, 'id'>>) => send<Goal>('PATCH', `/goals/${id}`, { site: siteId, ...patch }),
   deleteGoal: (siteId: string, id: number) => send<unknown>('DELETE', `/goals/${id}?${site(siteId)}`).then(() => undefined),
   goalsReport: (q: URLSearchParams, signal?: AbortSignal) => get<GoalRow[]>('/goals/report', q, signal),
   goalDetail: (q: URLSearchParams, id: number, signal?: AbortSignal) => get<GoalDetail>(`/goals/${id}/detail`, q, signal),
   paths: (q: URLSearchParams, goal: number, signal?: AbortSignal) => get<PathsReport>('/paths', withParams(q, { goal }), signal),
-  funnels: (siteId: string, signal?: AbortSignal) => get<Funnel[] | null>('/funnels', site(siteId), signal).then((f) => f ?? []),
+  funnels: (siteId: string, signal?: AbortSignal) => list<Funnel>('/funnels', site(siteId), signal).then((l) => l.rows),
   createFunnel: (siteId: string, f: { name: string; windowMs: number; steps: FunnelStep[] }) => send<Funnel>('POST', '/funnels', { site: siteId, ...f }),
   updateFunnel: (siteId: string, id: number, patch: { name?: string; windowMs?: number; steps?: FunnelStep[] }) =>
-    send<Funnel>('PATCH', `/funnels/${id}?${site(siteId)}`, patch),
+    send<Funnel>('PATCH', `/funnels/${id}`, { site: siteId, ...patch }),
   deleteFunnel: (siteId: string, id: number) => send<unknown>('DELETE', `/funnels/${id}?${site(siteId)}`).then(() => undefined),
   funnelReport: (q: URLSearchParams, id: number, signal?: AbortSignal) => get<FunnelReport>(`/funnels/${id}/report`, q, signal),
   funnelDropoff: (q: URLSearchParams, id: number, step: number, opts: ListOpts = {}, signal?: AbortSignal) =>
@@ -160,13 +176,17 @@ export const api = {
   aiSetup: (siteId: string, signal?: AbortSignal) => get<AISetup>('/ai-setup', site(siteId), signal),
 
   // Saved views, shares, tokens
-  views: (siteId?: string, signal?: AbortSignal) => get<SavedView[]>('/views', siteId ? site(siteId) : new URLSearchParams(), signal),
+  views: (siteId?: string, signal?: AbortSignal) => list<SavedView>('/views', siteId ? site(siteId) : new URLSearchParams(), signal).then((l) => l.rows),
   createView: (v: { name: string; site: string | null; state: string }) => send<SavedView>('POST', '/views', v),
   deleteView: (id: number) => send<unknown>('DELETE', `/views/${id}`).then(() => undefined),
   shares: (signal?: AbortSignal) => get<Share[]>('/shares', new URLSearchParams(), signal),
   createShare: (s: { site: string; label: string; state: string; hideRevenue: boolean; ttl: '24h' | '7d' | '30d' | 'never' }) => send<Share>('POST', '/shares', s),
   deleteShare: (id: string) => send<unknown>('DELETE', `/shares/${enc(id)}`).then(() => undefined),
-  shareMeta: (signal?: AbortSignal) => get<ShareMeta>('/meta', new URLSearchParams(), signal),
+  shareMeta: async (signal?: AbortSignal) => {
+    const m = await get<ShareMeta | null>('/meta', new URLSearchParams(), signal)
+    if (!m?.site) throw new NotTrail('/meta') // the whole page is drawn from it
+    return m
+  },
   tokens: (signal?: AbortSignal) => get<ApiToken[]>('/tokens', new URLSearchParams(), signal),
   createToken: (t: { name: string; scope: TokenScope; site: string | null }) => send<NewToken>('POST', '/tokens', t),
   deleteToken: (id: string) => send<unknown>('DELETE', `/tokens/${enc(id)}`).then(() => undefined),

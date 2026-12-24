@@ -52,7 +52,7 @@ export const paths: PathsReport = {
 }
 export function goalDetail(): GoalDetail {
   return {
-    goal: goals[0], cur: { conversions: 54, visitors: 525, rate: 0.1 }, prev: null, series: [], prevSeries: [], sources: [], landings: [],
+    goal: goals[0], cur: { conversions: 54, visitors: 525, rate: 0.1, baseVisitors: 5250 }, prev: null, series: [], prevSeries: [], sources: [], landings: [],
     byVisit: { first: 30, second: 14, later: 10 },
   }
 }

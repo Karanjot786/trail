@@ -27,7 +27,7 @@ export function bucketLabel(t: number, w: Pick<Window, 'bucket' | 'tz'>): string
 
 export type ValueKind = 'count' | 'rate' | 'duration' | 'money'
 
-/** Axis and value text per kind: rates are 0–1 fractions, durations ms, money minor units. */
+/** Axis and value text per kind: rates are 0–1 fractions, durations ms, money hundredths of the main unit. */
 export function fmtValue(v: number, kind: ValueKind, currency = 'USD'): string {
   if (kind === 'rate') return fmtPct(v)
   if (kind === 'duration') return fmtDur(v)

@@ -5,11 +5,11 @@ import { site, stats, win } from '../../shell/testkit'
 
 const m = vi.hoisted(() => ({ goalQ: [] as string[], createFunnel: 0, goalErr: null as null | Error, createGoalErr: null as null | Error }))
 
-export const goalRow: GoalRow = { id: 1, name: 'Signup', kind: 'event', match: 'Signup', conversions: 60, visitors: 50, rate: 0.1, prev: { conversions: 40, visitors: 40, rate: 0.08 } }
+export const goalRow: GoalRow = { id: 1, name: 'Signup', kind: 'event', match: 'Signup', conversions: 60, visitors: 50, rate: 0.1, baseVisitors: 500, prev: { conversions: 40, visitors: 40, rate: 0.08, baseVisitors: 500 } }
 const detail: GoalDetail & { privateConverters?: number } = {
   goal: { id: 1, name: 'Signup', kind: 'event', match: 'Signup' },
-  cur: { conversions: 60, visitors: 50, rate: 0.1 },
-  prev: { conversions: 40, visitors: 40, rate: 0.08 },
+  cur: { conversions: 60, visitors: 50, rate: 0.1, baseVisitors: 500 },
+  prev: { conversions: 40, visitors: 40, rate: 0.08, baseVisitors: 500 },
   series: [{ t: 0, v: 3 }, { t: 1, v: 5 }],
   prevSeries: [{ t: 0, v: 2 }, { t: 1, v: 4 }],
   sources: [
@@ -73,7 +73,7 @@ vi.mock('../../api/client', async (orig) => {
 })
 
 import Conversions from './index'
-import { HttpError } from '../../api/client'
+import { api, HttpError } from '../../api/client'
 import { startRouter } from '../../shell/router'
 import { invalidate } from '../../api/useQuery'
 import { GOAL_MSG } from '../../lib/goals'
@@ -108,6 +108,28 @@ describe('Goals', () => {
     expect(screen.queryByText('100%')).toBeNull()
   })
 
+  it('a goal nobody reached still says of how many visitors, and its first change shows (#471)', async () => {
+    const none = { conversions: 0, visitors: 0, rate: 0 }
+    vi.mocked(api.goalsReport).mockResolvedValueOnce([
+      { ...goalRow, name: 'Never', ...none, baseVisitors: 50, prev: { ...none, baseVisitors: 60 } },
+      { ...goalRow, id: 2, name: 'New', conversions: 5, visitors: 5, rate: 0.1, baseVisitors: 50, prev: { ...none, baseVisitors: 60 } },
+    ])
+    visit('/conversions/goals?site=demo')
+    render(<Conversions />)
+    const never = within(await screen.findByRole('link', { name: /Never/ }))
+    expect(never.getByText('Of visitors').nextElementSibling!.textContent).toBe('50')
+    expect(await never.findByText('no change')).toBeTruthy()
+    const fresh = within(screen.getByRole('link', { name: /New/ }))
+    expect(fresh.getByText('+10 pt')).toBeTruthy()
+    expect(screen.queryByText('too little data')).toBeNull()
+    cleanup()
+    vi.mocked(api.goalDetail).mockResolvedValueOnce({ ...detail, cur: { ...none, baseVisitors: 50 } })
+    invalidate()
+    visit('/conversions/goals/1?site=demo')
+    render(<Conversions />)
+    expect(await screen.findByText('of 50 visitors')).toBeTruthy()
+  })
+
   it('goal detail Sources: first touch, converted adds up to the goal’s people, low-base rates get a *', async () => {
     visit('/conversions/goals/1?site=demo')
     render(<Conversions />)
@@ -138,6 +160,16 @@ describe('Goals', () => {
     fireEvent.click(await screen.findByRole('tab', { name: 'Sources' }))
     await screen.findByRole('table')
     expect(document.querySelector('.lede')!.textContent).not.toMatch(/cookie/)
+  })
+
+  it('paths that failed to load show an error with a retry, not "Loading paths…" for good (#168)', async () => {
+    vi.mocked(api.paths).mockRejectedValueOnce(new HttpError(500, 'boom'))
+    visit('/conversions/goals/1?site=demo')
+    render(<Conversions />)
+    const paths = within(await screen.findByRole('region', { name: 'Paths that lead here' }))
+    await paths.findByRole('alert')
+    fireEvent.click(paths.getByRole('button', { name: 'Try again' }))
+    expect(await paths.findByText('/pricing')).toBeTruthy()
   })
 
   it('an unknown goal id shows a calm stale state with a way back', async () => {

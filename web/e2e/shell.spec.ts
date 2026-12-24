@@ -161,3 +161,15 @@ chk(74, 'date picker: "Show this range" is never cut off at 900 px width', async
   const b = page.getByRole('button', { name: 'Show this range' })
   await expect(b).toBeInViewport({ ratio: 1 })
 })
+
+test('Log out ends the session in this browser: every request after it is refused (#64)', async ({ app }) => {
+  gate()
+  const { page, goto } = app
+  await goto('/')
+  await page.getByRole('button', { name: 'Log out' }).click()
+  await expect(page.getByRole('heading', { name: 'Sign in to Trail' })).toBeVisible()
+  expect((await page.request.get('/api/sites')).status()).toBe(401)
+  await page.reload()
+  await expect(page.getByRole('heading', { name: 'Sign in to Trail' })).toBeVisible()
+  app.errors.length = 0 // the 401s are the point
+})

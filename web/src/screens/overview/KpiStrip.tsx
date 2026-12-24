@@ -5,6 +5,7 @@ import { useRef, type KeyboardEvent } from 'react'
 import type { Basis, Metric, Stats } from '../../api/types'
 import { Sparkline } from '../../charts/Sparkline'
 import { compare, deltaLabel } from '../../lib/compare'
+import { valueEm } from '../../lib/format'
 import { navigate, useUrlState } from '../../state/useUrlState'
 import { setActor } from '../../shell/FilterBar'
 import { RouteLink } from '../../shell/RouteLink'
@@ -40,6 +41,7 @@ export function KpiStrip({ stats, metrics, active, currency, compareOn }: KpiStr
   const defs = metricDefs(stats)
   const basis = stats.window.basis
   const ref = useRef<HTMLDivElement>(null)
+  const em = Math.max(...metrics.map((m) => valueEm(fmtMetric(defs[m], defs[m].value(stats), currency))))
   const onKey = (e: KeyboardEvent) => {
     const i = metrics.indexOf(active)
     let n = -1
@@ -57,7 +59,7 @@ export function KpiStrip({ stats, metrics, active, currency, compareOn }: KpiStr
       <AgentNote n={stats.agentSessions ?? 0} />
       <PrivateNote stats={stats} />
       {metrics.includes('revenue') && <CurrencyNote n={stats.otherCurrencyPurchases ?? 0} currency={currency} />}
-      <div ref={ref} className="kpis" role="tablist" aria-label="Metrics" data-n={metrics.length} onKeyDown={onKey}>
+      <div ref={ref} className="kpis" style={{ ['--em' as string]: em }} role="tablist" aria-label="Metrics" data-n={metrics.length} onKeyDown={onKey}>
         {metrics.map((m) => (
           <KpiTile key={m} def={defs[m]} stats={stats} basis={basis} on={m === active} currency={currency} compareOn={compareOn} />
         ))}

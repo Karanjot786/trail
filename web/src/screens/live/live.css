@@ -41,17 +41,26 @@
 .feed li:last-child .ev-row { border-bottom: 0; }
 .ev-row:focus-visible { outline: 2px solid var(--ring); outline-offset: -2px; }
 .ev-row .who2, .ev-row .what { display: flex; flex-direction: column; min-width: 0; line-height: 1.3; }
-.ev-row .who2 b { font-weight: 600; }
+.ev-row .who2 b { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .ev-row .who2 span, .ev-row .what span { color: var(--muted); font-size: var(--text-caption); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .ev-row .what b { font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .ev-row .what b.mono { font-family: var(--font-mono); }
+.ev-row .what b svg { display: inline; }
 .ev-row .ctx { color: var(--muted); font-size: var(--text-caption); min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .ev-row .when { color: var(--muted); font-size: var(--text-caption); font-variant-numeric: tabular-nums; text-align: right; white-space: nowrap; }
 .ev-row.new { animation: evIn 600ms var(--ease-out); }
 @keyframes evIn { from { background: var(--accent-soft); } }
 @media (hover: hover) and (pointer: fine) { .ev-row:hover { background: var(--hover); } .live-rows li:hover { background: var(--hover); } }
 @media (prefers-reduced-motion: reduce) { .ev-row.new { animation: none; } }
-@media (max-width: 720px) { .ev-row { grid-template-columns: auto minmax(0, 1fr) auto; } .ev-row .what + .ctx, .ev-row .ctx { display: none; } }
+/* Narrow: who and when on one line, what they did on the next. The source is in the journey. */
+@media (max-width: 720px) {
+  .ev-row { grid-template-columns: auto minmax(0, 1fr) auto; grid-template-areas: 'av who when' 'av what what'; gap: 2px 12px; }
+  .ev-row > :first-child { grid-area: av; }
+  .ev-row .who2 { grid-area: who; } .ev-row .what { grid-area: what; } .ev-row .when { grid-area: when; }
+  .ev-row .who2, .ev-row .what { flex-direction: row; align-items: baseline; gap: 6px; }
+  .ev-row .who2 span { flex: 0 1 auto; } .ev-row .what span { flex: none; max-width: 60%; }
+  .ev-row .ctx { display: none; }
+}
 .live-off .sdot { background: var(--subtle) !important; box-shadow: none !important; animation: none !important; }
 
 /* The stream heading: title and its one-line description on one baseline, as in the prototype. */

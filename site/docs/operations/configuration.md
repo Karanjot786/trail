@@ -183,7 +183,7 @@ Every event carries an environment. If the script sets `data-env`, that value is
 
 The staging labels are `staging`, `stage`, `preview`, `dev`, `test`, `qa`, `uat` and `sandbox`, and any label starting with `pr-`, `preview-` or `staging-`. So `staging.example.com` and `pr-42.app.example.com` are `preview`, while `app.example.com` and `eu.example.com` are `production`. If the site's domain is empty, everything that is not local is `preview`. Set `data-env` on the tag to override any of it.
 
-The dashboard and the API show `production` unless you choose another environment.
+The dashboard and the API show `production` unless you choose another environment: in the dashboard, in the line under the header; in the API, with `env`.
 
 ## Commands
 

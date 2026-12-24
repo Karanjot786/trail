@@ -58,6 +58,37 @@ Subscribe with the [RSS feed](/changelog.xml).
 - An AI agent's signature on a beacon counts for one hour, and only for the first website and IP address that used it. Before, one captured signature could mark visits to every website on the server as a verified agent for up to 24 hours.
 - A session of a verified AI agent stays that agent's from its first event to its last. Before, events that arrived before the signed page, after 30 minutes or after a restart counted the same session as a human visitor too. Sessions stored earlier do not change.
 - Log import leaves out images, scripts, styles, fonts and media, as the server hook always did, so they no longer fill **Requested pages**. Requests stored earlier stay.
+- Editing a goal or a funnel works again; it always answered "unknown site".
+- Filtering by a goal works in the dashboard, share links, the API and MCP. The filter now takes the goal's name, which is what the dashboard sends; it only took the id, so everything read 0. Ids still work. When the goal of a filter was renamed or deleted, the dashboard says so above the zeros.
+- **Log out**, at the bottom of the sidebar and in the command palette, ends the session on this browser (`POST /api/logout`).
+- The reports on the screen refresh by themselves, not only the Overview totals. When the totals have moved, the lists and the chart follow every 5 minutes, less often when they take the server long, and at once when you come back to the tab. In between, the line under the header gives their age: "Updated 7s ago · reports from 3 min ago". When nothing new happened, only the totals are asked for.
+- A report that failed is tried again by itself until the server answers. Before, it stayed broken until you pressed Try again.
+- A report that failed to load says so everywhere. Recent journeys, What changed, the chart, the row report, a goal's paths and the Events tiles used to show zeros, "Nobody in this range" or a loading state without end.
+- Activity > Paths works after you switch websites with a goal picked.
+- **Load more** on Activity > Visitors and Sessions reaches the end of the list; it stopped at 1,000 rows. Each press loads as many rows again as are on the page, 1,000 at most. A list of more than 1,000 rows stays as you loaded it, and says so when it changed in the meantime.
+- The search box on Activity > Visitors and Sessions looks through everybody in the range, not only the rows on the page. On share links it still searches the loaded rows, and now says so. `GET /api/visitors` and `/api/sessions` take the same text as `search`.
+- A share link that does not exist says so, and one that cannot reach the server says that and tries again. Both showed a white page.
+- A tab left open across a Trail upgrade reloads itself once when it needs a file of the old version, instead of going white. A missing file under `/assets/` is now a `404`, not the dashboard page.
+- One broken report no longer takes the whole page with it, and an answer that did not come from Trail (a sign-in page, a captive portal) counts as an error.
+- Revenue in a currency without two decimals is right: yen, won, rupiah and others were shown 100 times too high, and dinars 10 times too low. Stored purchases were always correct. In the API, every `...Minor` field is hundredths of the main unit in every currency, so ¥500 is `50000`.
+- The tiles on Acquisition count each person once. **Referred visitors** left out everybody who also came directly, and the AI and campaign tiles counted people twice who came through two of them. When a report fails, its tile shows a dash instead of 0% or "none yet", and the tables no longer say that a site with goals has none.
+- **Visitors** in the Pages, Routes, Hosts, Location and Devices lists are the people who viewed a page there, as in the totals and in each row's own report. The lists also counted people who only sent an event, so a page could show more visitors than views.
+- A goal that nobody has reached yet says of how many visitors, not "Of visitors 0", and the first improvement of a new goal is no longer hidden as "too little data". The goal reports of the API carry `baseVisitors`.
+- The Overview chart no longer shows a bounce rate, goal rate or session length for an hour or day without visits; it was drawn as 0%. A change against fewer than 5 visits says "too little data", as the tiles do. Points of these metrics in `/api/series` carry `n`, the visits or people behind the value.
+- Revenue: the chart's spoken text counts every purchase of a day, not only those among the latest 100, and the table says "Latest 100 of 130 purchases" when there are more.
+- AI visibility lists the provider and the landing page of everybody in **Converted**, also when their visit from the assistant was before the range. The funnel showed a number that no row explained.
+- Acquisition by **Referrer URL** no longer shows $0 revenue and "too few visitors" for every row. Trail credits goals and revenue to a source, not to a URL, so the two columns are gone from that view.
+- **When people visit** shows the average of one week. The cells, the legend and the text read out showed the total of four weeks and called it the average. Colours, the busiest hour and the API are unchanged.
+- All websites says that its picture and the line of each website are the last 7 days. The caption said that each column of dots is a day of the chosen range.
+- Copy buttons work on plain HTTP, and say "Copied" only when the text was copied. On such an address an API token, a share link or a prompt was reported as copied when nothing was.
+- The Overview tiles never cut off digits. A long amount such as $123,568.50 lost its last ones at laptop widths; the numbers in the strip now shrink together to fit, and so do the tiles of Revenue on phones.
+- The header fits between 641 and 1,010 px: **Share link** was cut off, and could not be scrolled to. It turns into its icon first, then the comparison label shortens.
+- The Overview no longer scrolls sideways between 641 and 1,100 px: **What changed** made the page wider than the window.
+- On phones and tablets the open menu fits the screen. It was taller, so **Settings**, **Log out** and the theme switch were below its visible part.
+- Live on a phone shows who and when on one line and what they did below; the columns had fallen apart and long paths covered names.
+- In an event's sheet a long property value no longer pushes out the visitor's name and the time.
+- Funnel names in the switcher are whole on phones; the row scrolls.
+- The dashboard has its environment picker back: in the line under the header, **Production** opens Preview, Development and All environments. The docs described it, but only `?env=all` in the address worked, so visits from `localhost` could not be found.
 
 ## v0.2.0: bug-fix pass {#v0-2-0}
 

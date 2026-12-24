@@ -6,7 +6,6 @@ import { fmtDur, fmtInt } from '../../lib/format'
 import { inWindow } from '../../lib/phrases'
 import { navigate } from '../../state/useUrlState'
 import { useStats } from '../../shell/useStats'
-import { Button } from '../../ui/button'
 import { EmptyState } from '../../ui/states'
 import { Banner } from './Banner'
 import LazyTable from './LazyTable'
@@ -25,9 +24,7 @@ export function pathSteps(r: Pick<SessionRow, 'entry' | 'exit' | 'pages'>): stri
 export default function Sessions() {
   const { s, q, tz, share } = useAq()
   const stats = useStats()
-  const { res, limit, setLimit, setSort } = useServerList<SessionRow>('sessions', (qq, o, sig) => api.sessions(qq, o, sig), '-start')
-  const rows = res.data?.rows ?? []
-  const total = res.data?.total ?? 0
+  const { res, rows, total, whole, setSort, searchProps, more } = useServerList<SessionRow>('sessions', (qq, o, sig) => api.sessions(qq, o, sig), (r) => r.sessionId, '-start')
   const w = stats.data?.window
 
   const columns: TableColumn<SessionRow>[] = [
@@ -66,7 +63,7 @@ export default function Sessions() {
 
   return (
     <>
-      <Banner count={total} filtered={s.filters.length > 0} loading={res.loading && !res.data} noun="sessions" of="sessions" />
+      <Banner count={!res.data ? null : whole ? total : (stats.data?.sessions ?? null)} filtered={s.filters.length > 0} loading={res.loading && !res.data} noun="sessions" of="sessions" />
       <LazyTable<SessionRow>
         columns={columns}
         data={rows}
@@ -82,6 +79,7 @@ export default function Sessions() {
         initialSort={{ id: 'start', desc: true }}
         onSortingChange={(x) => setSort(sortParam(x, SORTS) || '-start')}
         pageSize={PAGE}
+        {...searchProps}
         getSearchText={(r) => `${r.label} ${r.entry} ${r.exit} ${r.source} ${r.city}`}
         getRowLabel={(r) => `Open this session in the journey of ${r.label}`}
         onRowOpen={(r) => navigate({ sheet: { kind: 'journey', person: r.person, session: r.sessionId } })}
@@ -92,15 +90,7 @@ export default function Sessions() {
             body={s.filters.length ? 'Filters at the top also apply. Clear one to see more visits.' : 'A session starts with the first page view of a visit.'}
           />
         }
-        footer={
-          rows.length < total ? (
-            <div className="foot-row" style={{ padding: '10px 12px', borderTop: '1px solid var(--border)' }}>
-              <Button size="sm" onClick={() => setLimit(limit + PAGE)} disabled={res.loading}>
-                Load {fmtInt(Math.min(PAGE, total - rows.length))} more
-              </Button>
-            </div>
-          ) : null
-        }
+        footer={more}
       />
     </>
   )

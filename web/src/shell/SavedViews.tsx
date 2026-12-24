@@ -108,7 +108,13 @@ export function SavedViews({ onNavigate }: { onNavigate?: () => void }) {
         </ul>
       ) : (
         <p className="views-empty">
-          Filter anything, then press <Kbd>S</Kbd> to pin it here.
+          {views.error && !views.data ? (
+            'Could not load your views. Trail tries again by itself.'
+          ) : (
+            <>
+              Filter anything, then press <Kbd>S</Kbd> to pin it here.
+            </>
+          )}
         </p>
       )}
     </section>

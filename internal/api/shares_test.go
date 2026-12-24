@@ -132,6 +132,17 @@ func TestShareForcesSiteAndFilters(t *testing.T) {
 	}
 }
 
+// A search on the server could test whether somebody was here, so a share link's is ignored.
+func TestShareIgnoresSearch(t *testing.T) {
+	f := newShareFixture(t)
+	_, tok := f.share(t, "", false, 0)
+	for _, q := range []string{"visitors", "visitors?search=alice", "visitors?search=nobody", "sessions?search=nobody"} {
+		if w := f.get(tok, q); w.Code != 200 || w.Header().Get("X-Total-Count") != "2" {
+			t.Errorf("%s: %d, %s rows, want 2", q, w.Code, w.Header().Get("X-Total-Count"))
+		}
+	}
+}
+
 func TestSharePseudonymStableAndUnlinkable(t *testing.T) {
 	f := newShareFixture(t)
 	_, tok1 := f.share(t, "", false, 0)
@@ -150,7 +161,7 @@ func TestSharePseudonymStableAndUnlinkable(t *testing.T) {
 		t.Fatalf("labels %q %q %q", a1, a1again, a2)
 	}
 	routes := []string{"stats", "series?metric=visitors", "breakdown?dim=path", "visitors", "sessions", "live", "changes",
-		"heatmap", "campaigns", "ai-referrals", "events", "goals", "goals/report", "funnels", "revenue", "crawlers", "notes", "meta", "sites"}
+		"heatmap", "acquisition", "campaigns", "ai-referrals", "events", "goals", "goals/report", "funnels", "revenue", "crawlers", "notes", "meta", "sites"}
 	for _, r := range routes {
 		sep := "?"
 		if strings.Contains(r, "?") {

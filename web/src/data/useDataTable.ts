@@ -56,9 +56,11 @@ export interface UseDataTableOptions<T> {
   /** Server-side sorting: rows arrive sorted; sort changes go to `onSortingChange`. */
   manualSorting?: boolean
   onSortingChange?: (sort: { id: string; desc: boolean } | null) => void
+  /** Server-side search: the text goes here and the rows arrive searched. */
+  onSearch?: (q: string) => void
 }
 
-export function useDataTable<T>({ columns, data, getSearchText, initialSort, pageSize = PAGE_SIZE, manualSorting, onSortingChange }: UseDataTableOptions<T>) {
+export function useDataTable<T>({ columns, data, getSearchText, initialSort, pageSize = PAGE_SIZE, manualSorting, onSortingChange, onSearch }: UseDataTableOptions<T>) {
   const [sorting, setSorting] = useState<SortingState>(initialSort ? [initialSort] : [])
   const [globalFilter, setGlobalFilter] = useState('')
   const [pagination, setPagination] = useState<PaginationState>({ pageIndex: 0, pageSize })
@@ -88,7 +90,7 @@ export function useDataTable<T>({ columns, data, getSearchText, initialSort, pag
     columns: defs,
     // TanStack constrains rows to RowData; DataTable keeps T at its edges and casts `row.original` back.
     data: data as RowData[],
-    state: { sorting, globalFilter, pagination, columnVisibility },
+    state: { sorting, globalFilter: onSearch ? '' : globalFilter, pagination, columnVisibility },
     onSortingChange: (u: SortingState | ((old: SortingState) => SortingState)) => {
       const next = typeof u === 'function' ? u(sorting) : u
       setSorting(next)
@@ -120,6 +122,7 @@ export function useDataTable<T>({ columns, data, getSearchText, initialSort, pag
     query: globalFilter,
     setQuery(q: string) {
       setGlobalFilter(q)
+      onSearch?.(q)
       setPagination((p) => ({ ...p, pageIndex: 0 }))
     },
     pageIndex: Math.min(pagination.pageIndex, pageCount - 1),

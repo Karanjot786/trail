@@ -66,9 +66,9 @@ function RowReport({ dim, rowKey }: { dim: Dim; rowKey: string }) {
   const filters = toggleFilter(s.filters.filter((f) => !(f.dim === dim && f.value === rowKey)), dim, rowKey)
   const rq = apiQuery({ ...s, filters })
   const key = `${rq}|${s.prefix}`
-  const stats = useQuery<Stats>(`stats|${key}`, async (sig) => api.stats(rq, sig), { keepPrevious: false })
-  const series = useQuery<Series>(`series|visitors|${key}`, async (sig) => api.series(rq, 'visitors', true, sig), { keepPrevious: false })
-  const people = useQuery(`visitors4|${key}`, async (sig) => api.visitors(rq, { limit: 4 }, sig), { keepPrevious: false })
+  const stats = useQuery<Stats>(`stats|${key}`, async (sig) => api.stats(rq, sig), { keepPrevious: false, pollMs: 60_000 })
+  const series = useQuery<Series>(`series|visitors|${key}`, async (sig) => api.series(rq, 'visitors', true, sig), { keepPrevious: false, report: true })
+  const people = useQuery(`visitors4|${key}`, async (sig) => api.visitors(rq, { limit: 4 }, sig), { keepPrevious: false, report: true })
   const active = s.filters.some((f) => f.dim === dim && f.value === rowKey)
   const st = stats.data
   const basis = st?.window.basis
@@ -119,6 +119,8 @@ function RowReport({ dim, rowKey }: { dim: Dim; rowKey: string }) {
             kind="count"
             ariaLabel={`Visitors per ${series.data.window.bucket}`}
           />
+        ) : series.error ? (
+          <ErrorState onRetry={series.refetch} />
         ) : (
           <Skeleton height={180} />
         )}
@@ -144,10 +146,12 @@ function RowReport({ dim, rowKey }: { dim: Dim; rowKey: string }) {
               </li>
             ))}
           </ul>
-        ) : people.loading ? (
-          <Skeleton height={80} />
-        ) : (
+        ) : people.data ? (
           <p className="muted">Nobody in this range.</p>
+        ) : people.error ? (
+          <ErrorState onRetry={people.refetch} />
+        ) : (
+          <Skeleton height={80} />
         )}
       </section>
     </div>
@@ -155,7 +159,7 @@ function RowReport({ dim, rowKey }: { dim: Dim; rowKey: string }) {
 }
 
 function Related({ dim, label, q, qkey }: { dim: Dim; label: string; q: URLSearchParams; qkey: string }) {
-  const r = useQuery(`breakdown|${dim}|${qkey}`, async (sig) => api.breakdown(q, dim, { limit: 5 }, sig), { keepPrevious: false })
+  const r = useQuery(`breakdown|${dim}|${qkey}`, async (sig) => api.breakdown(q, dim, { limit: 5 }, sig), { keepPrevious: false, report: true })
   const cat = columnCatalog()
   const rows = toRows((r.data?.rows ?? []).slice(0, 5), dim, cat.visitors, null)
   return (
@@ -167,6 +171,8 @@ function Related({ dim, label, q, qkey }: { dim: Dim; label: string; q: URLSearc
         ) : (
           <p className="muted">Nothing in this range.</p>
         )
+      ) : r.error ? (
+        <ErrorState onRetry={r.refetch} />
       ) : (
         <Skeleton height={120} />
       )}

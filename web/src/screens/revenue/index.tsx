@@ -18,7 +18,7 @@ import { Badge } from '../../ui/small'
 import { Segmented } from '../../ui/tabs'
 import { InfoHint } from '../../ui/tooltip'
 import LazyTable from '../activity/LazyTable'
-import { Lede, Method, Stat, StatStrip, maxOf, useReport } from '../conversions/kit'
+import { Lede, Method, Stat, StatStrip, maxOf, plural, useReport } from '../conversions/kit'
 import { Hidden } from './Hidden'
 
 type RDim = 'source' | 'channel' | 'campaign' | 'entry' | 'country' | 'device'
@@ -142,11 +142,6 @@ export default function RevenueScreen() {
   const money = (m: number) => fmtMoney(m, cur)
   const pill = (c: number, p: number | undefined, kind: 'money' | 'count', n?: number) =>
     cmpOn && basis && p != null ? <DeltaPill cur={c} prev={p} kind={kind} goodWhen="up" basis={basis} n={n} /> : null
-  const buys = new Map<number, number>()
-  if (w) for (const p of d.purchases) {
-    const i = d.series.findIndex((pt, k) => p.ts >= pt.t && (k === d.series.length - 1 || p.ts < d.series[k + 1].t))
-    if (i >= 0) buys.set(i, (buys.get(i) ?? 0) + 1)
-  }
 
   return (
     <div className="f4">
@@ -222,9 +217,10 @@ export default function RevenueScreen() {
             money={cur}
             ariaLabel={`Net revenue per ${w.bucket}, as bars. Days without purchases have no bar`}
             describe={(i) => {
-              const v = d.series[i]?.v
-              const n = buys.get(i) ?? 0
-              return `${bucketLabel(d.series[i].t, w)}: ${v ? `${money(v)}, ${n} ${n === 1 ? 'purchase' : 'purchases'}` : 'No purchases'}`
+              const { t, v, n } = d.series[i]
+              // n comes from the server: the list below holds only the newest purchases.
+              const count = n == null ? '' : `, ${plural(n, 'purchase')}`
+              return `${bucketLabel(t, w)}: ${v || n ? `${money(v ?? 0)}${count}` : 'No purchases'}`
             }}
           />
         </div>
@@ -239,6 +235,8 @@ export default function RevenueScreen() {
           nounOne="purchase"
           caption="Purchases, newest first"
           data={d.purchases}
+          total={d.cur.purchases}
+          countText={d.cur.purchases > d.purchases.length ? `Latest ${fmtInt(d.purchases.length)} of ${plural(d.cur.purchases, 'purchase')}` : undefined}
           initialSort={{ id: 'at', desc: true }}
           getSearchText={(p) => `${p.label} ${p.plan}`}
           onRowOpen={(p) => navigate({ sheet: { kind: 'journey', person: p.person, session: p.sessionId } })}

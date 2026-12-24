@@ -4,7 +4,7 @@
 // LineChart and BarsChart are thin wrappers that keep the §0.10 props.
 import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type PointerEvent, type ReactNode } from 'react'
 import type { Note, Point, Window } from '../api/types'
-import { bucketIndex, laneMarks, niceTicks, pathFor, scaleX, todaySegment } from './geometry'
+import { areaFor, bucketIndex, laneMarks, lonePoints, niceTicks, pathFor, scaleX, todaySegment } from './geometry'
 import { bucketLabel } from './labels'
 import { placeCard } from './placeCard'
 import { useWidth } from './useWidth'
@@ -46,24 +46,26 @@ export function TimeChart(o: TimeChartProps) {
   const H = o.height
   const bars = o.mode === 'bars'
   const hasLane = !!o.lane?.some((l) => l.count > 0)
-  const padL = hasLane ? 58 : 44
   const padR = 8
   const padT = 14
   const axisH = 22
   const laneH = hasLane ? 30 : 0
   const plotB = H - axisH - laneH
-  const plotW = W - padL - padR
   const n = o.points.length
   const values = o.points.map((p) => p.v)
   const prevVals = o.prev?.map((p) => p.v) ?? null
   const last = values.reduce<number>((m, v, i) => (v != null ? i : m), -1)
-  const maxI = Math.max(0, last)
+  // Every bucket that has begun can be read and picked, also one without a value (a rate of no sessions).
+  const maxI = Math.max(0, last, Math.min(n - 1, o.window.lastBucket))
 
   const ticks = useMemo(() => {
     const all = [...values, ...(prevVals ?? [])].filter((v): v is number => v != null && Number.isFinite(v))
     return niceTicks(Math.max(0, ...all), { integer: o.integer })
   }, [values.join(), prevVals?.join(), o.integer]) // eslint-disable-line react-hooks/exhaustive-deps
   const top = ticks[ticks.length - 1] || 1
+  // Room for the longest axis label ("¥1,500,000"), about 6 px a character.
+  const padL = Math.max(hasLane ? 58 : 44, ...ticks.map((v) => 8 + 6 * o.fmtAxis(v).length))
+  const plotW = W - padL - padR
   const bw = plotW / Math.max(1, n)
   const x = (i: number) => (bars ? padL + (i + 0.5) * bw : padL + scaleX(i, n, plotW))
   const y = (v: number) => padT + (1 - v / top) * (plotB - padT)
@@ -145,8 +147,7 @@ export function TimeChart(o: TimeChartProps) {
   const line = bars ? '' : pathFor(seg.solid, x, y)
   const partial = seg.dotted ? pathFor(values.map((v, i) => (i === seg.dotted![0] || i === seg.dotted![1] ? v : null)), x, y) : ''
   const prevLine = !bars && prevVals ? pathFor(prevVals, x, y) : ''
-  const firstReal = values.findIndex((v) => v != null)
-  const area = !bars && last >= 0 && firstReal >= 0 ? `${pathFor(values.slice(0, last + 1), x, y)} L${x(last).toFixed(1)} ${plotB} L${x(firstReal).toFixed(1)} ${plotB} Z` : ''
+  const area = bars ? '' : areaFor(values, x, y, plotB)
   const markers = !bars && plotW / Math.max(1, n) >= 40
 
   const tickN = Math.min(n, W < 520 ? 4 : 7)
@@ -255,6 +256,8 @@ export function TimeChart(o: TimeChartProps) {
         ))}
         {line && <path className="line" d={line} />}
         {partial && <path className="line partial" d={partial} />}
+        {!bars && prevVals && lonePoints(prevVals).map((i) => <circle key={i} className="lone-prev" cx={x(i)} cy={y(prevVals[i]!)} r="1.75" />)}
+        {!bars && !markers && lonePoints(values).map((i) => <circle key={i} className="lone" cx={x(i)} cy={y(values[i]!)} r="2.25" />)}
         {markers && values.map((v, i) => (v == null ? null : <circle key={i} className="pt" cx={x(i)} cy={y(v)} r="3" />))}
         {lane && (
           <g className="lane">

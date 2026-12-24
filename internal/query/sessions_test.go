@@ -249,3 +249,66 @@ func TestKeepSessions(t *testing.T) {
 		t.Fatalf("empty: %v %#v", err, empty)
 	}
 }
+
+// The dashboard's table search: every row in range, over what the row shows (#176).
+func TestVisitorsSearch(t *testing.T) {
+	var evs []store.Event
+	for i := 0; i < 60; i++ {
+		evs = append(evs, pv(fmt.Sprintf("A%03d-%d", i, i), fmt.Sprintf("s%02d", i), "/", t0+int64(i)*minute))
+	}
+	evs[3].City, evs[3].Browser, evs[3].OS = "Århus", "Firefox", "Linux"
+	evs[4].City = "100%_real"
+	evs = append(evs, identify("A005-5", "s05", "ada@example.com", t0+5*minute+1000))
+	evs[6] = ref(evs[6], "google.com")
+	db := fixture(t, evs...)
+	for q, want := range map[string]string{
+		"visitor a002": "A002-2", "A002": "A002-2", "århus": "A003-3", "ÅRHUS": "A003-3", "firefox": "A003-3", "linux": "A003-3",
+		"100%_": "A004-4", "ADA@": "ada@example.com", "google": "A006-6",
+	} {
+		p := around()
+		p.Search, p.Limit = q, 10
+		rows, total, err := Visitors(db, p, "")
+		if err != nil || total != 1 || len(rows) != 1 || rows[0].Person != want {
+			t.Errorf("%q: %d rows, total %d, %v, want %s", q, len(rows), total, err, want)
+		}
+	}
+	p := around()
+	p.Search, p.Limit = "visitor", 10
+	if rows, total, err := Visitors(db, p, ""); err != nil || total != 59 || len(rows) != 10 {
+		t.Errorf("visitor: %d rows, total %d, %v", len(rows), total, err)
+	}
+	p.Offset = 100 // a page past the end still knows the total
+	if rows, total, err := Visitors(db, p, ""); err != nil || total != 59 || len(rows) != 0 {
+		t.Errorf("past the end: %d rows, total %d, %v", len(rows), total, err)
+	}
+	p.Offset, p.Search = 0, "nobody"
+	if rows, total, err := Visitors(db, p, ""); err != nil || total != 0 || rows == nil {
+		t.Errorf("no match: %v, total %d, %v", rows, total, err)
+	}
+	p.Search = "a002-2" // the hidden rest of an id is not in the table
+	if _, total, _ := Visitors(db, p, ""); total != 0 {
+		t.Errorf("matched the hidden part of an id")
+	}
+}
+
+func TestSessionsSearch(t *testing.T) {
+	var evs []store.Event
+	for i := 0; i < 30; i++ {
+		evs = append(evs, pv(fmt.Sprintf("A%d", i%3), fmt.Sprintf("s%02d", i), "/", t0+int64(i)*minute))
+	}
+	evs = append(evs, ref(pv("B", "deep", "/docs", t0-minute), "google.com"), pv("B", "deep", "/pricing", t0-minute+1000))
+	db := fixture(t, evs...)
+	for q, want := range map[string]int{"/pricing": 1, "/DOCS": 1, "google": 1, "visitor b": 1, "visitor a1": 10, "zzz": 0} {
+		p := around()
+		p.Search, p.Limit = q, 5
+		rows, total, err := Sessions(db, p, "")
+		if err != nil || total != want || len(rows) != min(want, 5) {
+			t.Errorf("%q: %d rows, total %d, %v, want %d", q, len(rows), total, err, want)
+		}
+	}
+	p := around()
+	p.Search = "direct"
+	if rows, total, err := Sessions(db, p, "A1"); err != nil || total != 10 || len(rows) != 10 {
+		t.Errorf("with a person: %d rows, total %d, %v", len(rows), total, err)
+	}
+}

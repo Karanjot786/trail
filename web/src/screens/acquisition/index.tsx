@@ -27,6 +27,7 @@ export default function AcquisitionScreen() {
   const stats = useStats()
   const src = useReport('breakdown:source', (q, sig) => api.breakdown(q, 'source', { limit: 1000 }, sig))
   const ai = useReport('ai-referrals', (q, sig) => api.aiReferrals(q, { limit: 1000 }, sig))
+  const people = useReport('acquisition', (q, sig) => api.acquisition(q, sig))
   const camps = useReport('campaigns', (q, sig) => api.campaigns(q, { limit: 1000 }, sig))
   const s = src.s
   const share = s.prefix.startsWith('/share/')
@@ -37,13 +38,14 @@ export default function AcquisitionScreen() {
   }
 
   const total = stats.data?.visitors ?? null
-  const ctx: Omit<MetricCtx, 'max'> = { total, goalName: stats.data?.conv?.name ?? null, revenue, currency: stats.data?.currency || site?.features?.currency || 'USD' }
+  const ctx: Omit<MetricCtx, 'max'> = { total, goalName: stats.data && (stats.data.conv?.name ?? null), revenue, currency: stats.data?.currency || site?.features?.currency || 'USD' }
   const srcRows = (src.data?.rows ?? []).filter((r) => r.visitors > 0).sort((a, b) => b.visitors - a.visitors)
-  const direct = srcRows.find((r) => r.key === '' || r.key === 'Direct')
   const aiRows = ai.data?.rows ?? []
-  const aiVis = aiRows.reduce((a, r) => a + r.visitors, 0)
   const campRows = camps.data?.rows ?? []
   const top = srcRows[0]
+  // Distinct people from the server: the rows of a table overlap, so they cannot be added or subtracted.
+  const n = people.data
+  const ofAll = (v: number) => (total ? fmtPct(v / total) : '0%')
   const counts: Record<string, number | undefined> = { sources: src.data ? srcRows.length : undefined, ai: ai.data ? aiRows.length : undefined, campaigns: camps.data ? campRows.length : undefined }
 
   return (
@@ -54,12 +56,13 @@ export default function AcquisitionScreen() {
         items={TABS.map((t) => ({ ...t, count: counts[t.value], patch: { screen: 'acquisition', tab: t.value, id: null, sheet: null } }))}
       />
       <StatStrip>
-        <Stat k="Referred visitors" v={total ? fmtPct((total - (direct?.visitors ?? 0)) / total) : '0%'} s="came with a referrer or UTM tag" />
+        <Stat k="Referred visitors" v={n && total != null ? ofAll(n.referred) : '–'} s="came with a referrer or UTM tag" />
         <RouteLink patch={{ screen: 'acquisition', tab: 'ai', sheet: null }}>
           <span className="k">From AI assistants</span>
-          <span className="v">{fmtInt(aiVis)}</span>
+          <span className="v">{n ? fmtInt(n.ai) : '–'}</span>
           <span className="s">
-            {total ? fmtPct(aiVis / total) : '0%'} of visitors · {plural(aiRows.length, 'assistant')}
+            {n && total != null ? `${ofAll(n.ai)} of visitors` : 'visitors'}
+            {ai.data ? ` · ${plural(aiRows.length, 'assistant')}` : ''}
           </span>
         </RouteLink>
         {top && !share ? (
@@ -71,12 +74,16 @@ export default function AcquisitionScreen() {
             </span>
           </button>
         ) : (
-          <Stat k="Top source" v={top ? rowLabel('source', top.key) : 'none yet'} s={top ? `${fmtInt(top.visitors)} visitors` : 'no visits in this range'} />
+          <Stat
+            k="Top source"
+            v={top ? rowLabel('source', top.key) : src.data ? 'none yet' : '–'}
+            s={top ? `${fmtInt(top.visitors)} visitors` : src.data ? 'no visits in this range' : undefined}
+          />
         )}
         <RouteLink patch={{ screen: 'acquisition', tab: 'campaigns', sheet: null }}>
           <span className="k">Tagged campaigns</span>
-          <span className="v">{fmtInt(campRows.length)}</span>
-          <span className="s">{fmtInt(campRows.reduce((a, r) => a + r.visitors, 0))} visitors with UTM tags</span>
+          <span className="v">{camps.data ? fmtInt(campRows.length) : '–'}</span>
+          <span className="s">{n ? `${plural(n.tagged, 'visitor')} with UTM tags` : 'visitors with UTM tags'}</span>
         </RouteLink>
       </StatStrip>
       {tab === 'sources' && <Sources ctx={ctx} share={share} />}

@@ -21,6 +21,7 @@
       "/heatmap",
       "/visitors",
       "/sessions",
+      "/acquisition",
       "/campaigns",
       "/ai-referrals",
       "/events",
@@ -29,7 +30,8 @@
       "/revenue/breakdown",
       "/crawlers",
       "/ai-visibility",
-      "/agents"
+      "/agents",
+      "/notes"
     ],
     "perDetail": [
       "/journey",
