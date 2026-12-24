@@ -243,7 +243,7 @@ func TestJourneyEquivalence(t *testing.T) {
 	}
 }
 
-func TestKeepSessions(t *testing.T) {
+func TestJourneyWithin(t *testing.T) {
 	db := fixture(t,
 		pv("A", "sa", "/", t0),
 		store.Event{Type: "pageview", AnonID: "A", SessionID: "sb", Path: "/x", Country: "US", TS: t0 + hour},
@@ -253,14 +253,18 @@ func TestKeepSessions(t *testing.T) {
 		t.Fatalf("%v %+v", err, js)
 	}
 	p := around()
-	p.Filters = map[string]string{"country": "IN"}
-	got, err := KeepSessions(db, p, js)
-	if err != nil || len(got) != 1 || got[0].SessionID != "sa" {
-		t.Fatalf("%v %+v", err, got)
+	lim := DefaultJourney
+	lim.Within = &p
+	for country, want := range map[string]string{"IN": "sa", "US": "sb"} {
+		p.Filters = map[string]string{"country": country}
+		got, err := JourneyPart(db, "s", "A", nil, lim)
+		if err != nil || len(got) != 1 || got[0].SessionID != want {
+			t.Fatalf("%s: %v %+v", country, err, got)
+		}
 	}
-	empty, err := KeepSessions(db, p, []JourneySession{})
-	if err != nil || empty == nil || len(empty) != 0 {
-		t.Fatalf("empty: %v %#v", err, empty)
+	p.Filters = map[string]string{"country": "FR"}
+	if got, err := JourneyPart(db, "s", "A", nil, lim); err != nil || got == nil || len(got) != 0 {
+		t.Fatalf("empty: %v %#v", err, got)
 	}
 }
 

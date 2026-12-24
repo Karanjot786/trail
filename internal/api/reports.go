@@ -72,16 +72,12 @@ func (s *server) reportRoutes(mux *http.ServeMux) {
 		}
 		lim := query.DefaultJourney
 		lim.Session = r.URL.Query().Get("session")
-		js, err := query.JourneyPart(s.q(r), p.Site, person, goals, lim)
-		if err != nil {
-			return nil, err
-		}
 		// A share link's viewer sees only the sessions inside the link's env and filters;
 		// the dashboard keeps the person's whole history.
 		if inShare(r.Context()) && (len(p.Filters) > 0 || p.Env != "all") {
-			return query.KeepSessions(s.q(r), p, js)
+			lim.Within = &p
 		}
-		return js, nil
+		return query.JourneyPart(s.q(r), p.Site, person, goals, lim)
 	}))
 	mux.HandleFunc("GET /api/acquisition", s.handle(func(p query.Params, r *http.Request) (any, error) {
 		return query.Acquisition(s.q(r), p)

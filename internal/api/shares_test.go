@@ -3,6 +3,7 @@ package api
 import (
 	"database/sql"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
@@ -11,6 +12,7 @@ import (
 	"time"
 
 	"trail/internal/meta"
+	"trail/internal/query"
 	"trail/internal/share"
 	"trail/internal/sites"
 	"trail/internal/store"
@@ -297,6 +299,35 @@ func TestShareJourneyHonoursForcedFilter(t *testing.T) {
 	}
 	if !strings.Contains(w.Body.String(), `"sa"`) || strings.Contains(w.Body.String(), `"sa2"`) || strings.Contains(w.Body.String(), "/admin") {
 		t.Errorf("share journey ignores the forced filter: %s", w.Body)
+	}
+}
+
+// A long journey is cut to the latest visits. For a share link those are the latest ones that it may show, and what it
+// leaves out is counted in them too.
+func TestShareJourneyIsCutAfterTheFilter(t *testing.T) {
+	var evs []store.Event
+	now := time.Now().Add(-1000 * time.Hour).UnixMilli()
+	for i := range 700 { // 250 visits from India, then 450 from the US
+		e := store.Event{Type: "pageview", AnonID: "anonC", SessionID: fmt.Sprintf("v%d", i), Path: "/", Country: "IN", TS: now + int64(i)*3_600_000}
+		if i >= 250 {
+			e.Country = "US"
+		}
+		evs = append(evs, e)
+	}
+	f := newShareFixtureWith(t, evs...)
+	_, tok := f.share(t, "f=country:IN", false, 0)
+	_, key, _ := meta.LookupShare(f.db, tok, time.Now())
+	opaque, _ := share.Pseudonym(key, "anonC")
+	var js []query.JourneySession
+	if err := json.Unmarshal(f.get(tok, "journey?person="+opaque).Body.Bytes(), &js); err != nil {
+		t.Fatal(err)
+	}
+	total := 0
+	for _, j := range js {
+		total += 1 + j.Skipped
+	}
+	if len(js) != 200 || total != 250 || js[199].SessionID != "v249" || js[199].Visit != 250 {
+		t.Errorf("%d visits listed of %d, want 200 of 250", len(js), total)
 	}
 }
 

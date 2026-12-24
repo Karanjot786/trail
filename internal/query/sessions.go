@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 )
 
@@ -340,7 +341,7 @@ FROM anons CROSS JOIN events e INDEXED BY events_site_anon_ts LEFT JOIN idm USIN
 WHERE e.site_id=? AND e.anon_id=anons.anon_id AND ` + journeyCond
 
 // journeyListSQL is a person's sessions, oldest first, each with its number of steps.
-var journeyListSQL = journeyCTE + `SELECT e.session_id, sum(e.type<>'engage')` + journeyFrom + `
+var journeyListSQL = journeyCTE + `SELECT e.session_id, sum(e.type<>'engage'), min(e.ts), max(e.ts)` + journeyFrom + `
 GROUP BY e.session_id ORDER BY min(e.ts), min(e.id)`
 
 // journeySQL is the rows of the sessions in a JSON list.
@@ -355,6 +356,9 @@ type JourneyLimit struct {
 	Steps    int    // steps of all of them together: sessions are left out until they fit
 	PerVisit int    // steps of one session
 	Session  string // this one too, however old
+	// Within, when set, leaves only the sessions with at least one row inside its env and filters. That comes before the
+	// cut: a share link then shows the latest visits it may show, and counts no other.
+	Within *Params
 }
 
 // DefaultJourney is the limit for the dashboard and the API.
@@ -364,20 +368,37 @@ var DefaultJourney = JourneyLimit{Sessions: 200, Steps: 5000, PerVisit: 500}
 // it are left out.
 func journeyPick(db DB, site, person string, lim JourneyLimit) (ids []string, visit, skipped map[string]int, err error) {
 	type row struct {
-		id    string
-		steps int
+		id         string
+		steps, num int
 	}
 	all := []row{}
+	var from, to int64
 	err = forRows(db, journeyListSQL, []any{site, site, person, person, person, site}, func(r *sql.Rows) error {
-		var s row
-		if err := r.Scan(&s.id, &s.steps); err != nil {
+		s := row{num: len(all) + 1}
+		var first, last int64
+		if err := r.Scan(&s.id, &s.steps, &first, &last); err != nil {
 			return err
 		}
+		if len(all) == 0 {
+			from = first
+		}
+		to = max(to, last)
 		all = append(all, s)
 		return nil
 	})
 	if err != nil {
 		return nil, nil, nil, err
+	}
+	if lim.Within != nil && len(all) > 0 {
+		list := make([]string, len(all))
+		for i, s := range all {
+			list[i] = s.id
+		}
+		in, err := sessionsWithin(db, *lim.Within, list, from, to)
+		if err != nil {
+			return nil, nil, nil, err
+		}
+		all = slices.DeleteFunc(all, func(s row) bool { return !in[s.id] })
 	}
 	keep := make([]bool, len(all))
 	left, steps := lim.Sessions, lim.Steps
@@ -407,7 +428,7 @@ func journeyPick(db DB, site, person string, lim JourneyLimit) (ids []string, vi
 			continue
 		}
 		ids = append(ids, s.id)
-		visit[s.id], skipped[s.id] = i+1, gap
+		visit[s.id], skipped[s.id] = s.num, gap
 		gap = 0
 	}
 	return ids, visit, skipped, nil
@@ -498,48 +519,28 @@ func JourneyPart(db DB, site, person string, goals []Goal, lim JourneyLimit) ([]
 	return out, nil
 }
 
-// KeepSessions returns the sessions of js that have at least one row inside p's env and
-// filters (the same rows base(p) keeps). The window is the span of js itself, so the scan
-// stays bounded by one person's history. Agents are not excluded: a journey is one actor's
-// history (journeyCond), so the actor is not narrowed again here.
-func KeepSessions(db DB, p Params, js []JourneySession) ([]JourneySession, error) {
-	if len(js) == 0 {
-		return js, nil
-	}
-	lp := p
-	lp.Actor = ActorAll
-	lp.From, lp.To = js[0].Start, js[0].Start
-	ids := make([]any, 0, len(js))
-	marks := make([]string, 0, len(js))
-	for _, j := range js {
-		lp.From = min(lp.From, j.Start)
-		lp.To = max(lp.To, j.Start)
-		lp.To = max(lp.To, j.Start+j.DurationMs)
-		ids = append(ids, j.SessionID)
-		marks = append(marks, "?")
-	}
-	cte, args, err := base(lp)
+// sessionsWithin returns which of the sessions ids, a person's from from to to, have at least one row inside p's env and
+// filters (the same rows base(p) keeps). Agents are not excluded: a journey is one actor's history (journeyCond), so the
+// actor is not narrowed again here.
+func sessionsWithin(db DB, p Params, ids []string, from, to int64) (map[string]bool, error) {
+	p.Actor, p.From, p.To = ActorAll, from, to
+	cte, args, err := base(p)
 	if err != nil {
 		return nil, err
 	}
-	keep := map[string]bool{}
-	err = forRows(db, cte+"SELECT DISTINCT session_id FROM ev WHERE session_id IN ("+strings.Join(marks, ",")+")",
-		append(args, ids...), func(r *sql.Rows) error {
+	list, err := json.Marshal(ids)
+	if err != nil {
+		return nil, err
+	}
+	in := map[string]bool{}
+	err = forRows(db, cte+"SELECT DISTINCT session_id FROM ev WHERE session_id IN (SELECT value FROM json_each(?))",
+		append(args, string(list)), func(r *sql.Rows) error {
 			var sid string
 			if err := r.Scan(&sid); err != nil {
 				return err
 			}
-			keep[sid] = true
+			in[sid] = true
 			return nil
 		})
-	if err != nil {
-		return nil, err
-	}
-	out := make([]JourneySession, 0, len(js))
-	for _, j := range js {
-		if keep[j.SessionID] {
-			out = append(out, j)
-		}
-	}
-	return out, nil
+	return in, err
 }
