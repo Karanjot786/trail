@@ -89,6 +89,7 @@ Subscribe with the [RSS feed](/changelog.xml).
 ### API and MCP
 
 - MCP works with the official TypeScript and Python client libraries, and with assistants built on them. They refused the answer of the 12 tools that return a list, `list_sites` first, because their protocol versions allow only an object in `structuredContent`. A client that names such a version (`MCP-Protocol-Version` 2025-06-18 or 2025-11-25) now gets a list only as JSON text in `content`, where it always was too. Requests without that header, such as `curl` scripts, are answered as before.
+- `POST /mcp` takes one JSON-RPC message, as the docs say. A batch of messages gets `400`. One small batch could run hundreds of reports at once and counted as one request of the token's 300 a minute.
 
 ### Dashboard
 

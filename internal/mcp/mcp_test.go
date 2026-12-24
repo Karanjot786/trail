@@ -837,3 +837,38 @@ func TestMCPListsForANewClient(t *testing.T) {
 		t.Errorf("structuredContent %#v, want the list", res.StructuredContent)
 	}
 }
+
+// One POST is one message: a JSON-RPC batch ran hundreds of reports for one unit of the rate
+// limit (#270).
+func TestMCPRefusesABatch(t *testing.T) {
+	h, db := setup(t)
+	h = tokenCtx(h, auth.Token{ID: "n", Name: "n", Scope: "notes"})
+	post := func(body string) *httptest.ResponseRecorder {
+		r := httptest.NewRequest(http.MethodPost, "/mcp", strings.NewReader(body))
+		r.Header.Set("Content-Type", "application/json")
+		w := httptest.NewRecorder()
+		h.ServeHTTP(w, r)
+		return w
+	}
+	note := `{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"add_note","arguments":{"site":"s","label":"x"}}}`
+	for _, body := range []string{"[" + note + "]", " \r\n\t[" + note + "," + strings.Replace(note, `"id":1`, `"id":2`, 1) + "]", "[]"} {
+		if w := post(body); w.Code != http.StatusBadRequest || !strings.Contains(w.Body.String(), "one JSON-RPC message") {
+			t.Errorf("%.20q: %d %s", body, w.Code, w.Body)
+		}
+	}
+	var n int
+	if err := db.QueryRow(`SELECT count(*) FROM notes`).Scan(&n); err != nil || n != 0 {
+		t.Errorf("a refused batch wrote %d notes (%v)", n, err)
+	}
+	if w := post(" \n" + note); w.Code != 200 || !strings.Contains(w.Body.String(), `"label"`) {
+		t.Errorf("a single message after white space: %d %s", w.Code, w.Body)
+	}
+	for _, body := range []string{strings.Repeat(" ", maxBody+1) + "[", note + strings.Repeat(" ", maxBody)} {
+		if w := post(body); w.Code != http.StatusRequestEntityTooLarge {
+			t.Errorf("%d bytes: %d, want 413", len(body), w.Code)
+		}
+	}
+	if w := post(""); w.Code != http.StatusBadRequest {
+		t.Errorf("empty body: %d", w.Code)
+	}
+}

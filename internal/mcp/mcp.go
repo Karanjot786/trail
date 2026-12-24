@@ -4,11 +4,13 @@
 package mcp
 
 import (
+	"bufio"
 	"context"
 	"database/sql"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"log"
 	"net/http"
 	"strings"
@@ -288,6 +290,10 @@ func New(db *sql.DB, reg *sites.Registry, tz *time.Location, opts ...Option) htt
 		MaxRequestBodyBytes: maxBody,
 	})
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method == http.MethodPost && isBatch(w, r) {
+			http.Error(w, "send one JSON-RPC message in each POST: batches are not supported", http.StatusBadRequest)
+			return
+		}
 		// Clients that only send Accept: application/json still get JSON back.
 		if r.Method == http.MethodPost && !strings.Contains(r.Header.Get("Accept"), "text/event-stream") {
 			r.Header.Set("Accept", "application/json, text/event-stream")
@@ -316,6 +322,28 @@ func listsAsText(next sdk.MethodHandler) sdk.MethodHandler {
 			}
 		}
 		return res, err
+	}
+}
+
+// isBatch reports whether the body of r is a JSON array. A batch would run any number of reports
+// for one unit of the token's rate limit; protocol versions since 2025-06-18 do not have them. The
+// body stays readable from its first byte that is not white space.
+func isBatch(w http.ResponseWriter, r *http.Request) bool {
+	body := http.MaxBytesReader(w, r.Body, maxBody)
+	br := bufio.NewReader(body)
+	r.Body = struct {
+		io.Reader
+		io.Closer
+	}{br, body}
+	for {
+		c, err := br.ReadByte()
+		if err != nil {
+			return false // the SDK reads the same error and answers it
+		}
+		if !strings.ContainsRune(" \t\r\n", rune(c)) {
+			_ = br.UnreadByte()
+			return c == '['
+		}
 	}
 }
 
