@@ -44,6 +44,10 @@ type Event struct {
 	// visitor has just upgraded from, by consent or identify. Not stored: the writer moves that
 	// visit's rows to this event's AnonID and SessionID first, so one person stays one visitor.
 	LinkAnon, LinkSession string
+	// FoldSession is where the pageviews of this engage's private visit went when the visit
+	// was joined. Not stored: an engage with no pageview to fold into in its own session
+	// tries that one, so the time on a page that was open during the join follows the page.
+	FoldSession string
 }
 
 // Store owns the database and the in-memory write queue.
@@ -483,7 +487,13 @@ func (s *Store) write(batch []Event) error {
 			}
 		}
 		if fold != nil && e.Type == "engage" {
-			if ok, err := foldEngage(fold, e); err != nil {
+			ok, err := foldEngage(fold, e)
+			if err == nil && !ok && e.FoldSession != "" {
+				moved := e
+				moved.SessionID = e.FoldSession
+				ok, err = foldEngage(fold, moved)
+			}
+			if err != nil {
 				return fmt.Errorf("fold engage: %w", err)
 			} else if ok {
 				continue

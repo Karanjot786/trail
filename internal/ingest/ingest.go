@@ -374,6 +374,12 @@ func (h *handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 					evs[i].AnonID, evs[i].SessionID, evs[i].UserID = l.anon, l.session, ""
 					continue
 				}
+				if timed {
+					// Time on a page that was open during the join, perhaps somebody else's
+					// behind the same address: its pageview has moved. The writer folds the
+					// time into it there when the visit itself no longer holds the pageview.
+					evs[i].FoldSession = l.session
+				}
 			}
 		}
 		// The landing source of a pageview: utm_source, else an outside referrer. Hosts the

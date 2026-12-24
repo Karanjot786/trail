@@ -373,3 +373,36 @@ func TestRestartDoesNotJoinAgain(t *testing.T) {
 		t.Errorf("/docs is under %s, want anon-two: a visit of after the restart was not joined", anon)
 	}
 }
+
+// Two people behind one address and browser, each with a page open. One says yes and the
+// shared visit moves to that person, the other's pageview with it. The other's page is still
+// open: when it is left, its time must follow its pageview, not stay behind as a visit that
+// holds nothing else.
+func TestTimeOnAPageFollowsItWhenItsVisitIsJoined(t *testing.T) {
+	c, st, h := lateHandler(t, 9, 0)
+	x, y := &tab{h: h}, &tab{h: h}
+	x.post(t, `"t":"pageview","m":"p","u":"https://example.com/x"`)
+	y.post(t, `"t":"pageview","m":"p","u":"https://example.com/y"`)
+	c.add(10 * time.Second)
+	x.post(t, `"m":"f","a":"anon-new","ss":"sess-new","t":"pageview","u":"https://example.com/x2"`) // X accepts and moves on
+	c.add(6 * time.Second)
+	y.post(t, `"t":"engage","m":"p","u":"https://example.com/y","e":6279`) // Y leaves
+	if v, s, n := visits(t, st); v != 1 || s != 1 || n != 3 {
+		t.Errorf("visitors=%d sessions=%d rows=%d, want 1, 1, 3: the engage folded, no visit left behind", v, s, n)
+	}
+	if ms := pageEngaged(t, st, `path='/y' AND anon_id='anon-new'`); ms != 6279 {
+		t.Errorf("/y engaged_ms=%d, want 6279", ms)
+	}
+
+	// A page the other one opens after the yes stays private, and keeps its time.
+	c.add(time.Second)
+	y.post(t, `"t":"pageview","m":"p","u":"https://example.com/y2"`)
+	c.add(5 * time.Second)
+	y.post(t, `"t":"engage","m":"p","u":"https://example.com/y2","e":5000`)
+	if v, s, n := visits(t, st); v != 2 || s != 2 || n != 4 {
+		t.Errorf("visitors=%d sessions=%d rows=%d, want 2, 2, 4 after the other one's next page", v, s, n)
+	}
+	if ms := pageEngaged(t, st, `path='/y2' AND anon_id LIKE 'p\_%' ESCAPE '\'`); ms != 5000 {
+		t.Errorf("/y2 engaged_ms=%d, want 5000 on the private pageview", ms)
+	}
+}

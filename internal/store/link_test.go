@@ -53,3 +53,32 @@ func TestLinkNeedsOwnIDs(t *testing.T) {
 		t.Errorf("the private visit was moved to an event with no session id")
 	}
 }
+
+// When a private visit is joined, its pageviews move. A page of that visit that is still open
+// sends its time afterwards, under the private ids: FoldSession says where its pageview went.
+func TestEngageFollowsItsMovedPageview(t *testing.T) {
+	s := openTest(t)
+	s.Enqueue(Event{SiteID: "s1", Type: "pageview", AnonID: "p_aaaa", SessionID: "priv1", TS: 1000, Path: "/y"})
+	s.Enqueue(Event{SiteID: "s1", Type: "pageview", AnonID: "full1", SessionID: "sess1", TS: 2000, Path: "/x", LinkAnon: "p_aaaa", LinkSession: "priv1"})
+	// opened in the private visit after the join: this one stays, and so does its time
+	s.Enqueue(Event{SiteID: "s1", Type: "pageview", AnonID: "p_aaaa", SessionID: "priv1", TS: 3000, Path: "/z"})
+	for _, path := range []string{"/y", "/z", "/gone"} {
+		s.Enqueue(Event{SiteID: "s1", Type: "engage", AnonID: "p_aaaa", SessionID: "priv1", TS: 8000, Path: path, EngagedMs: 6000, FoldSession: "sess1"})
+	}
+	if err := s.Flush(); err != nil {
+		t.Fatal(err)
+	}
+	if n := count(t, s, `SELECT engaged_ms FROM events WHERE path='/y' AND anon_id='full1' AND session_id='sess1'`); n != 6000 {
+		t.Errorf("moved /y has engaged_ms %d, want the 6000 of its engage", n)
+	}
+	if n := count(t, s, `SELECT engaged_ms FROM events WHERE path='/z' AND anon_id='p_aaaa' AND session_id='priv1' AND type='pageview'`); n != 6000 {
+		t.Errorf("/z, still private, has engaged_ms %d, want 6000", n)
+	}
+	// no pageview in either session: stored as a row under its own ids, as before
+	if n := count(t, s, `SELECT count(*) FROM events WHERE type='engage' AND path='/gone' AND anon_id='p_aaaa' AND session_id='priv1'`); n != 1 {
+		t.Errorf("%d engage rows for /gone under the private ids, want 1", n)
+	}
+	if n := count(t, s, `SELECT count(*) FROM events`); n != 4 {
+		t.Errorf("%d rows, want 4: three pageviews and the engage with no pageview", n)
+	}
+}
