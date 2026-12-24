@@ -127,7 +127,7 @@ export function Banners() {
       <div key="goal" className="notice" data-tone="warn" role="status">
         <TriangleAlert size={14} aria-hidden="true" />
         <span>
-          <b>This site has no goal named “{goal}”.</b> It was renamed or deleted, so nothing matches this filter and the numbers read 0.
+          <b>This site has no goal named “{goal}”.</b> It was renamed or deleted, so nothing matches this filter and the reports that use it read 0.
         </span>
         {!isShare && (
           <>

@@ -148,14 +148,14 @@ export const api = {
   aiReferrals: (q: URLSearchParams, opts: ListOpts = {}, signal?: AbortSignal) => list<AIReferral>('/ai-referrals', withParams(q, listParams(opts)), signal),
 
   // Conversions
-  goals: (siteId: string, signal?: AbortSignal) => get<Goal[] | null>('/goals', site(siteId), signal).then((g) => g ?? []),
+  goals: (siteId: string, signal?: AbortSignal) => list<Goal>('/goals', site(siteId), signal).then((l) => l.rows),
   createGoal: (siteId: string, g: Omit<Goal, 'id'>) => send<Goal>('POST', '/goals', { site: siteId, ...g }),
   updateGoal: (siteId: string, id: number, patch: Partial<Omit<Goal, 'id'>>) => send<Goal>('PATCH', `/goals/${id}`, { site: siteId, ...patch }),
   deleteGoal: (siteId: string, id: number) => send<unknown>('DELETE', `/goals/${id}?${site(siteId)}`).then(() => undefined),
   goalsReport: (q: URLSearchParams, signal?: AbortSignal) => get<GoalRow[]>('/goals/report', q, signal),
   goalDetail: (q: URLSearchParams, id: number, signal?: AbortSignal) => get<GoalDetail>(`/goals/${id}/detail`, q, signal),
   paths: (q: URLSearchParams, goal: number, signal?: AbortSignal) => get<PathsReport>('/paths', withParams(q, { goal }), signal),
-  funnels: (siteId: string, signal?: AbortSignal) => get<Funnel[] | null>('/funnels', site(siteId), signal).then((f) => f ?? []),
+  funnels: (siteId: string, signal?: AbortSignal) => list<Funnel>('/funnels', site(siteId), signal).then((l) => l.rows),
   createFunnel: (siteId: string, f: { name: string; windowMs: number; steps: FunnelStep[] }) => send<Funnel>('POST', '/funnels', { site: siteId, ...f }),
   updateFunnel: (siteId: string, id: number, patch: { name?: string; windowMs?: number; steps?: FunnelStep[] }) =>
     send<Funnel>('PATCH', `/funnels/${id}`, { site: siteId, ...patch }),
@@ -176,7 +176,7 @@ export const api = {
   aiSetup: (siteId: string, signal?: AbortSignal) => get<AISetup>('/ai-setup', site(siteId), signal),
 
   // Saved views, shares, tokens
-  views: (siteId?: string, signal?: AbortSignal) => get<SavedView[]>('/views', siteId ? site(siteId) : new URLSearchParams(), signal),
+  views: (siteId?: string, signal?: AbortSignal) => list<SavedView>('/views', siteId ? site(siteId) : new URLSearchParams(), signal).then((l) => l.rows),
   createView: (v: { name: string; site: string | null; state: string }) => send<SavedView>('POST', '/views', v),
   deleteView: (id: number) => send<unknown>('DELETE', `/views/${id}`).then(() => undefined),
   shares: (signal?: AbortSignal) => get<Share[]>('/shares', new URLSearchParams(), signal),

@@ -76,6 +76,7 @@ describe('client', () => {
     respond(200, {})
     await expect(api.visitors(q)).rejects.toBeInstanceOf(NotTrail) // an object where a list belongs is not "no visitors"
     await expect(api.sites()).rejects.toBeInstanceOf(NotTrail)
+    for (const f of [api.goals, api.funnels, api.views]) await expect(f('demo')).rejects.toBeInstanceOf(NotTrail) // the shell reads goals and views, outside every panel
     await expect(api.shareMeta()).rejects.toBeInstanceOf(NotTrail)
   })
   it('an empty answer to a write is fine', async () => {
