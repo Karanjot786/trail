@@ -145,5 +145,47 @@ func foldEngage(upd *sql.Stmt, e Event) (bool, error) {
 	return n > 0, err
 }
 
+// earlyEngageSQL finds the engage events of a pageview that were stored before it: the pageview was tried again after a
+// failure, or lost the race. They can be older than it by a visit's 30 idle minutes at most. The unary plus on type is
+// for the same index as in foldTargetSQL.
+const earlyEngageSQL = `SELECT id, ts, engaged_ms, scroll_pct FROM events
+	WHERE site_id=? AND session_id=? AND +type='engage' AND path=? AND agent='' AND ts>=?-1800000`
+
+// foldEarlier merges the engage events that were stored before their pageview pv into it, and deletes their rows.
+func foldEarlier(tx *sql.Tx, early, upd *sql.Stmt, pv Event) error {
+	if pv.SessionID == "" {
+		return nil
+	}
+	rows, err := early.Query(pv.SiteID, pv.SessionID, pv.Path, pv.TS)
+	if err != nil {
+		return err
+	}
+	defer rows.Close()
+	found := map[int64]Event{}
+	for rows.Next() {
+		var id int64
+		e := Event{SiteID: pv.SiteID, SessionID: pv.SessionID, Path: pv.Path}
+		if err := rows.Scan(&id, &e.TS, &e.EngagedMs, &e.ScrollPct); err != nil {
+			return err
+		}
+		e.TS = max(e.TS, pv.TS+int64(e.EngagedMs)) // the page was open for at least as long as it was read
+		found[id] = e
+	}
+	if err := errors.Join(rows.Err(), rows.Close()); err != nil {
+		return err
+	}
+	for id, e := range found {
+		if ok, err := foldEngage(upd, e); err != nil {
+			return err
+		} else if !ok {
+			continue
+		}
+		if _, err := tx.Exec(`DELETE FROM events WHERE id=?`, id); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
 // SetFold turns folding engage events into their pageview on (the default) or off.
 func (s *Store) SetFold(on bool) { s.noFold.Store(!on) }

@@ -1,5 +1,12 @@
 .git
 .superpowers
+.vercel
+**/.env*
+**/*.log
+demo-*
+trail.db.*
+web/demo-data
+web/dist-demo
 **/node_modules
 tracker/dist
 test-results

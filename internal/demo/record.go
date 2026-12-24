@@ -478,5 +478,17 @@ func (r *recorder) write(plan Plan, out string) error {
 			return fmt.Errorf("record: %w", err)
 		}
 	}
+	// The names follow the content, so an earlier recording leaves files that nothing refers to.
+	old, err := filepath.Glob(filepath.Join(out, strings.Repeat("[0-9a-f]", 16)+".json"))
+	if err != nil {
+		return fmt.Errorf("record: %w", err)
+	}
+	for _, f := range old {
+		if _, ok := r.files[filepath.Base(f)]; !ok {
+			if err := os.Remove(f); err != nil {
+				return fmt.Errorf("record: %w", err)
+			}
+		}
+	}
 	return nil
 }

@@ -47,7 +47,7 @@ import { ShareDialog } from './ShareDialog'
 import { FRAMEWORKS, snippet, suggestId } from '../../lib/install'
 
 const site = (id: string, extra: Partial<Site> = {}): Site => ({
-  id, domain: `${id}.trail.dev`, origins: [], created: 0, lastEventAt: 1, events24h: 3, features: { revenue: false, crawlers: false, currency: 'USD' }, ...extra,
+  id, domain: `${id}.trail.dev`, origins: [], created: 0, lastEventAt: Date.now(), events24h: 3, features: { revenue: false, crawlers: false, currency: 'USD' }, ...extra,
 })
 const ck = (id: InstallCheck['checks'][number]['id'], status: 'pass' | 'fail' | 'warn' | 'pending', code: InstallCheck['checks'][number]['code'] = 'ok', fix = '') =>
   ({ id, label: `${id} check`, status, code, detail: `${id} detail`, fix })

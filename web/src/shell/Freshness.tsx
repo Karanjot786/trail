@@ -30,6 +30,7 @@ function dayTime(ms: number, tz: string): string {
 }
 function ago(ms: number): string {
   const s = Math.max(0, Math.round(ms / 1000))
+  if (s < 5) return 'just now'
   if (s < 60) return `${s}s ago`
   const m = Math.round(s / 60)
   if (m < 60) return `${m} min ago`
@@ -83,7 +84,7 @@ export function Freshness() {
       )}
       {sep}
       <span>Every visit counted</span>
-      {bots != null && (
+      {bots != null && s.screen !== 'live' && (
         <>
           {sep}
           <RouteLink patch={{ screen: 'crawlers', tab: '', id: null, sheet: null }}>

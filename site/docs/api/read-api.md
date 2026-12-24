@@ -29,7 +29,7 @@ curl -H "Authorization: Bearer $TOKEN" "$TRAIL/api/v1/stats?site=mysite&env=all"
 | `f` | none | Filter as `dim:value`, repeatable with one value per dimension: `f=country:IN&f=device:mobile` |
 | `actor` | `human` | `all` also counts AI browsing agents as visitors. See [Count AI agents](/dashboard/ai-visibility#count-ai-agents-as-visitors) |
 | `conv` | the site's first goal | The id of the goal behind conversion numbers and `convRate` |
-| `format` | JSON | `csv` or `json` sends a report that is a list as a file, with up to 1000 rows |
+| `format` | JSON | `csv` or `json` sends a report that is a list as a file, with every row up to 50,000 whatever `limit` says |
 
 Filter and breakdown dimensions: `path`, `route`, `host`, `entry`, `exit`, `referrer`, `source`, `channel`, `ai_source`, `utm_source`, `utm_medium`, `utm_campaign`, `utm_term`, `utm_content`, `country`, `region`, `city`, `device`, `browser`, `os`, `event`, `goal`, `dow` (0 is Monday) and `hour`. A goal filter takes the goal's name, as the `goal` breakdown returns it, or its id.
 
@@ -50,7 +50,7 @@ Each report takes the common parameters above. `Total` means that the `X-Total-C
 | `GET /api/v1/changes` | | `{items}`: up to 4 of the biggest changes against the comparison period |
 | `GET /api/v1/heatmap` | | `{cells, max, total, peak, busiest, ...}`: visitors by weekday (Monday first) and hour, over the last four weeks whatever the range |
 | `GET /api/v1/live` | | `{active, events5m, countries, sources, pages, sourcesTotal, pagesTotal, stream, streamTotal}`: what is happening now, whatever the range |
-| `GET /api/v1/visitors` | optional `q` (part of the person id), `search` (part of what the table shows: label, city, country, source, device, browser or system), `sort` = `last`, `visits`, `pages` or `duration` (`-last` is newest first, the default), `limit`, `offset`. Total | `[{person, label, identified, firstSeen, lastSeen, visits, pages, durationMs, country, device, source, ...}]` |
+| `GET /api/v1/visitors` | optional `q` (part of the person id), `search` (part of what the table shows: label, city, country code, source, device, browser or system), `searchCountry` (with `search`: country codes, separated by commas, that match too), `sort` = `last`, `visits`, `pages` or `duration` (`-last` is newest first, the default), `limit`, `offset`. Total | `[{person, label, identified, firstSeen, lastSeen, visits, pages, durationMs, country, device, source, ...}]` |
 | `GET /api/v1/sessions` | optional `person`, `search`, `sort` = `start`, `duration` or `pages` (default `-start`), `limit`, `offset`. Total | `[{sessionId, person, start, durationMs, pages, entry, exit, source, goals, revenueMinor, ...}]` |
 | `GET /api/v1/journey` | `person`, optional `session` | That person's sessions, oldest first and whatever the range, each with `{sessionId, visit, start, source, steps:[{ts, type, path, name, engagedMs, scrollPct, props}], ...}`. A long history is cut to the first session and the latest ones, up to 200 sessions with 5,000 steps together and 500 steps each: `skipped` is how many sessions were left out just before one, `moreSteps` how many steps at its end. `session` names one that must be there |
 | `GET /api/v1/acquisition` | | `{referred, ai, tagged}`: people who came from another site or with UTM tags, from an AI assistant, or with UTM tags |

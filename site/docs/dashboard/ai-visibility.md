@@ -48,13 +48,15 @@ AI crawlers never run your script. The card explains that and offers **Create to
 npx trail-analytics@latest init --url https://trail.example.com --site mysite --token <token>
 ```
 
-The token is shown once. It can only add crawler requests to that one site, and you can revoke it in **Settings → API tokens**. In the public demo and share links the button is disabled and the command shows `<token>`.
+The token is shown once. It can only add crawler requests to that one site, and you can revoke it in **Settings → API tokens**. In the public demo the button is disabled and the command shows `<token>`. Share links do not show the card.
 
 The status row under the button reads **Receiving**, **Not receiving yet** or **Nothing in the last 24 hours**. While nothing has arrived it checks again every 10 seconds. Crawlers visit irregularly, so the first request can take hours. **Other ways (server logs, any proxy)** holds the log import options. See [AI crawlers](/add/ai-crawlers) for what the command writes.
 
 ## Crawlers
 
 The Crawlers tab lists requests from known AI crawlers by what they do, and which pages they requested. Crawlers never count as visitors.
+
+Trail stores crawler requests per hour, in full hours of UTC. In a time zone that is half an hour or 45 minutes off, such as India, the hour around midnight belongs whole to the day in which it starts, so up to 45 minutes of requests can be on the day before.
 
 Crawlers are recognised by user agent. For crawlers whose published IP lists Trail downloads (OpenAI, Anthropic and Perplexity, see [AI agent lists](/operations/configuration#ai-agent-lists)), the method note says what share of the checked requests came from a listed address. Anthropic says its list for ClaudeBot, Claude-User and Claude-SearchBot is not complete, so a request from another address is not always a fake. Trail cannot check a request without an IP address, one that arrived while the lists were off or not loaded, or one from a log import straight into `TRAIL_DB`; those are left out of the share. To have imported logs checked, import with `--url`, also on the Trail server itself. A crawler that fakes its user agent is still counted as the crawler it claims to be. Requests reported by a Next.js proxy have no status code, because the proxy runs before the page, and show as "n/a".
 

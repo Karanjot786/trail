@@ -632,6 +632,23 @@ func TestOnlineHonoursFilters(t *testing.T) {
 	}
 }
 
+// Visitors leaves out somebody of whom only time on page arrived, so Live and online do too (#r2-16).
+func TestOnlineNeedsAPageview(t *testing.T) {
+	now := time.Now().UnixMilli()
+	kept := engage("A", "sa", now-minute, 1000)
+	kept.Path = "/other" // no pageview to fold into, but one in its session
+	db := fixture(t, pv("A", "sa", "/", now-20*minute), kept, engage("B", "sb", now-minute, 1000))
+	p := params(now-day, now)
+	p.Now = time.UnixMilli(now)
+	live, err := Live(db, p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if s := mustStats(t, db, p); s.Online != 1 || live.Active != 1 || len(live.Sources) != 1 || live.Sources[0].Count != 1 {
+		t.Fatalf("online %d, live %+v, want only A", s.Online, live)
+	}
+}
+
 func TestOnlineMatchesLive(t *testing.T) {
 	db, now := onlineFixture(t)
 	for _, env := range []string{"production", "all"} {

@@ -123,6 +123,21 @@ func TestExportCSVNeutralisesFormulas(t *testing.T) {
 	}
 }
 
+// An export of more rows than one page of the list may have (1000) has all of them.
+func TestExportHasEveryRow(t *testing.T) {
+	paths := make([]string, 1100)
+	for i := range paths {
+		paths[i] = fmt.Sprintf("/p%d", i)
+	}
+	h, _, _ := reportFixture(t, paths...)
+	for _, u := range []string{"/api/sessions?", "/api/visitors?", "/api/breakdown?dim=path&"} {
+		w := get(h, u+"site=s&range=7d&format=csv")
+		if n := strings.Count(w.Body.String(), "\n") - 1; w.Code != 200 || n != len(paths) {
+			t.Errorf("%s: status %d, %d rows, want %d", u, w.Code, n, len(paths))
+		}
+	}
+}
+
 func TestExportFilename(t *testing.T) {
 	h, _, _ := reportFixture(t)
 	w := get(h, "/api/breakdown?dim=path&site=s&range=d:2026-11-12&format=json")

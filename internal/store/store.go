@@ -540,12 +540,16 @@ func (s *Store) write(batch []Event) error {
 		return fmt.Errorf("prepare identity: %w", err)
 	}
 	defer idm.Close()
-	var fold *sql.Stmt
+	var fold, early *sql.Stmt
 	if !s.noFold.Load() {
 		if fold, err = tx.Prepare(foldUpdateSQL); err != nil {
 			return fmt.Errorf("prepare fold: %w", err)
 		}
 		defer fold.Close()
+		if early, err = tx.Prepare(earlyEngageSQL); err != nil {
+			return fmt.Errorf("prepare fold: %w", err)
+		}
+		defer early.Close()
 	}
 
 	// The marks are read before anything is written. Take the write lock first: a transaction that starts with a
@@ -602,6 +606,11 @@ func (s *Store) write(batch []Event) error {
 			e.RefHost, e.RefURL, e.Name, e.Props, e.EngagedMs, e.ScrollPct,
 			e.Country, e.Region, e.City, e.Device, e.Browser, e.OS, e.IsBot, e.Env, e.Retry, e.Agent, e.AgentVia, e.GeoSrc); err != nil {
 			return fmt.Errorf("insert event: %w", err)
+		}
+		if fold != nil && e.Type == "pageview" {
+			if err := foldEarlier(tx, early, fold, e); err != nil {
+				return fmt.Errorf("fold earlier engage: %w", err)
+			}
 		}
 		if e.Type == "identify" && e.UserID != "" && e.AnonID != "" {
 			if _, err := idm.Exec(e.SiteID, e.AnonID, e.UserID, e.TS); err != nil {

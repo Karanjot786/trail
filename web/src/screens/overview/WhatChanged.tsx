@@ -41,7 +41,7 @@ export function describeItem(it: ChangeItem, goalName?: string | null): { name: 
   if (it.kind === 'day') {
     const d = compare(it.cur, it.prev, 'count', 'up')
     const add = `${it.added >= 0 ? '+' : '−'}${fmtInt(Math.abs(it.added))} visitors`
-    const src = it.source ? valueLabel('source', it.source) : null
+    const src = it.source == null ? null : valueLabel('source', it.source).replace('Came directly', 'direct traffic')
     const name = `Biggest jump, ${isoDay(it.day)}: ${add} (${d.sign}${d.text}), ${it.cur} vs ${it.prev} the day before${src ? `, from ${src}` : ''}. Zoom into ${it.day}`
     return {
       name,

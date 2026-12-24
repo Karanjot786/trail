@@ -29,13 +29,17 @@ export interface KpiStripProps {
 export function kpiName(def: MetricDef, stats: Stats, basis: Basis, compareOn: boolean, currency: string): string {
   const v = def.value(stats)
   const text = fmtMetric(def, v, currency)
-  if (v == null) return `${def.label} n/a No goal yet, no goal on this site yet`
+  if (v == null) return `${def.label} n/a ${missing(def, stats)}`
   if (!compareOn || !stats.prev) return `${def.label} ${text} ${basis.none ? `${stats.window.label}, no comparison` : 'No earlier data'}`
   const pv = def.value(stats.prev)
+  if (pv == null) return `${def.label} ${text} No visits in the earlier period`
   const d = compare(v, pv, def.kind, def.goodWhen, def.n?.(stats.prev))
   const l = deltaLabel(d, basis)
   return `${def.label} ${text} ${l.pill} vs ${fmtMetric(def, pv, currency)}, ${l.sr}`
 }
+
+/** Why a tile has no value. */
+const missing = (def: MetricDef, stats: Stats) => (def.key === 'conversion' && !stats.conv ? 'No goal yet, no goal on this site yet' : 'No visits')
 
 export function KpiStrip({ stats, metrics, active, currency, compareOn }: KpiStripProps) {
   const defs = metricDefs(stats)
@@ -120,7 +124,7 @@ export function CurrencyNote({ n, currency }: { n: number; currency: string }) {
 function KpiTile({ def, stats, basis, on, currency, compareOn }: { def: MetricDef; stats: Stats; basis: Basis; on: boolean; currency: string; compareOn: boolean }) {
   const v = def.value(stats)
   const prev = stats.prev ? def.value(stats.prev) : null
-  const showDelta = compareOn && !!stats.prev && v != null
+  const showDelta = compareOn && v != null && prev != null
   const series = useSeries(def.key)
   const last = stats.window.lastBucket
   const spark = (series.data?.points ?? []).slice(0, last + 1).map((p) => p.v)
@@ -141,7 +145,15 @@ function KpiTile({ def, stats, basis, on, currency, compareOn }: { def: MetricDe
       <span className="row2">
         {showDelta && <StaticDelta cur={v} prev={prev} kind={def.kind} goodWhen={def.goodWhen} basis={basis} n={stats.prev ? def.n?.(stats.prev) : undefined} spoken />}{' '}
         <span className="hint">
-          {v == null ? 'No goal yet' : showDelta ? `vs ${fmtMetric(def, prev, currency)}` : basis.none ? stats.window.label : 'No earlier data'}
+          {v == null
+            ? missing(def, stats).split(',')[0]
+            : showDelta
+              ? `vs ${fmtMetric(def, prev, currency)}`
+              : compareOn && stats.prev
+                ? 'No earlier visits'
+                : basis.none
+                  ? stats.window.label
+                  : 'No earlier data'}
         </span>
       </span>
       <span id={`kpi-d-${def.key}`} hidden>

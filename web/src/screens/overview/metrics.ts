@@ -12,6 +12,7 @@ export interface MetricDef {
   kind: DeltaKind
   goodWhen: 'up' | 'down'
   color: string
+  /** null when there is nothing to measure: an average or a rate of no visits is not 0. */
   value: (t: Totals) => number | null
   /** The size of the earlier period behind a rate, an average or money; undefined for counts. */
   n?: (prev: Totals) => number
@@ -25,15 +26,15 @@ export function metricDefs(stats: Pick<Stats, 'conv'> | null | undefined): Recor
     visitors: { key: 'visitors', label: 'Visitors', kind: 'count', goodWhen: 'up', color: 'var(--chart-1)', value: (t) => t.visitors },
     pageviews: { key: 'pageviews', label: 'Page views', kind: 'count', goodWhen: 'up', color: 'var(--chart-2)', value: (t) => t.pageviews },
     sessions: { key: 'sessions', label: 'Sessions', kind: 'count', goodWhen: 'up', color: 'var(--chart-3)', value: (t) => t.sessions },
-    duration: { key: 'duration', label: 'Avg. session', kind: 'duration', goodWhen: 'up', color: 'var(--chart-1)', value: (t) => t.durationMs, n: (p) => p.sessions },
-    bounce: { key: 'bounce', label: 'Bounce rate', kind: 'rate', goodWhen: 'down', color: 'var(--chart-1)', value: (t) => t.bounce, n: (p) => p.sessions },
+    duration: { key: 'duration', label: 'Avg. session', kind: 'duration', goodWhen: 'up', color: 'var(--chart-1)', value: (t) => (t.sessions ? t.durationMs : null), n: (p) => p.sessions },
+    bounce: { key: 'bounce', label: 'Bounce rate', kind: 'rate', goodWhen: 'down', color: 'var(--chart-1)', value: (t) => (t.sessions ? t.bounce : null), n: (p) => p.sessions },
     conversion: {
       key: 'conversion',
       label: goal ? `${goal} rate` : 'Goal rate',
       kind: 'rate',
       goodWhen: 'up',
       color: 'var(--chart-1)',
-      value: (t) => (goal ? t.convRate : null),
+      value: (t) => (goal && t.baseVisitors ? t.convRate : null),
       n: (p) => p.baseVisitors,
     },
     revenue: { key: 'revenue', label: 'Net revenue', kind: 'money', goodWhen: 'up', color: 'var(--chart-4)', value: (t) => t.revenueMinor, n: (p) => p.purchases },

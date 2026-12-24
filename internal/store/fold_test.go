@@ -217,6 +217,28 @@ func TestFoldFallsBackWhenPageviewMissing(t *testing.T) {
 	}
 }
 
+// The beacon of a page can be stored before its pageview, which is tried again after a failure (#r2-16).
+func TestPageviewTakesTheEngageStoredBeforeIt(t *testing.T) {
+	s := openTest(t)
+	other := eng("/", 1500, 700, 5)
+	other.SessionID = "x2"
+	s.EnqueueBatch([]Event{eng("/", 1000, 9000, 40), eng("/b", 1200, 300, 5), other})
+	if err := s.Flush(); err != nil {
+		t.Fatal(err)
+	}
+	s.Enqueue(pv("/", 1300))
+	if err := s.Flush(); err != nil {
+		t.Fatal(err)
+	}
+	// The visit is at least as long as the page was read.
+	if n := count(t, s, "SELECT count(*) FROM events WHERE type='pageview' AND ts=1300 AND engaged_ms=9000 AND scroll_pct=40 AND dwell_ms=9000"); n != 1 {
+		t.Error("the pageview did not take the time on page")
+	}
+	if n := count(t, s, "SELECT count(*) FROM events WHERE type='engage'"); n != 2 {
+		t.Errorf("engage rows %d, want 2: those of the other page and the other session stay", n)
+	}
+}
+
 func TestFoldOff(t *testing.T) {
 	s := openTest(t)
 	s.SetFold(false)

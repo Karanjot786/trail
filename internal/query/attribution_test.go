@@ -189,6 +189,13 @@ func TestSourceName(t *testing.T) {
 		{"", "launch", "", "launch", "Campaign", ""},
 		{"evil.com' OR 1=1", "", "", "evil.com' OR 1=1", "Referral", ""},
 		{"notgoogle.com", "", "", "notgoogle.com", "Referral", ""},
+		// A return from a sign-in and a link in a mail are no searches (#r2-48).
+		{"accounts.google.com", "", "", "accounts.google.com", "Referral", ""},
+		{"com.google.android.gm", "", "", "com.google.android.gm", "Referral", ""},
+		{"com.google.android.googlequicksearchbox", "", "", "Google", "Organic search", ""},
+		{"passport.yandex.ru", "", "", "passport.yandex.ru", "Referral", ""},
+		{"in.search.yahoo.com", "", "", "Yahoo", "Organic search", ""},
+		{"", "perplexity", "", "Perplexity", "AI", "Perplexity"},
 	}
 	for _, c := range cases {
 		var name, ch, ai string

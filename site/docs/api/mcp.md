@@ -53,11 +53,11 @@ Cursor reads this from `~/.cursor/mcp.json`, and VS Code from `.vscode/mcp.json`
 |---|---|
 | `list_sites` | Site ids and domains. Call this first |
 | `what_changed` | The few biggest changes against the comparison period. A good second call |
-| `get_stats` | Visitors, pageviews, sessions, duration, bounce, conversions and revenue, with the previous period and visitors online |
+| `get_stats` | Visitors, pageviews, sessions, duration, bounce, conversions and revenue, with the previous period, visitors online and crawler requests (`botRequests`) |
 | `get_series` | One metric over time, by hour or day, with the previous period |
 | `get_breakdown` | Top values of one dimension (pages, sources, channels, countries, devices, events) |
 | `get_live` | Active visitors, countries, the top 50 sources and pages, and the latest events right now |
-| `get_heatmap` | Visitors by weekday and hour over the last four weeks |
+| `get_heatmap` | Visitors by weekday and hour over the four weeks up to the end of the range |
 | `list_visitors` | People with first and last seen, visits, location, device and source |
 | `get_sessions` | Sessions with duration, pages, entry and exit, source, goals and revenue |
 | `get_journey` | One person's visits with their steps, oldest first: the first visit and the latest ones, up to 20 visits and 300 steps, with a count of what is left out |
@@ -77,7 +77,7 @@ Cursor reads this from `~/.cursor/mcp.json`, and VS Code from `.vscode/mcp.json`
 | `list_notes` | Chart notes (deploys, campaigns, press) in the range |
 | `add_note` | Adds a chart note. Needs a `notes` or `write` token |
 
-Every tool takes `site` (except `list_sites`); most also take `range`, `env` and `filters`. `tools/list` returns each tool's full input schema.
+Every tool takes `site` (except `list_sites`); most also take `range`, `env` and `filters`. `list_visitors`, `get_sessions` and `get_funnel_dropoff` take an `offset`, to read on in a long list. `tools/list` returns each tool's full input schema.
 
 Money is in hundredths of the main unit, whatever the currency (so $19.50 is `1950` and ¥500 is `50000`), of the site's one currency, the currency most of its purchases use. `get_stats`, `get_revenue` and `get_goal` name it in `currency`, and `get_series` does for `revenue`. Purchases in other currencies are counted in `otherCurrencyPurchases` and never added in. See [One currency per site](/dashboard/revenue#currency).
 

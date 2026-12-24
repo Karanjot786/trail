@@ -59,6 +59,8 @@ TRAIL_SITES=blog=example.com       # optional
 ```
 :::
 
+Every other setting of the [configuration](/operations/configuration) except `TRAIL_DB` and `TRAIL_ADDR` goes in the same file. For region and city, also remove the `#` in front of the `city.mmdb` volume in `compose.yaml` and set `TRAIL_GEO_DB=/geo/city.mmdb`. A `compose.yaml` from v0.2.0 or earlier passes on only the settings above: download it again, or add the lines of the new one.
+
 Trail's port is not published. Only Caddy reaches it, over the private Compose network, so the visitor IP that Caddy forwards is trusted with the default `TRAIL_TRUSTED_PROXIES`. The data is in the `trail_trail-data` volume.
 
 To test the stack on your own machine, use `DOMAIN=localhost`: Caddy then serves a certificate from its own local authority, which your browser will warn about. `HTTP_PORT` and `HTTPS_PORT` move it off ports 80 and 443.

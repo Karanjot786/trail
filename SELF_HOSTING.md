@@ -64,6 +64,8 @@ TRAIL_TZ=Europe/Berlin               # optional, default UTC
 TRAIL_SITES=blog=example.com         # optional, you can add sites in the dashboard
 ```
 
+Every other setting [below](#environment-variables) goes there too, except `TRAIL_DB` and `TRAIL_ADDR`. A `compose.yaml` from v0.2.0 or earlier passes on only the ones above; download it again to use the others.
+
 Trail's port is not published; only Caddy reaches it, over the private Compose network, so the visitor IP that Caddy forwards is trusted with no extra setup.
 
 If ports 80 and 443 are already taken by another proxy on the server, skip Compose: run option 1 with `-p 127.0.0.1:8080:8080` and point your existing proxy at it (see [Reverse proxies](#reverse-proxies-and-the-visitor-ip)).
@@ -227,6 +229,8 @@ Commands, run as `trail <command>` (`docker exec trail /trail <command>` in Dock
 | `serve` | Run the server (the default) |
 | `health` | Exit 0 if the local server is healthy (`/healthz`), else print the reason. The Docker health check uses it |
 | `reset-password` | Replace the generated password and print the new one. Restart Trail afterwards |
+| `compact` | Shrink the `TRAIL_DB` file. Needs free disk space |
+| `unfold` | Prepare the database for a version older than v0.2.0. Stop the server first |
 | `version` | Print the version |
 | `seed` | Fill `TRAIL_DB` with fake data, for trying the dashboard |
 | `crawlers import` | Import AI crawler hits from server logs |

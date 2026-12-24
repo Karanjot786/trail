@@ -673,6 +673,21 @@ func importFile(t *testing.T, log []byte, args ...string) (string, error) {
 	return out.String(), err
 }
 
+// A request with an impossible time is left out, and the last line does not count it as kept (#r2-25).
+func TestImportDoesNotCountWhatIsLeftOut(t *testing.T) {
+	log := accessLog + `1.1.1.1 - - [20/Nov/2090:04:00:00 +0000] "GET /d HTTP/1.1" 200 1 "-" "GPTBot/1.2"` + "\n"
+	h := testRoutes(t)
+	tok := newToken(t, owner(t, h), "edge", "crawl", "s")
+	srv := httptest.NewServer(h)
+	defer srv.Close()
+	for name, args := range map[string][]string{"local": nil, "remote": {"--url", srv.URL, "--token", tok.Token}} {
+		out, err := importFile(t, []byte(log), args...)
+		if err != nil || !strings.Contains(out, "read 4 lines, kept 2 ") || !strings.Contains(out, "1 AI crawler request was left out") {
+			t.Errorf("%s: %q %v", name, out, err)
+		}
+	}
+}
+
 // A log Trail cannot read is an error that says what to do, never "kept 0" and success.
 func TestCrawlersImportSaysWhatItCannotRead(t *testing.T) {
 	common := `1.1.1.1 - - [20/Nov/2026:04:00:00 +0000] "GET /a HTTP/1.1" 200 1` + "\n"

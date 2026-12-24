@@ -195,12 +195,14 @@ trail crawlers import --site ID [--format combined|caddy] [--since auto|RFC3339]
                  # import AI crawler requests from an access log, see AI crawlers
 trail health     # exit 0 if the server on TRAIL_ADDR is healthy (/healthz, the Docker health check)
 trail reset-password  # replace the generated dashboard password in TRAIL_DB and print it; restart afterwards
-trail compact    # return free space inside TRAIL_DB to the disk, see Upgrades
-trail unfold     # prepare TRAIL_DB for a version before v0.2.0, with Trail stopped, see Upgrades
+trail compact    # shrink the TRAIL_DB file; needs free disk space, see Upgrades
+trail unfold     # before going back to a version older than v0.2.0; stop the server first, see Upgrades
+trail demo record --out DIR --plan FILE  # record the static demo (for work on Trail itself)
 trail version    # print the version
+trail help       # list the commands
 ```
 
-In Docker, run them with `docker exec trail /trail <command>`. With the install script, `TRAIL_DB` is set for the service only, so name it: `sudo -u trail env TRAIL_DB=/var/lib/trail/trail.db trail <command>`.
+In Docker, run them with `docker exec trail /trail <command>`. With the install script, `TRAIL_DB` is set for the service only, so name it: `sudo -u trail env TRAIL_DB=/var/lib/trail/trail.db trail <command>`. [Upgrades](/operations/upgrades) says when `compact` and `unfold` are needed.
 
 Run one server per database. A second one on the same file works, but counts private visitors a second time and has its own rate limits, so Trail warns about it in the log. The empty `.lock` file next to the database is how it notices.
 

@@ -16,7 +16,7 @@ export interface FixtureIndex {
   keys: Record<string, string>
 }
 
-const PAGING = ['limit', 'offset', 'sort', 'q', 'search']
+const PAGING = ['limit', 'offset', 'sort', 'q', 'search', 'searchCountry']
 
 /** The fallback chain for a request, exact first. Each step builds on the one before. */
 export function fallbacks(params: URLSearchParams): URLSearchParams[] {
@@ -118,7 +118,9 @@ export function createFixtureTransport(base = `${import.meta.env.BASE_URL}demo-d
           if (path === '/live' && body && typeof body === 'object' && 'stream' in body) body = simulateLive(body as Live, Date.now())
           if (Array.isArray(body) && key !== fixtureKey(path, params)) {
             const q = (paging.get('search') ?? paging.get('q') ?? '').toLowerCase()
-            let rows = q ? body.filter((r) => Object.values(r as object).join(' ').toLowerCase().includes(q)) : body
+            const codes = paging.get('searchCountry')?.split(',') ?? []
+            const found = (r: { country?: string }) => Object.values(r).join(' ').toLowerCase().includes(q) || codes.includes(r.country ?? '-')
+            let rows = q ? body.filter(found) : body
             // The recorder keeps the first rows of long lists; its x-total-count is the real total.
             headers['x-total-count'] = !q && res.headers['x-total-count'] ? res.headers['x-total-count'] : String(rows.length)
             const off = Number(paging.get('offset') ?? 0) || 0

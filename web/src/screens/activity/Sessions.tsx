@@ -2,7 +2,7 @@
 import { api } from '../../api/client'
 import type { SessionRow } from '../../api/types'
 import type { TableColumn } from '../../data/DataTable'
-import { fmtDur, fmtInt } from '../../lib/format'
+import { countryName, fmtDur, fmtInt } from '../../lib/format'
 import { inWindow } from '../../lib/phrases'
 import { navigate } from '../../state/useUrlState'
 import { useStats } from '../../shell/useStats'
@@ -42,7 +42,7 @@ export default function Sessions() {
           line={
             <span className="inl">
               <CountryCode code={r.country} />
-              {r.city || r.country}
+              {r.city || countryName(r.country)}
             </span>
           }
         />
@@ -80,7 +80,7 @@ export default function Sessions() {
         onSortingChange={(x) => setSort(sortParam(x, SORTS) || '-start')}
         pageSize={PAGE}
         {...searchProps}
-        getSearchText={(r) => `${r.label} ${r.entry} ${r.exit} ${r.source} ${r.city}`}
+        getSearchText={(r) => `${r.label} ${r.entry} ${r.exit} ${r.source} ${r.city} ${r.country} ${countryName(r.country)}`}
         getRowLabel={(r) => `Open this session in the journey of ${r.label}`}
         onRowOpen={(r) => navigate({ sheet: { kind: 'journey', person: r.person, session: r.sessionId } })}
         exportHref={csvHref('/sessions', q, share)}

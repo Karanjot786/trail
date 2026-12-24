@@ -35,6 +35,10 @@ func groupFor(db DB, p Params, q string) string {
 // It must match the events_site_end index expression (store.migrateVersioned, v3).
 const activeEnd = "(ts+dwell_ms)"
 
+// inVisit leaves out an engage row (on alias ev) of a session without a pageview, which no report counts as a visit.
+// The unary plus on type is for the index on the session.
+const inVisit = `(ev.type<>'engage' OR EXISTS(SELECT 1 FROM events v WHERE v.site_id=ev.site_id AND v.session_id=ev.session_id AND +v.type='pageview'))`
+
 // engagedExpr is 1 when a sessionAgg row is an engaged session (GA4 rule).
 const engagedExpr = `(pv>=2 OR em>=10000 OR ce)`
 
@@ -276,14 +280,18 @@ ORDER BY ` + order + `, sx.session_id DESC LIMIT ? OFFSET ?`
 	if len(out) == 0 {
 		return out, total, nil
 	}
-	ids := make([]any, 0, len(out))
+	ids := make([]string, 0, len(out))
 	for _, s := range out {
 		ids = append(ids, s.SessionID)
 	}
-	in := " IN (?" + strings.Repeat(",?", len(ids)-1) + ")"
+	idsJSON, err := json.Marshal(ids) // one argument: an export has more rows than a statement may have arguments
+	if err != nil {
+		return nil, 0, fmt.Errorf("sessions: %w", err)
+	}
+	const in = " IN (SELECT value FROM json_each(?))"
 	err = forRows(db, cte+`SELECT x.session_id, g.id FROM ev x JOIN goals g ON g.site_id=?
 WHERE x.session_id`+in+` AND `+goalHitCond+` GROUP BY 1, 2 ORDER BY 1, 2`,
-		append(append(append([]any{}, args...), p.Site), ids...), func(r *sql.Rows) error {
+		append(append([]any{}, args...), p.Site, string(idsJSON)), func(r *sql.Rows) error {
 			var sid string
 			var gid int64
 			if err := r.Scan(&sid, &gid); err != nil {
@@ -300,7 +308,7 @@ WHERE x.session_id`+in+` AND `+goalHitCond+` GROUP BY 1, 2 ORDER BY 1, 2`,
 		return nil, 0, err
 	}
 	err = forRows(db, cte+`SELECT session_id, `+sumMinor(amountMinorExpr)+` FROM ev WHERE `+purchaseWhere+` AND `+currencyExpr+`=?
-  AND session_id`+in+` GROUP BY 1`, append(append(append([]any{}, args...), cur), ids...), func(r *sql.Rows) error {
+  AND session_id`+in+` GROUP BY 1`, append(append([]any{}, args...), cur, string(idsJSON)), func(r *sql.Rows) error {
 		var sid string
 		var amt int64
 		if err := r.Scan(&sid, &amt); err != nil {
@@ -318,7 +326,7 @@ WHERE x.session_id`+in+` AND `+goalHitCond+` GROUP BY 1, 2 ORDER BY 1, 2`,
 // goalHit reports whether a journey step hits g.
 func goalHit(g Goal, s Step) bool {
 	if g.Kind == "event" {
-		return s.Type == "event" && s.Name == g.Match
+		return isEvent(s.Type, s.Name, g.Match)
 	}
 	if s.Type != "pageview" {
 		return false

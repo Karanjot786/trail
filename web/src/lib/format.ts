@@ -8,8 +8,9 @@ export function fmtInt(n: number): string {
   return intFmt.format(Math.round(ok(n)))
 }
 
-/** A 0–1 fraction as a whole percentage: 0.4567 → "46%". */
+/** A 0–1 fraction as a whole percentage: 0.4567 → "46%". A little is "<1%", not "0%". */
 export function fmtPct(f: number): string {
+  if (f > 0 && f < 0.005) return '<1%'
   return `${Math.round(ok(f) * 100)}%`
 }
 
@@ -59,6 +60,23 @@ export function valueEm(text: string): number {
   return Math.round(w * 100) / 100
 }
 
+const regions = (() => {
+  try {
+    return new Intl.DisplayNames(['en'], { type: 'region' })
+  } catch {
+    return null
+  }
+})()
+/** "IN" → "India"; anything that is no country code stays as it is. */
+export function countryName(code: string): string {
+  if (!/^[A-Z]{2}$/.test(code)) return code
+  try {
+    return regions?.of(code) ?? code
+  } catch {
+    return code
+  }
+}
+
 const dayFmts = new Map<string, Intl.DateTimeFormat>()
 function dtf(tz: string, opts: Intl.DateTimeFormatOptions, tag: string): Intl.DateTimeFormat {
   const key = `${tag}|${tz}`
@@ -103,4 +121,16 @@ export function dayIso(ms: number, tz: string): string {
 /** Today's date as "2026-11-12" in the given zone. */
 export function todayIso(tz: string): string {
   return dayIso(Date.now(), tz)
+}
+
+let countries: [code: string, name: string][] | undefined
+/** The codes of the countries whose name contains `text`: the server stores codes, and the tables show names. */
+export function countryCodes(text: string): string[] {
+  const t = text.trim().toLowerCase()
+  if (t.length < 2) return []
+  if (!countries) {
+    const az = Array.from('ABCDEFGHIJKLMNOPQRSTUVWXYZ')
+    countries = az.flatMap((a) => az.map((b): [string, string] => [a + b, countryName(a + b).toLowerCase()])).filter(([c, n]) => n !== c.toLowerCase())
+  }
+  return countries.filter(([, n]) => n.includes(t)).map(([c]) => c)
 }

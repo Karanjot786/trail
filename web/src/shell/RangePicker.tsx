@@ -32,7 +32,8 @@ export function RangePicker() {
   useLayer(custom, () => setCustom(false))
   const isCustom = s.range.startsWith('c:')
   const w = stats.data?.window
-  const [long, short] = w && w.key === s.range && w.label ? [w.label, rangeLabel(s.range)[1]] : rangeLabel(s.range)
+  const shown = (w?.invalid === s.range ? w.key : s.range) as RangeKey // a day in the future is refused by the server only
+  const [long, short] = w && w.key === shown && w.label ? [w.label, rangeLabel(shown)[1]] : rangeLabel(shown)
   const today = todayIso(tz)
   const [from0, to0] = isCustom ? s.range.slice(2).split('~') : [dayIso(Date.now() - 29 * 86_400_000, tz), today]
   const [from, setFrom] = useState(from0)

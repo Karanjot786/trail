@@ -82,6 +82,7 @@ function FullReport({ panel, tab: tabId }: { panel: string; tab: string }) {
         onRowOpen={(row) => navigate({ sheet: { kind: 'row', dim: row.dim, key: row.key } })}
         noun={tab.label.toLowerCase()}
         caption={tab.label}
+        countText={(r.data?.total ?? 0) > rows.length ? `Top ${rows.length.toLocaleString('en-US')} of ${r.data!.total.toLocaleString('en-US')} ${tab.label.toLowerCase()}` : undefined}
         emptyState={<EmptyState title="Nothing in this range" body="Try a longer range or remove a filter." />}
       />
       {!isShare && (
