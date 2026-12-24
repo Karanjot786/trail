@@ -61,6 +61,11 @@ declineButton.onclick = () => trail.consent(false);
 - **`consent(false)`** stops all sending on this page, on later ones and in other open tabs, including a page the browser brings back with the Back button. It deletes `_t_id` (cookie and localStorage), `_t_s`, `_t_u` and any queued events, and keeps only `localStorage._t_c = "0"` so the choice survives the next page load. Another tab sees the choice when it next has something to send; it sends nothing and writes nothing after that.
 - Calling `consent(true)` after a denial clears it and resumes on that page. Another open tab that had something to send while the answer was no has stopped: it stays silent until its next page load, and records again from then.
 
+Two limits remain when a visitor is upgraded in the default mode:
+
+- The server's answer to the page's pageview tells the browser which visit to join. A visitor who says yes, or is identified, and leaves the page before that answer has arrived, as on a page that redirects the moment it loads, counts as two visitors for that visit.
+- The session that begins at the yes does not know the campaign of the visit, because the browser kept nothing before it. When the yes is given on a later page than the campaign's landing page and the visitor then returns to the landing address with its `utm_source`, by the Back button or the same link, that pageview starts a new session: the campaign shows two sessions for the one visit. The visitor is still counted once.
+
 With `data-mode="private"` and with `t.p.js`, `consent(true)` never upgrades, and `consent(false)` stops sending for the current page only. Nothing is stored in these modes, not even the refusal, so the next page counts the visitor again. If your site shows a banner in a private mode, remember the answer yourself and repeat it on every page before the tracker loads:
 
 ```html
