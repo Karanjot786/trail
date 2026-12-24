@@ -131,9 +131,10 @@ type Params struct {
 	Conv          int64     // goal id for conversion columns; 0 = the site's first goal
 	Limit, Offset int
 	Sort          string
-	Search        string // Visitors and Sessions: keep rows whose shown text contains it
-	Actor         string // "" or "human": people only; "all": people and AI agents
-	lookback      int64  // ms: also read folded pageviews that started up to this long before From and are still in dwell at From
+	Search        string   // Visitors and Sessions: keep rows whose shown text contains it
+	SearchCountry []string // with Search: country codes that match too (a reader sees and types names)
+	Actor         string   // "" or "human": people only; "all": people and AI agents
+	lookback      int64    // ms: also read folded pageviews that started up to this long before From and are still in dwell at From
 }
 
 // Prev returns the comparison window as Params; false when Win.PrevFrom is nil.

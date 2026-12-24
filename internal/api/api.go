@@ -462,6 +462,9 @@ func (s *server) paramsFor(r *http.Request, mode allMode) (query.Params, error) 
 		p.Offset = n
 	}
 	p.Search = strings.TrimSpace(q.Get("search"))
+	if v := q.Get("searchCountry"); v != "" {
+		p.SearchCountry = strings.Split(v, ",")
+	}
 	if v := q.Get("sort"); v != "" {
 		if !sortRe.MatchString(v) {
 			return p, errors.New("bad sort")

@@ -120,6 +120,8 @@ Subscribe with the [RSS feed](/changelog.xml).
 - The Overview chart no longer shows a bounce rate, goal rate or session length for an hour or day without visits; it was drawn as 0%. A change against fewer than 5 visits says "too little data", as the tiles do. Points of these metrics in `/api/series` carry `n`, the visits or people behind the value.
 - **When people visit** shows the average of one week. The cells, the legend and the text read out showed the total of four weeks and called it the average. Colours, the busiest hour and the API are unchanged.
 - All websites says that its picture and the line of each website are the last 7 days. The caption said that each column of dots is a day of the chosen range.
+- The visitor and session lists and the journey name the country ("United States") where no city is known. They showed its code twice ("US US"). The search box finds the name too.
+- A share of a little is "<1%", not "0%".
 - Copy buttons work on plain HTTP, and say "Copied" only when the text was copied. On such an address an API token, a share link or a prompt was reported as copied when nothing was.
 - The Overview tiles never cut off digits. A long amount such as $123,568.50 lost its last ones at laptop widths; the numbers in the strip now shrink together to fit, and so do the tiles of Revenue on phones.
 - The header fits between 641 and 1,010 px: **Share link** was cut off, and could not be scrolled to. It turns into its icon first, then the comparison label shortens.

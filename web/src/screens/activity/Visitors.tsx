@@ -6,7 +6,7 @@ import type { Person } from '../../api/types'
 import { invalidate, peek, useQuery } from '../../api/useQuery'
 import LazyTable from './LazyTable'
 import type { TableColumn } from '../../data/DataTable'
-import { fmtDur, fmtInt } from '../../lib/format'
+import { countryName, fmtDur, fmtInt } from '../../lib/format'
 import { rel } from '../../lib/journey'
 import { inWindow } from '../../lib/phrases'
 import { navigate } from '../../state/useUrlState'
@@ -171,7 +171,7 @@ export default function Visitors() {
       cell: (p) => (
         <span className="inl">
           <CountryCode code={p.country} />
-          {p.city || p.country || 'Unknown'}
+          {p.city || countryName(p.country) || 'Unknown'}
         </span>
       ),
     },
@@ -212,7 +212,7 @@ export default function Visitors() {
         initialSort={{ id: 'last', desc: true }}
         onSortingChange={(x) => setSort(sortParam(x, SORTS) || '-last')}
         {...searchProps}
-        getSearchText={(p) => `${p.label} ${p.city} ${p.country} ${p.source} ${p.device} ${p.browser}`}
+        getSearchText={(p) => `${p.label} ${p.city} ${p.country} ${countryName(p.country)} ${p.source} ${p.device} ${p.browser}`}
         getRowLabel={(p) => `Open the journey of ${p.label}`}
         onRowOpen={(p) => navigate({ sheet: { kind: 'journey', person: p.person } })}
         exportHref={csvHref('/visitors', q, share)}
