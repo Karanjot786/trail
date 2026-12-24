@@ -283,7 +283,15 @@ export default function DataTable<T>(props: DataTableProps<T>) {
                     return (
                       <tr
                         key={row.id}
-                        onClick={onRowOpen ? () => onRowOpen(r) : undefined}
+                        onClick={
+                          onRowOpen
+                            ? (e) => {
+                                // What opens gives the focus back to where it was: that is this row, also for a mouse.
+                                e.currentTarget.querySelector<HTMLElement>('.row-open')?.focus({ preventScroll: true })
+                                onRowOpen(r)
+                              }
+                            : undefined
+                        }
                         className={`border-b border-border last:border-b-0 ${onRowOpen ? `cursor-pointer transition-colors duration-[120ms] motion-reduce:transition-none ${HOVER}bg-hover focus-within:bg-hover` : ''}`}
                       >
                         {visible.map((c, ci) => {
