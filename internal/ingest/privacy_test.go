@@ -1,6 +1,7 @@
 package ingest
 
 import (
+	"net/http"
 	"testing"
 	"time"
 
@@ -71,5 +72,27 @@ func TestPrivateKioskSessionEndsAfter24Hours(t *testing.T) {
 		if views > 4*24 {
 			t.Errorf("session %s lasted %v", s, time.Duration(views)*15*time.Minute)
 		}
+	}
+}
+
+// Events of a sender that gives no session id are grouped per visitor, by the same 30 minutes
+// as everybody's, not all in one session (#53).
+func TestFullModeWithoutSessionID(t *testing.T) {
+	c := newClock(time.UTC, 10, 0)
+	st, h := newHandler(t, map[string]string{"s1": "example.com"}, WithPrivate(NewPrivate(time.UTC, c.now)))
+	view := func(anon string) {
+		if w := post(h, `{"s":"s1","t":"pageview","a":"`+anon+`","u":"https://example.com/"}`); w.Code != http.StatusNoContent {
+			t.Fatalf("%d %s", w.Code, w.Body)
+		}
+	}
+	view("a1")
+	view("a2")
+	c.add(20 * time.Minute)
+	view("a1")
+	c.add(time.Hour)
+	view("a1")
+	ss := stored(t, st, "session_id")
+	if ss[0] == "" || ss[0] == ss[1] || ss[0] != ss[2] || ss[0] == ss[3] {
+		t.Errorf("sessions %q, want a1 and a2 apart, and a new one for a1 after an hour", ss)
 	}
 }

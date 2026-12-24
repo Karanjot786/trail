@@ -372,6 +372,13 @@ func (h *handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	if tok != "" {
 		w.Header().Set("X-Trail-K", tok)
 	}
+	for i := range evs {
+		if evs[i].SessionID == "" {
+			// A sender of its own, not the tracker: without a session id everybody it reports
+			// would be in one session. "|" keeps the key apart from the ids of private visitors.
+			_, evs[i].SessionID = h.priv.Resume(visit{Anon: site.ID + "|" + evs[i].AnonID})
+		}
+	}
 
 	if ag := h.classify(r, site.ID, res); ag.ID != "" {
 		for i := range evs {
