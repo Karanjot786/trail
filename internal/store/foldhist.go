@@ -294,7 +294,7 @@ func Compact(path string) error {
 	// The new pages are in the write-ahead log. While a server uses the database, nothing else moves them into
 	// the file, and the file keeps its size and what was deleted from it.
 	if err := EmptyWAL(s.bg, s.db); err != nil {
-		log.Printf("compact: %v", err)
+		log.Printf("compact: %v. When deleted data has to be gone from the disk, run it again", err)
 	}
 	return setSetting(s.db, "fold_compacted", "1")
 }

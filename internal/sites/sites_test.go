@@ -290,6 +290,24 @@ func TestPurgedDataOfAnOldDatabaseIsGoneAfterCompact(t *testing.T) {
 	if left(path) == 0 {
 		t.Error("nothing is left before the compact, so this test shows nothing")
 	}
+	// A report that is still running keeps the old content in place, and whoever asked to have it gone must hear that.
+	if _, err := st.DB().Exec(`UPDATE sites SET created=2`); err != nil {
+		t.Fatal(err)
+	}
+	report, err := st.DB().Begin()
+	if err != nil {
+		t.Fatal(err)
+	}
+	var n int
+	if err := report.QueryRow(`SELECT count(*) FROM events`).Scan(&n); err != nil {
+		t.Fatal(err)
+	}
+	if err := store.EmptyWAL(t.Context(), st.DB()); err == nil {
+		t.Error("the log of a database in use was reported as empty")
+	}
+	if err := report.Rollback(); err != nil {
+		t.Fatal(err)
+	}
 	if err := store.Compact(path); err != nil {
 		t.Fatal(err)
 	}

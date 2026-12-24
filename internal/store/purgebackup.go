@@ -82,17 +82,27 @@ func withBackup(db *sql.DB, f func(b *sql.DB, path string) error) error {
 
 // EmptyWAL moves the write-ahead log into the database and cuts it, so that what was deleted is
 // not left in it either. Writers wait meanwhile, at most the second it gives old reports to end;
-// if they do not, SQLite writes over the log later, and removes it at a clean stop.
+// if they do not, that is the error, and SQLite writes over the log later or removes it at a clean stop.
 func EmptyWAL(ctx context.Context, db *sql.DB) error {
 	conn, err := db.Conn(ctx)
 	if err != nil {
 		return err
 	}
 	defer conn.Close()
-	for _, q := range []string{`PRAGMA wal_checkpoint(PASSIVE)`, `PRAGMA busy_timeout=1000`, `PRAGMA wal_checkpoint(TRUNCATE)`, `PRAGMA busy_timeout=5000`} {
-		if _, e := conn.ExecContext(ctx, q); e != nil {
-			err = fmt.Errorf("%s: %w", q, e)
+	for _, q := range []string{`PRAGMA wal_checkpoint(PASSIVE)`, `PRAGMA busy_timeout=1000`} {
+		if _, err := conn.ExecContext(ctx, q); err != nil {
+			return fmt.Errorf("%s: %w", q, err)
 		}
 	}
-	return err
+	var busy bool
+	var frames, moved int
+	err = conn.QueryRowContext(ctx, `PRAGMA wal_checkpoint(TRUNCATE)`).Scan(&busy, &frames, &moved)
+	if err == nil && busy { // SQLite says so in the row, not as an error
+		err = errors.New("a report was running")
+	}
+	if err != nil {
+		err = fmt.Errorf("empty the write-ahead log: %w", err)
+	}
+	_, e := conn.ExecContext(ctx, `PRAGMA busy_timeout=5000`)
+	return errors.Join(err, e)
 }

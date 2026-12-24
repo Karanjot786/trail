@@ -229,13 +229,11 @@ Commands, run as `trail <command>` (`docker exec trail /trail <command>` in Dock
 | `serve` | Run the server (the default) |
 | `health` | Exit 0 if the local server is healthy (`/healthz`), else print the reason. The Docker health check uses it |
 | `reset-password` | Replace the generated password and print the new one. Restart Trail afterwards |
-| `compact` | Shrink the `TRAIL_DB` file. Needs free disk space |
-| `unfold` | Prepare the database for a version older than v0.2.0. Stop the server first |
+| `compact` | Shrink the `TRAIL_DB` file, and clear what deleted rows left in it. Needs free disk space |
+| `unfold` | Prepare the database for a version older than v0.2.0, see [Upgrading](#upgrading-history-fold). Stop the server first |
 | `version` | Print the version |
 | `seed` | Fill `TRAIL_DB` with fake data, for trying the dashboard |
 | `crawlers import` | Import AI crawler hits from server logs |
-| `compact` | Return free space inside the database file to the disk |
-| `unfold` | Prepare the database for a version before v0.2.0, see [Upgrading](#upgrading-history-fold) |
 
 `GET /healthz` returns `200 ok` for uptime monitors, and needs no login. It returns `503` when the database does not answer, or when no event could be written for a minute or more (a full disk, for example). Events wait in memory meanwhile, so fix the cause before you restart Trail. See [Health check](site/docs/operations/configuration.md#health).
 

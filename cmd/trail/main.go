@@ -63,7 +63,7 @@ const usage = `usage: trail [command]
   serve             run the server (default); settings are TRAIL_ environment variables
   health            exit 0 if the local server answers /healthz
   reset-password    replace the generated dashboard password in TRAIL_DB and print it
-  compact           shrink the TRAIL_DB file; needs free disk space
+  compact           shrink the TRAIL_DB file and clear what deleted rows left in it; needs free disk space
   unfold            before going back to a version older than v0.2.0; stop the server first
   seed              fill TRAIL_DB with fake data (trail seed --help)
   crawlers import   import AI crawler requests from an access log (trail crawlers import --help)

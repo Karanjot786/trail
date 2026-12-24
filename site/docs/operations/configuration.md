@@ -195,7 +195,7 @@ trail crawlers import --site ID [--format combined|caddy] [--since auto|RFC3339]
                  # import AI crawler requests from an access log, see AI crawlers
 trail health     # exit 0 if the server on TRAIL_ADDR is healthy (/healthz, the Docker health check)
 trail reset-password  # replace the generated dashboard password in TRAIL_DB and print it; restart afterwards
-trail compact    # shrink the TRAIL_DB file; needs free disk space, see Upgrades
+trail compact    # shrink the TRAIL_DB file and clear what deleted rows left in it; see Upgrades
 trail unfold     # before going back to a version older than v0.2.0; stop the server first, see Upgrades
 trail demo record --out DIR --plan FILE  # record the static demo (for work on Trail itself)
 trail version    # print the version
