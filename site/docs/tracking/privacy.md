@@ -129,7 +129,7 @@ When your [server hook](/add/ai-crawlers) sees a verified signed page request fr
 
 ## Page addresses {#page-addresses}
 
-Trail stores the path of each page, without its query string (only the `utm_` tags are read from it), in every mode. In a path, an email address is stored as `[email]`, a signed token (JWT) as `[token]`, and a `;jsessionid=` is left out. Trail cannot recognise other secrets: `/reset/4f7a…` is stored as it is and shows in Pages, in journeys and in share links. Put such values in the query string or after a plain `#`, or leave the script tag out of that page.
+Trail stores the path of each page, without its query string (only the `utm_` tags are read from it), in every mode. In a path, an email address is stored as `[email]`, a signed token (JWT) as `[token]`, and a `;jsessionid=` is left out, also in the requests of AI crawlers. Trail cannot recognise other secrets: `/reset/4f7a…` is stored as it is and shows in Pages, in journeys and in share links. Put such values in the query string or after a plain `#`, or leave the script tag out of that page.
 
 The browser and system are stored as names ("Chrome", "Android"), never the whole user agent. One that Trail cannot read counts as `Other`.
 
