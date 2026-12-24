@@ -10,7 +10,7 @@ Trail reads its settings from the environment at startup. Nothing is stored in a
 | Variable | Default | What it does |
 |---|---|---|
 | `TRAIL_PASSWORD` | generated | Password for the dashboard. When unset, Trail generates one on the first start of a new database, prints it once in the log (`Log in with: ...`) and stores only its SHA-256. `trail reset-password` makes a new one. A set `TRAIL_PASSWORD` always wins |
-| `TRAIL_SITES` | empty | Optional comma list of `id=domain`, e.g. `blog=example.com,docs=docs.example.com`. Each entry is added at startup if the database lacks it; sites you edited in the dashboard keep their edits. You can add sites in Settings instead. Events for ids that are not registered are rejected. The domain decides the environment tag (below) |
+| `TRAIL_SITES` | empty | Optional comma list of `id=domain`, e.g. `blog=example.com,docs=docs.example.com`. Each entry is added at startup if the database lacks it; sites you edited in the dashboard keep their edits. A new site needs a domain with a dot (or `localhost`) and an id other than `all`; an entry without that is left out, and the log says so. You can add sites in Settings instead. Events for ids that are not registered are rejected. The domain decides the environment tag (below) |
 | `TRAIL_DB` | `trail.db` (`/data/trail.db` in the Docker image) | Path of the SQLite file |
 | `TRAIL_ADDR` | `:8080` | Listen address. Use `127.0.0.1:8080` behind a local proxy |
 | `TRAIL_TZ` | `UTC` | IANA timezone for daily buckets and the private-mode key rotation. The dashboard shows days in this zone. install.sh writes the server's own zone. A name Trail does not know stops the server at start |
