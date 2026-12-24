@@ -328,6 +328,16 @@ func (h *handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	// UA, so Identify runs once; the IP is used only for this hash.
 	var tok string
 	join := -1 // the event that joins a private visit to its ids, if any
+	// One request comes from one page. A full-mode event in it says that this page's visitor
+	// has said yes, or was identified, by now: private events beside it are the same person's.
+	full, fullVisit := -1, visit{}
+	for i := range evs {
+		if ps[i].M != "p" && evs[i].SessionID != "" {
+			full = i
+			fullVisit, _ = h.visit(site.ID, ps[i].K)
+			break
+		}
+	}
 	for i := range evs {
 		v, hasVisit := h.visit(site.ID, ps[i].K)
 		made := time.UnixMilli(evs[i].TS)
@@ -337,18 +347,35 @@ func (h *handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			// visit to the new ids, or the same person is two visitors and the second has no
 			// landing page and no source. A visit is joined once (see Private.Link).
 			if hasVisit && join < 0 && evs[i].SessionID != "" {
-				if _, _, linked, _ := h.priv.Linked(site.ID, v, made); !linked {
+				if _, linked := h.priv.Linked(site.ID, v); !linked {
 					join = i
 					evs[i].LinkAnon, evs[i].LinkSession = v.Anon, v.Session
 				}
 			}
 			continue
 		}
+		timed := hasVisit && ps[i].T == "engage" // belongs to the pageview of its token, below
+		if full >= 0 && !timed && (!hasVisit || v.Session == fullVisit.Session) {
+			// A track() call from just before the yes, or from before the first pageview.
+			evs[i].AnonID, evs[i].SessionID, evs[i].UserID = evs[full].AnonID, evs[full].SessionID, ""
+			continue
+		}
 		if hasVisit {
-			// Made before the visit was joined, sent after: it goes where the visit went.
-			if a, ss, _, ok := h.priv.Linked(site.ID, v, made); ok {
-				evs[i].AnonID, evs[i].SessionID, evs[i].UserID = a, ss, ""
-				continue
+			// Made before the visit was joined, sent after: it goes where the visit went. The
+			// same page proves it (full); without that the times decide. Both are arrival minus
+			// age, so a request slower than the joining one dates its events too late. No
+			// allowance for a pageview: that can be somebody else behind the same address.
+			if l, ok := h.priv.Linked(site.ID, v); ok {
+				before := !made.After(l.at)
+				if full >= 0 {
+					before = before || evs[full].AnonID == l.anon
+				} else if ps[i].T != "pageview" {
+					before = !made.After(l.at.Add(joinSlack))
+				}
+				if before {
+					evs[i].AnonID, evs[i].SessionID, evs[i].UserID = l.anon, l.session, ""
+					continue
+				}
 			}
 		}
 		// The landing source of a pageview: utm_source, else an outside referrer. Hosts the

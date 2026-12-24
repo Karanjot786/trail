@@ -16,7 +16,8 @@ const (
 	sessIdle    = 30 * time.Minute
 	sessMax     = 24 * time.Hour
 	sweepEvery  = time.Minute
-	maxSessions = 200_000 // /_t/e is unauthenticated: bound memory
+	joinSlack   = 5 * time.Second // how much later than the join a slow request may date an event made before it
+	maxSessions = 200_000         // /_t/e is unauthenticated: bound memory
 	dayLayout   = "2006-01-02"
 )
 
@@ -72,15 +73,12 @@ func (p *Private) Link(site string, v visit, anon, session string, at time.Time)
 	}
 }
 
-// Linked reports where the private visit v was joined to. made is true for an
-// event created at t, at or before the join: it belongs to the visit as it was
-// then (a track() call from before the banner was answered, still waiting in
-// the tracker's queue) and goes along.
-func (p *Private) Linked(site string, v visit, t time.Time) (anon, session string, linked, made bool) {
+// Linked reports where the private visit v was joined to, if it was.
+func (p *Private) Linked(site string, v visit) (link, bool) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	l, ok := p.links[site+"|"+v.Session]
-	return l.anon, l.session, ok, ok && !t.After(l.at)
+	return l, ok
 }
 
 // Identify returns the private-mode anon id ("p_" + 22 hex chars) and the

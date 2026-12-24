@@ -2,6 +2,7 @@ package ingest
 
 import (
 	"net/http"
+	"strings"
 	"testing"
 	"time"
 
@@ -210,5 +211,113 @@ func TestConsentAfterALongReadJoinsTheLandingVisit(t *testing.T) {
 	}
 	if ms := pageEngaged(t, st, `anon_id='anon-new' AND utm_source='newsletter'`); ms != 2700000 {
 		t.Errorf("landing engaged_ms=%d, want 2700000", ms)
+	}
+}
+
+// ids returns "anon/session" of the one row with this event name.
+func ids(t *testing.T, st *store.Store, name string) string {
+	t.Helper()
+	if err := st.Flush(); err != nil {
+		t.Fatal(err)
+	}
+	var id string
+	if err := st.DB().QueryRow(`SELECT anon_id||'/'||session_id FROM events WHERE name=?`, name).Scan(&id); err != nil {
+		t.Fatalf("%s: %v", name, err)
+	}
+	return id
+}
+
+// track('Signup'); identify(id); router.push('/dashboard'): the pageview is
+// posted at once and joins the visit, Signup follows in the leave batch. Both
+// times are arrival minus age, so a leave batch that takes longer on the way
+// makes Signup look younger than the join it came before.
+func TestSignupBeforeTheJoinOnASlowerRequest(t *testing.T) {
+	const signup = `{"s":"s1","t":"event","m":"p","n":"Signup","u":"https://example.com/","c":2010,"k":"%s"}`
+	const engage = `{"s":"s1","t":"engage","m":"p","e":4000,"u":"https://example.com/","c":2010,"k":"%s"}`
+	const identify = `{` + fullHead + `,"t":"identify","uid":"u1","u":"https://example.com/","c":2005,"k":"%s"}`
+	for name, c := range map[string]struct {
+		slower time.Duration // how much longer the leave batch takes than the pageview did
+		batch  []string
+	}{
+		"50 ms slower, identify in the batch": {50 * time.Millisecond, []string{signup, engage, identify}},
+		"20 s slower, identify in the batch":  {20 * time.Second, []string{signup, engage, identify}},
+		"50 ms slower, private events only":   {50 * time.Millisecond, []string{signup, engage}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			clk, st, h := lateHandler(t, 9, 0)
+			k := post(h, landing).Header().Get("X-Trail-K")
+			clk.add(time.Minute) // Signup is made 10 ms before the pageview of /dashboard
+			post(h, `{`+fullHead+`,"t":"pageview","u":"https://example.com/dashboard","k":"`+k+`"}`)
+			clk.add(2*time.Second + c.slower)
+			post(h, strings.ReplaceAll("["+strings.Join(c.batch, ",")+"]", "%s", k))
+			if got := ids(t, st, "Signup"); got != "anon-new/sess-new" {
+				t.Errorf("Signup is under %s, want anon-new/sess-new", got)
+			}
+			// landing with its time, /dashboard, Signup, and identify if sent
+			if v, s, n := visits(t, st); v != 1 || s != 1 || n != 1+len(c.batch) {
+				t.Errorf("visitors=%d sessions=%d rows=%d, want 1, 1, %d", v, s, n, 1+len(c.batch))
+			}
+			if ms := pageEngaged(t, st, `path='/'`); ms != 4000 {
+				t.Errorf("landing engaged_ms=%d, want 4000", ms)
+			}
+		})
+	}
+}
+
+// Calls queued before the tracker loads, first visit, default mode: track() is
+// private, identify() upgrades, and the pageview is a full one. No private
+// pageview was ever sent, so there is no token; the batch itself says that both
+// events come from one page.
+func TestTrackThenIdentifyBeforeTheFirstPageview(t *testing.T) {
+	_, st, h := lateHandler(t, 9, 0)
+	post(h, `{`+fullHead+`,"t":"pageview","u":"https://example.com/?utm_source=newsletter"}`)
+	post(h, `[{"s":"s1","t":"event","m":"p","n":"App open","u":"https://example.com/"},`+
+		`{`+fullHead+`,"t":"identify","uid":"u1","u":"https://example.com/"}]`)
+	if v, s, n := visits(t, st); v != 1 || s != 1 || n != 3 {
+		t.Errorf("visitors=%d sessions=%d rows=%d, want 1, 1, 3", v, s, n)
+	}
+}
+
+// track() and identify() after 40 minutes on the landing page, then the page is
+// left: the private event is past the 30 idle minutes, and must not become a
+// second visitor beside the visit that this same batch joins.
+func TestSignupAfterALongReadJoinsWithItsBatch(t *testing.T) {
+	c, st, h := lateHandler(t, 9, 0)
+	k := post(h, landing).Header().Get("X-Trail-K")
+	c.add(40 * time.Minute)
+	post(h, `[{"s":"s1","t":"event","m":"p","n":"Signup","u":"https://example.com/","k":"`+k+`"},`+
+		`{`+fullHead+`,"t":"identify","uid":"u1","u":"https://example.com/","k":"`+k+`"},`+
+		`{`+fullHead+`,"t":"engage","e":2400000,"u":"https://example.com/","k":"`+k+`"}]`)
+	if v, s, n := visits(t, st); v != 1 || s != 1 || n != 3 {
+		t.Errorf("visitors=%d sessions=%d rows=%d, want 1, 1, 3", v, s, n)
+	}
+}
+
+// The allowance for a slow request must not reach other people behind the same
+// address: a page they open a moment after the yes, and an event of someone who
+// said yes themselves, are not the first person's.
+func TestSlowRequestAllowanceSparesOthers(t *testing.T) {
+	c, st, h := lateHandler(t, 9, 0)
+	k := post(h, landing).Header().Get("X-Trail-K")
+	c.add(time.Minute)
+	post(h, `{`+fullHead+`,"t":"pageview","u":"https://example.com/signup","k":"`+k+`"}`)
+	c.add(time.Second)
+	post(h, `{"s":"s1","t":"pageview","m":"p","u":"https://example.com/pricing","k":"`+k+`"}`)
+	post(h, `[{"s":"s1","t":"event","m":"p","n":"Theirs","u":"https://example.com/pricing","k":"`+k+`"},`+
+		`{"s":"s1","t":"engage","m":"p","e":7000,"u":"https://example.com/pricing","k":"`+k+`"},`+
+		`{"s":"s1","m":"f","a":"anon-other","ss":"sess-other","t":"identify","uid":"u2","u":"https://example.com/pricing","k":"`+k+`"}]`)
+	if got := ids(t, st, "Theirs"); got != "anon-other/sess-other" {
+		t.Errorf("the other person's event is under %s, want anon-other/sess-other", got)
+	}
+	// their time on /pricing stays with their pageview, not in the first person's session
+	if ms := pageEngaged(t, st, `path='/pricing'`); ms != 7000 {
+		t.Errorf("/pricing engaged_ms=%d, want 7000", ms)
+	}
+	var anon string
+	if err := st.DB().QueryRow(`SELECT anon_id FROM events WHERE path='/pricing' AND type='pageview'`).Scan(&anon); err != nil {
+		t.Fatal(err)
+	}
+	if anon == "anon-new" {
+		t.Error("a page opened after the yes moved to the first person")
 	}
 }
