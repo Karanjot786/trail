@@ -277,6 +277,7 @@ GROUP BY path, bot ORDER BY path, bot`, args, func(r *sql.Rows) error {
 			byPath[path] = a
 		}
 		a.page.Requests += n
+		a.page.Crawlers++
 		a.page.LastSeen = max(a.page.LastSeen, last)
 		if n > a.topBot {
 			a.topBot = n

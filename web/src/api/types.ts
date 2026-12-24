@@ -147,7 +147,8 @@ export interface Crawlers {
   categories: { key: CrawlCategory; requests: number; prev: number | null }[]
   providers: { provider: string; crawlers: { name: string; category: CrawlCategory; requests: number; prev: number | null }[] }[]
   series: { t: number; training: number; indexing: number; fetch: number; general: number }[]
-  pages: { path: string; provider: string; crawler: string; category: CrawlCategory; requests: number; lastSeen: number; share: number }[]
+  /** requests and share are of all `crawlers` that asked for the page; crawler, provider and category name the busiest. */
+  pages: { path: string; provider: string; crawler: string; crawlers?: number; category: CrawlCategory; requests: number; lastSeen: number; share: number }[]
   pagesTotal?: number                   // pages in all; pages holds 50
   ignoredFilters?: string[]             // filters a crawler request has no value for (all but path); absent when none
 }

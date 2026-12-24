@@ -67,7 +67,7 @@ Each report takes the common parameters above. `Total` means that the `X-Total-C
 | `GET /api/v1/funnels/{id}/dropoff` | `step` (from 1), `limit`, `offset`. Total | `[{person, label, lastVisit, exitPage, source}]`: people who reached the step and not the next one |
 | `GET /api/v1/revenue` | | `{currency, cur:{netMinor, purchases, refunds, buyers, aovMinor}, prev, series, purchases, ...}` with the latest 100 purchases and refunds. A [refund](/dashboard/revenue) lowers `netMinor` only |
 | `GET /api/v1/revenue/breakdown` | `dim` = `source`, `channel`, `campaign`, `entry`, `country` or `device` | `[{key, revenueMinor, purchases, buyers, share}]` |
-| `GET /api/v1/crawlers` | | `{configured, total, prevTotal, categories, providers, series, pages, pagesTotal, window}` with the 50 most requested pages. One day is widened to the 7 days that end on it, see `window` |
+| `GET /api/v1/crawlers` | | `{configured, total, prevTotal, categories, providers, series, pages, pagesTotal, window}` with the 50 most requested pages; on each, `requests` counts all its `crawlers` and `crawler` is the busiest. One day is widened to the 7 days that end on it, see `window` |
 | `GET /api/v1/ai-visibility` | | `{steps, providers, pages, pagesTotal, conv, verifiedShare, window}` with the top 50 pages, widened like `crawlers` |
 | `GET /api/v1/agents` | | `{sessions, pageviews, verifiedSessions, series, agents, pages, pagesTotal, latest, ...}` with the top 50 pages and the latest 50 sessions |
 | `GET /api/v1/ai-setup` | `site` only | `{crawls, agents, lists}`: whether crawler requests and AI agent lists arrive |

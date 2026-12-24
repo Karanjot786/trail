@@ -641,7 +641,8 @@ type CrawlPoint struct {
 type CrawlPage struct {
 	Path     string  `json:"path"`
 	Provider string  `json:"provider"`
-	Crawler  string  `json:"crawler"`
+	Crawler  string  `json:"crawler"`  // the busiest one; Provider and Category are its
+	Crawlers int     `json:"crawlers"` // how many crawlers Requests adds up
 	Category string  `json:"category"`
 	Requests int     `json:"requests"`
 	LastSeen int64   `json:"lastSeen"`

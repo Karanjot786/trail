@@ -983,6 +983,7 @@ export const crawlers = {
       "path": "x",
       "provider": "x",
       "crawler": "x",
+      "crawlers": 1,
       "category": "training",
       "requests": 1,
       "lastSeen": 1,
