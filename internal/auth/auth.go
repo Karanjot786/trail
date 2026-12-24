@@ -9,13 +9,12 @@ import (
 	"encoding/json"
 	"log"
 	"math"
+	"mime"
 	"net"
 	"net/http"
 	"strconv"
 	"strings"
 	"time"
-
-	"trail/internal/netx"
 )
 
 const (
@@ -59,8 +58,15 @@ func remoteHost(r *http.Request) string {
 // counted against; behind a proxy it should return the forwarded visitor.
 func (a *Auth) SetClientIP(f func(*http.Request) string) { a.clientIP = f }
 
-// Login handles POST /api/login {"password": "..."}: 204 plus cookie, or 401, or 429 when the client is locked.
+// Login handles POST /api/login {"password": "..."}: 204 plus cookie, or 401,
+// or 429 when the client is locked, or 403 when another website sent it.
 func (a *Auth) Login(w http.ResponseWriter, r *http.Request) {
+	// Before anything is counted: a page the owner visits must not be able to
+	// spend the owner's attempts.
+	if fromOtherSite(r) {
+		http.Error(w, "log in from Trail's own page, with Content-Type application/json", http.StatusForbidden)
+		return
+	}
 	var body struct {
 		Password string `json:"password"`
 	}
@@ -68,32 +74,26 @@ func (a *Auth) Login(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "bad request", http.StatusBadRequest)
 		return
 	}
-	key := netx.Bucket(a.clientIP(r))
-	// One password check at a time, so parallel requests cannot multiply the
-	// rate. The lock is tested after taking the mutex, with a fresh clock, so a
-	// burst that queued while the client had no failures is still stopped.
-	a.lim.check.Lock()
+	got := sha256.Sum256([]byte(body.Password))
+	right := body.Password != "" && subtle.ConstantTimeCompare(got[:], a.pwHash[:]) == 1
+	ls := limits(a.clientIP(r))
 	now := a.now()
-	if retry, ok := a.lim.locked(key, now); !ok {
-		a.lim.check.Unlock()
+	ok, retry, full := a.lim.attempt(ls, right, now)
+	if !ok {
 		w.Header().Set("Retry-After", strconv.Itoa(int(math.Ceil(retry.Seconds()))))
 		http.Error(w, "too many failed logins", http.StatusTooManyRequests)
 		return
 	}
-	got := sha256.Sum256([]byte(body.Password))
-	if body.Password == "" || subtle.ConstantTimeCompare(got[:], a.pwHash[:]) != 1 {
-		a.lim.fail(key, now)
-		a.sleep(a.lim.delay(now))
-		_, ok := a.lim.locked(key, now)
-		a.lim.check.Unlock()
-		log.Printf("auth: failed login from %s", key)
-		if !ok {
-			log.Printf("auth: login locked for %s for %s", key, failWindow)
+	if !right {
+		log.Printf("auth: failed login from %s", ls[0].key)
+		if full != "" {
+			log.Printf("auth: login locked for %s for %s", full, failWindow)
 		}
+		// Only this request waits. No lock is held, so no other login does.
+		a.sleep(a.lim.delay(now))
 		http.Error(w, "unauthorized", http.StatusUnauthorized)
 		return
 	}
-	a.lim.check.Unlock()
 	exp := a.now().Add(ttl)
 	http.SetCookie(w, &http.Cookie{
 		Name:     cookieName,
@@ -106,6 +106,19 @@ func (a *Auth) Login(w http.ResponseWriter, r *http.Request) {
 		SameSite: http.SameSiteStrictMode,
 	})
 	w.WriteHeader(http.StatusNoContent)
+}
+
+// fromOtherSite reports whether a browser sent r for a page that is not
+// Trail's own. A page can post text/plain or a form anywhere without asking,
+// but application/json needs a CORS preflight, which Trail never approves.
+// Clients that are not browsers send neither header and are not affected.
+func fromOtherSite(r *http.Request) bool {
+	switch r.Header.Get("Sec-Fetch-Site") {
+	case "cross-site", "same-site":
+		return true
+	}
+	mt, _, _ := mime.ParseMediaType(r.Header.Get("Content-Type"))
+	return r.Header.Get("Origin") != "" && mt != "application/json"
 }
 
 // Require rejects requests without a valid, unexpired session cookie with 401.

@@ -23,7 +23,7 @@ Open `https://<app>.fly.dev` and sign in with `TRAIL_PASSWORD`, or with the gene
 | Key | Value | Why |
 |---|---|---|
 | `[env] TRAIL_DB` | `/data/trail.db` | The file lives on the volume |
-| `[env] TRAIL_TZ` | `Asia/Kolkata` | Change it to your timezone for daily buckets |
+| `[env] TRAIL_TZ` | `UTC` | Change it to your timezone for daily buckets |
 | `[mounts]` | `trail_data` → `/data` | One volume, one machine |
 | `auto_stop_machines` | `off` | Ingest must answer at any time |
 | `min_machines_running` | `1` | |
@@ -33,7 +33,14 @@ Run exactly one machine. SQLite is a local file, so a second machine would have 
 
 ## Backups
 
-Fly takes daily volume snapshots. For a copy you control, see [Backups](/operations/backups); on Fly run the commands through `fly ssh console`.
+Fly takes a snapshot of the volume every day and keeps it for 5 days by default. Take one yourself before an upgrade, with the volume id from `fly volumes list`:
+
+```sh
+fly volumes snapshots create <volume-id>
+fly volumes snapshots list <volume-id>
+```
+
+To go back, create a new volume from a snapshot with `fly volumes create trail_data --snapshot-id <snapshot-id> -s 1` and run the machine on it. The commands in [Backups](/operations/backups) do not work here: the image has no shell and no `sqlite3`.
 
 ## Next
 

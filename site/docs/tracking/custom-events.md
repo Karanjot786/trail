@@ -11,6 +11,7 @@ trail.track('Signup', { plan: 'pro', seats: 3 });
 
 - The name is what the Events panel shows and what [event goals](/dashboard/conversions) match.
 - Properties are optional and flat: each value is a string, number, boolean or `null`, with at most 20 keys. The server skips an event with nested objects, arrays or more keys. Events travel in batches, and the server keeps the valid ones in a batch and drops only the bad one. Keep properties flat so none get dropped.
+- Long text is shortened when it is stored: names to 800 bytes, each text value to 1,024 bytes. If all properties together take more than 8 KB, the longest texts are shortened further until they fit; numbers and short texts are never changed. The server skips an event with a property name over 128 bytes. See [Size limits](/operations/configuration#size-limits).
 - Custom events are queued and sent together when the page is hidden, so calling `track` costs no request of its own.
 
 With the npm package the same call is typed:

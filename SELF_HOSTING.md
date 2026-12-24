@@ -160,20 +160,41 @@ Everything (events, sites, goals, tokens, the generated password and session key
 The safe way while Trail runs is SQLite's online backup, which writes a consistent copy:
 
 ```sh
-# systemd install
-sqlite3 /var/lib/trail/trail.db ".backup /backups/trail-$(date +%F).db"
+# Docker (the image has no shell, so use a throwaway container)
+docker run --rm --volumes-from trail -v /backups:/backups alpine sh -c \
+  'apk add -q sqlite && test -s /data/trail.db && sqlite3 /data/trail.db ".backup /backups/trail-$(date +%F).db"'
 
-# Docker or Compose (the image has no shell, so use a throwaway container;
-# with Compose the volume is called trail_trail-data)
-docker run --rm -v trail-data:/data -v /backups:/backups alpine \
-  sh -c 'apk add -q sqlite && sqlite3 /data/trail.db ".backup /backups/trail-$(date +%F).db"'
+# Compose
+docker run --rm --volumes-from trail-trail-1 -v /backups:/backups alpine sh -c \
+  'apk add -q sqlite && test -s /data/trail.db && sqlite3 /data/trail.db ".backup /backups/trail-$(date +%F).db"'
+
+# Install script (needs the sqlite3 package)
+sudo mkdir -p /backups
+sudo sh -c 'test -s /var/lib/trail/trail.db && sqlite3 /var/lib/trail/trail.db ".backup /backups/trail-$(date +%F).db"'
 ```
 
-Run it daily from cron (write `%` as `\%` inside a crontab), and copy `/backups` off the server.
+Check the size of the first one. Run it daily from root's cron (one line, and write `%` as `\%` inside a crontab), and copy `/backups` off the server.
 
 When Trail is stopped, a plain `cp` of `trail.db` is a complete backup. While it runs, a plain copy can miss writes still in `trail.db-wal`, so use `.backup`.
 
-To restore or move servers: stop Trail, put the backup at the `TRAIL_DB` path, delete any `trail.db-wal` and `trail.db-shm` beside it, start Trail.
+To restore, put your backup's name in place of `trail-2026-11-24.db`:
+
+```sh
+# Docker (with Compose, write trail-trail-1 instead of trail, three times)
+docker stop trail &&
+docker run --rm --volumes-from trail -v /backups:/backups alpine sh -c \
+  'cp /backups/trail-2026-11-24.db /data/trail.db && rm -f /data/trail.db-wal /data/trail.db-shm && chown 65532:65532 /data/trail.db' &&
+docker start trail
+
+# Install script
+sudo systemctl stop trail &&
+sudo cp /backups/trail-2026-11-24.db /var/lib/trail/trail.db &&
+sudo rm -f /var/lib/trail/trail.db-wal /var/lib/trail/trail.db-shm &&
+sudo chown trail:trail /var/lib/trail/trail.db &&
+sudo systemctl start trail
+```
+
+To move servers, install Trail on the new one, start it once, copy the backup there and restore it the same way. More in [Backups](site/docs/operations/backups.md).
 
 ## Environment variables
 
@@ -181,7 +202,7 @@ None are required.
 
 | Variable | Default | What it does |
 |---|---|---|
-| `TRAIL_PASSWORD` | generated | Dashboard password. Unset: one is generated on first start, printed once in the log, and only its hash is stored. 5 wrong passwords from one address lock it out for 15 minutes; failures are logged as `auth: failed login from ...` |
+| `TRAIL_PASSWORD` | generated | Dashboard password. Unset: one is generated on first start, printed once in the log, and only its hash is stored. 5 wrong passwords from one address lock it out for 15 minutes (see [Login lock](site/docs/operations/configuration.md#login-lock)); failures are logged as `auth: failed login from ...` |
 | `TRAIL_SECRET` | stored in the database | Signs session cookies, 32+ characters. Unset: a random key is created on first start and kept in the database, so logins survive restarts |
 | `TRAIL_DB` | `trail.db` (`/data/trail.db` in Docker, `/var/lib/trail/trail.db` with install.sh) | Path of the SQLite file |
 | `TRAIL_ADDR` | `:8080` | Listen address. `127.0.0.1:8080` keeps it private behind a local proxy |

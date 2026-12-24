@@ -3,6 +3,7 @@ on:
   push:
     branches: [main]
   pull_request:
+  workflow_call: # release.yml and docker.yml publish only after this passes
   schedule:
     - cron: '17 3 * * *' # nightly: also runs the framework smoke
 
@@ -15,6 +16,7 @@ jobs:
       - uses: actions/checkout@v4
       - uses: dorny/paths-filter@v3
         id: f
+        if: github.ref_type != 'tag' # a tag has no base to compare with; npm-smoke always runs there
         with:
           filters: |
             packages:
@@ -24,7 +26,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - uses: actions/setup-go@v5
+      - uses: actions/setup-go@v6
         with: { go-version-file: go.mod }
       - run: go vet ./...
       # The race detector makes internal/query take 4 to 7 minutes, near go test's default limit of 10.
@@ -33,11 +35,21 @@ jobs:
       - run: go test ./internal/agents -run '^$' -fuzz FuzzParseSignatureInput -fuzztime 10s
       - run: go test ./internal/agents -run '^$' -fuzz FuzzParseDictionary -fuzztime 10s
 
+  vulncheck:
+    # Fails when Trail can reach a known vulnerability in Go or a module. The
+    # nightly run catches new ones; the fix is usually a newer toolchain line in go.mod.
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v6 # reads the toolchain line of go.mod
+        with: { go-version-file: go.mod }
+      - run: go run golang.org/x/vuln/cmd/govulncheck@v1.11.0 ./...
+
   go-perf:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - uses: actions/setup-go@v5
+      - uses: actions/setup-go@v6
         with: { go-version-file: go.mod }
       - run: go test ./internal/query -run Perf -count=1 -v # no -race: it measures time
 
@@ -73,7 +85,7 @@ jobs:
     defaults: { run: { working-directory: web } }
     steps:
       - uses: actions/checkout@v4
-      - uses: actions/setup-go@v5
+      - uses: actions/setup-go@v6
         with: { go-version-file: go.mod }
       - uses: pnpm/action-setup@v4
         with: { version: 9 }
@@ -93,7 +105,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - uses: actions/setup-go@v5
+      - uses: actions/setup-go@v6
         with: { go-version-file: go.mod }
       - uses: pnpm/action-setup@v4
         with: { version: 9 }
@@ -132,9 +144,9 @@ jobs:
           [ "$crawl" -le 3072 ] && [ "$proxy" -le 4096 ]
 
   npm-smoke:
-    # Real Next and Astro apps against a mock Trail: on package changes and nightly.
+    # Real Next and Astro apps against a mock Trail: on package changes, on tags (a skipped job would not stop a release) and nightly.
     needs: changes
-    if: github.event_name == 'schedule' || needs.changes.outputs.packages == 'true'
+    if: github.ref_type == 'tag' || github.event_name == 'schedule' || needs.changes.outputs.packages == 'true'
     runs-on: ubuntu-latest
     defaults: { run: { working-directory: packages/trail-analytics } }
     steps:

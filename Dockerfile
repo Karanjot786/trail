@@ -16,8 +16,9 @@ COPY web web
 RUN mkdir -p internal/ingest && cd tracker && node build.mjs
 RUN cd web && pnpm build
 
-# Build the static Go binary for the target platform
-FROM --platform=$BUILDPLATFORM golang:1.26-alpine AS gobuild
+# Build the static Go binary for the target platform. Same Go release as the
+# toolchain line in go.mod (scripts/build_test.go checks it).
+FROM --platform=$BUILDPLATFORM golang:1.27.5-alpine AS gobuild
 ARG TARGETOS TARGETARCH
 ARG VERSION=dev
 WORKDIR /src

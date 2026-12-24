@@ -210,3 +210,45 @@ func TestAIVisibilityRoute(t *testing.T) {
 		t.Fatalf("%+v", r)
 	}
 }
+
+// v0.2.0 stored fields of any length. Such rows are still shown whole and can
+// still be opened by name, now that new events are shortened (#61).
+func TestLongStoredValuesStillDisplay(t *testing.T) {
+	st, err := store.Open(filepath.Join(t.TempDir(), "long.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = st.Close() })
+	reg, _ := sites.Open(st.DB())
+	if _, err := reg.Add(sites.Site{ID: "s", Domain: "example.com"}); err != nil {
+		t.Fatal(err)
+	}
+	long := func(c string) string { return strings.Repeat(c, 20_000) }
+	e := store.Event{SiteID: "s", Type: "pageview", AnonID: "a", SessionID: "x", UserID: long("u"), Path: "/" + long("p"), Route: "/" + long("p"),
+		UTMSource: long("c"), TS: time.Now().Add(-time.Hour).UnixMilli(), Env: "production"}
+	st.Enqueue(e)
+	e.Type = "identify"
+	st.Enqueue(e)
+	e.Type, e.Name, e.Props = "event", long("n"), `{"plan":"`+long("v")+`"}`
+	st.Enqueue(e)
+	if err := st.Flush(); err != nil {
+		t.Fatal(err)
+	}
+	h := New(st.DB(), reg, time.UTC)
+	const q = "?site=s&range=7d"
+	for u, want := range map[string]string{
+		"/api/events" + q: long("n"),
+		"/api/events/detail" + q + "&name=" + long("n"):         long("v"),
+		"/api/breakdown" + q + "&dim=path":                      long("p"),
+		"/api/visitors" + q:                                     long("u"),
+		"/api/journey" + q + "&person=" + long("u"):             long("p"),
+		"/api/sessions" + q:                                     long("p"),
+		"/api/campaigns" + q:                                    long("c"),
+		"/api/breakdown" + q + "&dim=path&f=path:/" + long("p"): long("p"),
+	} {
+		w := get(h, u)
+		if w.Code != 200 || !strings.Contains(w.Body.String(), want) {
+			t.Errorf("%.60s: %d, %d bytes, value missing", u, w.Code, w.Body.Len())
+		}
+	}
+}

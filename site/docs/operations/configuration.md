@@ -74,7 +74,7 @@ Common setups:
 - **nginx or Caddy on the same machine or LAN.** Works with the default. Caddy sets `X-Forwarded-For` for you; in nginx use `proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;`. Bind Trail to `127.0.0.1:8080` so nobody reaches it around the proxy.
 - **Cloudflare in front of Trail.** Works with the default, directly or through a local nginx or Caddy. Trail uses `CF-Connecting-IP` only when the request reached it from a Cloudflare address.
 - **Docker.** The proxy reaches the container from a private bridge address, so the default works. A port published straight to the internet is not trusted, so a visitor's own header is ignored.
-- **Fly.io.** Fly's proxy connects from a private address, so the default works.
+- **Fly.io.** Works with the default. Fly's proxy connects from a private address and adds the app's own address at the end of `X-Forwarded-For`. When Trail runs on Fly (`FLY_APP_NAME` is set there), it skips that address and takes the client that Fly reports in `Fly-Client-IP`. With Cloudflare in front of Fly, `CF-Connecting-IP` is used as usual. Outside Fly, `Fly-Client-IP` is ignored.
 - **A load balancer with a public address.** Add its IP or range, e.g. `TRAIL_TRUSTED_PROXIES=private,198.51.100.0/24`.
 - **A `/_t/*` rewrite on Vercel or Netlify.** Their requests come from public addresses that change, so Trail sees their edge IP, not the visitor's: countries are wrong and visitors share one rate-limit bucket. If you accept that anyone could then send a forged header, trust every peer with `TRAIL_TRUSTED_PROXIES=0.0.0.0/0,::/0`. See [Rewrites](/install/rewrites#forward-the-visitor-ip).
 
@@ -126,6 +126,41 @@ With the lists off, agents are still recognised, but by user agent only, and the
 - When the table is full of busy clients, any new IP shares one overflow bucket with 20 times the rate of a single IP. A flood of fresh addresses stays capped instead of getting through unlimited.
 
 The default suits most sites: one visitor sends a few requests per page. Raise it only if a shared office or proxy address sends more than 50 requests a second.
+
+## Size limits
+
+A request to `/_t/e` may be up to 64 KB and hold up to 50 events. Each event stores at most:
+
+| Field | Limit | A longer value is |
+|---|---|---|
+| Page path, route, referrer | 2,048 bytes each | shortened. UTM tags and the referrer's site are still read from the whole URL |
+| Event name | 800 bytes | shortened |
+| UTM tags | 256 bytes each | shortened |
+| `data-env` | 64 bytes | shortened |
+| A text property | 1,024 bytes | shortened |
+| A property name, or a number | 128 or 1,024 bytes | refused: the event is skipped |
+| All properties together | 8 KB as stored | shortened: the longest texts are cut to one common length until all fit. Numbers and texts up to 64 bytes stay whole, so a purchase keeps its amount and currency. The event is skipped only if that is still too much |
+| User id | 256 bytes | not stored: `identify` is skipped, other events are kept without it |
+
+Shortening never cuts a character in half. A skipped event is counted in `X-Trail-Rejected`. Values that an older version stored stay as they are.
+
+## Login lock
+
+Wrong dashboard passwords are counted per client address over 15 minutes:
+
+| Address | Wrong passwords that lock it |
+|---|---|
+| An IPv4 address, or an IPv6 /64 network | 5 |
+| An IPv6 /60 network | 10 |
+| An IPv6 /56 network | 20 |
+| An IPv6 /52 network | 40 |
+| An IPv6 /48 network | 80 |
+
+While an address is locked, every login from it gets `429` with `Retry-After`, even with the right password. The wider IPv6 networks are there because a provider gives one customer many /64s. Each allows twice as many as the one inside it, so one customer with a /60, /56 or /52 cannot lock out the neighbours; several together can. Logins from other addresses are not affected, and neither are people who are already signed in, API tokens, share links and event collection. The log names the address: `auth: login locked for ...`.
+
+People behind one shared address share the count: an office, a VPN, or a proxy that Trail does not trust. If the log shows your proxy's address instead of a visitor's, set [`TRAIL_TRUSTED_PROXIES`](#client-ip), or any visitor can lock you out. The counts live in memory, so restarting Trail clears a lock.
+
+The lock limits guessing, but someone with many addresses still gets a few guesses from each. Use a long password, or keep the generated one.
 
 ## Environments
 
