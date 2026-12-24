@@ -271,8 +271,8 @@ export function Journey({ person, session, row, label }: { person: string; sessi
         return <Visit key={x.sessionId} s={x} i={i} gap={gap} out={!inRange(x)} tz={tz} current={x.sessionId === session} />
       })}
       <p className="jnote">
-        Everything this person did in the last 180 days, {tz.split('/').pop()?.replace(/_/g, ' ')} time. Time on a page is the gap until the next step; the last page of a visit counts until the
-        tab was hidden. Filters do not hide steps here.
+        {share ? 'What this person did inside the range and filters of this link' : 'Everything this person did in the last 180 days'}, {tz.split('/').pop()?.replace(/_/g, ' ')} time. Time on a page is the gap until the next step; the last page of a visit counts until the
+        tab was hidden.{!share && ' Filters do not hide steps here.'}
       </p>
     </div>
   )
