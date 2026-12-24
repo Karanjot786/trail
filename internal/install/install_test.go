@@ -625,3 +625,24 @@ func TestCheckProxy(t *testing.T) {
 		t.Errorf("3: %+v", it)
 	}
 }
+
+// #430: a script after the part of a large page that is read is not reported as missing from the page.
+func TestCheckSaysWhenThePageIsCut(t *testing.T) {
+	srv := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		_, _ = w.Write([]byte(strings.Repeat("<p>x</p>", fetchMaxBody/8) + goodTag))
+	}))
+	defer srv.Close()
+	st, err := store.Open(filepath.Join(t.TempDir(), "i.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer st.Close()
+	reg, _ := sites.Open(st.DB())
+	got, err := Check(context.Background(), st.DB(), reg, sites.Site{ID: "s", Domain: strings.TrimPrefix(srv.URL, "https://")}, "trail.example.net", testFetcher(srv))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if c := got.Checks[1]; c.Code != CodeScriptMissing || !strings.Contains(c.Detail, "larger than 512 KB") {
+		t.Errorf("script check: %+v", c)
+	}
+}

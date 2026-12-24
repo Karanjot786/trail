@@ -36,6 +36,7 @@ type trackerTag struct {
 	Src, API, Site, Nonce string
 	Via                   string // "tag" | "next" | "astro" | "" (nothing found)
 	NoSite                bool   // an inline loader whose site id could not be read
+	Truncated             bool   // the page goes on after the part that was searched
 }
 
 func attrs(tag string) map[string]string {
@@ -169,6 +170,14 @@ const scriptLabel = "The Trail script is on the page"
 func scriptCheck(t trackerTag, site sites.Site, trailHost string, received bool) CheckItem {
 	snippet := fmt.Sprintf(`<script defer src="https://%s/_t/t.js" data-site="%s" data-api="https://%s/_t/e"></script>`, trailHost, site.ID, trailHost)
 	if t.Via == "" {
+		if t.Truncated {
+			part := fmt.Sprintf("The page is larger than %d KB, and this check reads only that much of it.", fetchMaxBody>>10)
+			if received {
+				return item("script", scriptLabel, "pass", CodeOK, part+" The script is not in that part, but events arrive, so it loads.", "")
+			}
+			return item("script", scriptLabel, "warn", CodeScriptMissing, part+" No Trail script is in that part; it can come later in the page.",
+				"Send a test visit to confirm. If nothing arrives, add this to the page's <head>: "+snippet)
+		}
 		if received {
 			return item("script", scriptLabel, "pass", CodeOK, "The script is not in the server HTML, but events arrive, so it loads in the browser.", "")
 		}

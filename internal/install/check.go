@@ -51,6 +51,7 @@ func Check(ctx context.Context, db *sql.DB, reg *sites.Registry, site sites.Site
 			item("csp", "Your security policy allows Trail", "pending", CodeFetchFailed, "Needs the page to load first.", ""))
 	default:
 		tag := findTracker(string(page.Body))
+		tag.Truncated = page.Truncated
 		out.Checks = append(out.Checks, item("page", "Your home page loads", "pass", CodeOK, fmt.Sprintf("https://%s/ answered %d.", site.Domain, page.Status), ""))
 		csp := cspCheck(page.Header.Values("Content-Security-Policy"), tag, site, trailHost)
 		if tag.Via == "" && csp.Status == "warn" && last != nil {
