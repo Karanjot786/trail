@@ -36,21 +36,29 @@ chk(2, 'sidebar: the IA in order, Views region, Settings at the bottom', async (
   expect(await y(side.getByRole('link', { name: 'Settings' }))).toBeGreaterThan(await y(page.getByRole('region', { name: 'Views' })))
 })
 
-chk(19, 'saved views: S names the filter set, it appears under Views and survives a reload', async ({ page, goto }) => {
+chk(19, 'saved views: S names the filter set, it appears under Views and survives a reload', async ({ page, goto, api }) => {
+  // Chromium and Firefox share one server, and a retry meets what its first try left: a name of its own.
+  const name = `Google ${test.info().project.name} ${test.info().repeatEachIndex}.${test.info().retry}`
   await goto('/?f=source:Google')
   await expect(page.getByRole('region', { name: 'Views' })).toBeVisible() // shortcuts bind after the shell mounts
   await page.keyboard.press('s')
-  await page.getByRole('textbox', { name: /name/i }).fill('Google people')
+  await page.getByRole('textbox', { name: /name/i }).fill(name)
   await page.keyboard.press('Enter')
   const views = page.getByRole('region', { name: 'Views' })
-  await expect(views.getByRole('link', { name: 'Google people' })).toBeVisible()
+  await expect(views.getByRole('link', { name })).toBeVisible()
   await goto('/live')
   await page.reload()
-  await views.getByRole('link', { name: 'Google people' }).click()
+  await views.getByRole('link', { name }).click()
   expect(await loc(page)).toContain('f=source:Google')
-  await views.getByRole('link', { name: 'Google people' }).hover()
-  await views.getByRole('button', { name: /remove|delete/i }).click()
-  await expect(views.getByRole('link', { name: 'Google people' })).toHaveCount(0)
+  await views.getByRole('link', { name }).hover()
+  await views.getByRole('button', { name: `Remove the view ${name}` }).click()
+  // Removing asks first, and while the question is open the sidebar behind it is hidden from getByRole.
+  const ask = page.getByRole('dialog', { name: /^Remove “/ })
+  await ask.getByRole('button', { name: 'Remove view' }).click()
+  await expect(ask).toHaveCount(0)
+  await expect(views).toBeVisible()
+  await expect(views.getByRole('link', { name })).toHaveCount(0)
+  expect((await api('views')).map((v: any) => v.name)).not.toContain(name)
 })
 
 chk(21, '? opens the keyboard shortcuts sheet and Esc closes it', async ({ page, goto }) => {
