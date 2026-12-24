@@ -60,7 +60,7 @@ The tracker sends nothing while someone fills in a form, so a page can stay open
 
 The location panel shows where the network is, and a city is often that network's hub rather than where the visitor sits.
 
-Every panel and table can export CSV and JSON from its menu, with every row.
+Every panel and table can export CSV and JSON from its menu, with every row (50,000 at most).
 
 ## Next
 

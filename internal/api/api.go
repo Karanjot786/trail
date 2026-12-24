@@ -337,7 +337,7 @@ func (s *server) handleSites(mode allMode, queued bool, fn func(query.Params, *h
 			return
 		}
 		if format != "" { // an export carries every row, not the page on screen
-			p.Limit, p.Offset = maxLimit, 0
+			p.Limit, p.Offset = query.ExportRows, 0
 		}
 		leave := func() {}
 		if queued { // reports run a few at a time

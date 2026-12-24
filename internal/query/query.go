@@ -112,10 +112,13 @@ func (p Params) offsetSQL(tsCol string) string {
 
 const (
 	defaultLimit = 100
-	maxLimit     = 1000
 	onlineWindow = 5 * time.Minute
 	foldLookback = int64(24 * time.Hour / time.Millisecond) // how far back a folded pageview's dwell can reach
 )
+
+// ExportRows is the most rows of a list, for an export. A page is shorter: the API and MCP keep a
+// caller's limit to 1000.
+const ExportRows = 50_000
 
 // Params scopes a dashboard query. Env "" or "all" means every environment.
 type Params struct {
@@ -698,8 +701,8 @@ func clampLimit(n int) int {
 	switch {
 	case n <= 0:
 		return defaultLimit
-	case n > maxLimit:
-		return maxLimit
+	case n > ExportRows:
+		return ExportRows
 	}
 	return n
 }

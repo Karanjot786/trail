@@ -259,14 +259,18 @@ ORDER BY ` + order + `, sx.session_id DESC LIMIT ? OFFSET ?`
 	if len(out) == 0 {
 		return out, total, nil
 	}
-	ids := make([]any, 0, len(out))
+	ids := make([]string, 0, len(out))
 	for _, s := range out {
 		ids = append(ids, s.SessionID)
 	}
-	in := " IN (?" + strings.Repeat(",?", len(ids)-1) + ")"
+	idsJSON, err := json.Marshal(ids) // one argument: an export has more rows than a statement may have arguments
+	if err != nil {
+		return nil, 0, fmt.Errorf("sessions: %w", err)
+	}
+	const in = " IN (SELECT value FROM json_each(?))"
 	err = forRows(db, cte+`SELECT x.session_id, g.id FROM ev x JOIN goals g ON g.site_id=?
 WHERE x.session_id`+in+` AND `+goalHitCond+` GROUP BY 1, 2 ORDER BY 1, 2`,
-		append(append(append([]any{}, args...), p.Site), ids...), func(r *sql.Rows) error {
+		append(append([]any{}, args...), p.Site, string(idsJSON)), func(r *sql.Rows) error {
 			var sid string
 			var gid int64
 			if err := r.Scan(&sid, &gid); err != nil {
@@ -283,7 +287,7 @@ WHERE x.session_id`+in+` AND `+goalHitCond+` GROUP BY 1, 2 ORDER BY 1, 2`,
 		return nil, 0, err
 	}
 	err = forRows(db, cte+`SELECT session_id, `+sumMinor(amountMinorExpr)+` FROM ev WHERE `+purchaseWhere+` AND `+currencyExpr+`=?
-  AND session_id`+in+` GROUP BY 1`, append(append(append([]any{}, args...), cur), ids...), func(r *sql.Rows) error {
+  AND session_id`+in+` GROUP BY 1`, append(append([]any{}, args...), cur, string(idsJSON)), func(r *sql.Rows) error {
 		var sid string
 		var amt int64
 		if err := r.Scan(&sid, &amt); err != nil {
