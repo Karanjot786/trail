@@ -230,3 +230,30 @@ func TestGoalCap(t *testing.T) {
 		t.Fatalf("cap must be per site: %v", err)
 	}
 }
+
+// The Events list names every outbound click "Outbound link", so a goal or a funnel step of that name means them.
+func TestOutboundLinkIsAGoal(t *testing.T) {
+	db := fixture(t, pv("A", "a1", "/", t0), outbound("A", "a1", "https://github.com/", t0+minute), pv("B", "b1", "/", t0))
+	g := mustGoal(t, db, Goal{Name: "Left", Kind: "event", Match: "Outbound link"})
+	p := around()
+	rows, err := GoalReport(db, p)
+	if err != nil || rows[0].Conversions != 1 || rows[0].Visitors != 1 {
+		t.Errorf("goal report: %+v %v", rows, err)
+	}
+	bd, err := Breakdown(db, p, "goal", "", 10)
+	if err != nil || len(bd) != 1 || bd[0].Total != 1 {
+		t.Errorf("goal breakdown: %+v %v", bd, err)
+	}
+	js, err := Journey(db, "s", "A", []Goal{g})
+	if err != nil || len(js) != 1 || len(js[0].Goals) != 1 {
+		t.Errorf("journey: %+v %v", js, err)
+	}
+	f, err := CreateFunnel(db, "s", Funnel{Name: "F", WindowMs: day, Steps: []FunnelStep{{Kind: "page", Match: "/"}, {Kind: "event", Match: "Outbound link"}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	r, err := FunnelReport(db, p, f.ID)
+	if err != nil || r.Steps[1].Reached != 1 {
+		t.Errorf("funnel: %+v %v", r.Steps, err)
+	}
+}

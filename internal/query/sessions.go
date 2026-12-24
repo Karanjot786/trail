@@ -305,7 +305,7 @@ WHERE x.session_id`+in+` AND `+goalHitCond+` GROUP BY 1, 2 ORDER BY 1, 2`,
 // goalHit reports whether a journey step hits g.
 func goalHit(g Goal, s Step) bool {
 	if g.Kind == "event" {
-		return s.Type == "event" && s.Name == g.Match
+		return isEvent(s.Type, s.Name, g.Match)
 	}
 	if s.Type != "pageview" {
 		return false

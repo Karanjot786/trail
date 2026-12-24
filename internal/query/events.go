@@ -296,6 +296,14 @@ func eventWhere(name string) (string, []any) {
 	return "type='event' AND name<>'' AND name=?", []any{name}
 }
 
+// isEvent is eventWhere for a row that was read.
+func isEvent(typ, rowName, name string) bool {
+	if name == outboundName {
+		return typ == "outbound"
+	}
+	return typ == "event" && rowName == name
+}
+
 // CheckEvent is ErrNotFound when the site has never sent an event of that name.
 func CheckEvent(db DB, site, name string) error {
 	where, args := eventWhere(name)
