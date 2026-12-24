@@ -90,6 +90,24 @@ func TestGoalReportPageExact(t *testing.T) {
 	}
 }
 
+// #432: a match copied from the address bar is percent-encoded, stored paths are not.
+func TestPageMatchFromAddressBar(t *testing.T) {
+	db := fixture(t, pv("A", "sa", "/café/", t0), pv("A", "sa", "/café/menu", t0+minute))
+	mustGoal(t, db, Goal{Name: "Exact", Kind: "page", Match: "/caf%C3%A9/"})
+	mustGoal(t, db, Goal{Name: "Prefix", Kind: "page", Match: "/caf%C3%A9*"})
+	r := report(t, db, around())
+	if r[0].Conversions != 1 || r[1].Conversions != 2 {
+		t.Errorf("goals %+v", r)
+	}
+	if e := mustGoal(t, db, Goal{Name: "Event", Kind: "event", Match: "a%20b"}); e.Match != "a%20b" {
+		t.Errorf("event name changed: %q", e.Match)
+	}
+	f, err := CreateFunnel(db, "s", Funnel{Name: "F", WindowMs: 86400000, Steps: []FunnelStep{{Kind: "page", Match: "/caf%C3%A9/"}, {Kind: "page", Match: "/caf%C3%A9/menu"}}})
+	if err != nil || f.Steps[0].Match != "/café/" || f.Steps[1].Label != "/café/menu" {
+		t.Errorf("funnel %+v %v", f, err)
+	}
+}
+
 func TestGoalReportPagePrefix(t *testing.T) {
 	db := fixture(t,
 		pv("A", "sa", "/blog/1", t0), pv("B", "sb", "/blog/2", t0), pv("C", "sc", "/blogger", t0),

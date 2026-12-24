@@ -11,9 +11,11 @@ const require = createRequire(import.meta.url);
 
 type Cond = { types: string; default: string };
 type Entry = { import: Cond; require?: Cond };
+/** A single entry for import and require alike. */
+const single = (v: Entry | Cond): v is Cond => 'default' in v;
 const entries = Object.entries(pkg.exports as Record<string, string | Entry>).filter(
   ([k, v]) => k !== './package.json' && typeof v !== 'string',
-) as [string, Entry][];
+).map(([k, v]) => [k, single(v as Entry | Cond) ? { import: v } : v]) as [string, Entry][];
 
 const load = (path: string) => import(pathToFileURL(resolve(root, path)).href);
 
@@ -25,8 +27,8 @@ describe('package exports', () => {
   });
 
   it('lists the 0.2.0 entry points and the CLI bin', () => {
-    expect(pkg.version).toBe('0.3.0');
-    expect(entries.map(([k]) => k)).toEqual(['.', './react', './next', './next/proxy', './astro', './astro/middleware', './crawl']);
+    expect(pkg.version).toBe('0.3.1');
+    expect(entries.map(([k]) => k)).toEqual(['.', './react', './next', './next/proxy', './astro', './astro/middleware', './astro/route', './crawl']);
     expect(pkg.bin).toEqual({ 'trail-analytics': 'dist/cli.js' });
     expect(entries.find(([k]) => k === './astro/middleware')?.[1].require).toBeUndefined();
   });
@@ -45,6 +47,17 @@ describe('package exports', () => {
     });
   }
 
+  // TypeScript with moduleResolution "node" (the default of "module": "commonjs") does not read exports.
+  it('names the types of every subpath for the older module resolution too', () => {
+    const types = entries.filter(([k]) => k !== '.').map(([k, v]) => [k.slice(2), [v.import.types]]);
+    expect(pkg.typesVersions).toEqual({ '*': Object.fromEntries(types) });
+  });
+
+  // Astro finds the file of an injected route with require.resolve, and Vite needs the ES module.
+  it('the Astro route resolves for require too, to the ES module', () => {
+    expect(require.resolve('trail-analytics/astro/route')).toBe(resolve(root, 'dist/astro/route.js'));
+  });
+
   it('ships the CLI with a node shebang', () => {
     expect(readFileSync(resolve(root, 'dist/cli.js'), 'utf8').startsWith('#!/usr/bin/env node')).toBe(true);
   });
@@ -61,5 +74,6 @@ describe('package exports', () => {
     expect(typeof proxy.withTrail).toBe('function');
     expect(typeof (await load('dist/astro/index.js')).default).toBe('function');
     expect(typeof (await load('dist/astro/middleware.js')).onRequest).toBe('function');
+    expect(typeof (await load('dist/astro/route.js')).ALL).toBe('function');
   });
 });

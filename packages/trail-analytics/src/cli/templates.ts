@@ -52,7 +52,13 @@ export const layoutSnippet = (site: string, file: string, src?: string, api?: st
   // just before </body>:
   ${analyticsTag(site, src, api)}`;
 
-export const astroSnippet = (site: string) => `Add the integration to your Astro config:
+export const otherTag = (file: string, site: string, src: string, api: string) => `${file} already loads Trail, but not from the paths your site serves, so init did not add a second tag to the root layout (only the first one on a page counts). If every page renders it, change its tag:
+
+  ${analyticsTag(site, src, api)}
+
+If not, remove it and run init again: it puts the tag in the root layout.`;
+
+export const astroSnippet = (site: string) => `Add the integration to the integrations list of your Astro config:
 
   import trail from 'trail-analytics/astro';
   export default defineConfig({ integrations: [trail({ site: "${site}" })] });`;
@@ -62,6 +68,12 @@ export const ORIGIN_WARNING =
 
 export const STATIC_WARNING =
   "Static Astro sites never run middleware at request time: AI crawlers are not captured. Use server output or Trail's log import.";
+
+export const UNKNOWN_OUTPUT_WARNING =
+  "Init could not read `output` in astro.config (a computed, spread or imported value). With static output, AI crawlers are captured only on pages that an adapter renders on request, and the script loads straight from your Trail server.";
+
+export const MIXED_WARNING =
+  "Static output with an adapter: AI crawlers are captured only on pages with `prerender = false`, and the script loads straight from your Trail server. For the first-party /t/* path, set output: 'server' and `prerender = true` on the pages you build ahead of time.";
 
 export const genericSnippet = (url: string, site: string) => `This framework is not supported by init yet. Load the script straight from your Trail server (works on any host, including static ones):
 
@@ -86,6 +98,16 @@ and set TRAIL_URL, TRAIL_SITE and TRAIL_CRAWL_TOKEN in the server environment. T
 
 export const STATIC_EXPORT_WARNING =
   'Static export: no proxy runs, so AI crawlers are not captured and the script loads from your Trail server directly.';
+
+/** next.config sets something init could not read, so the tag paths may be wrong: say which values change them. `tag` is what init wrote, `kept` the files whose own paths it left. */
+export const unreadConfig = (file: string, keys: string[], tag: { src: string; api: string } | undefined, direct: string, kept: string[] = []) =>
+  [
+    `Init could not read ${keys.join(' and ')} from ${file} (a computed, spread or imported value).`,
+    ...(kept.length ? [`So it left src and api in ${kept.join(' and ')} as they are.`] : []),
+    ...(tag ? [`Please check the tag it wrote: src="${tag.src}" api="${tag.api}".`] : []),
+    ...(keys.includes('basePath') ? ['If the site has a basePath, put it in front of both paths, e.g. src="/docs/t/t.js" api="/docs/t/e".'] : []),
+    ...(keys.includes('output') ? [`If output is 'export', no proxy runs: use src="${direct}/t.js" api="${direct}/e".`] : []),
+  ].join(' ');
 
 export const UNKNOWN_NEXT_WARNING =
   'Could not tell the Next.js version; wrote middleware.ts (works on 15 and 16). On 16 you may rename it to proxy.ts.';

@@ -27,6 +27,10 @@ Subscribe with the [RSS feed](/changelog.xml).
 - The Docker image builds all three tracker files from source. It took `t.p.js` and `t.x.js` from the repository.
 - On Fly.io, Trail now sees each visitor's address instead of the app's own. Before, everyone shared one login lock and one rate limit, countries were wrong, and private-mode visitors with the same browser were merged. Past visits are not corrected. If you listed the app's address in `TRAIL_TRUSTED_PROXIES` as a workaround, you can remove it.
 - A tab left open across a Trail upgrade reloads itself once when it needs a file of the old version, instead of going white. A missing file under `/assets/` is now a `404`, not the dashboard page.
+- The install check reads the site id from a loader of your own that uses `setAttribute`, and warns when it cannot read the id. Before, it reported a wrong, empty id and showed the site as blocked.
+- The install check says when a page is larger than the 512 KB it reads, so that a script further down is not reported as missing.
+- The install check recognises the Next.js component with its props in any order and with only `site` set, as the docs show it. It also reports a wrong site id in those forms.
+- The install check no longer says the security policy allows Trail when it cannot see how the page loads it and the policy allows only one of the ways. It warns and names what each way needs.
 
 ### Long reports and exports
 
@@ -55,6 +59,8 @@ Subscribe with the [RSS feed](/changelog.xml).
 - In the funnel drop-off list, a person who reached a step through an event and viewed no page in the range (a tab opened before the range began, or a private visitor after midnight) has a proper row. The row had no time, so it read "Jan 1, 00:00" (1970) and sorted last, a signed-in user was labelled as an anonymous "Visitor BOB@", and the source read "Came directly". It now shows the person's name, the time and page of their last step, and "(not known)" for the source, which the range does not hold. The API returns `(not known)` in `source` for these rows.
 - On a site that sends its own event named `Outbound link`, that event and the built-in row for outbound clicks no longer show each other's properties in the Events list. The name is still the built-in row's: opening or filtering by either row shows the outbound clicks, so pick another name for your own event.
 - An event sent without a name (`trail.track('')`, `trail.track(undefined)` or an empty `data-trail` attribute) no longer adds a row with no name to the Events list. The row could not be opened or filtered and was missing from the Overview's Events panel, so the two disagreed. Such an event is not an event on any screen now, and "people who sent an event" no longer counts someone who only sent nameless ones. The rows stay in the database and in the raw export.
+- Routes are stored decoded, like paths: a Next.js page with a non-English name shows as `/café`, not `/caf%C3%A9`, in Routes. Rows from before the upgrade keep the old spelling.
+- A page goal or funnel step copied from the address bar, such as `/caf%C3%A9`, matches the page. Open and save an existing goal or funnel that shows 0 for this reason.
 
 ### Revenue
 
@@ -136,7 +142,46 @@ Subscribe with the [RSS feed](/changelog.xml).
 
 ### npm package
 
-- `trail-analytics` (next release): a `hash` option for `inject`, the React and Next.js components and the Astro integration, so apps with a hash router count every route.
+- `trail-analytics` 0.3.1: run `npm install trail-analytics@latest` in each site that uses the package, then deploy. It works with a v0.2.0 server, so the order of the two upgrades does not matter.
+- Visits from cities with accented or non-Latin names, such as São Paulo, Łódź or 東京, keep their IP and location through the first-party proxy. With `trail-analytics` 0.3.0 on Vercel or behind Cloudflare, these visits lost their location, and some were lost altogether. The new package works with a v0.2.0 server, and the new server also reads what older packages send.
+- The first-party proxy finds the visitor's IP in more setups: `x-forwarded-for` entries with a port, `unknown` entries, and servers with no reverse proxy in front.
+- The Express adapter obeys `ipHeader` and `TRAIL_IP_HEADER`, and reads `x-forwarded-for` from a private proxy. Before, every visitor got the load balancer's address. Crawler reports now follow the same rules, so Trail can also verify crawlers and signed AI agents on an Express server with nothing in front. **Act on this if you use Express behind a load balancer or CDN that connects from a public address** (Google Cloud and CloudFront do): set `TRAIL_IP_HEADER`, or an Express `trust proxy` that covers every proxy in front, when you upgrade. Otherwise visitors keep the balancer's address, as before, and crawler reports now go out without an address, so Trail can no longer verify crawlers by IP or recognise a signed agent's later visits.
+- A forwarded visit without a visitor IP is answered with `X-Trail-Proxy-Status: no-ip`, not `invalid`, so it no longer looks like a wrong token.
+- The Astro integration works with `@astrojs/cloudflare` 13 and later (Astro 6 and 7); before, every page of such a site failed.
+- Astro sites with `trailingSlash: 'always'` post to `/t/e/`, so the Node adapter no longer redirects and loses every visit.
+- Astro sites with server output and a 404 page built ahead of time (`prerender = true`) serve the first-party `/t/*` path; before, the server answered it with that page and every visit was lost. With `base: '/docs'` the script is at `/docs/t/t.js`. On Astro 4 this does not work together with `trailingSlash: 'always'`: render the 404 page on demand there.
+- Astro sites with static output, an adapter and on-demand pages report AI crawlers on those pages.
+- `init` reads `astro.config` as code, not as text: a commented-out or nested `integrations` no longer gets the edit, and a config it cannot edit safely is left alone with a printed step and exit code 2.
+- `init` no longer ends with `Done` or `already set up` while a manual step is open, and does not add the Astro integration twice when it sits behind a condition or in a variable.
+- `init` finds `basePath` and `output: 'export'` in a `next.config` that is a function, uses shorthand or a spread, or is changed after it is declared. When a value cannot be read, it says so and shows how the tag paths must change, and a later run keeps the paths you corrected.
+- `init` on a project with both `app/` and `pages/` prints the step for `pages/_app` and exits with `2`. Before, visits to the `pages/` routes were silently not recorded. The step goes away once `pages/_app` renders the tag or `pages/_document` has the script, also in projects with `pages/` only.
+- `init` installs in the right directory: an app that the workspace does not list, or that only has an unrelated lockfile somewhere above it, is treated as its own project.
+- `init` recognises Cloudflare by `cloudflare.config.ts` and by the `@astrojs/cloudflare` adapter too: it prints the Cloudflare steps and adds `.dev.vars` to `.gitignore`.
+- `init` wraps a `proxy.ts` that imports `withTrail` without using it. Before, it reported such a file as done, although `/t/*` was not served.
+- `init` no longer adds a second tag next to one from `trail-analytics/react`, or when a component of yours already loads Trail. It updates the tag in the root layout, and names the component when that one needs the change.
+- `init` keeps `t.p.js` and `t.x.js` in an existing tag, and uses `t.p.js` for `mode="private"`. Before, it switched such a tag to `t.js`, which can store data after consent. If an earlier `init` changed your tag, set `src="/t/t.p.js"` again.
+- `init` reads a token with a comment behind it in the env file, as in `TRAIL_CRAWL_TOKEN=trl_… # note`, and keeps the comment when it changes the line.
+- The commands `init` prints for Vercel, Cloudflare and Netlify read the token correctly from a line with quotes, `export`, spaces, a comment or Windows line ends. Before, they set a broken or empty token.
+- When `init` leaves an env file that git tracks alone, the host commands it prints ask for the token. Before, they read it from that file, where it was missing or old.
+- `init` adds the env file to `.gitignore` when a later line, such as `!.env.local`, includes it again. Before, the crawl token could be committed.
+- `init` and `verify` stop when an option has no value (`--token --dry-run`) or a switch has one (`--yes=false`). Before, `init --offline` could write files in what was meant as a dry run.
+- `init` names the file it cannot write and what is still missing, instead of ending with a stack trace.
+- `init` leaves a `trail-analytics` dependency from a workspace, a file or a Git repository alone also when it names a version.
+- `init` reads a `package.json` that starts with a byte order mark, and says when the file is not valid JSON. Before, both read as "No Next.js or Astro project found".
+- `init` no longer calls an Astro site static when `output` is computed or comes from another file: it says that it could not read the value.
+- `init` leaves a comment behind your last import, such as `// eslint-disable-line`, on that import.
+- The first-party proxy answers `504` for the script after 5 seconds when Trail does not reply. Before, each request held a connection on your server for minutes.
+- The Express adapter answers beacons that a JSON body parser read first. When something else used up the body, it reports an error that names the cause. Before, such requests hung.
+- TypeScript finds the types of `trail-analytics/react`, `/next`, `/crawl` and the other subpaths with `moduleResolution: "node"` too, the default of `module: "commonjs"`.
+- The npm package counts the landing page, with its campaign, also when a visitor opens the next page before the tracker has loaded. Before, the visit started on the second page.
+- `withTrail(auth((req) => …))` and `withTrail(auth)` type-check with Auth.js v5, so a type error no longer stops the build in the file `init` edited.
+- The Next.js component no longer labels each Pages Router navigation with the route of the page being left. Pages are grouped by path there.
+- `npx trail-analytics verify` recognises the Astro integration, the Next.js component with any props, private mode and the full build. A component that only runs in the browser is a warning, not a failure, and `--site` also finds the `/_t/` paths.
+- `verify` and the install check read robots.txt by the standard: the `*` group, wildcards such as `Disallow: /*`, and the longest rule. `verify` knows every AI crawler Trail does. Before, it said a file with `User-agent: *` and `Disallow: /` blocked none.
+- `verify` blames the allowed origins for a refused event only when the answer came from Trail. Otherwise it names your firewall or server.
+- `verify` says it is a current Chrome, and `--user-agent` sets another one. With `--site`, it checks the tracker, the event and robots.txt even when bot protection blocks the page.
+- `verify` says when your server passes no visitor IP to Trail, or an address that may be wrong, and which setting fixes it. Before, a missing IP was reported as a rejected token.
+- A `hash` option for `inject`, the React and Next.js components and the Astro integration, so apps with a hash router count every route.
 
 ### Website, docs and demo
 
@@ -159,6 +204,7 @@ Subscribe with the [RSS feed](/changelog.xml).
 - Public site: shared demo links have a title and a preview, the docs home is titled 'Trail docs' once, the changelog has entries for v0.1.0 and v0.1.1, and the quickstart no longer says the server log ends with the listening line.
 - Docs: the Self-hosting page is now at `/docs/install` with no trailing slash. 'Copy page' works on it, its ChatGPT and Claude links point at a file that exists, and the sitemap, sidebar and README links no longer go through a redirect.
 - Changelog feed: every item linked to a heading that does not exist. Because the links changed, feed readers may show the items as new once.
+- The SvelteKit guide's server hook no longer breaks the script or sends your site's cookies to Trail, and it signs the visitor's IP. The nginx and Caddy recipes drop cookies too. If you copied the older hook or recipes, replace them.
 
 ## v0.2.0: bug-fix pass {#v0-2-0}
 

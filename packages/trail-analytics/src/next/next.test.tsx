@@ -79,7 +79,24 @@ describe('next Analytics', () => {
     expect(w.trailq ?? []).toEqual([]);
   });
 
-  it('uses the plain pathname when params are unavailable (pages router)', async () => {
+  it('leaves the route to the server on the Pages Router, which renders after pushState', async () => {
+    const data = Object.assign(document.createElement('script'), { id: '__NEXT_DATA__', type: 'application/json', textContent: '{}' });
+    document.body.appendChild(data);
+    try {
+      await render(); // a hard load of /blog/a: Next fills useParams() here too
+      loadFakeTracker();
+      for (const [pathname, params] of [['/about', {}], ['/blog/b', { slug: 'b' }]] as [string, Record<string, string>][]) {
+        history.pushState({}, '', pathname);
+        Object.assign(nav, { pathname, params });
+        await render();
+      }
+      expect(pageviews).toEqual([undefined, undefined, undefined]);
+    } finally {
+      data.remove();
+    }
+  });
+
+  it('uses the plain pathname when params are unavailable', async () => {
     nav.pathname = '/about';
     nav.params = null;
     await render();

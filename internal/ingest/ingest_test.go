@@ -717,3 +717,24 @@ func TestEventAgeBackdates(t *testing.T) {
 		})
 	}
 }
+
+// #431: a client sends the route as its router has it, percent-encoded; the path beside it is decoded.
+func TestIngestDecodesRoute(t *testing.T) {
+	st, h := setup(t)
+	const ev = `[{"s":"s1","t":"pageview","a":"a","ss":"x","u":"https://example.com/caf%%C3%%A9/x","rt":%q}]`
+	for _, rt := range []string{"/caf%C3%A9/[slug]", "/100%/[slug]"} {
+		if rec := post(h, fmt.Sprintf(ev, rt)); rec.Code != 204 {
+			t.Fatalf("%s: %d", rt, rec.Code)
+		}
+	}
+	if err := st.Flush(); err != nil {
+		t.Fatal(err)
+	}
+	var path, routes string
+	if err := st.DB().QueryRow(`SELECT max(path), group_concat(route, ' ') FROM (SELECT path, route FROM events ORDER BY id)`).Scan(&path, &routes); err != nil {
+		t.Fatal(err)
+	}
+	if path != "/café/x" || routes != "/café/[slug] /100%/[slug]" {
+		t.Errorf("path %q, routes %q", path, routes)
+	}
+}

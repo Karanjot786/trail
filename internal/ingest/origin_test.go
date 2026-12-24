@@ -3,7 +3,9 @@ package ingest
 import (
 	"net/http"
 	"testing"
+	"time"
 
+	"trail/internal/edgegeo"
 	"trail/internal/enrich"
 	"trail/internal/sites"
 )
@@ -115,5 +117,23 @@ func TestBadProxyCounted(t *testing.T) {
 	w := postFrom(h, pageview, map[string]string{"Origin": "https://example.com", "X-Trail-Proxy": "garbage"})
 	if n := reg.BadProxy24h("s1"); n != 1 || w.Header().Get("X-Trail-Proxy-Status") != "invalid" {
 		t.Fatalf("count %d status %q", n, w.Header().Get("X-Trail-Proxy-Status"))
+	}
+}
+
+// A forward without a usable visitor IP is refused like a bad signature, but
+// the sender hears why: the crawl token is fine.
+func TestProxyStatusNoIP(t *testing.T) {
+	st, reg := newRegistry(t, nil)
+	if _, err := reg.Add(sites.Site{ID: "s1", Domain: "example.com"}); err != nil {
+		t.Fatal(err)
+	}
+	geo, _ := enrich.OpenGeo("")
+	h := New(st, geo, reg)
+	sig := edgegeo.SignProxy("trl_AbCdEfGhIjKlMn", "s1", time.Now().Unix(), "", "", "", "example.com", []byte(pageview))
+	for ip, want := range map[string]string{"": "no-ip", "49.36.1.2:51000": "no-ip", "49.36.1.2": "invalid"} {
+		w := postFrom(h, pageview, map[string]string{"Origin": "https://example.com", "X-Trail-Proxy": sig, "X-Trail-IP": ip})
+		if got := w.Header().Get("X-Trail-Proxy-Status"); got != want || w.Code != 204 {
+			t.Errorf("X-Trail-IP %q: status %q code %d, want %q", ip, got, w.Code, want)
+		}
 	}
 }

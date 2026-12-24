@@ -310,6 +310,76 @@ describe('adapters', () => {
     expect(JSON.parse(crawlCalls()[0][1].body)).toMatchObject({ status: 301, path: '/page' });
   });
 
+  // One Express request through the adapter: the address signed for a beacon, or sent with a crawler line.
+  const expressIp = async (path: string, headers: Record<string, string>, extra: Record<string, unknown>, o: object = {}) => {
+    vi.spyOn(console, 'warn').mockImplementation(() => {});
+    fetchMock.mockClear();
+    const beacon = path === '/t/e';
+    const req: any = { method: beacon ? 'POST' : 'GET', originalUrl: path, url: path, protocol: 'https', body: beacon ? '[]' : undefined, headers: { host: 'example.com', 'user-agent': beacon ? CHROME : GPT, ...headers }, ...extra };
+    const sent: Record<string, string> = {};
+    await new Promise<void>((ok) => {
+      const res: any = { statusCode: 200, setHeader: (k: string, v: string) => (sent[k] = v), on: (_e: string, fn: () => void) => (fn(), ok()), end: () => ok() };
+      express({ ...opts, ...o })(req, res, () => {});
+    });
+    const init = fetchMock.mock.calls[0][1];
+    return beacon ? { ip: new Headers(init.headers).get('x-trail-ip'), via: sent['x-trail-ip-via'] } : { ip: JSON.parse(init.body).ip };
+  };
+
+  it('express uses ipHeader, TRAIL_IP_HEADER and x-forwarded-for for beacons, not the socket address', async () => {
+    const lb = { socket: { remoteAddress: '::ffff:10.0.0.9' } };
+    const cf = { 'cloudfront-viewer-address': '49.36.1.2:5000', 'x-forwarded-for': '9.9.9.9' };
+    expect(await expressIp('/t/e', cf, lb, { ipHeader: 'cloudfront-viewer-address' })).toEqual({ ip: '49.36.1.2', via: 'header' });
+    vi.stubEnv('TRAIL_IP_HEADER', 'cloudfront-viewer-address');
+    expect(await expressIp('/t/e', cf, lb)).toEqual({ ip: '49.36.1.2', via: 'header' });
+    vi.unstubAllEnvs();
+    expect(await expressIp('/t/e', { 'x-forwarded-for': '49.36.1.2' }, lb)).toEqual({ ip: '49.36.1.2', via: 'xff' });
+    expect(await expressIp('/t/e', { 'x-forwarded-for': '6.6.6.6' }, { ip: '49.36.1.2' })).toEqual({ ip: '49.36.1.2', via: 'socket-xff' });
+  });
+
+  type Case = [Record<string, string>, Record<string, unknown>, object?];
+  it('express sends the visitor\'s address with a crawler line, the same as with a beacon', async () => {
+    for (const [headers, extra, o] of [
+      [{ 'cloudfront-viewer-address': '49.36.1.2:5000', 'x-forwarded-for': '10.9.9.9' }, { socket: { remoteAddress: '10.0.0.9' } }, { ipHeader: 'cloudfront-viewer-address' }],
+      [{}, { socket: { remoteAddress: '::ffff:49.36.1.2' } }],
+      [{ 'x-forwarded-for': '49.36.1.2, 10.0.0.1' }, { ip: '49.36.1.2' }], // trust proxy
+      [{ 'x-forwarded-for': '10.1.1.1, 49.36.1.2' }, { ip: '49.36.1.2' }], // trust proxy, and an office proxy that names the desk
+    ] as Case[]) {
+      expect((await expressIp('/page', headers, extra, o)).ip).toBe('49.36.1.2');
+      expect((await expressIp('/t/e', headers, extra, o)).ip).toBe('49.36.1.2');
+    }
+  });
+
+  // Trail marks every visitor with the address and browser of a verified signed agent as that agent for 30 minutes, so a
+  // balancer's address on the agent's line would take real people out of the reports.
+  it('express leaves an address that visitors share out of a crawler line, and keeps it on beacons', async () => {
+    for (const [name, headers, extra, ip, via] of [
+      ['a balancer on a public address', { 'x-forwarded-for': '49.36.1.2' }, { ip: '34.1.2.3' }, '34.1.2.3', 'socket-xff'],
+      ['the same, with x-real-ip only', { 'x-real-ip': '49.36.1.2' }, { ip: '34.1.2.3' }, '34.1.2.3', 'socket-xff'],
+      ['a CDN before a trusted balancer', { 'x-forwarded-for': '49.36.1.2, 34.1.2.3' }, { ip: '34.1.2.3' }, '34.1.2.3', 'socket-xff'],
+      ['a private balancer that names nobody', {}, { ip: '::ffff:10.0.0.1' }, '10.0.0.1', 'private'],
+      ['nginx behind the Docker gateway', { 'x-forwarded-for': '172.17.0.1' }, { ip: '127.0.0.1' }, '172.17.0.1', 'xff'],
+    ] as [string, Record<string, string>, Record<string, unknown>, string, string][]) {
+      const signed = { ...headers, 'user-agent': CHROME, 'signature-agent': '"https://chatgpt.com"' };
+      expect((await expressIp('/page', signed, extra)).ip, name).toBeUndefined();
+      expect(await expressIp('/t/e', headers, extra), name).toEqual({ ip, via });
+    }
+  });
+
+  it('hono on Node falls back to the socket address, unless it is a balancer\'s', async () => {
+    for (const [remoteAddress, want] of [['49.36.1.2', '49.36.1.2'], ['10.0.0.1', undefined]]) {
+      fetchMock.mockClear();
+      const c: any = { env: { incoming: { socket: { remoteAddress } } }, req: { raw: rq('/x', GPT) }, res: new Response('') };
+      await hono(opts)(c, async () => {});
+      expect(JSON.parse(crawlCalls()[0][1].body).ip).toBe(want);
+    }
+  });
+
+  it('withTrail reads TRAIL_IP_HEADER from the Workers env for crawler lines', async () => {
+    const h = withTrail(async (_r: Request, _e: unknown, _c: unknown) => new Response('ok'), opts);
+    await h(rq('/', GPT, { headers: { 'x-forwarded-for': '10.9.9.9', 'x-viewer': '49.36.1.2:5000' } }), { TRAIL_IP_HEADER: 'x-viewer' }, { waitUntil: vi.fn() });
+    expect(JSON.parse(crawlCalls()[0][1].body).ip).toBe('49.36.1.2');
+  });
+
   it('express skips people', () => {
     const mw = express(opts);
     const req: any = { method: 'GET', originalUrl: '/', url: '/', headers: { host: 'example.com', 'user-agent': CHROME } };

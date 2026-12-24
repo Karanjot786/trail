@@ -51,8 +51,19 @@ func Check(ctx context.Context, db *sql.DB, reg *sites.Registry, site sites.Site
 			item("csp", "Your security policy allows Trail", "pending", CodeFetchFailed, "Needs the page to load first.", ""))
 	default:
 		tag := findTracker(string(page.Body))
+		tag.Truncated = page.Truncated
 		out.Checks = append(out.Checks, item("page", "Your home page loads", "pass", CodeOK, fmt.Sprintf("https://%s/ answered %d.", site.Domain, page.Status), ""))
-		out.Checks = append(out.Checks, scriptCheck(tag, site, trailHost, last != nil), cspCheck(page.Header.Values("Content-Security-Policy"), tag, site, trailHost))
+		csp := cspCheck(page.Header.Values("Content-Security-Policy"), tag, site, trailHost)
+		if tag.Via == "" && csp.Status == "warn" && last != nil {
+			// Events got through, so the policy allowed this site's way. A quiet site must not read
+			// "your Content Security Policy blocks Trail" (the dashboard's words for the code).
+			detail := "Events arrive, so the Content-Security-Policy allows the way this site loads Trail."
+			if time.Since(time.UnixMilli(*last)) >= 24*time.Hour {
+				detail = csp.Detail + " Events arrived before, so this is probably fine. If they stopped after you changed the policy, look here first."
+			}
+			csp = item("csp", cspLabel, "pass", CodeOK, detail, "")
+		}
+		out.Checks = append(out.Checks, scriptCheck(tag, site, trailHost, last != nil), csp)
 	}
 
 	if n := reg.Rejected24h(site.ID); n > 0 {
@@ -201,5 +212,5 @@ func proxyCheck(badSig int) CheckItem {
 	}
 	return item("proxy", label, "warn", CodeProxyBadSignature,
 		fmt.Sprintf("%d forwarded requests in the last 24 hours had a signature this server could not verify. Every visitor behind them looks like your proxy.", badSig),
-		"Set TRAIL_SITE and TRAIL_CRAWL_TOKEN on your host to a token that exists under Settings → Tokens, then redeploy.")
+		"Set TRAIL_SITE and TRAIL_CRAWL_TOKEN on your host to a token that exists under Settings → Tokens, then redeploy. If the token is right, your host may not pass the visitor's IP: `npx trail-analytics verify` tells which.")
 }
