@@ -27,9 +27,11 @@ Use an id that means nothing outside your app, such as a database key. Avoid ema
 
 | Mode | What `identify` does |
 |---|---|
-| Default (private until consent) | Upgrades the visitor to full mode, as `consent(true)` would, then identifies. The pages of the visit so far come along, also those of [other people behind the same address](/tracking/privacy#shared-addresses). Call it only once you have the visitor's agreement |
+| Default (private until consent) | Upgrades the visitor to full mode, as `consent(true)` would, then identifies. The pages of the visit so far come along, with the sessions from before a sign-in at an outside login provider, and also those of [other people behind the same address](/tracking/privacy#shared-addresses). Call it only once you have the visitor's agreement |
 | `data-mode="full"` | Identifies |
 | `data-mode="private"` and `t.p.js` | Nothing |
+
+In the default mode, the pages come along when `identify` is called on a page that has sent its pageview. A call that waits in the queue before the tracker loads (the npm package queues calls made at app start) upgrades before that pageview, and on a later page of a visit the earlier pages then stay with the private visitor: the person is counted twice for that visit. [Privacy modes](/tracking/privacy#consent) has the details.
 
 If the visitor has said no with `consent(false)`, `identify` does nothing until they say yes. That holds in every open tab, not only the one where they said no.
 

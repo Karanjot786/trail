@@ -44,6 +44,10 @@ type Event struct {
 	// visitor has just upgraded from, by consent or identify. Not stored: the writer moves that
 	// visit's rows to this event's AnonID and SessionID first, so one person stays one visitor.
 	LinkAnon, LinkSession string
+	// LinkBefore names earlier sessions of that visit, which a new landing source ended (a
+	// return from a login provider or a hosted checkout). Not stored: their rows move to this
+	// event's AnonID too and keep their session id, as the sessions of a full-mode visitor do.
+	LinkBefore []string
 	// FoldSession is where the pageviews of this engage's private visit went when the visit
 	// was joined. Not stored: an engage with no pageview to fold into in its own session
 	// tries that one, so the time on a page that was open during the join follows the page.
@@ -485,6 +489,11 @@ func (s *Store) write(batch []Event) error {
 		if e.LinkSession != "" && e.SessionID != "" && e.AnonID != "" {
 			if _, err := tx.Exec(linkVisitSQL, e.AnonID, e.SessionID, e.SiteID, e.LinkSession, e.LinkAnon); err != nil {
 				return fmt.Errorf("link visit: %w", err)
+			}
+			for _, s := range e.LinkBefore {
+				if _, err := tx.Exec(linkVisitSQL, e.AnonID, s, e.SiteID, s, e.LinkAnon); err != nil {
+					return fmt.Errorf("link visit: %w", err)
+				}
 			}
 		}
 		if fold != nil && e.Type == "engage" {

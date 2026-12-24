@@ -350,6 +350,9 @@ func (h *handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			if hasVisit && join < 0 && evs[i].SessionID != "" && h.priv.Joinable(site.ID, v) {
 				join, joined = i, v
 				evs[i].LinkAnon, evs[i].LinkSession = v.Anon, v.Session
+				// With the sessions of the same visit that a new source ended before this one:
+				// the landing page of a visitor who signed in at an outside provider is there.
+				evs[i].LinkBefore = h.priv.Before(site.ID, v)
 			} else if hasVisit && ps[i].T == "engage" {
 				// Time on a page whose pageview was private: the pageview is where this visitor's
 				// join took the visit, and the engage can name another session. The tracker
@@ -448,6 +451,9 @@ func (h *handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		// Only now: a refused batch comes again, and must still join the visit then.
 		e := evs[join]
 		h.priv.Link(site.ID, visit{Session: e.LinkSession}, e.AnonID, e.SessionID, time.UnixMilli(e.TS))
+		for _, s := range e.LinkBefore {
+			h.priv.Link(site.ID, visit{Session: s}, e.AnonID, s, time.UnixMilli(e.TS)) // it keeps its session id
+		}
 	}
 	w.Header().Set("X-Trail-Accepted", strconv.Itoa(len(evs)))
 	w.Header().Set("X-Trail-Rejected", strconv.Itoa(rejected))

@@ -87,12 +87,15 @@ func (p *Private) ResumeFrom(v visit, src string) (anon, sessionID string) {
 		if cur == nil && len(p.sess) >= p.max {
 			return v.Anon, fallbackSession(v.Anon, t)
 		}
-		cur = &session{id: randomID(), start: t, src: src}
-		if !live && t.Sub(v.Issued) <= sessIdle {
+		next := &session{id: randomID(), start: t, src: src}
+		if live {
+			p.follows(next.id, cur.id, t)
+		} else if t.Sub(v.Issued) <= sessIdle {
 			// The restart forgot the source too: take this one, so the next pageview
 			// of the same campaign does not split the visit.
-			cur = &session{id: v.Session, start: v.Issued, src: src}
+			next = &session{id: v.Session, start: v.Issued, src: src}
 		}
+		cur = next
 		p.sess[v.Anon] = cur
 	}
 	cur.last = t
