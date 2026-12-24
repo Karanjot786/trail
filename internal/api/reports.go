@@ -2,6 +2,7 @@ package api
 
 import (
 	"errors"
+	"fmt"
 	"net/http"
 	"strconv"
 
@@ -64,7 +65,7 @@ func (s *server) reportRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("GET /api/journey", s.handle(func(p query.Params, r *http.Request) (any, error) {
 		person := r.URL.Query().Get("person")
 		if person == "" {
-			return nil, errBadRequest
+			return nil, fmt.Errorf("%w: person is required", errBadRequest)
 		}
 		goals, err := query.ListGoals(s.q(r), p.Site)
 		if err != nil {
@@ -96,7 +97,7 @@ func (s *server) reportRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("GET /api/events/detail", s.handle(func(p query.Params, r *http.Request) (any, error) {
 		name := r.URL.Query().Get("name")
 		if name == "" {
-			return nil, errBadRequest
+			return nil, fmt.Errorf("%w: name is required", errBadRequest)
 		}
 		return query.EventDetail(s.q(r), p, name)
 	}))
@@ -113,7 +114,7 @@ func (s *server) reportRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("GET /api/paths", s.handle(func(p query.Params, r *http.Request) (any, error) {
 		id, err := strconv.ParseInt(r.URL.Query().Get("goal"), 10, 64)
 		if err != nil {
-			return nil, errBadRequest
+			return nil, fmt.Errorf("%w: goal must be the id of a goal", errBadRequest)
 		}
 		return query.PathsToGoal(s.q(r), p, id)
 	}))
@@ -131,7 +132,7 @@ func (s *server) reportRoutes(mux *http.ServeMux) {
 		}
 		step, err := strconv.Atoi(r.URL.Query().Get("step"))
 		if err != nil || step < 0 {
-			return nil, errBadRequest
+			return nil, fmt.Errorf("%w: step must be the number of a step, from 1", errBadRequest)
 		}
 		rows, total, err := query.FunnelDropoff(s.q(r), p, id, step)
 		return list{rows, total}, err
@@ -174,7 +175,7 @@ func (s *server) funnelID(p query.Params, r *http.Request) (int64, error) {
 func pathID(r *http.Request) (int64, error) {
 	id, err := strconv.ParseInt(r.PathValue("id"), 10, 64)
 	if err != nil || id <= 0 {
-		return 0, errBadRequest
+		return 0, fmt.Errorf("%w: the id in the path must be a number above 0", errBadRequest)
 	}
 	return id, nil
 }

@@ -911,3 +911,42 @@ func TestMCPRefusesWhatItWouldMisread(t *testing.T) {
 		}
 	}
 }
+
+// limit works as in the read API (#278): above 1000 it is 1000, however large; below 0 it is an
+// error. 0 is what a client sends that fills in every argument, and means the default.
+func TestMCPLimit(t *testing.T) {
+	h, _ := setup(t)
+	for limit, rows := range map[any]int{1: 1, 2: 2, 0: 3, 5000: 3, 1e9: 3, 1e30: 3} {
+		res := callTool(t, h, "list_visitors", map[string]any{"site": "s", "limit": limit})
+		var got []any
+		if err := json.Unmarshal([]byte(res.Content[0].Text), &got); err != nil || res.IsError || len(got) != rows {
+			t.Errorf("limit %v: %.200s, want %d rows", limit, res.Content[0].Text, rows)
+		}
+	}
+	for _, tool := range []string{"list_visitors", "get_sessions", "get_breakdown"} {
+		args := map[string]any{"site": "s", "limit": -3}
+		if tool == "get_breakdown" {
+			args["dim"] = "path"
+		}
+		res := callTool(t, h, tool, args)
+		if !res.IsError || !strings.Contains(res.Content[0].Text, "limit must be") {
+			t.Errorf("%s, limit -3: %+v", tool, res.Content)
+		}
+	}
+	_, out := rpc(t, h, "tools/list", map[string]any{})
+	if n := strings.Count(string(out.Result), `"limit":{"type":"integer"`); n != 3 {
+		t.Errorf("%d limits are declared as integers, want 3: %s", n, out.Result)
+	}
+}
+
+// An empty event name is told as such, and is no failed query in the log (#282).
+func TestMCPGetEventNeedsAName(t *testing.T) {
+	h, _ := setup(t)
+	var logs syncBuffer
+	log.SetOutput(&logs)
+	defer log.SetOutput(os.Stderr)
+	res := callTool(t, h, "get_event", map[string]any{"site": "s", "name": ""})
+	if !res.IsError || !strings.Contains(res.Content[0].Text, "name is required") || logs.String() != "" {
+		t.Errorf("%+v, log %q", res.Content, logs.String())
+	}
+}

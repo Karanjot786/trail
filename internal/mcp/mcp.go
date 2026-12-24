@@ -13,6 +13,7 @@ import (
 	"io"
 	"log"
 	"net/http"
+	"strconv"
 	"strings"
 	"time"
 
@@ -87,18 +88,18 @@ type (
 	}
 	breakdownIn struct {
 		Scope
-		Dim   string `json:"dim" jsonschema:"one of path, route, host, entry, exit, referrer, source, channel, ai_source, utm_source, utm_medium, utm_campaign, utm_term, utm_content, country, region, city, device, browser, os, event, goal, dow, hour"`
-		Limit int    `json:"limit,omitempty" jsonschema:"max rows (default 100, at most 1000)"`
+		Dim   string   `json:"dim" jsonschema:"one of path, route, host, entry, exit, referrer, source, channel, ai_source, utm_source, utm_medium, utm_campaign, utm_term, utm_content, country, region, city, device, browser, os, event, goal, dow, hour"`
+		Limit rowLimit `json:"limit,omitempty" jsonschema:"max rows (default 100, at most 1000)"`
 	}
 	visitorsIn struct {
 		Scope
-		Q     string `json:"q,omitempty" jsonschema:"search by person id"`
-		Limit int    `json:"limit,omitempty" jsonschema:"max rows (default 100, at most 1000)"`
+		Q     string   `json:"q,omitempty" jsonschema:"search by person id"`
+		Limit rowLimit `json:"limit,omitempty" jsonschema:"max rows (default 100, at most 1000)"`
 	}
 	sessionsIn struct {
 		Scope
-		Person string `json:"person,omitempty" jsonschema:"only this person's sessions"`
-		Limit  int    `json:"limit,omitempty" jsonschema:"max rows (default 100, at most 1000)"`
+		Person string   `json:"person,omitempty" jsonschema:"only this person's sessions"`
+		Limit  rowLimit `json:"limit,omitempty" jsonschema:"max rows (default 100, at most 1000)"`
 	}
 	journeyIn struct {
 		Site   string `json:"site" jsonschema:"site id from list_sites"`
@@ -165,17 +166,17 @@ func New(db *sql.DB, reg *sites.Registry, tz *time.Location, opts ...Option) htt
 		})
 	report(srv, s, "get_breakdown", "Top values of one dimension (pages, sources, channels, countries, devices, events...) by visitors. A revenueMinor column is in the site's currency: get_stats names it.",
 		func(db query.DB, p query.Params, in breakdownIn) (any, error) {
-			return query.Breakdown(db, p, in.Dim, "", clamp(in.Limit))
+			return query.Breakdown(db, p, in.Dim, "", in.Limit.rows())
 		})
 	report(srv, s, "list_visitors", "Visitors (people) with first and last seen, visits, location, device and source. A person whose id starts with p_ was counted without a cookie: that id is one person on one day, and the same person is another id the next day.",
 		func(db query.DB, p query.Params, in visitorsIn) (any, error) {
-			p.Limit = clamp(in.Limit)
+			p.Limit = in.Limit.rows()
 			rows, _, err := query.Visitors(db, p, in.Q)
 			return rows, err
 		})
 	report(srv, s, "get_sessions", "Sessions with duration, pages, entry and exit, source, goals and revenue (revenueMinor, in the site's currency: get_stats names it).",
 		func(db query.DB, p query.Params, in sessionsIn) (any, error) {
-			p.Limit = clamp(in.Limit)
+			p.Limit = in.Limit.rows()
 			rows, _, err := query.Sessions(db, p, in.Person)
 			return rows, err
 		})
@@ -221,7 +222,7 @@ func New(db *sql.DB, reg *sites.Registry, tz *time.Location, opts ...Option) htt
 	report(srv, s, "get_event", "One event in detail: counts, series, property values and the latest occurrences.",
 		func(db query.DB, p query.Params, in eventIn) (any, error) {
 			if in.Name == "" {
-				return nil, errors.New("name is required")
+				return nil, toolError("name is required")
 			}
 			return query.EventDetail(db, p, in.Name)
 		})
@@ -475,11 +476,28 @@ func (e toolError) Error() string { return string(e) }
 // errStopped answers a tool call whose context ended while the report ran.
 const errStopped = toolError("the call was cancelled before the report finished")
 
-func clamp(n int) int {
-	if n <= 0 {
+// rowLimit is a limit argument. It reads any number: one that no int holds is above the most rows
+// too, and not an error about Go types.
+type rowLimit int
+
+func (l *rowLimit) UnmarshalJSON(b []byte) error {
+	n, err := strconv.ParseFloat(string(b), 64)
+	if string(b) == "null" {
+		n, err = 0, nil
+	}
+	if (err != nil && !errors.Is(err, strconv.ErrRange)) || n < 0 {
+		return errors.New("limit must be a whole number from 1 to 1000")
+	}
+	*l = rowLimit(min(n, 1000))
+	return nil
+}
+
+// rows is the number of rows to return: 100 when no limit was given.
+func (l rowLimit) rows() int {
+	if l == 0 {
 		return 100
 	}
-	return min(n, 1000)
+	return int(l)
 }
 
 // list returns the sites the caller may see (a site-bound token sees one).
@@ -553,9 +571,9 @@ func (s *server) params(ctx context.Context, in Scope) (query.Params, error) {
 		p.Filters = map[string]string{}
 	}
 	if in.TZ != "" {
-		loc, err := time.LoadLocation(in.TZ)
-		if len(in.TZ) > 64 || err != nil {
-			return p, fmt.Errorf("bad tz %q: want an IANA name like Europe/Berlin", in.TZ)
+		loc, err := query.LoadZone(in.TZ)
+		if err != nil {
+			return p, err
 		}
 		p.TZ = loc
 	}

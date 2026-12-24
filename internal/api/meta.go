@@ -90,6 +90,9 @@ func (s *server) deleteNote(w http.ResponseWriter, r *http.Request) {
 
 // listViews lists saved views; a site-bound token sees only its site's views.
 func (s *server) listViews(w http.ResponseWriter, r *http.Request) {
+	if !jsonOnly(w, r) {
+		return
+	}
 	views, err := meta.ListViews(s.db)
 	if err != nil {
 		s.fail(w, r, err)
@@ -148,6 +151,9 @@ func (s *server) deleteView(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *server) listFunnels(w http.ResponseWriter, r *http.Request) {
+	if !jsonOnly(w, r) {
+		return
+	}
 	site := r.URL.Query().Get("site")
 	if !s.siteOK(w, r, site) {
 		return

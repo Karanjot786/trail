@@ -7,7 +7,9 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"log"
+	"math"
 	"mime"
 	"net/http"
 	"net/url"
@@ -126,10 +128,26 @@ func (s *server) routes() http.Handler {
 	return mux
 }
 
-// maxGoalBody caps a goal create body; a valid goal is well under 1 KB.
-const maxGoalBody = 4 << 10
+// maxJSONBody caps a JSON body. The largest valid one is a funnel of 8 steps of 200 and 60
+// characters, 26 KB when the client writes them as \u escapes.
+const maxJSONBody = 32 << 10
+
+// jsonOnly refuses format=csv on a list that has no export, instead of answering JSON.
+func jsonOnly(w http.ResponseWriter, r *http.Request) bool {
+	format, err := exportFormat(r)
+	if err == nil && format == "csv" {
+		err = fmt.Errorf("%w: format=csv works on reports only: this route answers JSON", errBadRequest)
+	}
+	if err != nil {
+		http.Error(w, err.Error(), http.StatusBadRequest)
+	}
+	return err == nil
+}
 
 func (s *server) listGoals(w http.ResponseWriter, r *http.Request) {
+	if !jsonOnly(w, r) {
+		return
+	}
 	site := r.URL.Query().Get("site")
 	if !s.siteOK(w, r, site) {
 		return
@@ -157,15 +175,14 @@ func (s *server) createGoal(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, r, err)
 		return
 	}
-	w.WriteHeader(http.StatusCreated)
-	writeJSON(w, g)
+	writeCreated(w, g)
 }
 
 func (s *server) deleteGoal(w http.ResponseWriter, r *http.Request) {
 	site := r.URL.Query().Get("site")
-	id, err := strconv.ParseInt(r.PathValue("id"), 10, 64)
+	id, err := pathID(r)
 	if err != nil {
-		http.Error(w, "bad request", http.StatusBadRequest)
+		s.fail(w, r, err)
 		return
 	}
 	if !s.siteOK(w, r, site) {
@@ -185,13 +202,43 @@ func readJSON(w http.ResponseWriter, r *http.Request, v any) bool {
 		http.Error(w, "Content-Type must be application/json", http.StatusUnsupportedMediaType)
 		return false
 	}
-	dec := json.NewDecoder(http.MaxBytesReader(w, r.Body, maxGoalBody))
+	dec := json.NewDecoder(http.MaxBytesReader(w, r.Body, maxJSONBody))
 	dec.DisallowUnknownFields()
-	if err := dec.Decode(v); err != nil {
-		http.Error(w, "bad body", http.StatusBadRequest)
-		return false
+	err := dec.Decode(v)
+	if err == nil {
+		if _, err = dec.Token(); errors.Is(err, io.EOF) { // nothing but white space is left
+			return true
+		}
+		if tooBig := new(http.MaxBytesError); !errors.As(err, &tooBig) {
+			err = errTrailing
+		}
 	}
-	return true
+	code, reason := badBody(err)
+	http.Error(w, reason, code)
+	return false
+}
+
+var errTrailing = errors.New("trailing data")
+
+// badBody is the answer to a JSON body that could not be read: which field is wrong, when the
+// decoder knows it.
+func badBody(err error) (int, string) {
+	var tooBig *http.MaxBytesError
+	var wrongType *json.UnmarshalTypeError
+	switch {
+	case errors.As(err, &tooBig):
+		return http.StatusRequestEntityTooLarge, fmt.Sprintf("the body is too large: at most %d bytes", tooBig.Limit)
+	case errors.Is(err, errTrailing):
+		return http.StatusBadRequest, "bad body: there is more text after the JSON object"
+	case errors.As(err, &wrongType) && wrongType.Field != "":
+		return http.StatusBadRequest, fmt.Sprintf("bad body: %q cannot be a %s", wrongType.Field, wrongType.Value)
+	case errors.As(err, &wrongType):
+		return http.StatusBadRequest, "bad body: want a JSON object"
+	}
+	if field, ok := strings.CutPrefix(err.Error(), "json: unknown field "); ok {
+		return http.StatusBadRequest, "bad body: unknown field " + field
+	}
+	return http.StatusBadRequest, "bad body: not valid JSON"
 }
 
 func (s *server) known(id string) bool {
@@ -210,7 +257,7 @@ func (s *server) fail(w http.ResponseWriter, r *http.Request, err error) {
 	switch {
 	case errors.Is(err, errSiteScope):
 		http.Error(w, err.Error(), http.StatusForbidden)
-	case errors.Is(err, errBadRequest) || errors.Is(err, query.ErrBadRequest) || errors.Is(err, query.ErrNeedSite) || errors.Is(err, query.ErrBadDim) || errors.Is(err, query.ErrBadMetric) ||
+	case errors.Is(err, errBadRequest) || errors.Is(err, query.ErrBadRequest) || errors.Is(err, query.ErrNeedSite) || errors.Is(err, query.ErrBadDim) || errors.Is(err, query.ErrBadMetric) || errors.Is(err, query.ErrBadSort) ||
 		errors.Is(err, query.ErrBadGoal) || errors.Is(err, query.ErrBadFunnel) || errors.Is(err, sites.ErrInvalid) ||
 		errors.Is(err, meta.ErrInvalid):
 		http.Error(w, err.Error(), http.StatusBadRequest)
@@ -400,7 +447,8 @@ func (s *server) paramsFor(r *http.Request, mode allMode) (query.Params, error) 
 	case !s.known(p.Site):
 		return p, errors.New("unknown site")
 	}
-	if err := checkTokenSite(r, p.Site); err != nil {
+	// site=all is every site the token may see (visibleSiteIDs), also for a token of one site.
+	if err := checkTokenSite(r, p.Site); err != nil && (p.Site != "all" || mode != allAlways) {
 		return p, err
 	}
 	switch p.Env {
@@ -417,9 +465,9 @@ func (s *server) paramsFor(r *http.Request, mode allMode) (query.Params, error) 
 		return p, errors.New("bad actor")
 	}
 	if tz := q.Get("tz"); tz != "" {
-		loc, err := time.LoadLocation(tz)
-		if len(tz) > 64 || err != nil {
-			return p, fmt.Errorf("%w: bad tz %q: want an IANA name like Europe/Berlin", errBadRequest, tz)
+		loc, err := query.LoadZone(tz)
+		if err != nil {
+			return p, err
 		}
 		p.TZ = loc
 	}
@@ -452,12 +500,13 @@ func (s *server) paramsFor(r *http.Request, mode allMode) (query.Params, error) 
 		}
 		p.Conv = n
 	}
-	p.Limit = defaultLimit
-	if n, err := strconv.Atoi(q.Get("limit")); err == nil {
-		p.Limit = min(max(n, 1), maxLimit)
+	limit, err := count(q, "limit", 1, defaultLimit)
+	if err != nil {
+		return p, err
 	}
-	if n, err := strconv.Atoi(q.Get("offset")); err == nil && n > 0 {
-		p.Offset = n
+	p.Limit = min(limit, maxLimit)
+	if p.Offset, err = count(q, "offset", 0, 0); err != nil {
+		return p, err
 	}
 	p.Search = strings.TrimSpace(q.Get("search"))
 	if v := q.Get("sort"); v != "" {
@@ -467,6 +516,22 @@ func (s *server) paramsFor(r *http.Request, mode allMode) (query.Params, error) 
 		p.Sort = v
 	}
 	return p, nil
+}
+
+// count reads a whole number of at least lowest from key; def when the parameter is absent or empty.
+func count(q url.Values, key string, lowest, def int) (int, error) {
+	v := q.Get(key)
+	if v == "" {
+		return def, nil
+	}
+	n, err := strconv.Atoi(v)
+	if errors.Is(err, strconv.ErrRange) && n > 0 { // more than an int holds: as large as it gets
+		return math.MaxInt32, nil
+	}
+	if err != nil || n < lowest {
+		return 0, fmt.Errorf("%w: %s must be a whole number of at least %d", errBadRequest, key, lowest)
+	}
+	return n, nil
 }
 
 const (

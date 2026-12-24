@@ -25,7 +25,7 @@ curl -H "Authorization: Bearer $TOKEN" "$TRAIL/api/v1/stats?site=mysite&env=all"
 | `from`, `to` | none | Exact times instead of `range`: Unix time in milliseconds, at most 400 days apart. With only `from`, the range ends now; with only `to`, it begins 24 hours ago. `range` wins when both are sent |
 | `cmp` | `prev` | What the numbers are compared with: `prev`, `none`, or `c:2026-10-01` for a comparison of the same length that starts on that day. It must end by today, and before the range begins when the range is `24h` or `from` and `to`; otherwise the answer is a `400` that says why |
 | `env` | `production` | `production`, `preview`, `development` or `all` |
-| `tz` | the server's `TRAIL_TZ` | IANA zone for day boundaries, such as `Europe/Berlin`. An unknown name is a `400`. Where the zone's clocks skip midnight (`America/Santiago` on the day daylight saving starts), that day begins at 01:00 |
+| `tz` | the server's `TRAIL_TZ` | IANA zone for day boundaries, such as `Europe/Berlin`. Any other name is a `400`. Where the zone's clocks skip midnight (`America/Santiago` on the day daylight saving starts), that day begins at 01:00 |
 | `f` | none | Filter as `dim:value`, repeatable: `f=country:IN&f=device:mobile` |
 
 Filter and breakdown dimensions: `path`, `route`, `host`, `referrer`, `utm_source`, `utm_medium`, `utm_campaign`, `country`, `device`, `browser`, `os`, `event`, `goal`. A goal filter takes the goal's name, as the `goal` breakdown returns it, or its id.

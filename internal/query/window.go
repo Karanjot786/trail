@@ -340,6 +340,16 @@ func (w Window) Refused() error {
 	return nil
 }
 
+// LoadZone is the time zone a caller names. "Local" is Go's word for the server's own zone and no
+// IANA name: it would answer in a zone the caller does not know.
+func LoadZone(name string) (*time.Location, error) {
+	loc, err := time.LoadLocation(name)
+	if err != nil || name == "Local" || len(name) > 64 {
+		return nil, fmt.Errorf("%w: bad tz %q: want an IANA name like Europe/Berlin", ErrBadRequest, name)
+	}
+	return loc, nil
+}
+
 // customCmp reads a comparison key: chosen says that it names a start day, d. reason is not empty
 // when the key is none that Trail knows ("" is the same as prev).
 func customCmp(cmp string, loc *time.Location) (d time.Time, chosen bool, reason string) {
