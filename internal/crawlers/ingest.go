@@ -180,7 +180,7 @@ func cleanPath(p string) string {
 	if i := strings.IndexAny(p, "?#"); i >= 0 {
 		p = p[:i]
 	}
-	if i := strings.Index(p, "://"); i >= 0 { // absolute-form request target
+	if i := strings.Index(p, "://"); i > 0 && !strings.Contains(p[:i], "/") { // absolute-form request target, not /web/https://…
 		if j := strings.IndexByte(p[i+3:], '/'); j >= 0 {
 			p = p[i+3+j:]
 		} else {

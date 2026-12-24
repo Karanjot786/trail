@@ -153,7 +153,7 @@ func TestIngestAggregatesPerHour(t *testing.T) {
 func TestIngestPaths(t *testing.T) {
 	db := openDB(t)
 	recs := []Record{}
-	for _, p := range []string{"/%40ann/a%20b", "/@ann/a b", "/100%"} {
+	for _, p := range []string{"/%40ann/a%20b", "/@ann/a b", "/100%", "/web/https://example.com/page"} {
 		recs = append(recs, Record{TS: 1795633200000, UA: "GPTBot/1.2", Path: p, Status: 200})
 	}
 	if _, err := Ingest(db, "s", recs, nil); err != nil {
@@ -163,7 +163,7 @@ func TestIngestPaths(t *testing.T) {
 	if err := db.QueryRow(`SELECT group_concat(path || ' x' || n, ', ') FROM (SELECT path, n FROM crawl_hits ORDER BY path)`).Scan(&got); err != nil {
 		t.Fatal(err)
 	}
-	if want := "/100% x1, /@ann/a b x2"; got != want {
+	if want := "/100% x1, /@ann/a b x2, /web/https://example.com/page x1"; got != want {
 		t.Errorf("stored %s, want %s", got, want)
 	}
 }
