@@ -1,8 +1,8 @@
 // The fixtures transport (plan §0.13, Task F1-8): serves recorded JSON from {base}demo-data with no server
 // (/demo/demo-data in the demo build, whose Vite base is /demo/).
-// index.json maps canonical fixture keys to files. Unrecorded combinations fall back, in order: drop filters
-// beyond the first, drop all filters, cmp → prev, range → 30d, site → demo. A fallback answers with
-// `x-trail-preset: 1` and the shell shows "The demo shows preset views…". Writes answer 403. Live is replayed.
+// index.json maps canonical fixture keys to files. Unrecorded combinations fall back, in order: env →
+// production, drop filters beyond the first, drop all filters, cmp → prev, range → 30d, site → demo.
+// A fallback answers with `x-trail-preset: 1` and the shell shows "The demo shows preset views…". Writes answer 403. Live is replayed.
 import { fixtureKey, type Transport, type TransportResponse } from './transport'
 import type { Live } from './types'
 import { simulateLive } from './liveSim'
@@ -28,6 +28,10 @@ export function fallbacks(params: URLSearchParams): URLSearchParams[] {
     if (next.toString() !== p.toString()) out.push(next)
     p = next
   }
+  // The demo has production data only.
+  step((q) => {
+    if (q.has('env')) q.set('env', 'production')
+  })
   step((q) => {
     const fs = q.getAll('f')
     q.delete('f')
@@ -51,7 +55,7 @@ function describe(p: URLSearchParams, asked: URLSearchParams): string {
   const range = p.get('range')
   const f = p.get('f')
   const r = range ? rangeLabel(range as never)[0].toLowerCase() : 'the default range'
-  return `${r}${f ? ` filtered by ${f.replace(':', ' ')}` : ', with no filters'}${p.get('site') !== asked.get('site') ? ` on the ${p.get('site')} site` : ''}`
+  return `${r}${f ? ` filtered by ${f.replace(':', ' ')}` : ', with no filters'}${p.get('site') !== asked.get('site') ? ` on the ${p.get('site')} site` : ''}${p.get('env') !== asked.get('env') ? ' in production' : ''}`
 }
 
 function envelope(raw: unknown): { status: number; body: unknown; headers: Record<string, string> } {

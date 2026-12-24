@@ -2,6 +2,9 @@ import { describe, expect, it, vi } from 'vitest'
 import { existsSync, readFileSync } from 'node:fs'
 import { createFixtureTransport, fallbacks } from './fixtures'
 import { fixtureKey } from './transport'
+import { markPreset } from '../shell/useDataMode'
+
+vi.mock('../shell/useDataMode', async (orig) => ({ ...(await orig<typeof import('../shell/useDataMode')>()), markPreset: vi.fn() }))
 
 const q = (s: string) => new URLSearchParams(s)
 
@@ -88,6 +91,16 @@ describe('fixtures transport', () => {
       'site=demo&range=7d',
       'site=demo&range=30d',
     ])
+  })
+
+  it('the demo has production data only: another environment falls back to it, and says so (#347)', async () => {
+    const key = fixtureKey('/stats', q('site=demo&range=7d&cmp=prev&env=production'))
+    const { t } = transport({ a: { visitors: 7 } }, { [key]: 'a' })
+    const res = await t.get('/stats', q('site=demo&range=7d&cmp=prev&env=all'))
+    expect(res.status).toBe(200)
+    expect(res.body).toEqual({ visitors: 7 })
+    expect(res.headers['x-trail-preset']).toBe('1')
+    expect(markPreset).toHaveBeenLastCalledWith('last 7 days, with no filters in production')
   })
 
   it('the keys in keys.json round-trip through fixtureKey', () => {
