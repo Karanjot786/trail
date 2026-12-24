@@ -4,7 +4,7 @@ import { useEffect, useState } from 'react'
 import { Activity, Copy, Terminal } from 'lucide-react'
 import { api } from '../../api/client'
 import { useQuery } from '../../api/useQuery'
-import { FRAMEWORKS, installStatus, snippet, testVisitArrived, type FrameworkKey } from '../../lib/install'
+import { FRAMEWORKS, installStatus, silence, snippet, testVisitArrived, type FrameworkKey } from '../../lib/install'
 import { useSite } from '../../shell/useSite'
 import { useDataMode } from '../../shell/useDataMode'
 import { RouteLink } from '../../shell/RouteLink'
@@ -75,6 +75,8 @@ export default function Install() {
           ? 'No visit arrived in 60 seconds. The checks below say why.'
           : st.tone === 'ok'
             ? 'Everything looks healthy.'
+            : check.data?.state === 'receiving' && silence(check.data.lastEventAt, check.data.checkedAt)
+              ? `Events arrived before. That can be right for a quiet site; if not, load a page of ${site.domain} and see the checklist below.`
             : st.tone === 'warn'
               ? `Events arrive. The checklist below has ${warnCount === 1 ? 'one thing' : `${warnCount} things`} to look at.`
             : st.tone === 'bad'

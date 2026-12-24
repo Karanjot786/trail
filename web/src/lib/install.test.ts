@@ -48,6 +48,12 @@ describe('installStatus', () => {
     expect(two.code).toBe('origin_not_allowed')
     expect(installStatus(chk('receiving', [item('page', 'pass')], 5)).tone).toBe('ok')
   })
+  it('a site that went silent is not receiving', () => {
+    const at = (hours: number) => installStatus({ ...chk('receiving', [item('page', 'pass')], 1e12), checkedAt: 1e12 + hours * 3_600_000 })
+    expect(at(23)).toEqual({ tone: 'ok', title: 'Receiving data', code: null })
+    expect(at(25)).toEqual({ tone: 'warn', title: 'No events for a day', code: null })
+    expect(at(24 * 7 + 1).title).toBe('No events for 7 days')
+  })
   it('waiting with warnings keeps the waiting line and no code', () => {
     expect(installStatus(chk('waiting', [item('script', 'warn', 'script_missing')]))).toEqual({ tone: 'wait', title: 'Waiting for first event', code: null })
   })
