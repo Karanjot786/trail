@@ -15,7 +15,6 @@ import { BarCell, Lede, Method, maxOf, useReport } from '../conversions/kit'
 import { SetupStatus, UnlockCard } from './UnlockCard'
 import { ago, monogram, perVisit } from './util'
 
-const SINGLE_DAY = /^(today|yesterday|d:)/
 
 export const STEP_LABEL: Record<AIStepKey, string> = {
   crawled: 'Crawled',
@@ -56,7 +55,7 @@ export function FunnelTab({ domain, setup }: { domain: string; setup: AISetup | 
   const d = r.data
   const w = d.window
   const cmpOn = s.cmp !== 'none' && !w.basis.none
-  const widened = SINGLE_DAY.test(s.range)
+  const widened = w.key === '7d' && s.range !== '7d' // a single day, however the range names it
   const showCard = setup?.crawls.state === 'none'
 
   return (

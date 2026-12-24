@@ -66,6 +66,8 @@ Subscribe with the [RSS feed](/changelog.xml).
 - When your session ends, the sign-in covers the page and a half-written goal or funnel is still there afterwards.
 - A website that was deleted in another tab is reported as gone, not as "Refresh failed ... events are still being recorded".
 - Switching website from the command palette or a saved view leaves the open goal instead of saying "This goal no longer exists". A saved view opened from Settings shows on the Overview. A search typed in a table is cleared when you switch website or report tab.
+- The form for a custom comparison opens on the comparison you see, counts the days as the server does, and is off when the range already holds all the data of the site. After it, and after the custom range, the keyboard is back on the button.
+- AI visibility with a single day selected says that its numbers compare seven days with the seven before, in the header too, also for a day picked as a custom range.
 
 ## v0.2.0: bug-fix pass {#v0-2-0}
 

@@ -55,9 +55,9 @@ export function MenuItem({ children, onSelect, end, disabled }: { children: Reac
 }
 
 /** A single-choice item with a check when chosen. Group them in MenuRadioGroup. */
-export function MenuRadio({ value, children, end, onSelect }: { value: string; children: ReactNode; end?: ReactNode; onSelect?: (e: Event) => void }) {
+export function MenuRadio({ value, children, end, disabled, onSelect }: { value: string; children: ReactNode; end?: ReactNode; disabled?: boolean; onSelect?: (e: Event) => void }) {
   return (
-    <DM.RadioItem className="mi" value={value} onSelect={onSelect}>
+    <DM.RadioItem className="mi" value={value} disabled={disabled} onSelect={onSelect}>
       <span className="chk">
         <DM.ItemIndicator>
           <Check size={14} aria-hidden="true" />

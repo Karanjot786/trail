@@ -10,6 +10,7 @@ import { RouteLink } from './RouteLink'
 import { tzCity } from './labels'
 import { useReportTz } from './useReportTz'
 import { reportsAsOf, reportsBehind } from '../api/useQuery'
+import { useShownWindow } from './useShownWindow'
 import { useStats } from './useStats'
 import { useDataMode } from './useDataMode'
 import { useOnline } from './useOnline'
@@ -48,7 +49,8 @@ export function Freshness() {
   }, [])
   const tz = useReportTz()
   const at = stats.updatedAt
-  const basis = stats.data?.window?.basis?.text ? stats.data.window.basis : undefined
+  const shown = useShownWindow().window?.basis
+  const basis = shown?.text ? shown : undefined
   const bots = stats.data?.botRequests
   const reportsAt = reportsAsOf()
   const frozen = !online || (stats.error != null && stats.data != null)
