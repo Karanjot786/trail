@@ -73,6 +73,8 @@ const (
 	maxAge   = 7 * 24 * 60 * 60 * 1000 // oldest event the tracker may report (ms)
 )
 
+const tooOld = "event too old"
+
 // Limits on what one event may store, in bytes. Free text that is too long is
 // shortened, so the visit still counts. What cannot be shortened without
 // changing its meaning is refused: a user id (two people could become one), and
@@ -135,6 +137,7 @@ type payload struct {
 	W   int                        `json:"w"`
 	RC  float64                    `json:"rc"`
 	C   float64                    `json:"c"` // age of the event in ms at send time
+	I   json.RawMessage            `json:"i"` // random id, the same in every copy of the event; raw, so that no value is an error
 	M   string                     `json:"m"` // "f" full (default), "p" private
 	K   string                     `json:"k"` // visit token echoed from X-Trail-K (private mode)
 }
@@ -151,7 +154,7 @@ type handler struct {
 	cls   Classifier        // nil: no AI agent classification
 	log   *sampler          // rate-limited refusal log
 	key   []byte            // seals visit tokens
-	sent  *copies           // leave batches that a browser sent twice
+	sent  *copies           // events that came lately, to leave out their copies
 }
 
 // Classifier recognises AI browsing agents (agents.Directory).
@@ -365,6 +368,9 @@ func (h *handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 				msg = err.Error()
 			}
 		}
+		if msg == tooOld && p.RC > 0 {
+			continue // the copy that the visitor's last page left for a next one, which came a week later: no error
+		}
 		if msg != "" {
 			if firstErr == "" {
 				firstErr = msg
@@ -375,16 +381,15 @@ func (h *handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		evs = append(evs, h.event(r, p, domain, props, res))
 	}
 	if len(evs) == 0 {
+		if firstErr == "" {
+			w.WriteHeader(http.StatusNoContent)
+			return
+		}
 		h.refuse(w, http.StatusBadRequest, firstErr, site.ID)
 		return
 	}
 	rejected := bad + len(ps) - len(evs)
 	ps = valid
-	once := oneOfAKind(ps)
-	if once && !h.sent.add(body) {
-		w.WriteHeader(http.StatusNoContent) // stored already
-		return
-	}
 
 	// Private events get a server-side identity. One request has one IP and
 	// UA, so Identify runs once; the IP is used only for this hash.
@@ -510,9 +515,22 @@ func (h *handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			evs[i].Agent, evs[i].AgentVia, evs[i].IsBot = ag.ID, string(ag.Via), true
 		}
 	}
-	if !h.st.EnqueueBatch(evs) {
-		if once {
-			h.sent.forget(body)
+	// Only here: the answer and the ids of the other events are the same with a copy in the batch as without.
+	fresh := make([]store.Event, 0, len(evs))
+	var keys []string
+	for i := range evs {
+		if k := copyKey(&ps[i]); k != "" {
+			if !h.sent.add(k) {
+				continue
+			}
+			keys = append(keys, k)
+			evs[i].First = h.sent.covers(evs[i].TS)
+		}
+		fresh = append(fresh, evs[i])
+	}
+	if len(fresh) > 0 && !h.st.EnqueueBatch(fresh) {
+		for _, k := range keys {
+			h.sent.forget(k)
 		}
 		w.Header().Set("Retry-After", "5")
 		h.refuse(w, http.StatusServiceUnavailable, "busy", "")
@@ -602,7 +620,7 @@ func validate(p *payload, knownSite bool) string {
 	case !validTypes[p.T]:
 		return "unknown type"
 	case p.C > maxAge:
-		return "event too old"
+		return tooOld
 	case p.M == "p":
 		// Private mode: the server derives a and ss, so the client's are ignored.
 		if p.T == "identify" {

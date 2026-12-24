@@ -36,6 +36,8 @@ This is also how the default mode counts before consent: a visitor's pages and v
 
 The answer to a pageview of a private visitor carries a token, in the header `X-Trail-K`, that names the visitor's id of the day and the session. It is encrypted with a key that only the server has (kept in its database), so neither the page nor the site can read the id in it. The tracker keeps it in the page's memory, never in a cookie or in localStorage, and sends it back with the next events from that page, so a single-page app stays one visit when the address changes or the server restarts. It is gone when the page is closed or loaded again, works for its own site only, and is refused after 24 hours. What happens at midnight is described [below](#limits).
 
+Every event also carries a random id of its own (`i`), so that a copy of it that is sent twice counts once. It is new for each event, says nothing about the visitor, and is not stored in the database.
+
 ## What private counting cannot do {#limits}
 
 Counting without a cookie is a choice: Trail stores nothing in the browser, and on the server no address and no id that outlives the day. The numbers for private visitors (private mode, and the default mode until the visitor accepts) mean less than the same numbers for visitors with a cookie, and the dashboard cannot repair that. This is what changes.

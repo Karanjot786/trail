@@ -55,6 +55,7 @@ type Event struct {
 	// tries that one, so the time on a page that was open during the join follows the page.
 	// The engage's own session can be empty: then only FoldSession is tried.
 	FoldSession string
+	First       bool  // ingest knows that no copy of it came before, so the writer does not look for one
 	request     int64 // which EnqueueBatch call queued the event, set there; see resent
 }
 
@@ -501,7 +502,10 @@ func (s *Store) Flush() error {
 
 // flush is Flush for a caller that holds mu.
 func (s *Store) flush() error {
-	for n := len(s.queue); n > 0 && len(s.pending) < s.pendCap; n-- {
+	s.qmu.Lock() // not while EnqueueBatch is halfway: the events of one request go into one write, see resent
+	n := len(s.queue)
+	s.qmu.Unlock()
+	for ; n > 0 && len(s.pending) < s.pendCap; n-- {
 		s.pending = append(s.pending, <-s.queue)
 	}
 	if len(s.pending) == 0 {
@@ -639,7 +643,7 @@ func (s *Store) write(batch []Event) error {
 				continue
 			}
 		}
-		if e.Retry > 0 && e.Type != "engage" { // time on page adds up to the same however often it comes
+		if e.Retry > 0 && !e.First && e.Type != "engage" { // time on page adds up to the same however often it comes
 			if again, err := sent.storedBefore(&e); err != nil {
 				return fmt.Errorf("find resent event: %w", err)
 			} else if again {

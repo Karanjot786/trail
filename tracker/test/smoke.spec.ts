@@ -6,7 +6,7 @@ import { fileURLToPath } from 'node:url';
 import { gunzipSync, gzipSync } from 'node:zlib';
 
 type Ev = Record<string, any>;
-const WIRE = new Set(['s', 't', 'a', 'ss', 'uid', 'u', 'r', 'rt', 'n', 'd', 'e', 'sc', 'env', 'w', 'm', 'rc', 'c', 'k']);
+const WIRE = new Set(['i', 's', 't', 'a', 'ss', 'uid', 'u', 'r', 'rt', 'n', 'd', 'e', 'sc', 'env', 'w', 'm', 'rc', 'c', 'k']);
 
 // Intercept the ingest endpoint (fetch and sendBeacon): record every event of every body
 // (one object or a batch array) and every request; answer 204, or the next of `statuses`.
@@ -2004,16 +2004,22 @@ test('docs: the SvelteKit server hook hands the tracker on unbroken (#323)', asy
   }
 });
 
-// A real server: route interception does not see requests sent while a page unloads.
-test('real navigation: the leave batch reaches the server, once', async ({ page }) => {
-  const got: Ev[] = [];
+// A real server: route interception does not see requests sent while a page unloads. `got` holds the first copy of each
+// event that it took: a page that is left sends its batch and leaves it in storage as well, and Trail counts the copies
+// once, by their id (i).
+async function realServer() {
+  const o = { status: 204, asked: 0, got: [] as Ev[], base: '', of: (t: string) => o.got.filter((e) => e.t === t), close: () => srv.close() };
   const tag = '<script defer src="/_t/t.js" data-site="demo" data-mode="full" data-dev></script>';
   const srv = http.createServer((req, res) => {
     const path = new URL(req.url!, 'http://x').pathname;
     if (req.method === 'POST') {
       let b = '';
       req.on('data', (d) => (b += d));
-      req.on('end', () => (got.push(...[].concat(JSON.parse(b))), res.writeHead(204).end()));
+      req.on('end', () => {
+        o.asked++;
+        if (o.status === 204) o.got.push(...[].concat(JSON.parse(b)).filter((e: Ev) => !o.got.some((g) => g.i === e.i)));
+        res.writeHead(o.status).end();
+      });
     } else if (path.startsWith('/_t/')) {
       res.writeHead(200, { 'Content-Type': 'text/javascript' }).end(readFileSync(new URL('../../internal/ingest/' + path.slice(4), import.meta.url)));
     } else {
@@ -2021,24 +2027,53 @@ test('real navigation: the leave batch reaches the server, once', async ({ page 
     }
   });
   await new Promise<void>((r) => srv.listen(0, '127.0.0.1', r));
+  o.base = `http://127.0.0.1:${(srv.address() as any).port}`;
+  return o;
+}
+
+test('real navigation: the leave batch reaches the server, once', async ({ page }) => {
+  const o = await realServer();
   try {
-    const base = `http://127.0.0.1:${(srv.address() as any).port}`;
-    const of = (t: string) => got.filter((e) => e.t === t);
-    await page.goto(base + '/a.html');
-    await expect.poll(() => of('pageview').length).toBe(1);
+    await page.goto(o.base + '/a.html');
+    await expect.poll(() => o.of('pageview').length).toBe(1);
     await trail(page, 'track', 'Purchase', { amount: 5 });
     await page.waitForTimeout(300);
     await page.click('#next'); // unloads /a.html
-    await expect.poll(() => of('pageview').length).toBe(2);
-    await expect.poll(() => of('event').length).toBe(1);
-    await expect.poll(() => of('engage').length).toBe(1);
-    await page.waitForTimeout(1500); // nothing is sent a second time
-    expect(of('event')).toMatchObject([{ n: 'Purchase', d: { amount: 5 } }]);
-    expect(of('engage')).toHaveLength(1);
-    expect(of('engage')[0].u).toMatch(/a\.html$/);
-    expect(of('engage')[0].ss).toBe(of('pageview')[0].ss);
-    expect(got.filter((e) => e.rc)).toEqual([]);
+    await expect.poll(() => o.of('pageview').length).toBe(2);
+    await expect.poll(() => o.of('event').length).toBe(1);
+    await expect.poll(() => o.of('engage').length).toBe(1);
+    await page.waitForTimeout(1500); // nothing else is sent, and no copy under another id
+    expect(o.of('event')).toMatchObject([{ n: 'Purchase', d: { amount: 5 } }]);
+    expect(o.of('engage')).toHaveLength(1);
+    expect(o.of('engage')[0].u).toMatch(/a\.html$/);
+    expect(o.of('engage')[0].ss).toBe(o.of('pageview')[0].ss);
+    expect(o.asked).toBe(4); // two pageviews, the batch and its copy
+    expect(await page.evaluate(() => localStorage.getItem('_t_q'))).toBeNull();
   } finally {
-    srv.close();
+    o.close();
   }
 });
+
+// The server restarts between two requests of a page, so what the page knows is out of date when the visitor leaves.
+for (const [what, before, atLeave] of [
+  ['back again before the page has noticed, and the visitor does not return', 502, 204],
+  ['down when the visitor leaves, and back on the next page', 204, 502],
+] as const)
+  test(`full mode: a purchase arrives when the server is ${what} (U7)`, async ({ page }) => {
+    const o = await realServer();
+    try {
+      o.status = before;
+      await page.goto(o.base + '/a.html');
+      await expect.poll(() => o.asked).toBe(1);
+      if (before === 502) await expect.poll(() => page.evaluate(() => localStorage.getItem('_t_q'))).toContain('pageview');
+      o.status = atLeave;
+      await trail(page, 'track', 'Purchase', { amount: 19 });
+      await page.goto('about:blank');
+      await expect.poll(() => o.asked).toBeGreaterThan(1);
+      o.status = 204;
+      if (atLeave === 502) await page.goto(o.base + '/b.html');
+      await expect.poll(() => o.of('event')).toMatchObject([{ n: 'Purchase', d: { amount: 19 } }]);
+    } finally {
+      o.close();
+    }
+  });

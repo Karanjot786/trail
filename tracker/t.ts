@@ -5,23 +5,24 @@
 //   stores from the start; data-mode="private" never upgrades.
 // Private mode never touches storage: a goes out empty, ss is left out, and the server derives both.
 // Vitals, rage clicks and the other opt-in extras are in x.ts (t.x.js), loaded only when asked for.
+// let, never const: with one keyword for all of them t.js packs 19 bytes smaller, and it needs them.
 declare const MODE: string;
 
 ((w: any, d: Document, l: Location, h: History, n: any) => {
-  const s = d.currentScript as HTMLScriptElement | null;
+  let s = d.currentScript as HTMLScriptElement | null;
   if (w.__trail || !s) return; // double-load guard
-  const D = s.dataset;
-  const site = D.site;
-  const api = D.api || '/_t/e';
+  let D = s.dataset;
+  let site = D.site;
+  let api = D.api || '/_t/e';
   // dead: no site, localhost unless data-dev, Do Not Track / GPC unless data-dnt="off".
   // window.trail is still set, so the site's own calls do not throw, but it stays stopped:
   // nothing is sent, stored or listened to.
-  const dead =
+  let dead =
     !site ||
     (D.dev == null && /^(localhost|127\.|\[::1\])/.test(l.hostname)) ||
     (D.dnt != 'off' && (n.doNotTrack == 1 || n.globalPrivacyControl));
 
-  const ls: (k: string, v?: string) => any =
+  let ls: (k: string, v?: string) => any =
     MODE == 'full'
       ? (k, v) => {
           try {
@@ -30,14 +31,11 @@ declare const MODE: string;
         }
       : (0 as any);
   // time-ordered id: ms time in hex, then 96 random bits as decimal digits
-  const uuid: () => string =
-    MODE == 'full'
-      ? () => Date.now().toString(16) + crypto.getRandomValues(new Uint32Array(3)).join('')
-      : (0 as any);
+  let uuid = () => Date.now().toString(16) + crypto.getRandomValues(new Uint32Array(3)).join('');
 
   // consent: _t_c "1" = granted (upgraded), "0" = denied (send nothing, store nothing else)
   // data-mode="private" on t.js: never read or write storage, same as t.p.js
-  const st = MODE == 'full' && !dead && D.mode != 'private';
+  let st = MODE == 'full' && !dead && D.mode != 'private';
   let stop: any = dead;
   let full: any = st && D.mode == 'full';
 
@@ -45,7 +43,7 @@ declare const MODE: string;
   // P: the session of this page's pageview. sr: the landing source of this page.
   let a = '', U: string | undefined, S: any = {}, P: any, sr = '';
   // v: the new anon id, '' for none. The session and the user id belong to the old one.
-  const setA: (v: string) => void =
+  let setA: (v: string) => void =
     MODE == 'full'
       ? (v) => {
           a = v;
@@ -55,10 +53,10 @@ declare const MODE: string;
           U = undefined;
         }
       : (0 as any);
-  const rot = MODE == 'full' ? (v: string) => (setA(v), ls('_t_s', ''), ls('_t_u', '')) : (0 as any);
+  let rot = MODE == 'full' ? (v: string) => (setA(v), ls('_t_s', ''), ls('_t_u', '')) : (0 as any);
 
   // the session in storage, if there is one
-  const load: () => void =
+  let load: () => void =
     MODE == 'full'
       ? () => {
           try {
@@ -67,9 +65,9 @@ declare const MODE: string;
         }
       : (0 as any);
   // session {id,last,start,src}: 30 min idle, 24 h cap, new utm/external referrer
-  const sess = (src: string) => {
+  let sess = (src: string) => {
     if (MODE != 'full' || !full) return;
-    const t = Date.now();
+    let t = Date.now();
     if (!S.id || t - S.last > 18e5 || t - S.start > 864e5 || (src && src != S.src)) S = { id: uuid(), start: t, src };
     S.last = t;
     ls('_t_s', JSON.stringify(S));
@@ -87,7 +85,7 @@ declare const MODE: string;
   // Takes what waits for another try. It has one place, so that nothing is sent by two pages:
   // storage in full mode, where the next page, another tab and a page back from the back/forward
   // cache find it, and F in private mode or when storage is blocked.
-  const take = (e = F) => {
+  let take = (e = F) => {
     F = [];
     if (MODE == 'full' && full)
       try {
@@ -98,7 +96,7 @@ declare const MODE: string;
   };
   // denial: drop the queue and what failed (an armed retry finds nothing), wipe everything, keep only _t_c = "0";
   // data-mode="private" (st false) stops this page only and touches no storage
-  const deny = () => {
+  let deny = () => {
     stop = 1;
     q = [];
     F = []; // two lists: as one, a delivered event made after a later yes would be saved as failed
@@ -111,10 +109,10 @@ declare const MODE: string;
   };
   // Full mode from here on, and before every send in it: the id is read again, because another
   // tab may have rotated it (reset, or identify as someone else) and this one must follow.
-  const on =
+  let on =
     MODE == 'full'
       ? () => {
-          const v = d.cookie.match(/\b_t_id=([^;]+)/)?.[1] || ls('_t_id') || a || uuid();
+          let v = d.cookie.match(/\b_t_id=([^;]+)/)?.[1] || ls('_t_id') || a || uuid();
           if (v != a) {
             setA(v);
             load();
@@ -127,35 +125,36 @@ declare const MODE: string;
   // while this page sat in the back/forward cache, counts here too. Every path that sends or
   // stores asks first. A page that is stopped does not ask again (that did not fit in the
   // budget): after a denial, a yes given in another tab counts here from the next load.
-  const off = () => {
+  let off = () => {
     // null (no choice made) equals neither. sr = '': a page that follows a yes it did not get
     // itself goes on in the stored session. Its own landing source would begin another one, for
     // this page's events alone (at load, source() runs after this and the pageview decides).
     if (MODE == 'full' && st && !stop) ls('_t_c') == 0 ? deny() : (full || (ls('_t_c') == 1 && !(sr = ''))) && on();
     return stop;
   };
-  const fail = (evs: any[]) => {
+  let fail = (evs: any[]) => {
     evs.map((e) => (e.rc = -~e.rc));
     F = [...take(), ...evs].slice(-50);
     MODE == 'full' && full && (ls('_t_q', JSON.stringify(F)), ls('_t_q') && (F = []));
     // 1, 2, 4 s and so on up to 512 s, then from 1 s again, for as long as the page is open: it
     // has to notice that the server is back, or it keeps what comes later for the next page
-    rtm = rtm || setTimeout(() => ((rtm = 0), post(take())), 2 ** (tries++ % 10) * 1e3);
+    rtm = rtm || setTimeout(() => ((rtm = 0), post(take())), 1e3 << tries++ % 10);
   };
   // c is the event's creation time in memory and in _t_q; on the wire it is the age in ms.
   // Not a JSON.stringify replacer: that would also rewrite a user prop named c inside d.
   // a string body is sent as text/plain, so no preflight
   // off: after consent(false) nothing goes out, not even a retry armed before it
-  // once: a leave batch. In full mode, when the last answer was a failure (tries), it is not sent
-  // but waits in storage for the retry or the next page, instead of being lost with the server down.
   // gone: while the page is going away a batch leaves by sendBeacon, whose answer nobody sees.
-  // Otherwise by fetch, also when the tab is only hidden, and what fails is sent again. The server
-  // may have stored it, with only the answer lost: it leaves out an event it has (resend.go).
-  const post = (evs: any[], once?: any, b = JSON.stringify(evs.map((v: any) => ({ ...v, k: v.k?.k, c: Date.now() - v.c })))) =>
+  // Otherwise by fetch, also when the tab is only hidden, and what fails is sent again.
+  // In full mode the queue goes into storage too, for the retry or the next page to send once more,
+  // when it may be lost: the last answer was a failure (tries), or the page is going away with more
+  // in it than one page's time, such as a purchase. The server counts the copies once, whichever
+  // comes first (copies.go by i, resend.go).
+  let post = (evs: any[], b = JSON.stringify(evs.map((v: any) => ({ ...v, k: v.k?.k, c: Date.now() - v.c })))) =>
     !evs[0] ||
     off() ||
-    (full && tries && (once || gone)
-      ? fail(evs)
+    (full && evs == q && (tries || (gone && (evs[1] || evs[0].n)))
+      ? (n.sendBeacon(api, b), fail(evs))
       : gone
       ? n.sendBeacon(api, b) || fail(evs)
       : fetch(api, { method: 'POST', keepalive: true, body: b })
@@ -166,16 +165,16 @@ declare const MODE: string;
           })
           // A failure landing after a denial is dropped. So is the first send of an event when it
           // fails after pagehide: that comes from the unload itself, and the keepalive request
-          // still arrives, perhaps after a resend, which the server would then not know as one.
-          // Of two resends it leaves out the later one, whichever that is.
+          // still arrives.
           .catch(() => off() || (gone && !evs[0].rc) || fail(evs)));
-  const flush = (once?: any) => {
-    post(q, once);
+  let flush = () => {
+    post(q);
     q = [];
   };
-  const send = (t: string, x?: any) => {
+  // i: the same in every copy of the event, so that the server counts it once
+  let send = (t: string, x?: any) => {
     if (off()) return;
-    const ev = { c: Date.now(), s: site, t, a, ss: sess(sr), uid: U, u: l.href, rt: route, env: D.env, w: +n.webdriver, m: full ? 'f' : 'p', k: T, ...x };
+    let ev = { i: uuid(), c: Date.now(), s: site, t, a, ss: sess(sr), uid: U, u: l.href, rt: route, env: D.env, w: +n.webdriver, m: full ? 'f' : 'p', k: T, ...x };
     try {
       JSON.stringify(ev); // throws for a BigInt or circular prop: that loses this event, not the batch
       t == 'pageview' ? ((P = ev.ss), post([ev])) : q.push(ev) > 49 && flush();
@@ -185,24 +184,24 @@ declare const MODE: string;
   // per-page state
   let pu = d.referrer, lp = l.pathname, lq = l.search;
   let acc = 0, t0 = 0, fl = 0, sc = 0, lt: any;
-  const cur = () => acc + (t0 ? Date.now() - t0 : 0);
-  const scroll = () => (sc = Math.max(sc, ~~(((scrollY + innerHeight) / d.documentElement.scrollHeight) * 100 + 0.5))); // ~~: rounds, and NaN is 0. The server caps it at 100
+  let cur = () => acc + (t0 && Date.now() - t0);
+  let scroll = () => (sc = Math.max(sc, ~~(((scrollY + innerHeight) / d.documentElement.scrollHeight) * 100 + 0.5))); // ~~: rounds, and NaN is 0. The server caps it at 100
   // ss: the session of this page's pageview, so the time folds into it however late it is sent
   // off() first: when it makes this tab follow a yes given in another one, that sets P
-  const eng = () => {
-    const e = cur();
+  let eng = () => {
+    let e = cur();
     off() || (e > fl && send('engage', { e: (fl = e), sc: scroll(), u: pu, ss: P }));
   };
   // landing source: utm_source, else the host of an outside referrer (first page of a load only)
-  const source = () => {
+  let source = () => {
     sr = new URL(l as any).searchParams.get('utm_source') || '';
     try {
-      const rh = new URL(pu).hostname;
+      let rh = new URL(pu).hostname;
       if (!sr && rh != l.hostname) sr = rh;
     } catch {}
   };
 
-  const page = (rt?: any) => {
+  let page = (rt?: any) => {
     eng(); // the page before this one, if any
     T.k && (T = { k: T.k }); // its events keep their token, also when this page's answer brings another
     source();
@@ -217,27 +216,27 @@ declare const MODE: string;
   };
   // p: pushState or Back/Forward. A replaceState that changes only the query string is a filter
   // or a search box, not a new page (data-query, in t.x.js, counts it as before).
-  const nav = (p?: any) => {
-    const a = lp, b = lq;
+  let nav = (p?: any) => {
+    let a = lp, b = lq;
     lp = l.pathname;
     lq = l.search;
     (lp != a || (p && lq != b)) && page();
   };
 
   // leaving (pagehide and/or hidden, in any order) sends one engage until visible again
-  const leave = (e?: any) => {
+  let leave = (e?: any) => {
     gone = e; // the pagehide event: the page is going away
     acc = cur();
     t0 = 0;
     eng();
-    flush(1);
+    flush();
   };
-  const hide = () => (d.hidden ? leave(gone) : (t0 = Date.now()));
+  let hide = () => (d.hidden ? leave(gone) : (t0 = Date.now()));
 
   // upgrade to full mode: t.js default mode only; the callers check for a denial first
-  const grant = () => MODE == 'full' && st && !full && (ls('_t_c', '1'), on());
+  let grant = () => MODE == 'full' && st && !full && (ls('_t_c', '1'), on());
   // t.p.js: identify/reset do nothing, consent(false) stops this page only (it stores nothing)
-  const api_: any = {
+  let api_: any = {
     track: (name: string, p?: any) => send('event', { n: name, d: p }),
     pageview: (o?: { route?: string }) => page(o?.route),
     identify: (id: any) => {
@@ -275,7 +274,7 @@ declare const MODE: string;
   addEventListener('scroll', scroll); // scroll events can't be cancelled, so no passive flag needed
   addEventListener('popstate', nav);
   (['pushState', 'replaceState'] as const).map((k) => {
-    const o = h[k];
+    let o = h[k];
     h[k] = function () {
       o.apply(this, arguments as any);
       nav(k < 'q');
@@ -285,11 +284,11 @@ declare const MODE: string;
   d.addEventListener(
     'click',
     (e) => {
-      const el = (e.target as Element).closest?.('a') as HTMLAnchorElement | null;
+      let el = (e.target as Element).closest?.('a') as HTMLAnchorElement | null;
       if (el && /^http/.test(el.href) && el.host != l.host) send('outbound', { d: { url: el.href } });
       // named clicks: <button data-trail="Signup"> (full mode only)
       if (MODE == 'full' && full) {
-        const t = (e.target as Element).closest?.('[data-trail]') as HTMLElement | null;
+        let t = (e.target as Element).closest?.('[data-trail]') as HTMLElement | null;
         // a click on a label is followed, in the same task, by one on its control: count one
         t && t != lt && send('event', { n: t.dataset.trail });
         lt = t;
@@ -307,7 +306,7 @@ declare const MODE: string;
   // Last: a site that enforces Trusted Types refuses the src and this throws, and by now the
   // pageview is out and every listener is in place.
   if (/ data-(vi|ra|fo|er|ha|q)/.test(s.outerHTML)) {
-    const x = d.createElement('script');
+    let x = d.createElement('script');
     x.src = new URL('t.x.js', s.src) as any;
     d.head.append(x);
   }
