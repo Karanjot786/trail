@@ -170,9 +170,9 @@ func runDemo(args []string, out io.Writer) error {
 	if *dir == "" {
 		return errors.New("demo record: --out is required")
 	}
-	tz, err := time.LoadLocation(env("TRAIL_TZ", "Asia/Kolkata"))
+	tz, err := serverTZ() // as the live demo
 	if err != nil {
-		return fmt.Errorf("TRAIL_TZ: %w", err)
+		return err
 	}
 	now := time.Now().Truncate(time.Minute)
 	if *nowFlag != "" {
