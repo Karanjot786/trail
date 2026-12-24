@@ -129,6 +129,7 @@ Subscribe with the [RSS feed](/changelog.xml).
 - The Overview no longer scrolls sideways between 641 and 1,100 px: **What changed** made the page wider than the window.
 - On phones and tablets the open menu fits the screen. It was taller, so **Settings**, **Log out** and the theme switch were below its visible part.
 - Live lists people whose country is not known as "Unknown". When no address could be located, it said "Active visitors 12" and "No one on the site right now" next to each other.
+- Live no longer shows notes about the chosen range, such as the bot requests of 30 days, above numbers of the last five minutes.
 - Live on a phone shows who and when on one line and what they did below; the columns had fallen apart and long paths covered names.
 - In an event's sheet a long property value no longer pushes out the visitor's name and the time.
 - A day that does not exist in the address (`range=d:2026-13-45`) shows "Last 30 days" in the date button, as the numbers do. It showed "45".

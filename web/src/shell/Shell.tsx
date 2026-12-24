@@ -116,7 +116,7 @@ export function Shell() {
             <>
               {s.screen !== 'settings' && (
                 <>
-                  <RangeNote invalid={invalidRange()} />
+                  {s.screen !== 'live' && <RangeNote invalid={invalidRange()} />}
                   <Freshness />
                 </>
               )}
