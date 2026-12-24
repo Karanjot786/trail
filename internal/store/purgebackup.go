@@ -10,6 +10,9 @@ import (
 	"os"
 )
 
+// ErrBackup is returned when the copy that an upgrade left cannot be cleaned.
+var ErrBackup = errors.New("cannot clean the upgrade backup")
+
 // PurgeBackup deletes the rows of site from tables in the copy of db that the upgrade to the
 // folded history made (<file>.pre-fold), if it is still there. The rest of the copy stays, for a
 // rollback of the other sites.
@@ -24,29 +27,29 @@ func PurgeBackup(db *sql.DB, tables []string, site string) error {
 	}
 	b, err := sql.Open("sqlite", "file:"+url.PathEscape(path)+"?mode=rw&_pragma=busy_timeout(5000)&_pragma=secure_delete(ON)")
 	if err != nil {
-		return fmt.Errorf("purge %s: %w", path, err)
+		return fmt.Errorf("%w %s: %w", ErrBackup, path, err)
 	}
 	defer b.Close()
 	tx, err := b.Begin()
 	if err != nil {
-		return fmt.Errorf("purge %s: %w", path, err)
+		return fmt.Errorf("%w %s: %w", ErrBackup, path, err)
 	}
 	defer func() { _ = tx.Rollback() }() // no-op after Commit
 	for _, table := range tables {
 		var n int
 		if err := tx.QueryRow(`SELECT count(*) FROM sqlite_master WHERE type='table' AND name=?`, table).Scan(&n); err != nil {
-			return fmt.Errorf("purge %s: %w", path, err)
+			return fmt.Errorf("%w %s: %w", ErrBackup, path, err)
 		}
 		if n == 0 {
 			continue
 		}
 		// security: table names are the caller's fixed list, never input.
 		if _, err := tx.Exec(`DELETE FROM `+table+` WHERE site_id=?`, site); err != nil {
-			return fmt.Errorf("purge %s: %w", path, err)
+			return fmt.Errorf("%w %s: %w", ErrBackup, path, err)
 		}
 	}
 	if err := tx.Commit(); err != nil {
-		return fmt.Errorf("purge %s: %w", path, err)
+		return fmt.Errorf("%w %s: %w", ErrBackup, path, err)
 	}
 	return nil
 }

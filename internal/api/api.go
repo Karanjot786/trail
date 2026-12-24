@@ -24,6 +24,7 @@ import (
 	"trail/internal/meta"
 	"trail/internal/query"
 	"trail/internal/sites"
+	"trail/internal/store"
 )
 
 type server struct {
@@ -271,6 +272,10 @@ func (s *server) fail(w http.ResponseWriter, r *http.Request, err error) {
 		http.Error(w, err.Error(), http.StatusConflict)
 	case errors.Is(err, query.ErrNotImplemented):
 		http.Error(w, "not implemented yet", http.StatusNotImplemented)
+	case errors.Is(err, store.ErrBackup):
+		log.Printf("api %s: %v", r.URL.Path, err)
+		http.Error(w, "The website was not removed: its data in the upgrade backup, <database>.pre-fold, could not be deleted. Delete that file or make it writable, then try again.",
+			http.StatusInternalServerError)
 	case query.Stopped(err) && errors.Is(r.Context().Err(), context.DeadlineExceeded):
 		log.Printf("api %s: stopped after %v", r.URL.Path, s.timeout)
 		http.Error(w, s.slowMsg(), http.StatusServiceUnavailable)

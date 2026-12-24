@@ -5,12 +5,16 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"trail/internal/auth"
 	"trail/internal/query"
 	"trail/internal/sites"
+	"trail/internal/store"
 )
 
 type siteRow struct {
@@ -182,5 +186,32 @@ func TestSiteTokenCannotFindOtherSites(t *testing.T) {
 		if there != not || !strings.HasPrefix(there, "403") {
 			t.Errorf("%s: %q for a site that exists, %q for one that does not", url, there, not)
 		}
+	}
+}
+
+// An upgrade backup that cannot be cleaned keeps the website, and the answer says what to do (#373).
+func TestAPISitePurgeNamesABackupItCannotClean(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "a.db")
+	st, err := store.Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer st.Close()
+	reg, err := sites.Open(st.DB())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := reg.Add(sites.Site{ID: "s", Domain: "example.com"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(path+".pre-fold", []byte(strings.Repeat("damaged ", 200)), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	h := New(st.DB(), reg, time.UTC)
+	if w := send(h, http.MethodDelete, "/api/sites/s?purge=1", ""); w.Code != http.StatusInternalServerError || !strings.Contains(w.Body.String(), ".pre-fold") {
+		t.Errorf("purge: %d %s", w.Code, w.Body)
+	}
+	if _, ok := reg.Get("s"); !ok {
+		t.Error("the website is gone, its data in the backup is not")
 	}
 }
