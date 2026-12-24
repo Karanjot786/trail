@@ -61,6 +61,14 @@ describe('fixtures transport', () => {
     expect(res.headers['x-trail-preset']).toBeUndefined()
   })
 
+  it('a search finds a country by its name, as the server does (#r2-50)', async () => {
+    const key = fixtureKey('/visitors', q('site=demo&range=30d'))
+    const { t } = transport({ v: [{ label: 'a', country: 'IN' }, { label: 'b', country: 'DE' }] }, { [key]: 'v' })
+    const res = await t.get('/visitors', q('site=demo&range=30d&search=india&searchCountry=IN,IO&limit=50'))
+    expect(res.body).toEqual([{ label: 'a', country: 'IN' }])
+    expect(res.headers['x-total-count']).toBe('1')
+  })
+
   it('POST answers 403', async () => {
     const { t } = transport({}, {})
     expect((await t.send('POST', '/views', { name: 'x' })).status).toBe(403)
