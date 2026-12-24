@@ -12,9 +12,10 @@ import { RouteLink } from '../../shell/RouteLink'
 import { EmptyState } from '../../ui/states'
 import './kit.css'
 
-/** After a goal was added, changed or deleted: everything that lists goals or counts one is read again. */
+/** After a goal was added, changed or deleted. Nearly every report counts goals, so all are read again. The list of
+ *  sites stays in the cache: without it the page has nothing to stand on when the next read fails. */
 export function goalsChanged(): void {
-  for (const k of ['f4|', 'goals|', 'stats|', 'paths|', 'goal-detail|']) invalidate(k)
+  invalidate('', (key) => key === 'sites')
 }
 
 /**

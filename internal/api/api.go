@@ -133,8 +133,7 @@ func (s *server) createGoal(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, r, err)
 		return
 	}
-	w.WriteHeader(http.StatusCreated)
-	writeJSON(w, g)
+	writeCreated(w, g)
 }
 
 func (s *server) deleteGoal(w http.ResponseWriter, r *http.Request) {
