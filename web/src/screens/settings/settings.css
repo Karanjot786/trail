@@ -137,7 +137,7 @@ code.inl { font-family: var(--font-mono); font-size: 12px; padding: 1px 5px; bor
   .set-rail { position: static; flex-direction: row; overflow-x: auto; gap: 4px; scrollbar-width: none; border-bottom: 1px solid var(--border); padding-bottom: 8px; }
   .set-rail .nav-label { display: none; }
   .set-rail a { white-space: nowrap; }
-  .form-row { grid-template-columns: 1fr; gap: 8px; }
+  .form-row, .form-row.tight { grid-template-columns: 1fr; gap: 8px; }
   .scard-h, .srow { flex-wrap: wrap; }
   .kv { grid-template-columns: 110px minmax(0, 1fr); }
 }

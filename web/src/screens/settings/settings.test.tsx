@@ -310,9 +310,45 @@ describe('ShareDialog', () => {
     expect(createShare).toHaveBeenCalledWith(expect.objectContaining({ site: 'demo', hideRevenue: true, ttl: '30d', state: current() && 'site=demo&f=country%3AIN&f=device%3Amobile' }))
     expect(dlg.textContent).toContain('expires in 30 days')
     fireEvent.click(within(dlg).getByRole('button', { name: /revoke/i }))
+    expect(api.deleteShare).not.toHaveBeenCalled() // it asks first (#212)
+    fireEvent.click(await screen.findByRole('button', { name: 'Revoke link' }))
     await flush()
     expect(api.deleteShare).toHaveBeenCalledWith('sh1abc')
     expect(dlg.textContent).not.toContain('expires in 30 days')
+  })
+})
+
+describe('the link that the Share dialog makes (#171)', () => {
+  const make = async (url: string, hide = false) => {
+    H.sites = [site('demo', { features: { revenue: true, crawlers: false, currency: 'USD' } })]
+    mocked(createShare).mockResolvedValue({ id: 'sh1abc', label: '', site: 'demo', state: '', hideRevenue: hide, created: 1, expires: null, lastUsed: null, url: '/share/shr_x/' })
+    visit(url)
+    render(<ShareDialog open onOpenChange={() => {}} />)
+    await flush()
+    if (hide) fireEvent.click(screen.getByRole('switch', { name: 'Hide revenue' }))
+    const names = screen.getByText('Screen').nextElementSibling!.textContent
+    fireEvent.click(screen.getByRole('button', { name: /create/i }))
+    const input = (await screen.findByLabelText('New share link')) as HTMLInputElement
+    return [names, new URL(input.value).pathname]
+  }
+  it.each([
+    ['/?site=demo', 'Overview', '/share/shr_x/'],
+    ['/acquisition/campaigns?site=demo', 'Acquisition', '/share/shr_x/acquisition/campaigns'],
+    ['/conversions/goals/3?site=demo', 'Conversions', '/share/shr_x/conversions/goals/3'],
+    ['/settings/tokens?site=demo', 'Overview', '/share/shr_x/'],
+  ])('%s opens on %s', async (url, name, path) => {
+    const [names, got] = await make(url)
+    expect(names).toContain(name)
+    expect(got).toBe(path)
+  })
+  it('never opens on the Revenue screen that it hides', async () => {
+    expect(await make('/revenue?site=demo', true)).toEqual(['Overview, and the other screens of this site', '/share/shr_x/'])
+  })
+  it('does not promise that a link cannot be passed on (#227)', async () => {
+    visit('/?site=demo')
+    render(<ShareDialog open onOpenChange={() => {}} />)
+    expect(document.body.textContent).toContain('Anyone they forward the link to can open it too.')
+    expect(document.body.textContent).not.toMatch(/cannot .*share it on/)
   })
 })
 

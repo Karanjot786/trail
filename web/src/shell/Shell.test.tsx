@@ -9,11 +9,11 @@ vi.mock('../api/client', async (orig) => {
 })
 
 import { App } from '../App'
-import { startRouter, current, go } from './router'
-import { invalidate, STALE_AFTER_MS } from '../api/useQuery'
+import { startRouter, current, go, navigate } from './router'
+import { invalidate, reportError, STALE_AFTER_MS } from '../api/useQuery'
 import { resetGone } from './Banners'
-import { resetUi } from './uiStore'
-import { Gone, HttpError, api } from '../api/client'
+import { getUi, resetUi, setUi } from './uiStore'
+import { Gone, HttpError, Unauthorized, api } from '../api/client'
 
 void apiMock
 
@@ -174,6 +174,18 @@ describe('Shell', () => {
     const calls = vi.mocked(api.stats).mock.calls as unknown[][]
     expect(calls.length).toBeGreaterThan(0)
     for (const c of calls) expect((c[0] as URLSearchParams).has('tz')).toBe(false)
+  })
+
+  it('a share link opens on the screen, metric and tabs it was made on; the viewer can change them (#171)', async () => {
+    mockState.shareMeta = { site: site('demo', true), state: 'range=7d&metric=sessions&p.pages=exit', hideRevenue: false, expires: null }
+    visit('/share/shr_abc/acquisition/campaigns')
+    render(<App />)
+    await flush()
+    await flush()
+    expect(location.pathname + location.search).toBe('/share/shr_abc/acquisition/campaigns?site=demo&range=7d&metric=sessions&p.pages=exit')
+    act(() => navigate({ metric: 'visitors', panels: {} }))
+    await flush()
+    expect(location.search).toBe('?site=demo&range=7d')
   })
 
   it('a share link opens on its saved range and filters', async () => {

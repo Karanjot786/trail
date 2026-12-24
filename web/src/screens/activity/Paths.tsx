@@ -15,7 +15,7 @@ import { StatStrip, Trail, useAq } from './shared'
 export default function Paths() {
   const { s, q, key, share } = useAq()
   const stats = useStats()
-  const goals = useQuery(`goals|${s.site}`, async (sig) => api.goals(s.site, sig), { enabled: !!s.site && s.site !== 'all', staleMs: 60_000 })
+  const goals = useQuery(`goals|${s.site}|${s.prefix}`, async (sig) => api.goals(s.site, sig), { enabled: !!s.site && s.site !== 'all', staleMs: 60_000 })
   const [picked, setPicked] = useState<number | null>(null)
   const list = goals.data ?? []
   const conv = stats.data?.conv?.goalId

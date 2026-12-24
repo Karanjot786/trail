@@ -33,7 +33,7 @@ Create, list and revoke tokens. A token has a name, a scope and a site. See [Key
 
 ## Sharing
 
-Every active [read-only link](/dashboard/navigating#share-a-read-only-link), for all sites, with when it was created, when it expires and when it was last opened. **Revoke** stops a link at once.
+Every active [read-only link](/dashboard/navigating#share-a-read-only-link), for all sites, with when it was created, when it expires and when it was last opened. **Revoke** asks, then stops a link at once.
 
 ## Data
 

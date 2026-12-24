@@ -232,6 +232,9 @@ function pathOf(s: UrlState): string {
   return `${s.prefix}/${parts.filter(Boolean).join('/')}`
 }
 
+/** The path of the current screen without the prefix, for a share link that opens on it. */
+export const screenPath = (s: UrlState): string => pathOf({ ...s, prefix: '' })
+
 function viewParams(s: UrlState): URLSearchParams {
   const q = new URLSearchParams()
   if (s.site) q.set('site', s.site)
@@ -299,11 +302,15 @@ export function apiQuery(s: UrlState): URLSearchParams {
 /**
  * The patch that puts a share link's URL on the view the link was saved with (site, range, comparison, env,
  * actor and filters), or null when it already is there. `state` is the link's saved `viewState` query string.
- * What the viewer may still choose (metric, panels, tabs, sheets) is left alone.
+ * What the viewer may still choose (metric, panels, tabs, sheets) is left alone, except that a link just opened,
+ * which names no site yet, starts on the saved metric and panel tabs.
  */
 export function shareView(cur: UrlState, siteId: string, state: string): Partial<UrlState> | null {
   const v = parseUrl('/', `?${state}`).state
   const key = (fs: Filter[]) => fs.map((f) => `${f.dim}:${f.value}`).join('\n')
   if (cur.site === siteId && cur.range === v.range && cur.cmp === v.cmp && cur.env === v.env && cur.actor === v.actor && key(cur.filters) === key(v.filters)) return null
-  return { site: siteId, range: v.range, cmp: v.cmp, env: v.env, actor: v.actor, filters: v.filters }
+  const patch: Partial<UrlState> = { site: siteId, range: v.range, cmp: v.cmp, env: v.env, actor: v.actor, filters: v.filters }
+  if (!cur.site && cur.metric === DEFAULTS.metric && v.metric !== DEFAULTS.metric) patch.metric = v.metric
+  if (!cur.site && Object.keys(v.panels).length) patch.panels = { ...v.panels, ...cur.panels }
+  return patch
 }

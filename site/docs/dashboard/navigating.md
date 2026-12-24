@@ -40,7 +40,7 @@ Press `S` (or the **+** under the sidebar entries) to save the current filters a
 
 ## Share a read-only link
 
-Open **Share a read-only link…** from `⌘K`. Anyone with the link can open that view, read-only: the site, range, comparison and filters are fixed. You choose:
+Open **Share a read-only link…** from `⌘K`. Anyone with the link can open that view, read-only, and pass the link on. It opens on the screen, chart metric and panel tabs you made it on. The site, range, comparison and filters are fixed; the rest the viewer can change. You choose:
 
 - **Expires after**: 1 day, 7 days, 30 days or never.
 - **Hide revenue**: removes Revenue everywhere in the shared view.

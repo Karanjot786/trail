@@ -72,6 +72,9 @@ Subscribe with the [RSS feed](/changelog.xml).
 - Create token works for domains of any length and more than twice a minute. The token name has the seconds, and a long domain is cut.
 - You can enter an international domain such as `münchen.de`; it is saved in the form that browsers send (`xn--mnchen-3ya.de`). The first-run walkthrough takes an IP address or `localhost`, as Settings does.
 - On Acquisition > Campaigns a row without a campaign name opens the report of its first tag; a click did nothing. Rows with a name open the report of the whole campaign, and the text above the table says so.
+- A share link opens on the screen it was made on, with its chart metric and panel tabs; it always opened on a default Overview. Whoever has it can change those.
+- Revoking a share link asks first, as revoking a token does. The Share dialog says that a link can be passed on, and shows every choice on phones.
+- On share links the Events screen and the journeys know the goals of the site.
 
 ## v0.2.0: bug-fix pass {#v0-2-0}
 
