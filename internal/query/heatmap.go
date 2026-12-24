@@ -16,7 +16,7 @@ const (
 // (Mon=0) and hour over the 28 days ending at the window end, in p.TZ (exact across DST). It ignores the dow and hour filters
 // (they would empty the other cells). Under 150 visitor-hours the status is "sparse". The
 // peak is "clear" when it is at least 1.2 times the runner-up; otherwise busiest names the
-// best 3 to 6-hour band of the weekday or weekend averages.
+// best 3 to 6-hour band of the averages of weekdays, of the weekend, or of every day.
 func Heatmap(db DB, p Params) (HeatmapResult, error) {
 	loc := p.TZ
 	if loc == nil {
@@ -87,28 +87,31 @@ func Heatmap(db DB, p Params) (HeatmapResult, error) {
 	}
 	res.Clear = float64(res.Max) >= heatClearness*float64(runnerUp)
 	if !res.Clear {
-		res.Busiest = busiestBand(res.Cells)
+		partial := -1
+		if t := time.UnixMilli(to).In(loc); to+1 < dayAt(t, 1).UnixMilli() {
+			partial = (int(t.Weekday()) + 6) % 7
+		}
+		res.Busiest = busiestBand(res.Cells, partial)
 	}
 	return res, nil
 }
 
-// busiestBand picks the group (weekdays Mon–Fri or weekend Sat–Sun) whose hourly averages
-// have the best 3-hour band, then widens it to the longest band (up to 6 hours) whose mean
-// stays within 90% of that best 3-hour mean.
-func busiestBand(cells [][]int) *HeatBusiest {
-	groups := []struct {
-		name string
-		dows []int
-	}{{"Weekday", []int{0, 1, 2, 3, 4}}, {"Weekend", []int{5, 6}}}
-	var best *HeatBusiest
-	bestTop := -1.0
-	for _, g := range groups {
+// busiestBand names the best 3-hour band of the hourly averages, widened to the longest band (up to
+// 6 hours) whose mean stays within 90% of it: on weekdays or on the weekend when that part of the
+// week is clearly ahead of the other, else over every day. partial is the weekday of a day that is
+// not over (-1: none); it has a day less than the others, so it is left out of the averages.
+func busiestBand(cells [][]int, partial int) *HeatBusiest {
+	band := func(dows []int) (top float64, from, to int) {
 		var avg [24]float64
 		for h := range avg {
-			for _, d := range g.dows {
-				avg[h] += float64(cells[d][h])
+			n := 0.0
+			for _, d := range dows {
+				if d != partial {
+					avg[h] += float64(cells[d][h])
+					n++
+				}
 			}
-			avg[h] /= float64(len(g.dows))
+			avg[h] /= n
 		}
 		bandMean := func(n int) (float64, int) {
 			top, at := -1.0, 0
@@ -123,21 +126,31 @@ func busiestBand(cells [][]int) *HeatBusiest {
 			}
 			return top, at
 		}
-		top, start := bandMean(3)
-		if top <= bestTop {
-			continue
-		}
+		top, from = bandMean(3)
 		n := 3
 		for k := 4; k <= 6; k++ {
 			if m, s := bandMean(k); m >= 0.9*top {
-				n, start = k, s
+				n, from = k, s
 			}
 		}
-		bestTop = top
-		best = &HeatBusiest{FromHour: start, ToHour: start + n, Dows: g.dows,
-			Label: fmt.Sprintf("%s %s (%02d:00–%02d:00)", g.name, partOfDay(start, start+n), start, start+n)}
+		return top, from, from + n
 	}
-	return best
+	weekday, weekend := []int{0, 1, 2, 3, 4}, []int{5, 6}
+	wd, from, to := band(weekday)
+	we, weFrom, weTo := band(weekend)
+	name, dows := "Weekday", weekday
+	switch {
+	case wd == 0 && we == 0: // everything happened on the weekday of today
+		return busiestBand(cells, -1)
+	case wd >= heatClearness*we:
+	case we >= heatClearness*wd:
+		name, dows, from, to = "Weekend", weekend, weFrom, weTo
+	default:
+		name, dows = "Every day,", append(weekday, weekend...)
+		_, from, to = band(dows)
+	}
+	return &HeatBusiest{FromHour: from, ToHour: to, Dows: dows,
+		Label: fmt.Sprintf("%s %s (%02d:00–%02d:00)", name, partOfDay(from, to), from, to)}
 }
 
 // partOfDay names the part of the day a band [from, to) centres on.
