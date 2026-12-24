@@ -592,3 +592,16 @@ func TestSourceSpellingsAreOneRow(t *testing.T) {
 		t.Errorf("the tags are kept as sent: %d rows, %v", len(tags), err)
 	}
 }
+
+// Most visits carry no utm_source. Each rule of the source list asked for lower(utm_source) of every such visit,
+// which made the reports that name a source slower (AI visibility went over its budget). The empty tag is
+// turned away before lower() runs.
+func TestSourceRulesSkipLowerWithoutTag(t *testing.T) {
+	for name, expr := range map[string]string{"source": sourceNameExpr, "channel": channelExpr, "ai_source": aiSourceExpr} {
+		n := strings.Count(expr, "lower(utm_source) IN")
+		if n == 0 || n != strings.Count(expr, "utm_source!='' AND lower(utm_source) IN") {
+			t.Errorf("%s: %d rules compare lower(utm_source), %d of them after utm_source!=''", name, n,
+				strings.Count(expr, "utm_source!='' AND lower(utm_source) IN"))
+		}
+	}
+}

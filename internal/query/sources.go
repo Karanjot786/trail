@@ -104,7 +104,8 @@ func ruleMatch(r sourceRule) string {
 		for i, u := range utm {
 			utm[i] = sqlStr(u)
 		}
-		c = "(" + c + " OR (referrer_host='' AND lower(utm_source) IN (" + strings.Join(utm, ",") + ")))"
+		// utm_source!='' first: most visits carry no tag, and lower() would run once per rule for each of them.
+		c = "(" + c + " OR (referrer_host='' AND utm_source!='' AND lower(utm_source) IN (" + strings.Join(utm, ",") + ")))"
 	}
 	return c
 }

@@ -187,10 +187,40 @@ func TestJourneyUsesAnonIndex(t *testing.T) {
 		sql  string
 		args []any
 	}{
-		{journeyListSQL, []any{"s", "s", "u1", "u1", "u1", "s"}},
-		{journeySQL, []any{"s", "s", "u1", "u1", "u1", "s", `["sa"]`}},
+		{journeyListSQL, []any{`["A"]`, "s"}},
+		{journeySQL, []any{`["A"]`, "s", `["sa"]`}},
 	} {
 		checkAnonIndex(t, db, q.sql, q.args)
+	}
+}
+
+// A journey read the site's whole identity map once for its list of sessions and once for their rows, and joined
+// it to every row. It asks for the person's ids once, and the two statements read only events.
+func TestJourneyReadsIdentityMapOnce(t *testing.T) {
+	db := fixture(t, pv("A", "sa", "/", t0), identify("A", "sa", "u1", t0+1), pv("B", "sb", "/", t0+hour), identify("B", "sb", "u1", t0+hour+1))
+	anons, err := journeyAnons(db, "s", "u1")
+	if err != nil || anons != `["A","B","u1"]` { // u1 can be an anonymous id too
+		t.Fatalf("ids of u1 = %s %v", anons, err)
+	}
+	for _, q := range []struct {
+		sql  string
+		args []any
+	}{{journeyListSQL, []any{anons, "s"}}, {journeySQL, []any{anons, "s", `["sa","sb"]`}}} {
+		rows, err := db.Query("EXPLAIN QUERY PLAN "+q.sql, q.args...)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for rows.Next() {
+			var id, parent, notused int
+			var detail string
+			if err := rows.Scan(&id, &parent, &notused, &detail); err != nil {
+				t.Fatal(err)
+			}
+			if strings.Contains(detail, "identity_map") || strings.Contains(detail, "AUTOMATIC") {
+				t.Errorf("the journey reads the identity map again: %s", detail)
+			}
+		}
+		_ = rows.Close()
 	}
 }
 

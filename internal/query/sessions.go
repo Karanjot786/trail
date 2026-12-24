@@ -358,16 +358,40 @@ anons AS (SELECT anon_id FROM idm WHERE user_id=?
   UNION SELECT ? WHERE NOT EXISTS (SELECT 1 FROM idm WHERE anon_id=?))
 `
 
+// journeyAnonsSQL is the anonymous ids of a person. Working them out reads the site's identity map, so a journey
+// asks once and hands the list to its two statements; each of them used to work it out again, and joined the map
+// to every row without reading a column of it.
+var journeyAnonsSQL = journeyCTE + `SELECT anon_id FROM anons`
+
+// journeyAnons returns the anonymous ids of person as a JSON list for journeyFrom.
+func journeyAnons(db DB, site, person string) (string, error) {
+	ids := []string{}
+	err := forRows(db, journeyAnonsSQL, []any{site, site, person, person, person}, func(r *sql.Rows) error {
+		var id string
+		if err := r.Scan(&id); err != nil {
+			return err
+		}
+		ids = append(ids, id)
+		return nil
+	})
+	if err != nil {
+		return "", err
+	}
+	list, err := json.Marshal(ids)
+	return string(list), err
+}
+
+// journeyFrom is the rows of the anonymous ids in a JSON list (journeyAnons).
 const journeyFrom = `
-FROM anons CROSS JOIN events e INDEXED BY events_site_anon_ts LEFT JOIN idm USING(anon_id)
-WHERE e.site_id=? AND e.anon_id=anons.anon_id AND ` + journeyCond
+FROM json_each(?) a CROSS JOIN events e INDEXED BY events_site_anon_ts
+WHERE e.site_id=? AND e.anon_id=a.value AND ` + journeyCond
 
 // journeyListSQL is a person's sessions, oldest first, each with its number of steps.
-var journeyListSQL = journeyCTE + `SELECT e.session_id, sum(e.type<>'engage'), min(e.ts), max(e.ts)` + journeyFrom + `
+var journeyListSQL = `SELECT e.session_id, sum(e.type<>'engage'), min(e.ts), max(e.ts)` + journeyFrom + `
 GROUP BY e.session_id ORDER BY min(e.ts), min(e.id)`
 
 // journeySQL is the rows of the sessions in a JSON list.
-var journeySQL = journeyCTE + `SELECT e.session_id, e.ts, e.type, e.path, CASE WHEN e.type='identify' THEN e.user_id ELSE e.name END, e.engaged_ms, e.scroll_pct, e.props, ` + sourceNameExpr + `,
+var journeySQL = `SELECT e.session_id, e.ts, e.type, e.path, CASE WHEN e.type='identify' THEN e.user_id ELSE e.name END, e.engaged_ms, e.scroll_pct, e.props, ` + sourceNameExpr + `,
   e.country, e.city, e.device, e.agent, e.agent_via, e.dwell_ms` + journeyFrom + ` AND e.session_id IN (SELECT value FROM json_each(?))
 ORDER BY e.ts, e.id`
 
@@ -389,14 +413,14 @@ var DefaultJourney = JourneyLimit{Sessions: 200, Steps: 5000, PerVisit: 500}
 
 // journeyPick returns the ids of the sessions to list, and by id: the number of the visit and how many visits before
 // it are left out.
-func journeyPick(db DB, site, person string, lim JourneyLimit) (ids []string, visit, skipped map[string]int, err error) {
+func journeyPick(db DB, site, anons string, lim JourneyLimit) (ids []string, visit, skipped map[string]int, err error) {
 	type row struct {
 		id    string
 		steps int
 	}
 	all := []row{}
 	var from, to int64
-	err = forRows(db, journeyListSQL, []any{site, site, person, person, person, site}, func(r *sql.Rows) error {
+	err = forRows(db, journeyListSQL, []any{anons, site}, func(r *sql.Rows) error {
 		var s row
 		var first, last int64
 		if err := r.Scan(&s.id, &s.steps, &first, &last); err != nil {
@@ -472,7 +496,11 @@ func JourneyPart(db DB, site, person string, goals []Goal, lim JourneyLimit) ([]
 		return nil, fmt.Errorf("journey: %w", err)
 	}
 	out := []JourneySession{}
-	ids, visit, skipped, err := journeyPick(db, site, person, lim)
+	anons, err := journeyAnons(db, site, person)
+	if err != nil {
+		return nil, fmt.Errorf("journey: %w", err)
+	}
+	ids, visit, skipped, err := journeyPick(db, site, anons, lim)
 	if err != nil {
 		return nil, fmt.Errorf("journey: %w", err)
 	}
@@ -487,7 +515,7 @@ func JourneyPart(db DB, site, person string, goals []Goal, lim JourneyLimit) ([]
 	lastPV := map[string]int{} // session → index of its latest pageview step
 	hit := map[string]map[int64]bool{}
 	via := map[string]int{} // session → best viaRank seen
-	err = forRows(db, journeySQL, []any{site, site, person, person, person, site, string(idsJSON)}, func(r *sql.Rows) error {
+	err = forRows(db, journeySQL, []any{anons, site, string(idsJSON)}, func(r *sql.Rows) error {
 		var sid, props, src, country, city, device, agent, agentVia string
 		var dwell int64
 		var s Step

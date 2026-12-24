@@ -158,11 +158,12 @@ describe('KPI strip', () => {
 })
 
 describe('main chart', () => {
+  // The legend names the goal as its owner wrote it, "Signup": the name takes no plural.
   // Seven tiles asked for the same extras, and each cost the server a scan of the range.
   it('asks for the extras once, and shows them whatever metric is on the chart', async () => {
     history.replaceState(null, '', '/?site=demo&range=7d&metric=pageviews')
     const { container, findByText } = render(<OverviewScreen />)
-    await findByText('Signups (count above)')
+    await findByText('Signup (count above)')
     const calls = (api.series as ReturnType<typeof vi.fn>).mock.calls
     expect(calls.filter((c) => c[2]).map((c) => c[1])).toEqual(['visitors'])
     expect(new Set(calls.map((c) => c[1])).size).toBeGreaterThan(3)
@@ -173,19 +174,19 @@ describe('main chart', () => {
   it('does not put the goals of the old range on the new one', async () => {
     history.replaceState(null, '', '/?site=demo&range=7d&metric=pageviews')
     const { findByText, queryByText, container } = render(<OverviewScreen />)
-    await findByText('Signups (count above)')
+    await findByText('Signup (count above)')
     api.series = vi.fn(async (_q: URLSearchParams, metric: string) =>
       metric === 'visitors' ? new Promise(() => {}) : { ...series(metric, false), window: { ...win, from: win.from - 23 * DAY }, points: [1, 2].map((v, i) => ({ t: T0 + i * DAY, v })), prev: [] })
     act(() => navigate({ range: '30d' }))
     await waitFor(() => expect(container.querySelector('.chart-card')?.textContent).not.toContain('vs'))
-    expect(queryByText('Signups (count above)')).toBeNull()
+    expect(queryByText('Signup (count above)')).toBeNull()
   })
 
   // A filter keeps the window and the bucket, so those do not say which numbers a series holds.
   it('does not put the sources and visitors of the old filter next to the new points', async () => {
     history.replaceState(null, '', '/?site=demo&range=7d&metric=pageviews')
     const r = render(<OverviewScreen />)
-    await r.findByText('Signups (count above)')
+    await r.findByText('Signup (count above)')
     api.series = vi.fn(async (_q: URLSearchParams, metric: string) => (metric === 'visitors' ? new Promise(() => {}) : { ...series(metric, false), points: series(metric).points.map((p) => ({ ...p, v: 1 })) }))
     act(() => navigate({ filters: [{ dim: 'source', value: 'ChatGPT' }] }))
     const fig = await r.findByRole('figure', { name: 'Page views per day' })

@@ -26,7 +26,7 @@ func eventIndexes(t *testing.T, s *Store) []string {
 	return out
 }
 
-var wantIndexes = []string{"events_site_agent_ts", "events_site_anon_ts", "events_site_end", "events_site_name_ts", "events_site_session_ts", "events_site_ts", "events_site_type_ts"}
+var wantIndexes = []string{"events_engage_early", "events_site_agent_ts", "events_site_anon_ts", "events_site_end", "events_site_name_ts", "events_site_session_ts", "events_site_ts", "events_site_type_ts"}
 
 // A v1 database (both trimmed indexes present, user_version 1) gets the v2 index set; reopening is a no-op.
 func TestMigrateV2Indexes(t *testing.T) {
