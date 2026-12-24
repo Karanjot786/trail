@@ -57,19 +57,20 @@ const combinedTime = "02/Jan/2006:15:04:05 -0700"
 // Quotes inside quoted fields may be backslash-escaped (nginx writes \x22 or \").
 func ParseCombined(line string) (Record, bool) {
 	var rec Record
-	open := strings.IndexByte(line, '[')
-	if open < 0 {
-		return rec, false
+	// The time is the first [...] that holds one: the user before it may have brackets of its own.
+	var ts time.Time
+	rest := line
+	for ts.IsZero() {
+		_, after, ok := strings.Cut(rest, "[")
+		if !ok {
+			return rec, false
+		}
+		at, end, _ := strings.Cut(after, "]")
+		if t, err := time.Parse(combinedTime, at); err == nil {
+			ts, after = t, end
+		}
+		rest = after
 	}
-	closeIdx := strings.IndexByte(line[open:], ']')
-	if closeIdx < 0 {
-		return rec, false
-	}
-	ts, err := time.Parse(combinedTime, line[open+1:open+closeIdx])
-	if err != nil {
-		return rec, false
-	}
-	rest := line[open+closeIdx+1:]
 	request, rest, ok := quoted(rest)
 	if !ok {
 		return rec, false

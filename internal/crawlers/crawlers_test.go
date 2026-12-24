@@ -60,6 +60,11 @@ func TestParseCombined(t *testing.T) {
 	if !ok || r.UA != `ClaudeBot "quoted" "hex"` || r.Status != 404 {
 		t.Fatalf("quotes: %+v %v", r, ok)
 	}
+	for _, user := range []string{"user[1]", "a["} {
+		if r, ok := ParseCombined(`1.2.3.4 - ` + user + ` [20/Nov/2026:04:35:00 +0000] "GET /a HTTP/1.1" 200 12 "-" "GPTBot"`); !ok || r.Path != "/a" || r.TS != 1795149300000 {
+			t.Errorf("user %s: %+v %v", user, r, ok)
+		}
+	}
 	for _, bad := range []string{"", "garbage", `1.2.3.4 - - [nope] "GET / HTTP/1.1" 200 1 "-" "x"`, `1.2.3.4 - - [20/Nov/2026:04:35:00 +0000] "GET / HTTP/1.1" abc 1 "-" "x"`, `1.2.3.4 - - [20/Nov/2026:04:35:00 +0000] "GET / HTTP/1.1" 200 1 "-" "unterminated`} {
 		if _, ok := ParseCombined(bad); ok {
 			t.Errorf("%q parsed", bad)
