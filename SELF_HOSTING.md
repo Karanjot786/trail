@@ -140,9 +140,11 @@ Schema changes run at startup, so an update is a new binary or image over the sa
 | Binary | run the install script again: it replaces the binary and restarts the service, leaving `/etc/trail.env` and the data alone |
 | From source | `git pull && make build`, then `sudo install -m 0755 trail /usr/local/bin/trail && sudo systemctl restart trail` |
 
-What an update changes for people:
+From v0.2.0 to v0.3.0: read [Before you upgrade](site/docs/changelog.md) and make a [backup](#backups); `<db>.pre-fold` is from the first start of v0.2.0 and is no backup of this update. To go back, start v0.2.0 on the same database, without `trail unfold`. With Compose, the new `compose.yaml` restarts Caddy once, so connections are refused for about 7 seconds.
 
-- Everyone signed in to the dashboard is signed out once (session cookies are now bound to the password).
+What an update from v0.1 changes for people:
+
+- Everyone signed in to the dashboard is signed out once (since v0.2.0 session cookies are bound to the password). Logins from v0.2.0 stay valid.
 - IPv6 visitors get a new private-mode id once, and share a rate-limit bucket per /64 network. IPv4 is unchanged.
 - `TRAIL_TZ` defaults to `UTC`. Before v0.2.0 it was `Asia/Kolkata`: if you ran v0.1 without setting it, set `TRAIL_TZ=Asia/Kolkata` to keep your day boundaries. Stored events are the same either way.
 - Visits to subdomains count as `production`. Those stored before v0.2.0 keep `preview`, so the default view can show a jump on the day of the upgrade.
@@ -156,7 +158,7 @@ The first start of a release that stores engagement on the pageview row (a visit
 
 - **Backup.** Before the first step, Trail copies the database to `<db>.pre-fold` (`VACUUM INTO`). It needs about 1.2 times the database size free in that folder; without it the fold waits and the log says how much. `TRAIL_FOLD_NO_BACKUP=1` skips the copy. Trail never deletes the file, and it holds all your data from before the upgrade, so delete it once you are sure that you keep the new version. Only a website that you remove together with its data is removed from it too.
 - **Disk.** Deleted rows leave free space inside the file. Files up to 256 MB are compacted automatically once the fold is done. That needs about twice as much free space as the file holds data, on top of the backup; with less, Trail leaves it out and the log says so. For a larger file, or later, run `trail compact` in a quiet hour: `docker exec trail /trail compact`, or `sudo -u trail env TRAIL_DB=/var/lib/trail/trail.db trail compact`.
-- **Roll back.** Stop Trail, run `trail unfold` with the newer version (it rewrites the engage rows older ones read), then start the older one. The command is `sudo -u trail env TRAIL_DB=/var/lib/trail/trail.db trail unfold`, or `docker run --rm --volumes-from trail ghcr.io/karanjot786/trail unfold` with the image tag you are leaving, or `docker compose run --rm trail unfold`. Restoring `<db>.pre-fold` also works but loses events collected since.
+- **Roll back to a version older than v0.2.0.** Stop Trail, run `trail unfold` with the newer version (it rewrites the engage rows older ones read), then start the older one. The command is `sudo -u trail env TRAIL_DB=/var/lib/trail/trail.db trail unfold`, or `docker run --rm --volumes-from trail ghcr.io/karanjot786/trail unfold` with the image tag you are leaving, or `docker compose run --rm trail unfold`. Restoring `<db>.pre-fold` also works but loses events collected since.
 - **Export.** The NDJSON export now carries a `dwell_ms` field, and has no engage rows for folded pageviews.
 
 ## Backups

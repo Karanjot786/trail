@@ -17,12 +17,14 @@ This release makes Trail's numbers agree on every screen, keeps a visitor's refu
 
 [Back up the database](/operations/backups) first. The steps for each kind of install are in [Upgrades](/operations/upgrades).
 
-The first start builds one small index and sets the version of the database to 5. On a database of about 200 MB this took a tenth of a second. v0.2.0 still opens the file, so you can go back without `trail unfold`.
+The first start builds one small index and sets the version of the database to 5. On a database of about 200 MB this took a tenth of a second. Nobody is signed out.
+
+To go back to v0.2.0, start the old version on the same database. Do not run `trail unfold` for this: it is only for versions older than v0.2.0. `<db>.pre-fold` is from the first start of v0.2.0, so it is no backup of this upgrade.
 
 **Do this**
 
 - **Check your backups if you use Docker Compose.** The old command on the Backups page named the wrong volume and saved an empty file without an error. The one on the landing page did the same outside the data folder. The [new commands](/operations/backups) work for each kind of install and fail loudly.
-- **Docker Compose:** download [`compose.yaml`](/install/docker#compose) again and run `docker compose pull && docker compose up -d`. Your `.env` stays as it is. The new file passes every setting in `.env` to Trail, gives Trail 30 seconds to write the last events (`stop_grace_period: 30s`), and keeps visitors' addresses and browsers out of Caddy's log while Trail is down. The old file passed on only the password, the sites and the time zone, so `TRAIL_TRUSTED_PROXIES`, `TRAIL_API_TOKENS`, `TRAIL_GEO_DB` and others did nothing. Check that what stands in your `.env` is what you want.
+- **Docker Compose:** download [`compose.yaml`](/install/docker#compose) again and run `docker compose pull && docker compose up -d`. Your `.env` stays as it is. The new file passes every setting in `.env` to Trail, gives Trail 30 seconds to write the last events (`stop_grace_period: 30s`), and keeps visitors' addresses and browsers out of Caddy's log while Trail is down. The old file passed on only the password, the sites and the time zone, so `TRAIL_TRUSTED_PROXIES`, `TRAIL_API_TOKENS`, `TRAIL_GEO_DB` and others did nothing. Check that what stands in your `.env` is what you want. The new file starts Caddy again, once, so connections are refused for about 7 seconds. A page that is still open sends its events again.
 - **Docker without Compose:** stop the old container with `docker stop -t 30 trail && docker rm trail`. The `docker rm -f` that the guide gave kills Trail before it writes the last events.
 - **Fly.io:** add `kill_timeout = 30` to your `fly.toml`. If you listed the app's own address in `TRAIL_TRUSTED_PROXIES` as a workaround, you can remove it.
 - **macOS:** the binary needs macOS 13 or newer.

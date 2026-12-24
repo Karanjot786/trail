@@ -27,9 +27,17 @@ Read the [changelog](/changelog) before upgrading. For v0.3.0, start with [Befor
 
 Every upgrade restarts the server, and a restart gives all private visitors (those counted without a cookie) a new id. People who are in the middle of a visit, or who come back later the same day, are counted a second time, so Visitors for the day of an upgrade is a little too high and What changed can show that day as growth. Upgrade in a quiet hour to keep it small. See [what private counting cannot do](/tracking/privacy#limits).
 
-## What an upgrade changes for people
+## From v0.2.0 to v0.3.0 {#v0-3-0}
 
-- **Everyone signed in to the dashboard is signed out once.** Session cookies are now bound to the password, so sign in again.
+- **Start with [Before you upgrade](/changelog#before-v0-3-0).** Nobody is signed out.
+- **The backup is the one you make in step 1.** `<db>.pre-fold` is no backup of this upgrade: it holds your data from before the history was folded, on the first start of v0.2.0.
+- **The first start builds one small index** and sets the version of the database to 5. This took a tenth of a second on 200 MB.
+- **Compose: Caddy restarts once** when you download the new [`compose.yaml`](/install/docker#compose). For about 7 seconds connections are refused, instead of about half a second as in other updates. A page that is still open sends its events again; what a visitor's last page could not send can be lost.
+- **To go back to v0.2.0, start the old version on the same database.** It opens the new version of the file. Do not run `trail unfold` for this: it is only for versions older than v0.2.0, takes a while, makes the file much larger, and the next upgrade has to fold everything again.
+
+## From v0.1 to v0.2.0 or later
+
+- **Everyone signed in to the dashboard is signed out once.** Since v0.2.0 session cookies are bound to the password, so sign in again. Logins from v0.2.0 stay valid in later versions.
 - **IPv6 visitors get a new private id once.** Rate limits and private-mode ids now use the /64 network of an IPv6 address. IPv4 visitors and full-mode visitors keep theirs.
 - **`TRAIL_TZ` defaults to `UTC`.** Before v0.2.0 the default was `Asia/Kolkata`. If you ran v0.1 without setting it, your days now begin 5.5 hours later and past daily numbers change; set `TRAIL_TZ=Asia/Kolkata` to keep them. Stored events are the same either way, and Compose and install script users were already on another zone. Set it if you rely on another zone for day boundaries; the install script writes the host's zone on a new install. A name Trail does not know stops the server at start.
 - **Subdomain visits count as `production` from v0.2.0 on.** Visits to a subdomain of your site's domain, such as `blog.example.com`, were stored as `preview` before. They keep that label, because Trail cannot tell it from one you set with `data-env`. So the default view of a site with busy subdomains shows a jump on the day of the upgrade that is not growth. Choose all environments to compare across that day.
@@ -38,7 +46,7 @@ Every upgrade restarts the server, and a restart gives all private visitors (tho
 - **The first start folds your history.** A release that stores a visit's engaged time and scroll depth on the pageview row folds your existing engage rows into their pageviews in the background, in small steps, while Trail keeps collecting. Totals stay the same during and after. Time on page now belongs to the page view, so a visit that crosses the end of a range brings its whole duration, and with an hour filter the time counts for the hour the page was opened. Single sessions at those edges can show another duration or last-seen time than before.
   - **Backup.** Before the first step Trail copies the database to `<db>.pre-fold` (`VACUUM INTO`), off the collection path. It needs about 1.2 times the database size free in that folder; without it the fold waits and the log says how much. `TRAIL_FOLD_NO_BACKUP=1` skips the copy. Trail never deletes the file, and it holds all your data from before the upgrade, so delete it once you are sure that you keep the new version. Only a website that you remove together with its data is removed from it too. If you roll back and upgrade again later, a new copy replaces it.
   - **Disk.** Deleted rows leave free space inside the file. Files up to 256 MB are compacted automatically once the fold is done. That takes about twice as much free space as the file holds data, on top of the backup, when the temp directory (`TMPDIR`, else `/var/tmp`) is on the same disk; with less, Trail leaves it out and the log says so. For a larger file, or after you have made room, run `trail compact` in a quiet hour. It checks the space first, and Trail can keep running: `docker exec trail /trail compact`, or `sudo -u trail env TRAIL_DB=/var/lib/trail/trail.db trail compact` with the install script.
-  - **Roll back.** Stop Trail first, then run `trail unfold` with the **newer** version (it rewrites the engage rows older versions read, and older versions do not have the command), then start the older version. The command refuses to run while a server uses the database.
+  - **Roll back to a version older than v0.2.0.** Stop Trail first, then run `trail unfold` with the **newer** version (it rewrites the engage rows older versions read, and older versions do not have the command), then start the older version. The command refuses to run while a server uses the database.
 
     ```sh
     # Install script
