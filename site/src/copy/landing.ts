@@ -109,7 +109,7 @@ export const privacy = {
   h2: 'Three modes. You choose what the browser keeps.',
   lede: "Pick a mode. On the left, what Trail writes in the visitor's browser. On the right, what you can see.",
   modes: {
-    consent: { tab: 'Private until consent', say: 'Nothing is stored in the browser until you call <code>trail.consent(true)</code>. Until then, visits are counted but not joined.', attr: 'no data-mode' },
+    consent: { tab: 'Private until consent', say: 'Nothing is stored in the browser until you call <code>trail.consent(true)</code>. Until then it counts like the Private mode: one day of visits is joined by a daily key.', attr: 'no data-mode' },
     private: { tab: 'Private', say: 'Nothing is ever stored in the browser. One day of visits is joined by a daily key that rotates at midnight.', attr: 'data-mode="private"' },
     full: { tab: 'Full', say: 'A first-party <code>_t_id</code> cookie and localStorage entry join every visit. <code>identify</code> joins devices too.', attr: 'data-mode="full"' },
   } as Record<Mode, { tab: string; say: Html; attr: string }>,
@@ -122,13 +122,13 @@ export const privacy = {
   ] as [string, string, 'laptop' | 'phone', string][],
   // [who, sub, joined to the previous visit?]
   rows: {
-    consent: [['Anonymous', 'not followed'], ['Anonymous', 'not followed'], ['Anonymous', 'not followed']],
-    consentYes: [['Anonymous', 'not followed'], ['Visitor 8f3c', 'consent given', true], ['Visitor 8f3c', 'same visitor', true]],
+    consent: [['Anonymous', 'new id that day'], ['Anonymous', 'new id that day'], ['Anonymous', 'new id that day']],
+    consentYes: [['Anonymous', 'new id that day'], ['Visitor 8f3c', 'consent given', true], ['Visitor 8f3c', 'same visitor', true]],
     private: [['Visitor 3f2a', 'new id that day'], ['Visitor 9c1d', 'new id that day'], ['Visitor 71be', 'new id that day']],
     full: [['user_986', 'identified', true], ['user_986', 'same person', true], ['user_986', 'same person', true]],
   } as Record<RowKey, [string, string, boolean?][]>,
   notes: {
-    consent: 'Three visits, three strangers. Accept analytics on the left to see what changes.',
+    consent: 'Three visits on three days, three strangers. Accept analytics on the left to see what changes.',
     consentYes: 'Joined from consent onwards. The visit before it stays anonymous.',
     private: 'Each day starts a new visitor, so a journey ends at midnight.',
     full: 'One journey across visits and devices.',

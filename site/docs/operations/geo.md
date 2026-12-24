@@ -67,7 +67,7 @@ The file is opened once at startup. To refresh it, replace the file and restart.
 
 ## Privacy modes
 
-Visitors in private mode, and visitors who have not given or have refused consent, get country only. Region and city are dropped whatever the source, even when `TRAIL_GEO_DB` is set or an edge sends a city.
+Private visitors get country only: everyone in private mode, and everyone in the default mode who has not said yes. After `trail.consent(false)` nothing is sent at all, so there is no location either; [Privacy modes](/tracking/privacy#consent) says how long a refusal lasts in each mode. Region and city are dropped whatever the source, even when `TRAIL_GEO_DB` is set or an edge sends a city.
 
 ## Attribution
 

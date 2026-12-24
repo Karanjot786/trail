@@ -12,7 +12,7 @@ Trail has three modes. You pick one with an attribute on the script tag.
 | Set with | no `data-mode` (the default) | `data-mode="private"`, or load `t.p.js` | `data-mode="full"` |
 | Browser storage | none until consent, then as full | none, ever | `_t_id` cookie and localStorage, from the first page |
 | Visitor counted by | the server, with a daily key | the server, with a daily key | a random id in the browser |
-| Journeys | from consent onwards | within one day | across days and devices |
+| Journeys | within one day until consent, then as full | within one day | across days and devices |
 | `identify` | upgrades to full | does nothing | works |
 | Named clicks | after consent | no | yes |
 
@@ -28,7 +28,13 @@ and groups that visitor's pages into sessions in memory (30 minutes idle, 24 hou
 
 For an IPv6 visitor the IP in that formula is the /64 network, not the full address, since devices rotate through addresses in it. Upgrading to a version with this rule gives IPv6 visitors a new private id once; IPv4 visitors are not affected.
 
-As a result the same person on a different day is a different visitor, and a server restart starts every private visitor afresh. That is the price of storing nothing.
+As a result the same person on a different day is a different visitor, and after a server restart the next page load of a private visitor gets a new id. That is the price of storing nothing.
+
+This is also how the default mode counts before consent: a visitor's pages and visits of one day are joined, as in the private mode, and nothing links them to another day.
+
+### The visit token
+
+The answer to an event of a private visitor carries a token, in the header `X-Trail-K`, that names the visitor's id of the day and the session. It is encrypted with a key that only the server has (kept in its database), so neither the page nor the site can read the id in it. The tracker keeps it in the page's memory, never in a cookie or in localStorage, and sends it back with the next event from that page, so a single-page app stays one visit when the address changes or the server restarts. It is gone when the page is closed or loaded again, works for its own site only, and is refused after 24 hours. What happens at midnight is described [below](#limits).
 
 ## What private counting cannot do {#limits}
 
