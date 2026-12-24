@@ -111,8 +111,10 @@ declare const MODE: string;
   // stores asks first. A page that is stopped does not ask again (that did not fit in the
   // budget): after a denial, a yes given in another tab counts here from the next load.
   const off = () => {
-    // null (no choice made) equals neither
-    if (MODE == 'full' && st && !stop) ls('_t_c') == 0 ? deny() : (full || ls('_t_c') == 1) && on();
+    // null (no choice made) equals neither. sr = '': a page that follows a yes it did not get
+    // itself goes on in the stored session. Its own landing source would begin another one, for
+    // this page's events alone (at load, source() runs after this and the pageview decides).
+    if (MODE == 'full' && st && !stop) ls('_t_c') == 0 ? deny() : (full || (ls('_t_c') == 1 && !(sr = ''))) && on();
     return stop;
   };
   const fail = (evs: any[]) => {
@@ -162,9 +164,10 @@ declare const MODE: string;
   const cur = () => acc + (t0 ? Date.now() - t0 : 0);
   const scroll = () => (sc = Math.max(sc, ~~(((scrollY + innerHeight) / d.documentElement.scrollHeight) * 100 + 0.5))); // ~~: rounds, and NaN is 0. The server caps it at 100
   // ss: the session of this page's pageview, so the time folds into it however late it is sent
+  // off() first: when it makes this tab follow a yes given in another one, that sets P
   const eng = () => {
     const e = cur();
-    e > fl && send('engage', { e: (fl = e), sc: scroll(), u: pu, ss: P });
+    off() || (e > fl && send('engage', { e: (fl = e), sc: scroll(), u: pu, ss: P }));
   };
   // landing source: utm_source, else the host of an outside referrer (first page of a load only)
   const source = () => {
@@ -174,7 +177,6 @@ declare const MODE: string;
       if (!sr && rh != l.hostname) sr = rh;
     } catch {}
   };
-  source(); // before the queued calls below, so they share the pageview's session
 
   const page = (rt?: any) => {
     eng(); // the page before this one, if any
@@ -229,6 +231,7 @@ declare const MODE: string;
   if (dead) return;
   w.__trail = send; // also the double-load guard; t.x.js reports through it
   off(); // a stored denial stops here and wipes what is left; a stored yes loads the identity
+  source(); // after it, and before the queued calls below, so they share the pageview's session
   w.trailq?.map(([m, ...x]: any) => api_[m]?.(...x));
   // resend last page's failed events, after the queue so a queued consent(false) wins. At once,
   // and out of storage: every tab opened before the answer would send its own copy

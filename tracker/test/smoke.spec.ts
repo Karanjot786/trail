@@ -1071,6 +1071,50 @@ test.describe('a denial reaches every open page (#37)', () => {
     expect(c.of('pageview')[1]).toMatchObject({ m: 'f', a: id });
   });
 
+  // The first thing this tab sends after the yes is its time on page. It must already be a
+  // complete full-mode event: the id and the session of the yes, not an engage with no session
+  // (the session was read before the tab followed), which the server can put nowhere.
+  test('consent(true) in another tab: time on this page goes out under the id and the session of the yes', async ({ page }) => {
+    await page.clock.install();
+    const c = await capture(page);
+    await page.goto('/default.html');
+    await expect.poll(() => c.of('pageview').length).toBe(1);
+    const other = await page.context().newPage();
+    await other.goto('/default.html');
+    await other.evaluate(() => (window as any).trail.consent(true));
+    const yes = await other.evaluate(() => ({ a: localStorage.getItem('_t_id'), ss: JSON.parse(localStorage.getItem('_t_s')!).id }));
+    await other.close();
+    await page.clock.runFor(5000);
+    await hide(page);
+    await expect.poll(() => c.of('engage').length).toBe(1);
+    expect(c.of('engage')[0]).toMatchObject({ m: 'f', ...yes });
+  });
+
+  // This tab landed from a campaign, the yes is given on an inside page in another tab. This
+  // page did not land again: it goes on in the session of the yes and does not begin one for
+  // its own landing source, which would hold its events and no pageview.
+  test('consent(true) in another tab: a page that landed from a campaign joins the session of the yes', async ({ page }) => {
+    await page.clock.install();
+    const c = await capture(page);
+    await page.goto('/default.html?utm_source=newsletter');
+    await expect.poll(() => c.of('pageview').length).toBe(1);
+    const other = await page.context().newPage();
+    await other.goto('/default.html');
+    await other.evaluate(() => (window as any).trail.consent(true));
+    const yes = await other.evaluate(() => ({ a: localStorage.getItem('_t_id'), ss: JSON.parse(localStorage.getItem('_t_s')!).id }));
+    await other.close();
+    await page.clock.runFor(5000);
+    await trail(page, 'track', 'x');
+    await hide(page);
+    await expect.poll(() => c.of('engage').length).toBe(1);
+    expect(c.of('event')[0]).toMatchObject({ m: 'f', ...yes });
+    expect(c.of('engage')[0]).toMatchObject({ m: 'f', ...yes });
+    // the next page of a single-page app stays in it too
+    await page.evaluate(() => history.pushState({}, '', '/two'));
+    await expect.poll(() => c.of('pageview').length).toBe(2);
+    expect(c.of('pageview')[1]).toMatchObject({ m: 'f', ...yes });
+  });
+
   // The visitor says no in one tab and yes in this one, which has not sent anything since and so
   // has not seen the no. The yes must not carry on with what the no covered: the old id, the
   // signed-in user and the events still waiting here.
