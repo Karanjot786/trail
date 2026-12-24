@@ -243,6 +243,8 @@ stats.example.com {
 }
 ```
 
+Once HTTPS works and will stay, you can tell browsers never to use plain HTTP for this name: add `header Strict-Transport-Security max-age=31536000` inside the braces (nginx: `add_header Strict-Transport-Security max-age=31536000 always;`). Trail does not send it by itself, because a browser that saw it once refuses the address over plain HTTP for a year.
+
 **nginx:**
 
 ```nginx

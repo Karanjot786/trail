@@ -657,3 +657,17 @@ func TestCompactAndUnfoldSubcommands(t *testing.T) {
 		t.Error("unfold of a missing database succeeded")
 	}
 }
+
+// Defence in depth for a dashboard that shows text strangers sent (#71).
+func TestSecurityHeaders(t *testing.T) {
+	h := testRoutes(t)
+	for _, p := range []string{"/", "/share/shr_x", "/_t/t.js", "/api/sites", "/api/share/shr_x/meta", "/healthz"} {
+		w := spaGet(h, p)
+		if w.Header().Get("X-Content-Type-Options") != "nosniff" {
+			t.Errorf("%s: no nosniff", p)
+		}
+		if page := p == "/" || p == "/share/shr_x"; page != strings.Contains(w.Header().Get("Content-Security-Policy"), "default-src 'self'") {
+			t.Errorf("%s: policy %q", p, w.Header().Get("Content-Security-Policy"))
+		}
+	}
+}

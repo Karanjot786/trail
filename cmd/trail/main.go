@@ -471,7 +471,7 @@ type appConfig struct {
 // only in memory. A variable for the tests.
 var writeFailLimit = time.Minute
 
-func routes(st *store.Store, geo *enrich.Geo, reg *sites.Registry, tz *time.Location, a *auth.Auth, dist fs.FS, demoH http.Handler, rps float64, ips *netx.Resolver, dir agentDirectory, cfg appConfig) *http.ServeMux {
+func routes(st *store.Store, geo *enrich.Geo, reg *sites.Registry, tz *time.Location, a *auth.Auth, dist fs.FS, demoH http.Handler, rps float64, ips *netx.Resolver, dir agentDirectory, cfg appConfig) http.Handler {
 	a.SetLookup(func(plain string) (auth.Token, bool) { return meta.LookupToken(st.DB(), plain) })
 	// Failed logins, and requests to the demo, are counted per visitor, not per proxy.
 	loginIPs := ips
@@ -546,8 +546,17 @@ func routes(st *store.Store, geo *enrich.Geo, reg *sites.Registry, tz *time.Loca
 		mux.Handle("/api/demo/", ingest.LimitByIP(demoH, demoRPS, demoBurst, loginIPs))
 	}
 	mux.Handle("/", spaHandler(dist))
-	return mux
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("X-Content-Type-Options", "nosniff")
+		mux.ServeHTTP(w, r)
+	})
 }
+
+// dashboardCSP lets the dashboard load only its own files and talk only to this server: a second
+// barrier, should text that a visitor sent ever be shown as HTML. Styles may be inline (the theme
+// and the dialogs write them), and one font is inside the stylesheet.
+const dashboardCSP = "default-src 'self'; style-src 'self' 'unsafe-inline'; font-src 'self' data:; img-src 'self' data:; " +
+	"object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'"
 
 // rewrite serves h with the path prefix from replaced by to.
 func rewrite(from, to string, h http.Handler) http.Handler {
@@ -717,7 +726,7 @@ func spaHandler(fsys fs.FS) http.Handler {
 			http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
 			return
 		}
-		w.Header().Set("X-Content-Type-Options", "nosniff")
+		w.Header().Set("Content-Security-Policy", dashboardCSP)
 		w.Header().Set("X-Frame-Options", "DENY")
 		w.Header().Set("Referrer-Policy", "same-origin")
 		if strings.HasPrefix(r.URL.Path, "/share/") {

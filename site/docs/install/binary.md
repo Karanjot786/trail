@@ -118,6 +118,8 @@ stats.example.com {
 sudo systemctl reload caddy
 ```
 
+Once HTTPS works and will stay, you can add `header Strict-Transport-Security max-age=31536000` inside the braces, so that browsers never use plain HTTP for this name. Trail does not send it by itself, because a browser that saw it once refuses the address over plain HTTP for a year.
+
 Then add the `/_t/*` rewrite on the sites you track, so the tracker loads from their own domain. See [Rewrites](/install/rewrites).
 
 ## Next

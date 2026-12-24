@@ -23,6 +23,7 @@ Subscribe with the [RSS feed](/changelog.xml).
 - An API token for one site gets the same answer for every other site id, whether that site exists or not. (Whether an id is in use can still be seen from outside: a site's id is public in its pages, and the address that receives events answers differently for an unknown one.)
 - Each website can have 50 saved views, and there is room for 50 more that are for all websites. Before, 50 was the limit for all of them together, so a token for one site could use it up.
 - The log warns at every start when `TRAIL_PASSWORD` has fewer than 12 characters. A short one still works, so an upgrade locks nobody out.
+- The dashboard sends a `Content-Security-Policy`: the page loads only its own files and talks only to your Trail server, a second barrier around text that visitors can send. Every answer carries `X-Content-Type-Options: nosniff`. If your proxy adds scripts to the page, the browser now refuses them. How to turn on `Strict-Transport-Security` in the proxy is in the [install guide](/install/binary#caddy).
 
 ### Privacy and share links
 
