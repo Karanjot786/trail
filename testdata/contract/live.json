@@ -120,6 +120,18 @@
       "source": "Direct"
     },
     {
+      "ts": 1795149233708,
+      "person": "b42d122dc52323db109cac7a9d0d203f",
+      "label": "Visitor 0D203F",
+      "sessionId": "f4000fae084994f5d9aa1ce327b26925",
+      "type": "outbound",
+      "path": "/blog/117",
+      "name": "Outbound link",
+      "country": "GB",
+      "city": "Manchester",
+      "source": "Google"
+    },
+    {
       "ts": 1795149233104,
       "person": "9459777509bd9dac40d8bdcac835e8a0",
       "label": "Visitor 35E8A0",
@@ -216,5 +228,5 @@
       "source": "Direct"
     }
   ],
-  "streamTotal": 12
+  "streamTotal": 13
 }
