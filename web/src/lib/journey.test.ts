@@ -73,6 +73,28 @@ describe('stripLayout', () => {
   })
 })
 
+describe('stripLayout where the clocks change (#510)', () => {
+  // New York springs forward on 2026-03-08 at 02:00, so that day has 23 hours.
+  const ny = (d: number, h: number) => Date.UTC(2026, 2, d, h + (d < 8 || (d === 8 && h < 3) ? 5 : 4))
+  const day = (ms: number) => new Intl.DateTimeFormat('en-US', { month: 'short', day: 'numeric', timeZone: NY }).format(ms)
+  const ends = (starts: number[], now: number) => {
+    const l = stripLayout(starts, now, NY)
+    return [day(l.from), day(l.to - 1)]
+  }
+  it('starts the axis on the day before the first visit', () => {
+    expect(ends([ny(8, 12)], ny(30, 12))).toEqual(['Mar 7', 'Mar 21'])
+    expect(ends([ny(9, 12)], ny(30, 12))).toEqual(['Mar 8', 'Mar 22'])
+  })
+  it('shows 15 calendar days that end today for a visit of today', () => {
+    expect(ends([ny(8, 12)], ny(8, 13))).toEqual(['Feb 22', 'Mar 8'])
+    expect(ends([ny(15, 12)], ny(15, 13))).toEqual(['Mar 1', 'Mar 15'])
+  })
+  it('puts the ends at midnight', () => {
+    const l = stripLayout([ny(9, 12)], ny(30, 12), NY)
+    expect([l.from, l.to]).toEqual([ny(8, 0), ny(23, 0)])
+  })
+})
+
 describe('text', () => {
   it('writes gaps', () => {
     expect(gapText(9 * 86_400_000 + 12 * 3_600_000)).toBe('9 days, 12 hours later')

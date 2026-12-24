@@ -32,11 +32,16 @@ export function dayIndex(ms: number, tz: string): number {
   return Math.floor((ms + tzOffset(ms, tz)) / DAY)
 }
 
-/** The instant the calendar day of `ms` starts in `tz`. */
-export function startOfDay(ms: number, tz: string): number {
-  const off = tzOffset(ms, tz)
-  return Math.floor((ms + off) / DAY) * DAY - off
+/** The instant calendar day `n` (dayIndex) starts in `tz`. A day can have 23 or 25 hours, so steps are taken in
+ *  day numbers, never in milliseconds. */
+export function dayStart(n: number, tz: string): number {
+  const wall = n * DAY
+  const at = wall - tzOffset(wall - tzOffset(wall, tz), tz)
+  return dayIndex(at, tz) < n ? at + HOUR : at // the clock skips this midnight
 }
+
+/** The instant the calendar day of `ms` starts in `tz`. */
+export const startOfDay = (ms: number, tz: string): number => dayStart(dayIndex(ms, tz), tz)
 
 /** Calendar days from the first visit to the last, both included, in `tz`. One visit → 1. */
 export function spanDays(sessions: Pick<JourneySession, 'start'>[], tz: string): number {
@@ -117,11 +122,11 @@ export function stripLayout(starts: number[], now: number, tz: string): StripLay
   if (!starts.length) return { from: now - MIN_DAYS * DAY, to: now, marks: [], lanes: 1 }
   const first = Math.min(...starts)
   const last = Math.max(...starts)
-  const today = startOfDay(now, tz) + DAY
-  let from = startOfDay(first, tz) - DAY
-  let to = Math.min(today, Math.max(startOfDay(last, tz) + 2 * DAY, from + MIN_DAYS * DAY))
-  to = Math.max(to, last + 1)
-  if (to - from < MIN_DAYS * DAY) from = to - MIN_DAYS * DAY
+  let a = dayIndex(first, tz) - 1
+  const b = Math.min(dayIndex(now, tz) + 1, Math.max(dayIndex(last, tz) + 2, a + MIN_DAYS))
+  if (b - a < MIN_DAYS) a = b - MIN_DAYS
+  const from = dayStart(a, tz)
+  const to = Math.max(dayStart(b, tz), last + 1)
   const laneEnd: number[] = []
   const marks = starts.map((t, index) => {
     const left = ((t - from) / (to - from)) * 100
