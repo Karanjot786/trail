@@ -44,6 +44,13 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
 
 The Next.js component also works out the route template, such as `/blog/[slug]`, from `useParams()` and `usePathname()`, so the dashboard's Routes panel groups pages by template. That works on the App Router. On the Pages Router, render `<Analytics>` from `trail-analytics/react` in `pages/_app`; pages are grouped by path there.
 
+Next.js gives the component the parameter values, not the template itself, so two cases come out differently:
+
+- An optional catch-all such as `app/docs/[[...path]]` has two templates: `/docs` for the bare URL and `/docs/[...path]` for every page below it.
+- When a parameter has the same value as a folder before it, the folder is taken for the parameter: `/blog/blog` in `app/blog/[slug]` becomes `/[slug]/blog`.
+
+Paths, visitors and pageviews are right in both cases; only the Routes panel is affected.
+
 ## Track an event in Next.js
 
 ```tsx
