@@ -297,6 +297,8 @@ describe('Overview', () => {
     const r = render(<OverviewScreen />)
     await r.findByRole('button', { name: /demo\.trail\.dev.*525/ })
     expect(r.container.querySelectorAll('.scard')).toHaveLength(2)
+    // docs has no earlier period: 525 against 400, not 625.
+    expect(r.container.querySelector('.band-d')!.textContent).toContain('31%')
   })
 
   it('site=all says that its picture and lines are the last 7 days, whatever the range (#476)', async () => {

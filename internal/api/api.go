@@ -530,8 +530,14 @@ func (s *server) window(p *query.Params, q url.Values) error {
 
 // dataStart is the site's first event (unix ms), cached for a minute; 0 when unknown.
 func (s *server) dataStart(site string) int64 {
-	if site == "all" {
-		return 0
+	if site == "all" { // the oldest site's
+		var first int64
+		for _, x := range s.sites.List() {
+			if ts := s.dataStart(x.ID); ts > 0 && (first == 0 || ts < first) {
+				first = ts
+			}
+		}
+		return first
 	}
 	s.startMu.Lock()
 	defer s.startMu.Unlock()

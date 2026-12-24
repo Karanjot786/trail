@@ -532,7 +532,7 @@ func TestScopeActorAll(t *testing.T) {
 func TestMCP24hComparesPrevious24h(t *testing.T) {
 	h, db := setup(t)
 	if _, err := db.Exec(`INSERT INTO events(site_id,ts,type,anon_id,session_id,path,env) VALUES('s',?,'pageview','P','p1','/','production')`,
-		fixedNow.UnixMilli()-30*3600_000); err != nil {
+		fixedNow.UnixMilli()-47*3600_000); err != nil { // the site has data for the whole earlier day
 		t.Fatal(err)
 	}
 	res := callTool(t, h, "get_stats", map[string]any{"site": "s", "range": "24h"})

@@ -271,12 +271,11 @@ func ResolveWindow(rangeKey, cmp string, now time.Time, loc *time.Location, data
 		// Never before the day begins: now's wall clock may not exist on a day that starts late.
 		prevTo = max(clockOn(pt, now).UnixMilli(), pt.UnixMilli())
 	}
-	if dataStart > 0 && prevTo < dayAt(time.UnixMilli(dataStart).In(loc), 0).UnixMilli() {
-		ds := DayLabel(time.UnixMilli(dataStart).In(loc))
-		w.Basis = Basis{Text: "no data before " + ds + " to compare with", Short: "no earlier data", Dates: "before " + ds, None: true, Custom: custom}
+	pfMs := pf.UnixMilli()
+	if b, ok := noEarlier(pfMs, prevTo, dataStart, custom, loc); ok {
+		w.Basis = b
 		return w, nil
 	}
-	pfMs := pf.UnixMilli()
 	w.PrevFrom, w.PrevTo = &pfMs, &prevTo
 	w.Basis.Dates = RangeLabel(pf, pt)
 	w.Basis.Why = why
@@ -303,6 +302,29 @@ func ResolveWindow(rangeKey, cmp string, now time.Time, loc *time.Location, data
 		w.Basis.Short = fmt.Sprintf("prev. %d days", n)
 	}
 	return w, nil
+}
+
+// noEarlier is the basis of a window whose comparison [from, to] has no data, or none for more than
+// a tenth of it: against the first two days of a site, a whole week shows a growth that never was.
+// A period that the user chose may begin on the day the data starts, at whatever hour.
+func noEarlier(from, to, dataStart int64, custom bool, loc *time.Location) (Basis, bool) {
+	if dataStart <= 0 {
+		return Basis{}, false
+	}
+	start := time.UnixMilli(dataStart).In(loc)
+	first := dataStart
+	if custom {
+		first = dayAt(start, 0).UnixMilli()
+	}
+	if (first-from)*10 <= to-from {
+		return Basis{}, false
+	}
+	ds := DayLabel(start)
+	b := Basis{Text: "no data before " + ds + " to compare with", Short: "no earlier data", Dates: "before " + ds, None: true, Custom: custom}
+	if to >= dataStart {
+		b.Text = "the data starts on " + ds + ", too late to compare with " + RangeLabel(time.UnixMilli(from).In(loc), time.UnixMilli(to).In(loc))
+	}
+	return b, true
 }
 
 // DataStart is the site's first event (unix ms), 0 when it has none. min(ts) on the
@@ -352,9 +374,8 @@ func ExactWindow(from, to int64, cmp string, now time.Time, loc *time.Location, 
 			}
 		}
 	}
-	if dataStart > 0 && pt < dataStart {
-		ds := DayLabel(time.UnixMilli(dataStart).In(loc))
-		w.Basis = Basis{Text: "no data before " + ds + " to compare with", Short: "no earlier data", Dates: "before " + ds, None: true, Custom: custom}
+	if b, ok := noEarlier(pf, pt, dataStart, custom, loc); ok {
+		w.Basis = b
 		return w
 	}
 	w.PrevFrom, w.PrevTo = &pf, &pt

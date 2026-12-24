@@ -91,9 +91,10 @@ export function AllSites() {
   const sites = r.data
   if (!sites.length) return <EmptyState title="No websites yet" body="Add a website in Settings to start counting visits." />
   const total = sites.reduce((a, s) => a + s.visitors, 0)
-  const prevAll = sites.every((s) => s.prevVisitors == null) ? null : sites.reduce((a, s) => a + (s.prevVisitors ?? 0), 0)
+  // Only websites that have an earlier period are compared; a new one would count as growth of all.
+  const old = sites.filter((s) => s.prevVisitors != null)
   const online = sites.reduce((a, s) => a + s.online, 0)
-  const cmp = basis && !basis.none
+  const cmp = basis && !basis.none && old.length > 0
   return (
     <div className="all-sites">
       <div className="terrain-band">
@@ -103,7 +104,7 @@ export function AllSites() {
             <div className="v">{fmtInt(total)}</div>
             {cmp && basis && (
               <span className="band-d">
-                <DeltaPill cur={total} prev={prevAll} kind="count" goodWhen="up" basis={basis} />
+                <DeltaPill cur={old.reduce((a, s) => a + s.visitors, 0)} prev={old.reduce((a, s) => a + (s.prevVisitors ?? 0), 0)} kind="count" goodWhen="up" basis={basis} />
               </span>
             )}
           </div>
@@ -124,7 +125,7 @@ export function AllSites() {
           Websites <span className="muted num">{sites.length}</span>
         </h2>
         <p className="muted">
-          Lines show the last 7 days.{cmp && basis ? ` Changes are ${basis.text}.` : ''} Open one to see its overview.
+          Lines show the last 7 days.{cmp && basis ? ` Changes are ${basis.text}${old.length < sites.length ? ', for websites that have data for it' : ''}.` : ''} Open one to see its overview.
         </p>
       </div>
       <ul className="site-cards">

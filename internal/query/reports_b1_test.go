@@ -245,7 +245,7 @@ func TestChangesCapsAt4(t *testing.T) {
 
 func TestSitesSummary(t *testing.T) {
 	now := time.UnixMilli(t0)
-	evs := []store.Event{pv("A", "s1", "/", t0-minute), pv("B", "s2", "/", t0-2*day), pv("C", "s3", "/", t0-8*day)}
+	evs := []store.Event{pv("A", "s1", "/", t0-minute), pv("B", "s2", "/", t0-2*day), pv("C", "s3", "/", t0-13*day)}
 	other := pv("Z", "z1", "/", t0)
 	other.SiteID = "o"
 	db := fixture(t, append(evs, other)...)
@@ -263,7 +263,7 @@ func TestSitesSummary(t *testing.T) {
 		s.Online != 1 || len(s.Spark) != 7 || *s.Spark[6] != 1 || *s.Spark[4] != 1 {
 		t.Fatalf("%+v", s)
 	}
-	if rows[1].ID != "o" || rows[1].Domain != "o" || rows[1].Visitors != 1 {
+	if rows[1].ID != "o" || rows[1].Domain != "o" || rows[1].Visitors != 1 || rows[1].PrevVisitors != nil { // o began today
 		t.Fatalf("%+v", rows[1])
 	}
 }
