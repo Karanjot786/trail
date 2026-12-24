@@ -123,6 +123,7 @@ Subscribe with the [RSS feed](/changelog.xml).
 
 ### Dashboard
 
+- Settings, **Websites** says for each website how many events came in the last 24 hours and when the last one came, and warns when events were refused because of their address. The settings page described this, but the cards did not have it. `GET /api/v1/sites` has the number as `rejected24h` when it is not 0.
 - A visitor's journey says which site an outbound click went to, and which user id the visitor was identified as. It showed the visitor's own page, and nothing after "Identified as". In the API and MCP, the `name` of an `identify` step in a journey is the user id; share links still leave it out.
 - The reports on the screen refresh by themselves, not only the Overview totals. When the totals have moved, the lists and the chart follow every 5 minutes, less often when they take the server long, and at once when you come back to the tab. In between, the line under the header gives their age: "Updated 7s ago · reports from 3 min ago". When nothing new happened, only the totals are asked for.
 - A report that failed is tried again by itself until the server answers. Before, it stayed broken until you pressed Try again.

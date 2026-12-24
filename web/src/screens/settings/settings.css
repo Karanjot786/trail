@@ -27,6 +27,7 @@
 .srow .who span { color: var(--muted); font-size: 12px; }
 .srow .spacer { flex: 1; }
 .srow .ic { width: 30px; height: 30px; border-radius: 8px; display: grid; place-items: center; background: var(--raised); color: var(--muted); flex: none; }
+.srow-warn { margin: 0; padding: 8px 16px 12px; border-bottom: 1px solid var(--border); color: var(--warn); font-size: 13px; }
 .srow-edit { padding: 12px 16px 16px; border-bottom: 1px solid var(--border); background: var(--bg-subtle); display: flex; flex-direction: column; gap: 8px; }
 
 .install-state { display: flex; align-items: flex-start; gap: 12px; padding: 14px; border-radius: 12px; border: 1px solid var(--border); background: var(--raised); flex-wrap: wrap; }

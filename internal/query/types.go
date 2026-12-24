@@ -56,6 +56,8 @@ type Site struct {
 	Created     int64    `json:"created"`
 	LastEventAt *int64   `json:"lastEventAt"`
 	Events24h   int      `json:"events24h"`
+	// Rejected24h counts events refused for their origin, as in SiteStatus; only in the list of sites.
+	Rejected24h int      `json:"rejected24h,omitempty"`
 	Features    Features `json:"features"`
 }
 

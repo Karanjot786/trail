@@ -106,6 +106,7 @@ export const site = {
   "created": 1,
   "lastEventAt": 1,
   "events24h": 1,
+  "rejected24h": 1,
   "features": {
     "revenue": true,
     "crawlers": true,
@@ -1293,6 +1294,7 @@ export const shareMeta = {
     "created": 1,
     "lastEventAt": 1,
     "events24h": 1,
+    "rejected24h": 1,
     "features": {
       "revenue": true,
       "crawlers": true,

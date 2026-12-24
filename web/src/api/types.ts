@@ -21,7 +21,7 @@ export interface Window {
 }
 
 export interface Features { revenue: boolean; crawlers: boolean; currency: string }
-export interface Site { id: string; domain: string; origins: string[]; created: number; lastEventAt: number | null; events24h: number; features: Features }
+export interface Site { id: string; domain: string; origins: string[]; created: number; lastEventAt: number | null; events24h: number; rejected24h?: number; features: Features }
 export interface SiteStatus {
   lastEventAt: number | null; events24h: number; rejected24h: number
   geo: { source: 'db' | 'vercel' | 'cloudflare' | 'netlify'; share: number } | null // dominant location source over 24 h
