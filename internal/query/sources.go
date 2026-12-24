@@ -312,7 +312,11 @@ func entryTopSources(db DB, cte string, args []any, rows []Row) error {
 // touch: convRate = converters / visitors whose first touch is the row's key (nil without a goal
 // or without such visitors; both are people with a pageview in the range, see pvPeople),
 // revenueMinor = the purchases in range, in the site's currency, of everyone with that first
-// touch, visitor of the range or not, as the Revenue screen credits them.
+// touch, visitor of the range or not, as the Revenue screen credits them. A buyer who never
+// viewed a page has no first touch (a private visitor whose id changed before the purchase, or
+// a purchase sent from a server): by source and by channel that money goes to Direct, as on the
+// Revenue screen (firstTouch), and the other dims have no row for it. Such a person is no
+// visitor, so no rate changes.
 // conv, when not nil and the site has a goal, receives every key's converters (rows or not).
 func firstTouchColumns(db DB, p Params, cte string, args []any, col string, rows []Row, conv map[string]int) error {
 	goal, err := convGoal(db, p.Site, p.Conv)
@@ -330,10 +334,15 @@ func firstTouchColumns(db DB, p Params, cte string, args []any, col string, rows
 		convExpr = "max(CASE WHEN " + where + " THEN 1 ELSE 0 END)"
 	}
 	ft, ftArgs := FirstTouch(db, p, "SELECT DISTINCT person FROM ev", nil)
+	none := "''" // the key of a person without a first touch
+	if col == ftCols["source"] || col == ftCols["channel"] {
+		none = "'Direct'"
+	}
 	q := cte + ", " + ft + `, pp AS (SELECT person, ` + convExpr + ` AS conv, max(type='pageview') AS visitor,
   ` + sumMinor(`CASE WHEN `+purchaseWhere+` AND `+currencyExpr+`=? THEN `+amountMinorExpr+` END`) + ` AS rev
   FROM ev GROUP BY person)
-SELECT ` + col + `, sum(pp.visitor), sum(pp.conv AND pp.visitor), ` + sumMinor("pp.rev") + ` FROM ft JOIN pp USING(person) GROUP BY 1`
+SELECT CASE WHEN ft.person IS NULL THEN ` + none + ` ELSE ` + col + ` END, sum(pp.visitor), sum(pp.conv AND pp.visitor), ` + sumMinor("pp.rev") + `
+FROM pp LEFT JOIN ft USING(person) GROUP BY 1`
 	qargs := append(append(append(append([]any{}, args...), ftArgs...), gargs...), cur)
 	idx := map[string]int{}
 	for i, r := range rows {

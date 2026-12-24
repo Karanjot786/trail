@@ -292,3 +292,65 @@ FROM last l GROUP BY l.path`, nil, func(r *sql.Rows) error {
 		}
 	}
 }
+
+// A buyer who never viewed a page (a private visitor whose purchase falls after midnight or after
+// a restart, when the id is new, or a purchase sent from a server) has no first touch. The Revenue
+// screen credits such a purchase to Direct; Acquisition left the money out, so the two disagreed on
+// the Direct row. Both credit Direct now, by source and by channel, and the conversion rate still
+// counts visitors only: the buyer is no visitor of the range.
+func TestAcquisitionCreditsABuyerWithoutAPageviewToDirect(t *testing.T) {
+	db := fixture(t,
+		pv("D", "d1", "/", t0), purchase("D", "d1", t0+1, 10, ""), // a direct visitor who buys
+		pv("E", "e1", "/", t0), // a direct visitor who does not
+		ref(pv("G", "g1", "/", t0), "google.com"), purchase("G", "g1", t0+1, 49, ""),
+		purchase("N", "n1", t0+2, 70, ""), // no pageview, ever
+	)
+	goalOf(t, db, "Buy", "event", "Purchase")
+	p := around()
+	var total int64
+	if err := db.QueryRow(`SELECT sum(CAST(round(json_extract(props,'$.amount')*100) AS INTEGER)) FROM events
+WHERE site_id='s' AND name='Purchase' AND ts BETWEEN ? AND ?`, p.From, p.To).Scan(&total); err != nil {
+		t.Fatal(err)
+	}
+	for _, dim := range []string{"source", "channel"} {
+		acq, err := Breakdown(db, p, dim, "", 10)
+		if err != nil {
+			t.Fatal(err)
+		}
+		rev, err := RevenueBreakdown(db, p, dim)
+		if err != nil {
+			t.Fatal(err)
+		}
+		a := rowsByKey(t, acq)
+		var sum int64
+		for _, r := range rev {
+			row, ok := a[r.Key]
+			if !ok || row.RevenueMinor == nil || *row.RevenueMinor != r.RevenueMinor {
+				t.Errorf("%s %s: Revenue credits %d, Acquisition %+v", dim, r.Key, r.RevenueMinor, row.RevenueMinor)
+			}
+			sum += r.RevenueMinor
+		}
+		if d := a["Direct"]; d.RevenueMinor == nil || *d.RevenueMinor != 8000 || d.Visitors != 2 || d.ConvRate == nil || *d.ConvRate != 0.5 {
+			t.Errorf("%s Direct: %+v, want revenue 8000, 2 visitors and a conversion rate of 0.5", dim, d)
+		}
+		if sum != total || total != 12900 {
+			t.Errorf("%s: credited %d, direct SQL %d, want 12900", dim, sum, total)
+		}
+	}
+	// The other first-touch dims have no row for a person without a first touch, as before.
+	for _, dim := range []string{"entry", "country", "device", "utm_campaign", "ai_source"} {
+		rows, err := Breakdown(db, p, dim, "", 10)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var sum int64
+		for _, r := range rows {
+			if r.RevenueMinor != nil {
+				sum += *r.RevenueMinor
+			}
+		}
+		if len(rows) > 0 && sum != 5900 {
+			t.Errorf("%s: revenue %d over %d rows, want 5900 (the two buyers with a first touch)", dim, sum, len(rows))
+		}
+	}
+}
