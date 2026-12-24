@@ -8,23 +8,26 @@ import (
 	"strings"
 )
 
-// sessionAgg aggregates ev (from base) into one row per session. The unary plus, here and wherever a range is grouped by
-// session, keeps the planner off events_site_session_ts: that has the sessions in order, but only a scan of the site's whole
-// history finds those of the range in it.
+// sessionAgg aggregates ev (from base) into one row per session. Run a statement that groups by session through groupFor.
 const sessionAgg = `SELECT session_id, min(ts) AS start, max(` + activeEnd + `) AS end, max(` + activeEnd + `)-min(ts) AS dur,
   sum(type='pageview') AS pv, max(engaged_ms) AS em, max(type IN ('event','identify')) AS ce
-FROM sev GROUP BY +session_id HAVING pv>0`
+FROM sev GROUP BY session_id HAVING pv>0`
 
-// longRange is the range from which the Visitors and Sessions lists group in the order of events_site_session_ts again.
-// They sort whole rows, and measured on a year of data that sort costs more than it saves for a range of a few
-// months and up (a third more for 12 months).
-const longRange = 45 * 24 * 60 * 60 * 1000
+// shortShare is the part of a site's history up to which a range is read by itself and then sorted by session. The
+// planner prefers events_site_session_ts, which has the sessions in order, but only a scan of the whole history finds those of
+// the range in it. Measured on 290,000 events, both cost the same at about a fifth of the history; for all
+// of it the sort takes up to twice the time, and room on the disk.
+const shortShare = 8
 
-func groupFor(p Params, q string) string {
-	if p.To-p.From < longRange {
-		return q
+// groupFor returns q for p's range: when that is a small part of the site's history, a unary plus on the grouping
+// column keeps the planner off the index.
+func groupFor(db DB, p Params, q string) string {
+	var first sql.NullInt64
+	if err := db.QueryRow(`SELECT min(ts) FROM events WHERE site_id=?`, p.Site).Scan(&first); err != nil ||
+		(p.To-p.From)*shortShare > p.now().UnixMilli()-first.Int64 {
+		return q // on an error, q fails with the same one
 	}
-	return strings.ReplaceAll(q, "GROUP BY +session_id", "GROUP BY session_id")
+	return strings.ReplaceAll(q, "GROUP BY session_id", "GROUP BY +session_id")
 }
 
 // activeEnd is a row's last moment of activity: a pageview whose engage events were folded
@@ -123,7 +126,7 @@ func Visitors(db DB, p Params, q string) ([]Person, int, error) {
 	sqlText := cte + `, px AS (SELECT person, max(ident) AS ident, min(ts) AS first, max(` + activeEnd + `) AS last,
     count(DISTINCT CASE WHEN session_id IN (SELECT session_id FROM ev WHERE type='pageview') THEN session_id END) AS visits,
     sum(type='pageview') AS pages FROM evp` + where + ` GROUP BY person HAVING pages>0),
-  pd AS (SELECT person, sum(d) AS dur FROM (SELECT person, max(` + activeEnd + `)-min(ts) AS d FROM evp GROUP BY +session_id
+  pd AS (SELECT person, sum(d) AS dur FROM (SELECT person, max(` + activeEnd + `)-min(ts) AS d FROM evp GROUP BY session_id
     HAVING sum(type='pageview')>0) GROUP BY person),
   pl AS (SELECT person, max(ts), country, region, city, device, browser, os FROM evp GROUP BY person),
   ps AS (SELECT person, min(ts), ` + sourceNameExpr + ` AS source FROM ev WHERE type='pageview' GROUP BY person)
@@ -134,7 +137,7 @@ ORDER BY ` + order + `, px.person LIMIT ? OFFSET ?`
 	qa := append(append(append(append([]any{}, args...), qargs...), sargs...), clampLimit(p.Limit), offsetOf(p))
 	out := []Person{}
 	total := 0
-	err = forRows(db, groupFor(p, sqlText), qa, func(r *sql.Rows) error {
+	err = forRows(db, groupFor(db, p, sqlText), qa, func(r *sql.Rows) error {
 		var v Person
 		if err := r.Scan(&v.Person, &v.Identified, &v.FirstSeen, &v.LastSeen, &v.Visits, &v.Pages, &v.DurationMs,
 			&v.Country, &v.Region, &v.City, &v.Device, &v.Browser, &v.OS, &v.Source, &total); err != nil {
@@ -227,10 +230,10 @@ func Sessions(db DB, p Params, person string) ([]SessionRow, int, error) {
 		where, wargs = " WHERE sx.person=?", []any{person}
 	}
 	sx := cte + `, sx AS (SELECT session_id, person, max(ident) AS ident, min(ts) AS start, max(` + activeEnd + `)-min(ts) AS dur,
-  sum(type='pageview') AS pv, max(agent) AS agent FROM sev GROUP BY +session_id HAVING pv>0)
+  sum(type='pageview') AS pv, max(agent) AS agent FROM sev GROUP BY session_id HAVING pv>0)
 `
 	joins := `, sl AS (` + sessSrc + `),
-  se AS (SELECT session_id, max(ts), path AS exitp FROM sev WHERE type='pageview' GROUP BY +session_id)
+  se AS (SELECT session_id, max(ts), path AS exitp FROM sev WHERE type='pageview' GROUP BY session_id)
 `
 	from := ` FROM sx LEFT JOIN sl USING(session_id) LEFT JOIN se USING(session_id)`
 	countSQL := sx + `SELECT count(*) FROM sx`
@@ -245,7 +248,7 @@ func Sessions(db DB, p Params, person string) ([]SessionRow, int, error) {
 		countSQL = sx + joins + `SELECT count(*)` + from
 	}
 	var total int
-	if err := db.QueryRow(groupFor(p, countSQL+where), append(append([]any{}, args...), wargs...)...).Scan(&total); err != nil {
+	if err := db.QueryRow(groupFor(db, p, countSQL+where), append(append([]any{}, args...), wargs...)...).Scan(&total); err != nil {
 		return nil, 0, fmt.Errorf("sessions total: %w", err)
 	}
 	sqlText := sx + joins + `SELECT sx.session_id, sx.person, sx.ident, sx.start, sx.dur, sx.pv, coalesce(sl.entry,''), coalesce(se.exitp,''),
@@ -255,7 +258,7 @@ ORDER BY ` + order + `, sx.session_id DESC LIMIT ? OFFSET ?`
 	qa := append(append(append([]any{}, args...), wargs...), clampLimit(p.Limit), offsetOf(p))
 	out := []SessionRow{}
 	idx := map[string]int{}
-	err = forRows(db, groupFor(p, sqlText), qa, func(r *sql.Rows) error {
+	err = forRows(db, groupFor(db, p, sqlText), qa, func(r *sql.Rows) error {
 		var s SessionRow
 		var ident bool
 		if err := r.Scan(&s.SessionID, &s.Person, &ident, &s.Start, &s.DurationMs, &s.Pages, &s.Entry, &s.Exit,

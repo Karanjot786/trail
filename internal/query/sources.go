@@ -203,7 +203,7 @@ WHERE k!='' AND type='pageview'` + search + order
 		sqlText = cte + sessRows() + `SELECT k, count(DISTINCT person), sum(pv), 0, count(*), sum(eng), '', ''
 FROM (SELECT ` + sessCols[dim] + ` AS k, person, pv, eng FROM ss) WHERE k!=''` + search + order
 	case dimExit:
-		return exitRows(db, cte, args, search, tail)
+		return exitRows(db, p, cte, args, search, tail)
 	case dimEvent:
 		sqlText = cte + `SELECT k, count(DISTINCT person), 0, count(*), count(DISTINCT session_id), 0, '', ''
 FROM (SELECT CASE WHEN type='outbound' THEN '` + outboundKey + `' ELSE name END AS k, person, session_id
@@ -218,7 +218,7 @@ FROM (SELECT g.name AS k, x.person, x.session_id, x.person IN (SELECT person FRO
 WHERE k!=''` + search + order
 	}
 	rows := []Row{}
-	err = forRows(db, sqlText, append(args, tail...), func(r *sql.Rows) error {
+	err = forRows(db, groupFor(db, p, sqlText), append(args, tail...), func(r *sql.Rows) error {
 		var row Row
 		var sessions, engaged int
 		if err := r.Scan(&row.Key, &row.Visitors, &row.Pageviews, &row.Total, &sessions, &engaged, &row.Country, &row.Region); err != nil {
@@ -242,7 +242,7 @@ WHERE k!=''` + search + order
 		return nil, fmt.Errorf("breakdown %s: %w", dim, err)
 	}
 	if dim == "entry" {
-		if err := entryTopSources(db, cte, args, rows); err != nil {
+		if err := entryTopSources(db, p, cte, args, rows); err != nil {
 			return nil, err
 		}
 	}
@@ -258,13 +258,13 @@ WHERE k!=''` + search + order
 // sev, whole sessions, as the entry pages and the Sessions list do: under a page filter ev holds
 // only the filtered page's rows, so every session that viewed the page would end on it. The rows
 // are then the pages where those sessions left, each with its views in those sessions.
-func exitRows(db DB, cte string, args []any, search string, tail []any) ([]Row, error) {
+func exitRows(db DB, p Params, cte string, args []any, search string, tail []any) ([]Row, error) {
 	sqlText := cte + `SELECT k, v.visitors, v.views, x.exits FROM
-  (SELECT exitp AS k, count(*) AS exits FROM (SELECT session_id, max(ts), path AS exitp FROM sev WHERE type='pageview' GROUP BY +session_id) GROUP BY exitp) x
+  (SELECT exitp AS k, count(*) AS exits FROM (SELECT session_id, max(ts), path AS exitp FROM sev WHERE type='pageview' GROUP BY session_id) GROUP BY exitp) x
   JOIN (SELECT path, count(DISTINCT person) AS visitors, count(*) AS views FROM sev WHERE type='pageview' GROUP BY path) v ON v.path=x.k
 WHERE k!=''` + search + ` ORDER BY 4 DESC, 2 DESC, 1 LIMIT ?`
 	rows := []Row{}
-	err := forRows(db, sqlText, append(args, tail...), func(r *sql.Rows) error {
+	err := forRows(db, groupFor(db, p, sqlText), append(args, tail...), func(r *sql.Rows) error {
 		var row Row
 		var exits, views int
 		if err := r.Scan(&row.Key, &row.Visitors, &views, &exits); err != nil {
@@ -285,13 +285,13 @@ WHERE k!=''` + search + ` ORDER BY 4 DESC, 2 DESC, 1 LIMIT ?`
 }
 
 // entryTopSources sets each entry row's most common landing source (ties: by name).
-func entryTopSources(db DB, cte string, args []any, rows []Row) error {
+func entryTopSources(db DB, p Params, cte string, args []any, rows []Row) error {
 	idx := map[string]int{}
 	for i, r := range rows {
 		idx[r.Key] = i
 	}
 	best := map[string]int{}
-	err := forRows(db, cte+sessRows()+`SELECT entry, source, count(*) FROM ss GROUP BY 1, 2 ORDER BY 1, 3 DESC, 2`, args,
+	err := forRows(db, groupFor(db, p, cte+sessRows()+`SELECT entry, source, count(*) FROM ss GROUP BY 1, 2 ORDER BY 1, 3 DESC, 2`), args,
 		func(r *sql.Rows) error {
 			var entry, src string
 			var n int
