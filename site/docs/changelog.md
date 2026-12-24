@@ -71,6 +71,7 @@ Subscribe with the [RSS feed](/changelog.xml).
 - AI visibility says beside the filters what they do not change: crawler requests and agent sessions are counted whole. The list of agent sessions says that it holds the latest 50.
 - Create token works for domains of any length and more than twice a minute. The token name has the seconds, and a long domain is cut.
 - You can enter an international domain such as `münchen.de`; it is saved in the form that browsers send (`xn--mnchen-3ya.de`). The first-run walkthrough takes an IP address or `localhost`, as Settings does.
+- On Acquisition > Campaigns a row without a campaign name opens the report of its first tag; a click did nothing. Rows with a name open the report of the whole campaign, and the text above the table says so.
 
 ## v0.2.0: bug-fix pass {#v0-2-0}
 
