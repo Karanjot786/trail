@@ -204,7 +204,7 @@ func TestExportRequiresCookie(t *testing.T) {
 	if w := do(h, "GET", "/api/v1/sites/s/export", testWrite, ""); w.Code != http.StatusForbidden {
 		t.Errorf("bearer export: %d", w.Code)
 	}
-	if w := owner(t, h)("GET", "/api/sites/s/export", ""); w.Code != 200 || w.Header().Get("Content-Encoding") != "gzip" {
+	if w := owner(t, h)("GET", "/api/sites/s/export", ""); w.Code != 200 || w.Header().Get("Content-Type") != "application/gzip" {
 		t.Errorf("cookie export: %d", w.Code)
 	}
 }

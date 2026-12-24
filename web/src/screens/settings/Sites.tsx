@@ -5,7 +5,7 @@ import { api } from '../../api/client'
 import type { Site } from '../../api/types'
 import { invalidate } from '../../api/useQuery'
 import { fmtInt } from '../../lib/format'
-import { parseOrigins } from '../../lib/install'
+import { parseOrigins, silence } from '../../lib/install'
 import { useSitesQuery } from '../../shell/useSite'
 import { setUi } from '../../shell/uiStore'
 import { writeFailed } from '../../shell/writes'
@@ -76,7 +76,7 @@ export default function Sites() {
 }
 
 function SiteRow({ site, selected, editing, onEdit, onDone, onRemove }: { site: Site; selected: boolean; editing: boolean; onEdit: () => void; onDone: () => void; onRemove: () => void }) {
-  const waiting = site.lastEventAt == null
+  const waiting = site.lastEventAt == null ? 'Waiting' : silence(site.lastEventAt, Date.now())
   return (
     <>
       <div className="srow" data-selected={selected ? '' : undefined}>
@@ -95,7 +95,7 @@ function SiteRow({ site, selected, editing, onEdit, onDone, onRemove }: { site: 
         {waiting ? (
           <Badge tone="warn">
             <Clock size={12} aria-hidden="true" />
-            Waiting
+            {waiting}
           </Badge>
         ) : (
           <span data-testid="status-receiving" className="badge" data-tone="good">

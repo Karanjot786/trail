@@ -54,19 +54,22 @@ func TestEngageKeyStable(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	k := s.EngageKey()
+	k, err := s.EngageKey()
+	if err != nil {
+		t.Fatal(err)
+	}
 	_ = s.Close()
 	if len(k) != 32 {
 		t.Fatalf("key length %d, want 32", len(k))
 	}
 	s, _ = Open(p1)
-	if !bytes.Equal(k, s.EngageKey()) {
+	if again, err := s.EngageKey(); err != nil || !bytes.Equal(k, again) {
 		t.Error("key changed across reopen")
 	}
 	_ = s.Close()
 	o, _ := Open(p2)
 	defer o.Close()
-	if bytes.Equal(k, o.EngageKey()) {
+	if other, err := o.EngageKey(); err != nil || bytes.Equal(k, other) {
 		t.Error("two databases share a key")
 	}
 }
@@ -82,7 +85,7 @@ func TestBackupIdempotent(t *testing.T) {
 	if err := s.Flush(); err != nil {
 		t.Fatal(err)
 	}
-	p, err := backup(s.DB(), path)
+	p, err := backup(t.Context(), s.DB(), path)
 	if err != nil || p != path+".pre-fold" {
 		t.Fatalf("backup: %q %v", p, err)
 	}
@@ -91,7 +94,7 @@ func TestBackupIdempotent(t *testing.T) {
 		t.Fatal(err)
 	}
 	time.Sleep(20 * time.Millisecond)
-	p2, err := backup(s.DB(), path)
+	p2, err := backup(t.Context(), s.DB(), path)
 	if err != nil || p2 != p {
 		t.Fatalf("second backup: %q %v", p2, err)
 	}
@@ -124,7 +127,7 @@ func TestBackupSurvivesInterruptedCopy(t *testing.T) {
 	if err := os.WriteFile(path+".pre-fold.tmp", []byte("truncated"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	p, err := backup(s.DB(), path)
+	p, err := backup(t.Context(), s.DB(), path)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -204,13 +207,35 @@ func TestFoldFallsBackWhenPageviewMissing(t *testing.T) {
 	if n := count(t, s, "SELECT count(*) FROM events WHERE type='engage'"); n != 2 {
 		t.Errorf("engage rows %d, want 2", n)
 	}
-	// An engage older than the only pageview has nothing to fold into either.
-	s.EnqueueBatch([]Event{pv("/late", 9000), eng("/late", 8000, 100, 1)})
+	// An engage from well before the only pageview has nothing to fold into either.
+	s.EnqueueBatch([]Event{pv("/late", 9000), eng("/late", 3000, 100, 1)})
 	if err := s.Flush(); err != nil {
 		t.Fatal(err)
 	}
 	if n := count(t, s, "SELECT count(*) FROM events WHERE type='engage'"); n != 3 {
 		t.Errorf("engage rows %d, want 3", n)
+	}
+}
+
+// The beacon of a page can be stored before its pageview, which is tried again after a failure (#r2-16).
+func TestPageviewTakesTheEngageStoredBeforeIt(t *testing.T) {
+	s := openTest(t)
+	other := eng("/", 1500, 700, 5)
+	other.SessionID = "x2"
+	s.EnqueueBatch([]Event{eng("/", 1000, 9000, 40), eng("/b", 1200, 300, 5), other})
+	if err := s.Flush(); err != nil {
+		t.Fatal(err)
+	}
+	s.Enqueue(pv("/", 1300))
+	if err := s.Flush(); err != nil {
+		t.Fatal(err)
+	}
+	// The visit is at least as long as the page was read.
+	if n := count(t, s, "SELECT count(*) FROM events WHERE type='pageview' AND ts=1300 AND engaged_ms=9000 AND scroll_pct=40 AND dwell_ms=9000"); n != 1 {
+		t.Error("the pageview did not take the time on page")
+	}
+	if n := count(t, s, "SELECT count(*) FROM events WHERE type='engage'"); n != 2 {
+		t.Errorf("engage rows %d, want 2: those of the other page and the other session stay", n)
 	}
 }
 
@@ -276,11 +301,12 @@ func unfoldedDB(t *testing.T, n int) *Store {
 
 // beginFold runs foldBegin, waiting for the background pre-fold backup it may start.
 func beginFold(s *Store) bool {
-	if s.foldBegin() {
+	if ok, _ := s.foldBegin(); ok {
 		return true
 	}
 	s.bwg.Wait()
-	return s.foldBegin()
+	ok, _ := s.foldBegin()
+	return ok
 }
 
 func foldAll(t *testing.T, s *Store, chunk int64) {
@@ -479,9 +505,9 @@ func TestFoldBackupDoesNotBlockFlush(t *testing.T) {
 	s := unfoldedDB(t, 50)
 	release := make(chan struct{})
 	old := backupFn
-	backupFn = func(db *sql.DB, p string) (string, error) {
+	backupFn = func(ctx context.Context, db *sql.DB, p string) (string, error) {
 		<-release
-		return old(db, p)
+		return old(ctx, db, p)
 	}
 	defer func() { backupFn = old }()
 	ctx, cancel := context.WithCancel(context.Background())
@@ -513,5 +539,33 @@ func TestFoldBackupDoesNotBlockFlush(t *testing.T) {
 	}
 	if _, err := os.Stat(s.path + ".pre-fold"); err != nil {
 		t.Error("no backup file")
+	}
+}
+
+// Reading the key must not wait for the write lock, and a failure is an error, not a server without visit tokens.
+func TestEngageKeyWithoutTheWriteLock(t *testing.T) {
+	s, err := Open(filepath.Join(t.TempDir(), "a.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	k, err := s.EngageKey()
+	if err != nil {
+		t.Fatal(err)
+	}
+	tx, err := s.db.Begin()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := setSetting(tx, "x", "1"); err != nil {
+		t.Fatal(err)
+	}
+	start := time.Now()
+	if again, err := s.EngageKey(); err != nil || !bytes.Equal(k, again) || time.Since(start) > 2*time.Second {
+		t.Errorf("while another write runs: %v after %v", err, time.Since(start))
+	}
+	_ = tx.Rollback()
+	_ = s.Close()
+	if _, err := s.EngageKey(); err == nil {
+		t.Error("no error from a closed database")
 	}
 }

@@ -29,7 +29,7 @@ curl -H "Authorization: Bearer $TOKEN" "$TRAIL/api/v1/stats?site=mysite&env=all"
 | `f` | none | Filter as `dim:value`, repeatable with one value per dimension: `f=country:IN&f=device:mobile` |
 | `actor` | `human` | `all` also counts AI browsing agents as visitors. See [Count AI agents](/dashboard/ai-visibility#count-ai-agents-as-visitors) |
 | `conv` | the site's first goal | The id of the goal behind conversion numbers and `convRate` |
-| `format` | JSON | `csv` or `json` sends a report that is a list as a file, with up to 1000 rows |
+| `format` | JSON | `csv` or `json` sends a report that is a list as a file, with every row up to 50,000 whatever `limit` says |
 
 Filter and breakdown dimensions: `path`, `route`, `host`, `entry`, `exit`, `referrer`, `source`, `channel`, `ai_source`, `utm_source`, `utm_medium`, `utm_campaign`, `utm_term`, `utm_content`, `country`, `region`, `city`, `device`, `browser`, `os`, `event`, `goal`, `dow` (0 is Monday) and `hour`. A goal filter takes the goal's name, as the `goal` breakdown returns it, or its id.
 
@@ -48,11 +48,11 @@ Each report takes the common parameters above. `Total` means that the `X-Total-C
 | `GET /api/v1/breakdown` | `dim`, optional `q` (substring, any case), `limit`, `offset`. Total | `[{key, visitors, pageviews, total, sessions, bounce, ...}]`, most visitors first (`exit`: most exits). `total` is filled for `dim=event` and `dim=goal`, and `convRate` and `revenueMinor` for `source`, `channel`, `ai_source`, `utm_campaign`, `entry`, `country` and `device` |
 | `GET /api/v1/sites/summary` | `site=all` | `[{id, domain, visitors, prevVisitors, online, spark}]` for every site the token may read |
 | `GET /api/v1/changes` | | `{items}`: up to 4 of the biggest changes against the comparison period |
-| `GET /api/v1/heatmap` | | `{cells, max, total, peak, busiest, ...}`: visitors by weekday (Monday first) and hour, over the last four weeks whatever the range |
-| `GET /api/v1/live` | | `{active, events5m, countries, sources, pages, stream, streamTotal}`: what is happening now, whatever the range |
-| `GET /api/v1/visitors` | optional `q` (part of the person id), `search` (part of what the table shows: label, city, country, source, device, browser or system), `sort` = `last`, `visits`, `pages` or `duration` (`-last` is newest first, the default), `limit`, `offset`. Total | `[{person, label, identified, firstSeen, lastSeen, visits, pages, durationMs, country, device, source, ...}]` |
+| `GET /api/v1/heatmap` | | `{cells, max, total, peak, busiest, ...}`: visitors by weekday (Monday first) and hour, over the four weeks up to the end of the range |
+| `GET /api/v1/live` | | `{active, events5m, countries, sources, pages, sourcesTotal, pagesTotal, stream, streamTotal}`: what is happening now, whatever the range |
+| `GET /api/v1/visitors` | optional `q` (part of the person id), `search` (part of what the table shows: label, city, country code, source, device, browser or system), `searchCountry` (with `search`: country codes, separated by commas, that match too), `sort` = `last`, `visits`, `pages` or `duration` (`-last` is newest first, the default), `limit`, `offset`. Total | `[{person, label, identified, firstSeen, lastSeen, visits, pages, durationMs, country, device, source, ...}]` |
 | `GET /api/v1/sessions` | optional `person`, `search`, `sort` = `start`, `duration` or `pages` (default `-start`), `limit`, `offset`. Total | `[{sessionId, person, start, durationMs, pages, entry, exit, source, goals, revenueMinor, ...}]` |
-| `GET /api/v1/journey` | `person` | Every session of that person, oldest first and whatever the range, each with `{sessionId, visit, start, source, steps:[{ts, type, path, name, engagedMs, scrollPct, props}], ...}` |
+| `GET /api/v1/journey` | `person`, optional `session` | That person's sessions, oldest first and whatever the range, each with `{sessionId, visit, start, source, steps:[{ts, type, path, name, engagedMs, scrollPct, props}], ...}`. A long history is cut to the first session and the latest ones, up to 200 sessions with 5,000 steps together and 500 steps each: `skipped` is how many sessions were left out just before one, `moreSteps` how many steps at its end. `session` names one that must be there |
 | `GET /api/v1/acquisition` | | `{referred, ai, tagged}`: people who came from another site or with UTM tags, from an AI assistant, or with UTM tags |
 | `GET /api/v1/campaigns` | `limit`, `offset`. Total | `[{source, medium, campaign, term, content, visitors, sessions, bounce, convRate, revenueMinor}]` |
 | `GET /api/v1/ai-referrals` | | `[{key, visitors, sessions, topEntry, convRate, revenueMinor}]`, one row for each AI assistant |
@@ -106,7 +106,7 @@ These are the routes behind **Settings** in the dashboard. `GET` works with a re
 | Route | Body or parameters | Returns |
 |---|---|---|
 | `GET /api/v1/sites` | none | `[{id, domain, origins, created, lastEventAt, events24h, rejected24h?}]`. `rejected24h`, there when it is not 0, counts events refused for their address. `created` and `lastEventAt` are Unix ms, and `lastEventAt` is `null` before the first event |
-| `POST /api/v1/sites` | JSON `{id, domain, origins?}` | `201` with the site. `400` for a bad id, domain or origin, and `409` if the id exists |
+| `POST /api/v1/sites` | JSON `{id, domain, origins?}` | `201` with the site. `400` for a bad id, domain or origin, and `409` if the id exists or the data of a deleted site with that id is still being removed |
 | `PATCH /api/v1/sites/{id}` | JSON `{domain?, origins?}`. The id cannot change | `200` with the site, or `404` |
 | `DELETE /api/v1/sites/{id}` | `?purge=1` also deletes the site's events, goals and identities. `?purge=0` (the default) keeps them | `204`, or `404`. Any other `purge` value is `400` |
 | `GET /api/v1/sites/{id}/status` | none | `{lastEventAt, events24h, rejected24h}`, or `404` |
@@ -116,6 +116,7 @@ These are the routes behind **Settings** in the dashboard. `GET` works with a re
 - `domain` is a bare hostname such as `example.com`, with no scheme, path or port. Trail lowercases it. It needs a dot, except `localhost`; a host of one word, such as `intranet`, can be one of the `origins`.
 - `origins` is a list of up to 20 extra hosts allowed to send events, each a hostname or a wildcard like `*.example.com`. The site's own domain and its subdomains are always allowed. See [Allowed origins](/operations/configuration#allowed-origins).
 - Bodies must be `application/json` (anything else is `415`), and unknown fields are `400`.
+- With `purge=1` the site is gone at once and its data is deleted in small steps. The answer waits up to about 10 seconds for that; the rest of a large site goes in the background, also after a restart.
 - Deleting without `purge` stops ingest at once. The data stays, so adding the same id again brings it back.
 - `rejected24h` counts events refused with a `403` because they came from a host that is not allowed. It is kept in memory for about the last 24 hours and resets when the server restarts. The dashboard's live check polls this route.
 

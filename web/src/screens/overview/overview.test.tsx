@@ -18,13 +18,14 @@ const m = vi.hoisted(() => ({
   summary: [] as SiteSummary[],
   breakdownRows: 12,
 }))
-const series = (metric: string): Series => ({
+/** As the server answers: the extras only when they are asked for. */
+const series = (metric: string, extras = true): Series => ({
   window: win,
   metric: metric as Series['metric'],
   bucket: 'day',
   points: [3, 5, 8, 4, 9, 7, 6].map((v, i) => ({ t: T0 + i * DAY, v: metric === 'visitors' ? v * 10 : v })),
   prev: [2, 4, 6, 3, 5, 4, 1].map((v, i) => ({ t: T0 - 7 * DAY + i * DAY, v: metric === 'visitors' ? v * 10 + 1 : v })),
-  extras: [0, 1, 2, 3, 4, 5, 6].map((i) => ({ t: T0 + i * DAY, topSources: [{ key: 'Google', visitors: 10 }], conversions: i % 2, revenueMinor: 0 })),
+  ...(extras && { extras: [0, 1, 2, 3, 4, 5, 6].map((i) => ({ t: T0 + i * DAY, topSources: [{ key: 'Google', visitors: 10 }], conversions: i % 2, revenueMinor: 0 })) }),
 })
 const api = vi.hoisted(() => ({}) as Record<string, ReturnType<typeof vi.fn> | ((...a: unknown[]) => unknown)>)
 vi.mock('../../api/client', async (orig) => {
@@ -52,7 +53,7 @@ function setup() {
   Object.assign(api, {
     sites: vi.fn(async () => m.sites),
     stats: vi.fn(async () => m.stats),
-    series: vi.fn(async (_q: URLSearchParams, metric: string) => series(metric)),
+    series: vi.fn(async (_q: URLSearchParams, metric: string, extras?: boolean) => series(metric, !!extras)),
     notes: vi.fn(async () => [{ id: 1, site: 'demo', ts: T0 + 2 * DAY + 100, label: 'Launch', kind: 'deploy' }]),
     changes: vi.fn(async () => m.changes),
     heatmap: vi.fn(async () => m.heatmap),
@@ -91,6 +92,19 @@ describe('KPI strip', () => {
   it('says "too little data" when the earlier base is under 5', () => {
     const d = metricDefs(m.stats)
     expect(kpiName(d.bounce, m.stats, basis, true, 'USD')).toContain('too little data')
+  })
+
+  it('has no average and no rate where nobody came', async () => {
+    const none = { visitors: 0, pageviews: 0, sessions: 0, baseVisitors: 0, durationMs: 0, bounce: 0, convRate: 0 }
+    const { prev } = m.stats
+    m.stats = { ...m.stats, prev: { ...prev!, ...none } }
+    expect((await render(<OverviewScreen />).findByRole('tab', { name: /^Bounce rate/ })).textContent).toContain('No earlier visits')
+    cleanup()
+    invalidate()
+    m.stats = { ...m.stats, ...none, prev }
+    const tab = await render(<OverviewScreen />).findByRole('tab', { name: /^Avg. session/ })
+    expect(tab.textContent).toContain('n/a')
+    expect(tab.textContent).toContain('No visits')
   })
 
   it('labels revenue with the currency the report names, and says how many visitors had no cookie', async () => {
@@ -143,6 +157,29 @@ describe('KPI strip', () => {
 })
 
 describe('main chart', () => {
+  // Seven tiles asked for the same extras, and each cost the server a scan of the range.
+  it('asks for the extras once, and shows them whatever metric is on the chart', async () => {
+    history.replaceState(null, '', '/?site=demo&range=7d&metric=pageviews')
+    const { container, findByText } = render(<OverviewScreen />)
+    await findByText('Signups (count above)')
+    const calls = (api.series as ReturnType<typeof vi.fn>).mock.calls
+    expect(calls.filter((c) => c[2]).map((c) => c[1])).toEqual(['visitors'])
+    expect(new Set(calls.map((c) => c[1])).size).toBeGreaterThan(3)
+    expect(container.querySelector('.chart-card')).toBeTruthy()
+  })
+
+  // The extras come with the visitors series. While that one still loads, the ones of the old range are no match.
+  it('does not put the goals of the old range on the new one', async () => {
+    history.replaceState(null, '', '/?site=demo&range=7d&metric=pageviews')
+    const { findByText, queryByText, container } = render(<OverviewScreen />)
+    await findByText('Signups (count above)')
+    api.series = vi.fn(async (_q: URLSearchParams, metric: string) =>
+      metric === 'visitors' ? new Promise(() => {}) : { ...series(metric, false), window: { ...win, from: win.from - 23 * DAY }, points: [1, 2].map((v, i) => ({ t: T0 + i * DAY, v })), prev: [] })
+    act(() => navigate({ range: '30d' }))
+    await waitFor(() => expect(container.querySelector('.chart-card')?.textContent).not.toContain('vs'))
+    expect(queryByText('Signups (count above)')).toBeNull()
+  })
+
   it('names the figure, zooms into a picked day, and compares with the dashed series', async () => {
     const r = render(<OverviewScreen />)
     const fig = await r.findByRole('figure', { name: 'Visitors per day' })
@@ -284,6 +321,8 @@ describe('Overview', () => {
     const r = render(<OverviewScreen />)
     await r.findByRole('button', { name: /demo\.trail\.dev.*525/ })
     expect(r.container.querySelectorAll('.scard')).toHaveLength(2)
+    // docs has no earlier period: 525 against 400, not 625.
+    expect(r.container.querySelector('.band-d')!.textContent).toContain('31%')
   })
 
   it('site=all says that its picture and lines are the last 7 days, whatever the range (#476)', async () => {

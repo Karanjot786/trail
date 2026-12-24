@@ -53,6 +53,10 @@ func TestCrawlersImportLocal(t *testing.T) {
 		if !strings.Contains(out.String(), want) {
 			t.Errorf("run %d: %s", i, out.String())
 		}
+		// The second run finds nothing new. Without a reason it looks as if the log had no crawlers in it.
+		if said := strings.Contains(out.String(), "skipped 2 AI crawler requests that are not newer than 2026-11-20T04:02:00Z"); said != (i == 1) {
+			t.Errorf("run %d: %s", i, out.String())
+		}
 	}
 	if err := runCrawlers([]string{"import", "--site", "nope", logFile}, nil, &bytes.Buffer{}); err == nil {
 		t.Error("unknown site accepted")
@@ -667,6 +671,21 @@ func importFile(t *testing.T, log []byte, args ...string) (string, error) {
 	var out bytes.Buffer
 	err := runCrawlers(append(append([]string{"import", "--site", "s"}, args...), file), nil, &out)
 	return out.String(), err
+}
+
+// A request with an impossible time is left out, and the last line does not count it as kept (#r2-25).
+func TestImportDoesNotCountWhatIsLeftOut(t *testing.T) {
+	log := accessLog + `1.1.1.1 - - [20/Nov/2090:04:00:00 +0000] "GET /d HTTP/1.1" 200 1 "-" "GPTBot/1.2"` + "\n"
+	h := testRoutes(t)
+	tok := newToken(t, owner(t, h), "edge", "crawl", "s")
+	srv := httptest.NewServer(h)
+	defer srv.Close()
+	for name, args := range map[string][]string{"local": nil, "remote": {"--url", srv.URL, "--token", tok.Token}} {
+		out, err := importFile(t, []byte(log), args...)
+		if err != nil || !strings.Contains(out, "read 4 lines, kept 2 ") || !strings.Contains(out, "1 AI crawler request was left out") {
+			t.Errorf("%s: %q %v", name, out, err)
+		}
+	}
 }
 
 // A log Trail cannot read is an error that says what to do, never "kept 0" and success.

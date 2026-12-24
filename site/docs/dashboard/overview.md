@@ -46,7 +46,7 @@ Each shows the change against the comparison period. Click one to chart it.
 
 When a range of more than one day holds visitors counted without a cookie, a line above the numbers says how many: "900 of 1,200 visitors were counted without a cookie. Each is one person on one day, so someone who came on three days counts three times." On the default mode this is everyone who has not accepted your consent banner. Rates that divide by visitors, such as the goal rate and a source's conversion rate, are lower by the same factor. [What private counting cannot do](/tracking/privacy#limits) has the whole list.
 
-A **session** ends after 30 minutes without activity, and lasts at most 24 hours. A pageview that arrives from a new outside site or with a new `utm_source` starts a new session, in every privacy mode. A visitor who returns from a hosted checkout or a login provider therefore starts a new session with that host as its source; revenue is still credited to the visitor's first source. Sessions do not split at midnight. Time on a page counts for the session of its pageview, however long the page stays open. A tab left in the background for more than 30 minutes and then looked at again adds the time it was looked at to that session, not the time it sat hidden.
+A **session** ends after 30 minutes without activity, and lasts at most 24 hours. A pageview that arrives from a new outside site or with a new `utm_source` starts a new session, in every privacy mode. A visitor who returns from a hosted checkout or a login provider therefore starts a new session with that host as its source; revenue is still credited to the visitor's first source. Sessions do not split at midnight. A report counts the part of a session that is in its range, so a session that runs past midnight is in the reports of both days, each with the pages and the time of that day, and the sessions of single days can add up to more than those of the week. Time on a page counts for the session of its pageview, however long the page stays open. A tab left in the background for more than 30 minutes and then looked at again adds the time it was looked at to that session, not the time it sat hidden.
 
 The tracker sends nothing while someone fills in a form, so a page can stay open for longer than 30 minutes before an event is sent from it, for example a signup after a long application. That event counts for the visit of its page: the path to a goal shows the pages and the source of that visit, the conversion is counted on that visit and not on a new one, and a purchase does not count the visit as an earlier one. For a private visitor this holds within one day; see [what private counting cannot do](/tracking/privacy#limits).
 
@@ -60,7 +60,7 @@ The tracker sends nothing while someone fills in a form, so a page can stay open
 
 The location panel shows where the network is, and a city is often that network's hub rather than where the visitor sits.
 
-Every panel and table can export CSV and JSON from its menu, with every row.
+Every panel and table can export CSV and JSON from its menu, with every row (50,000 at most).
 
 ## Next
 

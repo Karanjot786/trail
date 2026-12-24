@@ -4,9 +4,13 @@ import (
 	"encoding/json"
 	"net/http"
 	"strings"
+	"sync"
 	"testing"
+	"time"
 
 	"trail/internal/query"
+	"trail/internal/sites"
+	"trail/internal/store"
 )
 
 type siteRow struct {
@@ -108,6 +112,22 @@ func TestAPISitePatch(t *testing.T) {
 	}
 }
 
+// A site that only bots visited has no visits yet, in the list as in its install check.
+func TestSiteActivityLeavesBotsOut(t *testing.T) {
+	f := newShareFixtureWith(t, store.Event{SiteID: "bots", Type: "pageview", AnonID: "b", SessionID: "b", Path: "/", IsBot: true})
+	reg, err := sites.Open(f.db)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := reg.Add(sites.Site{ID: "bots", Domain: "bots.example.com"}); err != nil {
+		t.Fatal(err)
+	}
+	w := get(New(f.db, reg, time.UTC), "/api/sites/bots/status")
+	if !strings.Contains(w.Body.String(), `"lastEventAt":null,"events24h":0`) {
+		t.Errorf("only bots: %s", w.Body)
+	}
+}
+
 func TestAPISiteDelete(t *testing.T) {
 	h := setup(t)
 	if w := send(h, http.MethodDelete, "/api/sites/s", ""); w.Code != http.StatusNoContent {
@@ -157,5 +177,26 @@ func TestAPISiteStatus(t *testing.T) {
 	}
 	if w := get(h, "/api/sites/nope/status"); w.Code != http.StatusNotFound {
 		t.Errorf("missing: %d", w.Code)
+	}
+}
+
+// Two people edit one site at the same moment, one its domain and one its origins. Both got 200, but the later
+// write put back the other column from an old copy.
+func TestAPIParallelSiteEditsKeepBoth(t *testing.T) {
+	h, reg := setupReg(t)
+	for round := range 100 {
+		send(h, http.MethodPatch, "/api/sites/s", `{"domain":"example.com","origins":[]}`)
+		var wg sync.WaitGroup
+		for _, body := range []string{`{"domain":"new.com"}`, `{"origins":["*.vercel.app"]}`} {
+			wg.Go(func() {
+				if w := send(h, http.MethodPatch, "/api/sites/s", body); w.Code != http.StatusOK {
+					t.Errorf("%s: %d %s", body, w.Code, w.Body)
+				}
+			})
+		}
+		wg.Wait()
+		if s, _ := reg.Get("s"); s.Domain != "new.com" || len(s.Origins) != 1 {
+			t.Fatalf("round %d: %+v", round, s)
+		}
 	}
 }

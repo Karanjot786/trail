@@ -1,11 +1,12 @@
 package ingest
 
 import (
+	"container/list"
 	"crypto/hmac"
 	"crypto/rand"
 	"crypto/sha256"
 	"encoding/hex"
-	"strconv"
+	"log"
 	"sync"
 	"time"
 
@@ -33,18 +34,22 @@ type Private struct {
 	born time.Time // when this process started, in whole seconds as a token's issue time is
 
 	mu        sync.Mutex
-	salts     map[string]*[32]byte // day (YYYY-MM-DD in tz) -> salt; today and yesterday only
-	sess      map[string]*session  // anon -> current session
-	links     map[string]link      // site|private session -> where that visit was joined to
-	before    map[string]chain     // private session -> the sessions of the same visit before it
+	salts     map[string]*[32]byte  // day (YYYY-MM-DD in tz) -> salt; today and yesterday only
+	sess      map[string]*session   // anon -> current session
+	sites     map[string]*list.List // site -> its sessions, the longest idle first
+	links     map[string]link       // site|private session -> where that visit was joined to
+	before    map[string]chain      // private session -> the sessions of the same visit before it
 	lastSweep time.Time
-	max       int // session cap; maxSessions unless a test lowers it
+	max       int       // session cap for all sites together; maxSessions unless a test lowers it
+	fullSaid  time.Time // when the log last said that the cap was reached
 }
 
 type session struct {
+	anon, site  string
 	id          string
 	start, last time.Time
-	src         string // landing source the session began with ("" for none)
+	el          *list.Element // its place in sites
+	src         string        // landing source the session began with ("" for none)
 }
 
 // begins reports whether a pageview from src starts a new session although cur is live: a
@@ -78,7 +83,7 @@ type link struct {
 
 // NewPrivate returns a Private whose days roll over at midnight in tz.
 func NewPrivate(tz *time.Location, now func() time.Time) *Private {
-	return &Private{tz: tz, now: now, born: now().Truncate(time.Second), salts: map[string]*[32]byte{}, sess: map[string]*session{}, links: map[string]link{}, before: map[string]chain{}, max: maxSessions}
+	return &Private{tz: tz, now: now, born: now().Truncate(time.Second), salts: map[string]*[32]byte{}, sess: map[string]*session{}, links: map[string]link{}, before: map[string]chain{}, sites: map[string]*list.List{}, max: maxSessions}
 }
 
 // Link remembers that the private visit v of site was joined to (anon, session)
@@ -183,19 +188,61 @@ func (p *Private) IdentifyFrom(site, ip, ua, src string, made time.Time) (anon, 
 	p.sweep(t)
 	cur := p.sess[anon]
 	if live := p.live(cur, t); !live || cur.begins(src, made) {
-		if cur == nil && len(p.sess) >= p.max {
-			// Full of live sessions: keep the event with a stable fallback id.
-			return anon, fallbackSession(anon, t)
-		}
-		next := &session{id: randomID(), start: t, src: src}
+		id := randomID()
 		if live {
-			p.follows(next.id, cur.id, t)
+			p.follows(id, cur.id, t)
 		}
-		cur = next
-		p.sess[anon] = cur
+		cur = p.begin(site, anon, id, src, t)
 	}
-	cur.last = t
+	p.touch(cur, t)
 	return anon, cur.id
+}
+
+// begin starts a session of anon in place of the one it has. When there is no room, the site with the most
+// sessions gives up its longest idle one, so a busy site cannot cut the visits on another one in pieces. A
+// visitor who loses a session this way keeps its id through the visit token (Resume).
+func (p *Private) begin(site, anon, id, src string, start time.Time) *session {
+	if old := p.sess[anon]; old != nil {
+		p.drop(old)
+	}
+	for len(p.sess) >= p.max {
+		var big *list.List
+		for _, l := range p.sites {
+			if big == nil || l.Len() > big.Len() {
+				big = l
+			}
+		}
+		s := big.Front().Value.(*session)
+		p.drop(s)
+		if now := p.now(); now.Sub(p.fullSaid) >= time.Hour {
+			p.fullSaid = now
+			log.Printf("ingest: more than %d private visits at once, dropping the longest idle ones of the busiest website (%s now)", p.max, s.site)
+		}
+	}
+	s := &session{anon: anon, site: site, id: id, start: start, src: src}
+	l := p.sites[site]
+	if l == nil {
+		l = list.New()
+		p.sites[site] = l
+	}
+	s.el = l.PushBack(s)
+	p.sess[anon] = s
+	return s
+}
+
+// touch notes that s was active at t.
+func (p *Private) touch(s *session, t time.Time) {
+	s.last = t
+	p.sites[s.site].MoveToBack(s.el)
+}
+
+func (p *Private) drop(s *session) {
+	delete(p.sess, s.anon)
+	l := p.sites[s.site]
+	l.Remove(s.el)
+	if l.Len() == 0 {
+		delete(p.sites, s.site)
+	}
 }
 
 // sweep drops expired sessions at most once per sweepEvery.
@@ -207,9 +254,9 @@ func (p *Private) sweep(t time.Time) {
 
 func (p *Private) sweepNow(t time.Time) {
 	p.lastSweep = t
-	for k, s := range p.sess {
+	for _, s := range p.sess {
 		if !p.live(s, t) {
-			delete(p.sess, k)
+			p.drop(s)
 		}
 	}
 	for k, l := range p.links {
@@ -222,12 +269,6 @@ func (p *Private) sweepNow(t time.Time) {
 			delete(p.before, k)
 		}
 	}
-}
-
-// fallbackSession is a session id derived from the anon id and a 30-minute bucket.
-func fallbackSession(anon string, t time.Time) string {
-	sum := sha256.Sum256([]byte(anon + "|" + strconv.FormatInt(t.Unix()/int64(sessIdle/time.Second), 10)))
-	return hex.EncodeToString(sum[:8])
 }
 
 func (p *Private) live(s *session, t time.Time) bool {

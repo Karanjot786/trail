@@ -8,11 +8,13 @@ import (
 )
 
 // sourceRule names a referrer. Host matches the bare referrer host or any subdomain of it;
-// a Host ending in "." matches any host that starts with it (google.co.in, google.de, …).
-// UTM, when set, also matches a direct visit with that utm_source.
+// a Host ending in "." matches that name under any country's ending (google.co.in, www.google.de, …),
+// and the subdomains in Subs (separated by spaces) of it, but no other: accounts.google.com is a sign-in and
+// mail.google.com a mail, not a search.
+// UTM, when set, also matches a direct visit with one of these utm_source values (separated by spaces).
 // Provider names the company behind an AI source (the same names as the crawler catalogue).
 type sourceRule struct {
-	Host, UTM, Name, Channel, Provider string
+	Host, Subs, UTM, Name, Channel, Provider string
 }
 
 // aiProvider is the company behind AI source name; an unknown source names itself.
@@ -30,10 +32,10 @@ func aiProvider(name string) string {
 var sourceRules = []sourceRule{
 	{Host: "chatgpt.com", UTM: "chatgpt.com", Name: "ChatGPT", Channel: "AI", Provider: "OpenAI"},
 	{Host: "chat.openai.com", Name: "ChatGPT", Channel: "AI", Provider: "OpenAI"},
-	{Host: "perplexity.ai", Name: "Perplexity", Channel: "AI", Provider: "Perplexity"},
-	{Host: "claude.ai", Name: "Claude", Channel: "AI", Provider: "Anthropic"},
+	{Host: "perplexity.ai", UTM: "perplexity perplexity.ai", Name: "Perplexity", Channel: "AI", Provider: "Perplexity"},
+	{Host: "claude.ai", UTM: "claude.ai", Name: "Claude", Channel: "AI", Provider: "Anthropic"},
 	{Host: "gemini.google.com", Name: "Gemini", Channel: "AI", Provider: "Google"},
-	{Host: "copilot.microsoft.com", Name: "Copilot", Channel: "AI", Provider: "Microsoft"},
+	{Host: "copilot.microsoft.com", UTM: "copilot.com", Name: "Copilot", Channel: "AI", Provider: "Microsoft"},
 	{Host: "chat.deepseek.com", Name: "DeepSeek", Channel: "AI", Provider: "DeepSeek"},
 	{Host: "grok.com", Name: "Grok", Channel: "AI", Provider: "xAI"},
 	{Host: "meta.ai", Name: "Meta AI", Channel: "AI", Provider: "Meta"},
@@ -41,14 +43,20 @@ var sourceRules = []sourceRule{
 	{Host: "you.com", Name: "You.com", Channel: "AI", Provider: "You.com"},
 	{Host: "phind.com", Name: "Phind", Channel: "AI", Provider: "Phind"},
 
-	{Host: "google.", Name: "Google", Channel: "Organic search"},
+	{Host: "google.", Subs: "images lens cse scholar", Name: "Google", Channel: "Organic search"},
+	{Host: "com.google.android.googlequicksearchbox", Name: "Google", Channel: "Organic search"}, // the Google app
 	{Host: "bing.com", Name: "Bing", Channel: "Organic search"},
 	{Host: "duckduckgo.com", Name: "DuckDuckGo", Channel: "Organic search"},
 	{Host: "search.brave.com", Name: "Brave Search", Channel: "Organic search"},
-	{Host: "yandex.", Name: "Yandex", Channel: "Organic search"},
+	{Host: "search.yahoo.com", Name: "Yahoo", Channel: "Organic search"},
+	{Host: "search.yahoo.co.jp", Name: "Yahoo", Channel: "Organic search"},
+	{Host: "yandex.", Subs: "m images", Name: "Yandex", Channel: "Organic search"},
+	{Host: "ru.yandex.searchplugin", Name: "Yandex", Channel: "Organic search"}, // the Yandex app
 	{Host: "baidu.com", Name: "Baidu", Channel: "Organic search"},
 	{Host: "ecosia.org", Name: "Ecosia", Channel: "Organic search"},
 	{Host: "kagi.com", Name: "Kagi", Channel: "Organic search"},
+	{Host: "startpage.com", Name: "Startpage", Channel: "Organic search"},
+	{Host: "qwant.com", Name: "Qwant", Channel: "Organic search"},
 
 	{Host: "t.co", Name: "X", Channel: "Social"},
 	{Host: "x.com", Name: "X", Channel: "Social"},
@@ -79,15 +87,24 @@ func sqlStr(s string) string { return "'" + strings.ReplaceAll(s, "'", "''") + "
 
 // ruleMatch is the SQL condition for one rule.
 func ruleMatch(r sourceRule) string {
+	starts := func(p string) string {
+		return "substr(referrer_host,1," + strconv.Itoa(len(p)) + ")=" + sqlStr(p)
+	}
 	var c string
 	if strings.HasSuffix(r.Host, ".") {
-		c = "(substr(referrer_host,1," + strconv.Itoa(len(r.Host)) + ")=" + sqlStr(r.Host) +
-			" OR instr(referrer_host," + sqlStr("."+r.Host) + ")>0)"
+		any := []string{starts(r.Host)}
+		for _, sub := range strings.Fields("www " + r.Subs) {
+			any = append(any, starts(sub+"."+r.Host))
+		}
+		c = "(" + strings.Join(any, " OR ") + ")"
 	} else {
 		c = "(referrer_host=" + sqlStr(r.Host) + " OR substr(referrer_host,-" + strconv.Itoa(len(r.Host)+1) + ")=" + sqlStr("."+r.Host) + ")"
 	}
-	if r.UTM != "" {
-		c = "(" + c + " OR (referrer_host='' AND lower(utm_source)=" + sqlStr(r.UTM) + "))"
+	if utm := strings.Fields(r.UTM); len(utm) > 0 {
+		for i, u := range utm {
+			utm[i] = sqlStr(u)
+		}
+		c = "(" + c + " OR (referrer_host='' AND lower(utm_source) IN (" + strings.Join(utm, ",") + ")))"
 	}
 	return c
 }
@@ -231,7 +248,7 @@ WHERE k!='' AND type='pageview'` + search + order
 		sqlText = cte + sessRows() + `SELECT k, count(DISTINCT person), sum(pv), 0, count(*), sum(eng), '', '', count(*) OVER ()
 FROM (SELECT ` + sessCols[dim] + ` AS k, person, pv, eng FROM ss) WHERE k!=''` + search + order
 	case dimExit:
-		rows, total, err := exitRows(db, cte, args, search, tail)
+		rows, total, err := exitRows(db, p, cte, args, search, tail)
 		if err == nil && len(rows) == 0 && offsetOf(p) > 0 {
 			total, err = totalOf(db, p, dim, q)
 		}
@@ -250,7 +267,7 @@ FROM (SELECT g.name AS k, x.person, x.session_id, x.person IN (SELECT person FRO
 WHERE k!=''` + search + order
 	}
 	rows, total := []Row{}, 0
-	err = forRows(db, sqlText, append(args, tail...), func(r *sql.Rows) error {
+	err = forRows(db, groupFor(db, p, sqlText), append(args, tail...), func(r *sql.Rows) error {
 		var row Row
 		var sessions, engaged int
 		if err := r.Scan(&row.Key, &row.Visitors, &row.Pageviews, &row.Total, &sessions, &engaged, &row.Country, &row.Region, &total); err != nil {
@@ -278,7 +295,7 @@ WHERE k!=''` + search + order
 		return rows, total, err
 	}
 	if dim == "entry" {
-		if err := entryTopSources(db, cte, args, rows); err != nil {
+		if err := entryTopSources(db, p, cte, args, rows); err != nil {
 			return nil, 0, err
 		}
 	}
@@ -301,13 +318,13 @@ func totalOf(db DB, p Params, dim, q string) (int, error) {
 // sev, whole sessions, as the entry pages and the Sessions list do: under a page filter ev holds
 // only the filtered page's rows, so every session that viewed the page would end on it. The rows
 // are then the pages where those sessions left, each with its views in those sessions.
-func exitRows(db DB, cte string, args []any, search string, tail []any) ([]Row, int, error) {
+func exitRows(db DB, p Params, cte string, args []any, search string, tail []any) ([]Row, int, error) {
 	sqlText := cte + `SELECT k, v.visitors, v.views, x.exits, count(*) OVER () FROM
   (SELECT exitp AS k, count(*) AS exits FROM (SELECT session_id, max(ts), path AS exitp FROM sev WHERE type='pageview' GROUP BY session_id) GROUP BY exitp) x
   JOIN (SELECT path, count(DISTINCT person) AS visitors, count(*) AS views FROM sev WHERE type='pageview' GROUP BY path) v ON v.path=x.k
 WHERE k!=''` + search + ` ORDER BY 4 DESC, 2 DESC, 1 LIMIT ? OFFSET ?`
 	rows, total := []Row{}, 0
-	err := forRows(db, sqlText, append(args, tail...), func(r *sql.Rows) error {
+	err := forRows(db, groupFor(db, p, sqlText), append(args, tail...), func(r *sql.Rows) error {
 		var row Row
 		var exits, views int
 		if err := r.Scan(&row.Key, &row.Visitors, &views, &exits, &total); err != nil {
@@ -328,13 +345,13 @@ WHERE k!=''` + search + ` ORDER BY 4 DESC, 2 DESC, 1 LIMIT ? OFFSET ?`
 }
 
 // entryTopSources sets each entry row's most common landing source (ties: by name).
-func entryTopSources(db DB, cte string, args []any, rows []Row) error {
+func entryTopSources(db DB, p Params, cte string, args []any, rows []Row) error {
 	idx := map[string]int{}
 	for i, r := range rows {
 		idx[r.Key] = i
 	}
 	best := map[string]int{}
-	err := forRows(db, cte+sessRows()+`SELECT entry, source, count(*) FROM ss GROUP BY 1, 2 ORDER BY 1, 3 DESC, 2`, args,
+	err := forRows(db, groupFor(db, p, cte+sessRows()+`SELECT entry, source, count(*) FROM ss GROUP BY 1, 2 ORDER BY 1, 3 DESC, 2`), args,
 		func(r *sql.Rows) error {
 			var entry, src string
 			var n int

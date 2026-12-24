@@ -20,9 +20,9 @@ func Acquisition(db DB, p Params) (AcquisitionResult, error) {
 	if err != nil {
 		return r, err
 	}
-	if err := db.QueryRow(cte+`SELECT count(DISTINCT CASE WHEN channel<>'Direct' THEN person END),
+	if err := db.QueryRow(groupFor(db, p, cte+`SELECT count(DISTINCT CASE WHEN channel<>'Direct' THEN person END),
   count(DISTINCT CASE WHEN ai<>'' THEN person END), count(DISTINCT CASE WHEN `+utmAny+` THEN person END)
-FROM (`+sessSrc+`)`, args...).Scan(&r.Referred, &r.AI, &r.Tagged); err != nil {
+FROM (`+sessSrc+`)`), args...).Scan(&r.Referred, &r.AI, &r.Tagged); err != nil {
 		return r, fmt.Errorf("acquisition: %w", err)
 	}
 	return r, nil
@@ -45,8 +45,8 @@ func CampaignsPage(db DB, p Params) ([]Campaign, int, error) {
 	const utmCols = `utm_source, utm_medium, utm_campaign, utm_term, utm_content`
 	out, total := []Campaign{}, 0
 	idx := map[utmKey]int{}
-	err = forRows(db, cte+sessRows()+`SELECT `+utmCols+`, count(DISTINCT person), count(*), sum(eng), count(*) OVER ()
-FROM ss WHERE `+utmAny+` GROUP BY 1, 2, 3, 4, 5 ORDER BY 6 DESC, 7 DESC, 3, 1, 2, 4, 5 LIMIT ? OFFSET ?`,
+	err = forRows(db, groupFor(db, p, cte+sessRows()+`SELECT `+utmCols+`, count(DISTINCT person), count(*), sum(eng), count(*) OVER ()
+FROM ss WHERE `+utmAny+` GROUP BY 1, 2, 3, 4, 5 ORDER BY 6 DESC, 7 DESC, 3, 1, 2, 4, 5 LIMIT ? OFFSET ?`),
 		append(append([]any{}, args...), clampLimit(p.Limit), offsetOf(p)), func(r *sql.Rows) error {
 			var c Campaign
 			var engaged int
@@ -157,7 +157,7 @@ func aiFirstTouch(db DB, p Params, entries bool) ([]AIReferral, map[string]int, 
 		return nil, nil, err
 	}
 	best := map[string]int{}
-	err = forRows(db, cte+sessRows()+`SELECT ai, entry, count(*) FROM ss WHERE ai!='' GROUP BY 1, 2 ORDER BY 1, 3 DESC, 2`, args,
+	err = forRows(db, groupFor(db, p, cte+sessRows()+`SELECT ai, entry, count(*) FROM ss WHERE ai!='' GROUP BY 1, 2 ORDER BY 1, 3 DESC, 2`), args,
 		func(r *sql.Rows) error {
 			var ai, entry string
 			var n int

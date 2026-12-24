@@ -27,7 +27,7 @@ const sourceUnknown = "(not known)"
 // stepMatches reports whether a pageview or event row satisfies step s.
 func stepMatches(s FunnelStep, typ, path, name string) bool {
 	if s.Kind == "event" {
-		return (typ == "event" || typ == "form") && name == s.Match
+		return isEvent(typ, name, s.Match)
 	}
 	if typ != "pageview" {
 		return false

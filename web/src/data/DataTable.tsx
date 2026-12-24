@@ -73,6 +73,16 @@ function alignCls(c: TableColumn<unknown>) {
     .join(' ')
 }
 
+/** Marks a table that goes on to the right, so that its edge fades (a phone shows no scroll bar). */
+const markEdge = (el: HTMLElement) => void el.toggleAttribute('data-more', el.scrollLeft + el.clientWidth < el.scrollWidth - 1)
+function watchEdge(el: HTMLDivElement | null) {
+  if (!el || typeof ResizeObserver !== 'function') return
+  const ro = new ResizeObserver(() => markEdge(el))
+  ro.observe(el)
+  ro.observe(el.firstElementChild!) // the table: columns change with its rows
+  return () => ro.disconnect()
+}
+
 export default function DataTable<T>(props: DataTableProps<T>) {
   const {
     columns,
@@ -123,11 +133,14 @@ export default function DataTable<T>(props: DataTableProps<T>) {
   // The box can only see the rows that are here.
   const partial = !onSearch && total != null && total > data.length
   const start = dt.pageIndex * dt.pageSize
+  // The list goes on behind the loaded rows (the caller offers to load more), so their pages are not all pages.
+  const all = q && !onSearch ? dt.filteredCount : Math.max(total ?? 0, dt.filteredCount)
+  const pages = `Page ${dt.pageIndex + 1}${all > dt.filteredCount ? '' : ` of ${dt.pageCount}`}`
   const colSpan = visible.length + (onRowFilter ? 1 : 0)
 
   const goTo = (i: number) => {
     dt.setPageIndex(i)
-    setAnnounce(`Page ${i + 1} of ${dt.pageCount}`)
+    setAnnounce(all > dt.filteredCount ? `Page ${i + 1}` : `Page ${i + 1} of ${dt.pageCount}`)
   }
 
   return (
@@ -198,7 +211,7 @@ export default function DataTable<T>(props: DataTableProps<T>) {
         )}
       </div>
 
-      <div className="overflow-x-auto">
+      <div className="dt-scroll overflow-x-auto" ref={watchEdge} onScroll={(e) => markEdge(e.currentTarget)}>
         <table className="w-full border-collapse text-small" aria-busy={loading || undefined}>
           <caption className="sr-only">{caption ?? noun}</caption>
           <thead>
@@ -281,7 +294,15 @@ export default function DataTable<T>(props: DataTableProps<T>) {
                     return (
                       <tr
                         key={row.id}
-                        onClick={onRowOpen ? () => onRowOpen(r) : undefined}
+                        onClick={
+                          onRowOpen
+                            ? (e) => {
+                                // What opens gives the focus back to where it was: that is this row, also for a mouse.
+                                e.currentTarget.querySelector<HTMLElement>('.row-open')?.focus({ preventScroll: true })
+                                onRowOpen(r)
+                              }
+                            : undefined
+                        }
                         className={`border-b border-border last:border-b-0 ${onRowOpen ? `cursor-pointer transition-colors duration-[120ms] motion-reduce:transition-none ${HOVER}bg-hover focus-within:bg-hover` : ''}`}
                       >
                         {visible.map((c, ci) => {
@@ -340,7 +361,7 @@ export default function DataTable<T>(props: DataTableProps<T>) {
       <div className="flex items-center gap-2 border-t border-border px-3 py-2.5 text-small text-muted">
         <span className="tabular-nums">
           {dt.filteredCount ? `Rows ${fmtInt(start + 1)}–${fmtInt(Math.min(dt.filteredCount, start + dt.pageSize))}` : 'Rows 0'} of{' '}
-          {fmtInt(dt.filteredCount)}
+          {fmtInt(all)}
         </span>
         <span className="flex-1" />
         <Button
@@ -353,7 +374,7 @@ export default function DataTable<T>(props: DataTableProps<T>) {
           <ChevronLeft aria-hidden="true" className="size-4" />
         </Button>
         <span className="tabular-nums">
-          Page {dt.pageIndex + 1} of {dt.pageCount}
+          {pages}
         </span>
         <Button
           size="sm"

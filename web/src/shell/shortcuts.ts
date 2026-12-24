@@ -24,6 +24,11 @@ export function isTyping(t: EventTarget | null): boolean {
   return el.tagName === 'INPUT' || el.tagName === 'TEXTAREA' || el.tagName === 'SELECT' || el.isContentEditable
 }
 
+/** In an open menu or list, letters move to the item that starts with them. */
+export function inMenu(t: EventTarget | null): boolean {
+  return !!(t as HTMLElement | null)?.closest?.('[role="menu"], [role="listbox"]')
+}
+
 /** The key name for a map lookup: 'mod+k', 'shift+x', 'g o', '?', '[', '1', 'f'. */
 export function keyName(e: KeyboardEvent): string {
   const k = e.key.length === 1 ? e.key.toLowerCase() : e.key
@@ -52,7 +57,7 @@ export function useShortcuts(map: ShortcutMap, enabled = true): void {
         }
         return
       }
-      if (isTyping(e.target) || e.metaKey || e.ctrlKey || e.altKey) return
+      if (isTyping(e.target) || inMenu(e.target) || e.metaKey || e.ctrlKey || e.altKey) return
       if (gAt && Date.now() - gAt < G_WINDOW_MS) {
         gAt = 0
         const f = ref.current[`g ${name}`]

@@ -152,3 +152,13 @@ test('phone and tablet: the open drawer fits the screen, so its last row can be 
     expect(await app.page.evaluate(([x, y]) => document.elementFromPoint(x, y)?.closest('button')?.getAttribute('aria-label'), [out.x + out.width / 2, out.y + out.height / 2])).toBe('Log out')
   }
 })
+
+test('phone: the environment button can be tapped above the link of the bot count (#r2-28) @phone', async ({ app }) => {
+  for (const width of [360, 390]) {
+    await app.page.setViewportSize({ width, height: 844 })
+    await app.goto('/?site=demo&range=7d')
+    await expect(app.page.getByTestId('freshness')).toContainText('bot requests left out')
+    await app.page.getByRole('button', { name: /, environment$/ }).tap({ timeout: 5000 })
+    await expect(app.page.getByRole('menuitemradio', { name: /^Preview/ })).toBeVisible()
+  }
+})

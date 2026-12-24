@@ -6,6 +6,7 @@ import { KeyRound } from 'lucide-react'
 import { api, HttpError } from '../../api/client'
 import type { NewToken, Site, TokenScope } from '../../api/types'
 import { invalidate } from '../../api/useQuery'
+import { siteName } from '../../lib/siteName'
 import { writeFailed } from '../../shell/writes'
 import { Button } from '../../ui/button'
 
@@ -106,7 +107,7 @@ export function TokenForm({
         {sites.map((x) => (
           <label key={x.id} className="set-check">
             <input type="radio" name={`${uid}-site`} checked={site === x.id} onChange={() => setSite(x.id)} />
-            {x.domain} only
+            {siteName(x.id, sites)} only
           </label>
         ))}
         <label className="set-check">

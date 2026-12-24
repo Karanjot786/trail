@@ -87,7 +87,8 @@ code.inl { font-family: var(--font-mono); font-size: 12px; padding: 1px 5px; bor
 .steps-ol > li > h3 { font-weight: 600; font-size: 14px; margin: 0 0 4px; }
 .steps-ol > li > p { color: var(--muted); font-size: 13px; margin: 0 0 8px; }
 .tech { margin-top: 18px; }
-.tech summary { cursor: pointer; color: var(--muted); font-size: 13px; }
+.tech summary { padding: 4px 0; cursor: pointer; color: var(--muted); font-size: 13px; }
+@media (pointer: coarse) { .tech summary { padding: 12px 0; } }
 .tech p { color: var(--muted); font-size: 13px; margin-top: 6px; }
 
 .set-res { display: inline-flex; gap: 8px; align-items: flex-start; font-size: 13px; padding: 6px 10px; border-radius: 8px; background: var(--raised); max-width: 560px; }

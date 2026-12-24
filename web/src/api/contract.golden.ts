@@ -411,6 +411,8 @@ export const live = {
       "count": 1
     }
   ],
+  "sourcesTotal": 1,
+  "pagesTotal": 1,
   "stream": [
     {
       "ts": 1,
@@ -522,7 +524,9 @@ export const journeySession = {
   ],
   "agent": "x",
   "via": "sig",
-  "verified": true
+  "verified": true,
+  "skipped": 1,
+  "moreSteps": 1
 } satisfies JourneySession
 
 export const acquisition = {

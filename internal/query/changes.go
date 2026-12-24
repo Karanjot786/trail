@@ -129,7 +129,7 @@ func sourceVisitors(db DB, p Params) (map[string]int, error) {
 		return nil, err
 	}
 	out := map[string]int{}
-	err = forRows(db, cte+`SELECT source, count(DISTINCT person) FROM (`+sessSrc+`) GROUP BY 1`, args, func(r *sql.Rows) error {
+	err = forRows(db, groupFor(db, p, cte+`SELECT source, count(DISTINCT person) FROM (`+sessSrc+`) GROUP BY 1`), args, func(r *sql.Rows) error {
 		var k string
 		var n int
 		if err := r.Scan(&k, &n); err != nil {
@@ -172,7 +172,7 @@ func dayChange(db DB, p Params, loc *time.Location) (ChangeItem, bool, error) {
 		return ChangeItem{}, false, fmt.Errorf("day visitors: %w", err)
 	}
 	bySource := map[string]map[string]map[string]bool{} // day → source → people
-	err = forRows(db, cte+`SELECT start, source, person FROM (`+sessSrc+`)`, args, func(r *sql.Rows) error {
+	err = forRows(db, groupFor(db, dp, cte+`SELECT start, source, person FROM (`+sessSrc+`)`), args, func(r *sql.Rows) error {
 		var ts int64
 		var src, person string
 		if err := r.Scan(&ts, &src, &person); err != nil {

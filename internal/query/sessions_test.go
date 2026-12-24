@@ -1,6 +1,7 @@
 package query
 
 import (
+	"database/sql"
 	"fmt"
 	"strings"
 	"testing"
@@ -182,7 +183,20 @@ func TestVisitorsTotalMatchesJourney(t *testing.T) {
 
 func TestJourneyUsesAnonIndex(t *testing.T) {
 	db := fixture(t, pv("A", "sa", "/", t0), identify("A", "sa", "u1", t0+1))
-	rows, err := db.Query("EXPLAIN QUERY PLAN "+journeySQL, "s", "s", "u1", "u1", "u1", "s")
+	for _, q := range []struct {
+		sql  string
+		args []any
+	}{
+		{journeyListSQL, []any{"s", "s", "u1", "u1", "u1", "s"}},
+		{journeySQL, []any{"s", "s", "u1", "u1", "u1", "s", `["sa"]`}},
+	} {
+		checkAnonIndex(t, db, q.sql, q.args)
+	}
+}
+
+func checkAnonIndex(t *testing.T, db *sql.DB, q string, args []any) {
+	t.Helper()
+	rows, err := db.Query("EXPLAIN QUERY PLAN "+q, args...)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -307,6 +321,11 @@ func TestSessionsSearch(t *testing.T) {
 		}
 	}
 	p := around()
+	p.Search, p.SearchCountry = "india", []string{"IN", "IO"} // the table shows the name, the row has the code
+	if _, total, err := Sessions(db, p, ""); err != nil || total != 31 {
+		t.Errorf("by country name: %d, %v", total, err)
+	}
+	p = around()
 	p.Search = "direct"
 	if rows, total, err := Sessions(db, p, "A1"); err != nil || total != 10 || len(rows) != 10 {
 		t.Errorf("with a person: %d rows, total %d, %v", len(rows), total, err)

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { fmtDay, fmtDur, fmtInt, fmtMoney, fmtPct, fmtRange, valueEm } from './format'
+import { countryCodes, countryName, fmtDay, fmtDur, fmtInt, fmtMoney, fmtPct, fmtRange, valueEm } from './format'
 
 describe('format', () => {
   it('fmtDur', () => {
@@ -26,6 +26,12 @@ describe('format', () => {
     expect(valueEm('CHF 19')).toBeGreaterThan(valueEm('123 19'))
   })
   it('fmtPct', () => expect(fmtPct(0.4567)).toBe('46%'))
+  it('fmtPct does not call something nothing', () => expect([0, 0.0046, 0.005].map(fmtPct)).toEqual(['0%', '<1%', '1%']))
+  it('countryCodes finds a country by a part of the name that is shown', () => {
+    expect(countryName('IN')).toBe('India')
+    expect(countryCodes('indi')).toContain('IN')
+    expect(countryCodes('zzz')).toEqual([])
+  })
   it('fmtInt', () => expect(fmtInt(12345)).toBe('12,345'))
   it('fmtDay', () => expect(fmtDay(Date.UTC(2026, 10, 12, 6), 'Asia/Kolkata')).toBe('Thu, Nov 12'))
   it('fmtRange', () => {

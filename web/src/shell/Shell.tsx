@@ -48,15 +48,17 @@ export function Shell() {
   const stats = useStats(s.screen !== 'settings')
   const share = s.prefix.startsWith('/share/')
   const Screen = SCREEN_COMPONENTS.get(s.screen) ?? SCREEN_COMPONENTS.get('overview')!
-  const title = SCREENS.find((r) => r.id === s.screen)?.label ?? 'Overview'
+  const route = SCREENS.find((r) => r.id === s.screen)
+  const title = route?.label ?? 'Overview'
+  const tabTitle = route?.tabs?.find((t) => t.value === s.tab)?.label
 
   useEffect(() => {
     document.documentElement.classList.toggle('collapsed', ui.collapsed)
   }, [ui.collapsed])
   useEffect(() => {
     document.documentElement.dataset.screen = s.screen
-    document.title = `${title} · ${s.site === 'all' ? 'All websites' : (site?.domain ?? s.site)} · Trail`
-  }, [s.screen, s.site, site, title])
+    document.title = `${tabTitle ? `${tabTitle} · ` : ''}${title} · ${s.site === 'all' ? 'All websites' : (site?.domain ?? s.site)} · Trail`
+  }, [s.screen, s.site, site, title, tabTitle])
 
   const map = useMemo(
     () =>
@@ -114,7 +116,7 @@ export function Shell() {
             <>
               {s.screen !== 'settings' && (
                 <>
-                  <RangeNote invalid={invalidRange()} />
+                  {s.screen !== 'live' && <RangeNote invalid={invalidRange()} />}
                   <Freshness />
                 </>
               )}

@@ -57,19 +57,20 @@ const combinedTime = "02/Jan/2006:15:04:05 -0700"
 // Quotes inside quoted fields may be backslash-escaped (nginx writes \x22 or \").
 func ParseCombined(line string) (Record, bool) {
 	var rec Record
-	open := strings.IndexByte(line, '[')
-	if open < 0 {
-		return rec, false
+	// The time is the first [...] that holds one: the user before it may have brackets of its own.
+	var ts time.Time
+	rest := line
+	for ts.IsZero() {
+		_, after, ok := strings.Cut(rest, "[")
+		if !ok {
+			return rec, false
+		}
+		at, end, _ := strings.Cut(after, "]")
+		if t, err := time.Parse(combinedTime, at); err == nil {
+			ts, after = t, end
+		}
+		rest = after
 	}
-	closeIdx := strings.IndexByte(line[open:], ']')
-	if closeIdx < 0 {
-		return rec, false
-	}
-	ts, err := time.Parse(combinedTime, line[open+1:open+closeIdx])
-	if err != nil {
-		return rec, false
-	}
-	rest := line[open+closeIdx+1:]
 	request, rest, ok := quoted(rest)
 	if !ok {
 		return rec, false
@@ -240,10 +241,11 @@ type ScanOptions struct {
 	Unreadable func(error)
 }
 
-// ScanStats counts lines read, lines that are not in the format, and records emitted.
+// ScanStats counts lines read, lines that are not in the format, records emitted, and records of crawlers left out
+// because they are not newer than ScanOptions.Since.
 type ScanStats struct {
-	Lines, Bad, Kept int
-	Stopped          bool // ctx ended before the log did
+	Lines, Bad, Kept, Old int
+	Stopped               bool // ctx ended before the log did
 }
 
 // FormatError says that no line of a log was in the format.
@@ -280,7 +282,7 @@ func Scan(ctx context.Context, r io.Reader, o ScanOptions, emit func([]Record) e
 	recs := make(chan Record, 64)
 	done := make(chan struct{})
 	defer close(done)
-	var lines, bad, good atomic.Int64
+	var lines, bad, good, old atomic.Int64
 	var readErr error // set before recs is closed
 	go func() {
 		defer close(recs)
@@ -295,10 +297,11 @@ func Scan(ctx context.Context, r io.Reader, o ScanOptions, emit func([]Record) e
 				return true
 			}
 			good.Add(1)
-			if rec.TS <= o.Since {
+			if _, _, _, known := Lookup(rec.UA); !known || isAsset(rec) {
 				return true
 			}
-			if _, _, _, known := Lookup(rec.UA); !known || isAsset(rec) {
+			if rec.TS <= o.Since {
+				old.Add(1)
 				return true
 			}
 			rec.Method = "" // only signed lines carry it, and older servers refuse it
@@ -325,7 +328,7 @@ func Scan(ctx context.Context, r io.Reader, o ScanOptions, emit func([]Record) e
 	}
 	buf := make([]Record, 0, o.Batch)
 	flush := func() error {
-		st.Lines, st.Bad = int(lines.Load()), int(bad.Load())
+		st.Lines, st.Bad, st.Old = int(lines.Load()), int(bad.Load()), int(old.Load())
 		if len(buf) == 0 {
 			return nil
 		}

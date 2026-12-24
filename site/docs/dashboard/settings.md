@@ -15,7 +15,7 @@ Each card shows a site's domain and id, how many events arrived in the last 24 h
 
 **Allowed origins.** Extra hosts that may send events for the site, one per line, up to 20. Use `*.vercel.app` to cover every preview deployment. The site's own domain and subdomains, and `localhost`, are always allowed. See [Allowed origins](/operations/configuration#allowed-origins). If events came from a host that is not on the list, a warning counts them. That count lives in memory, covers about the last 24 hours, and resets when the server restarts.
 
-**Remove a website.** Type the site id to confirm. Trail stops accepting its events at once and keeps its data, so adding the same id again brings it back. Tick **Also delete its data** to remove every event, goal and identity for the site. That cannot be undone.
+**Remove a website.** Type the site id to confirm. Trail stops accepting its events at once and keeps its data, so adding the same id again brings it back. Tick **Also delete its data** to remove every event, goal and identity for the site. That cannot be undone. The data of a large website is deleted in the background, and you can use its id again once that is done.
 
 Sites listed in `TRAIL_SITES` are added at startup if they are missing. Edits made here are kept across restarts. Everything is also on the [API](/api/read-api#sites).
 
@@ -37,7 +37,7 @@ Every active [read-only link](/dashboard/navigating#share-a-read-only-link), for
 
 ## Data
 
-Export every page view and event of a site as gzipped NDJSON. The download has no time limit while it keeps moving, so a large site or a slow connection still gets the whole file; check it with `gzip -t` before you rely on it. Every panel and table also exports CSV and JSON from its own menu.
+Export every page view and event of a site as gzipped NDJSON. The download has no time limit while it keeps moving, so a large site or a slow connection still gets the whole file; check it with `gzip -t` before you rely on it. Every panel and table also exports CSV and JSON from its own menu, with up to 50,000 rows.
 
 ## Config and appearance
 

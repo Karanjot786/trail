@@ -8,15 +8,36 @@ import (
 	"strings"
 )
 
-// sessionAgg aggregates ev (from base) into one row per session.
+// sessionAgg aggregates ev (from base) into one row per session. Run a statement that groups by session through groupFor.
 const sessionAgg = `SELECT session_id, min(ts) AS start, max(` + activeEnd + `) AS end, max(` + activeEnd + `)-min(ts) AS dur,
   sum(type='pageview') AS pv, max(engaged_ms) AS em, max(type IN ('event','form','identify')) AS ce
 FROM sev GROUP BY session_id HAVING pv>0`
+
+// shortShare is the part of a site's history up to which a range is read by itself and then sorted by session. The
+// planner prefers events_site_session_ts, which has the sessions in order, but only a scan of the whole history finds those of
+// the range in it. Measured on 290,000 events, both cost the same at about a fifth of the history; for all
+// of it the sort takes up to twice the time, and room on the disk.
+const shortShare = 8
+
+// groupFor returns q for p's range: when that is a small part of the site's history, a unary plus on the grouping
+// column keeps the planner off the index.
+func groupFor(db DB, p Params, q string) string {
+	var first sql.NullInt64
+	if err := db.QueryRow(`SELECT min(ts) FROM events WHERE site_id=?`, p.Site).Scan(&first); err != nil ||
+		(p.To-p.From)*shortShare > p.now().UnixMilli()-first.Int64 {
+		return q // on an error, q fails with the same one
+	}
+	return strings.ReplaceAll(q, "GROUP BY session_id", "GROUP BY +session_id")
+}
 
 // activeEnd is a row's last moment of activity: a pageview whose engage events were folded
 // into it ends dwell_ms after it started; every other row ends at its own ts.
 // It must match the events_site_end index expression (store.migrateVersioned, v3).
 const activeEnd = "(ts+dwell_ms)"
+
+// inVisit leaves out an engage row (on alias ev) of a session without a pageview, which no report counts as a visit.
+// The unary plus on type is for the index on the session.
+const inVisit = `(ev.type<>'engage' OR EXISTS(SELECT 1 FROM events v WHERE v.site_id=ev.site_id AND v.session_id=ev.session_id AND +v.type='pageview'))`
 
 // engagedExpr is 1 when a sessionAgg row is an engaged session (GA4 rule).
 const engagedExpr = `(pv>=2 OR em>=10000 OR ce)`
@@ -120,7 +141,7 @@ ORDER BY ` + order + `, px.person LIMIT ? OFFSET ?`
 	qa := append(append(append(append([]any{}, args...), qargs...), sargs...), clampLimit(p.Limit), offsetOf(p))
 	out := []Person{}
 	total := 0
-	err = forRows(db, sqlText, qa, func(r *sql.Rows) error {
+	err = forRows(db, groupFor(db, p, sqlText), qa, func(r *sql.Rows) error {
 		var v Person
 		if err := r.Scan(&v.Person, &v.Identified, &v.FirstSeen, &v.LastSeen, &v.Visits, &v.Pages, &v.DurationMs,
 			&v.Country, &v.Region, &v.City, &v.Device, &v.Browser, &v.OS, &v.Source, &total); err != nil {
@@ -231,7 +252,7 @@ func Sessions(db DB, p Params, person string) ([]SessionRow, int, error) {
 		countSQL = sx + joins + `SELECT count(*)` + from
 	}
 	var total int
-	if err := db.QueryRow(countSQL+where, append(append([]any{}, args...), wargs...)...).Scan(&total); err != nil {
+	if err := db.QueryRow(groupFor(db, p, countSQL+where), append(append([]any{}, args...), wargs...)...).Scan(&total); err != nil {
 		return nil, 0, fmt.Errorf("sessions total: %w", err)
 	}
 	sqlText := sx + joins + `SELECT sx.session_id, sx.person, sx.ident, sx.start, sx.dur, sx.pv, coalesce(sl.entry,''), coalesce(se.exitp,''),
@@ -241,7 +262,7 @@ ORDER BY ` + order + `, sx.session_id DESC LIMIT ? OFFSET ?`
 	qa := append(append(append([]any{}, args...), wargs...), clampLimit(p.Limit), offsetOf(p))
 	out := []SessionRow{}
 	idx := map[string]int{}
-	err = forRows(db, sqlText, qa, func(r *sql.Rows) error {
+	err = forRows(db, groupFor(db, p, sqlText), qa, func(r *sql.Rows) error {
 		var s SessionRow
 		var ident bool
 		if err := r.Scan(&s.SessionID, &s.Person, &ident, &s.Start, &s.DurationMs, &s.Pages, &s.Entry, &s.Exit,
@@ -259,14 +280,18 @@ ORDER BY ` + order + `, sx.session_id DESC LIMIT ? OFFSET ?`
 	if len(out) == 0 {
 		return out, total, nil
 	}
-	ids := make([]any, 0, len(out))
+	ids := make([]string, 0, len(out))
 	for _, s := range out {
 		ids = append(ids, s.SessionID)
 	}
-	in := " IN (?" + strings.Repeat(",?", len(ids)-1) + ")"
+	idsJSON, err := json.Marshal(ids) // one argument: an export has more rows than a statement may have arguments
+	if err != nil {
+		return nil, 0, fmt.Errorf("sessions: %w", err)
+	}
+	const in = " IN (SELECT value FROM json_each(?))"
 	err = forRows(db, cte+`SELECT x.session_id, g.id FROM ev x JOIN goals g ON g.site_id=?
 WHERE x.session_id`+in+` AND `+goalHitCond+` GROUP BY 1, 2 ORDER BY 1, 2`,
-		append(append(append([]any{}, args...), p.Site), ids...), func(r *sql.Rows) error {
+		append(append([]any{}, args...), p.Site, string(idsJSON)), func(r *sql.Rows) error {
 			var sid string
 			var gid int64
 			if err := r.Scan(&sid, &gid); err != nil {
@@ -283,7 +308,7 @@ WHERE x.session_id`+in+` AND `+goalHitCond+` GROUP BY 1, 2 ORDER BY 1, 2`,
 		return nil, 0, err
 	}
 	err = forRows(db, cte+`SELECT session_id, `+sumMinor(amountMinorExpr)+` FROM ev WHERE `+purchaseWhere+` AND `+currencyExpr+`=?
-  AND session_id`+in+` GROUP BY 1`, append(append(append([]any{}, args...), cur), ids...), func(r *sql.Rows) error {
+  AND session_id`+in+` GROUP BY 1`, append(append([]any{}, args...), cur, string(idsJSON)), func(r *sql.Rows) error {
 		var sid string
 		var amt int64
 		if err := r.Scan(&sid, &amt); err != nil {
@@ -301,7 +326,7 @@ WHERE x.session_id`+in+` AND `+goalHitCond+` GROUP BY 1, 2 ORDER BY 1, 2`,
 // goalHit reports whether a journey step hits g.
 func goalHit(g Goal, s Step) bool {
 	if g.Kind == "event" {
-		return (s.Type == "event" || s.Type == "form") && s.Name == g.Match
+		return isEvent(s.Type, s.Name, g.Match)
 	}
 	if s.Type != "pageview" {
 		return false
@@ -312,26 +337,117 @@ func goalHit(g Goal, s Step) bool {
 	return s.Path == g.Match
 }
 
-var journeySQL = `WITH idm AS (SELECT anon_id, user_id FROM identity_map WHERE site_id=? AND rowid IN
+var journeyCTE = `WITH idm AS (SELECT anon_id, user_id FROM identity_map WHERE site_id=? AND rowid IN
   (SELECT min(rowid) FROM identity_map WHERE site_id=? GROUP BY anon_id)),
 anons AS (SELECT anon_id FROM idm WHERE user_id=?
   UNION SELECT ? WHERE NOT EXISTS (SELECT 1 FROM idm WHERE anon_id=?))
-SELECT e.session_id, e.ts, e.type, e.path, CASE WHEN e.type='identify' THEN e.user_id ELSE e.name END, e.engaged_ms, e.scroll_pct, e.props, ` + sourceNameExpr + `,
-  e.country, e.city, e.device, e.agent, e.agent_via, e.dwell_ms
+`
+
+const journeyFrom = `
 FROM anons CROSS JOIN events e INDEXED BY events_site_anon_ts LEFT JOIN idm USING(anon_id)
-WHERE e.site_id=? AND e.anon_id=anons.anon_id AND ` + journeyCond + `
+WHERE e.site_id=? AND e.anon_id=anons.anon_id AND ` + journeyCond
+
+// journeyListSQL is a person's sessions, oldest first, each with its number of steps.
+var journeyListSQL = journeyCTE + `SELECT e.session_id, sum(e.type<>'engage')` + journeyFrom + `
+GROUP BY e.session_id ORDER BY min(e.ts), min(e.id)`
+
+// journeySQL is the rows of the sessions in a JSON list.
+var journeySQL = journeyCTE + `SELECT e.session_id, e.ts, e.type, e.path, CASE WHEN e.type='identify' THEN e.user_id ELSE e.name END, e.engaged_ms, e.scroll_pct, e.props, ` + sourceNameExpr + `,
+  e.country, e.city, e.device, e.agent, e.agent_via, e.dwell_ms` + journeyFrom + ` AND e.session_id IN (SELECT value FROM json_each(?))
 ORDER BY e.ts, e.id`
+
+// JourneyLimit bounds a journey. A person can be a login that many people share, or a screen in a shop that is never
+// closed, with tens of thousands of steps.
+type JourneyLimit struct {
+	Sessions int    // the first session and the latest ones, this many together
+	Steps    int    // steps of all of them together: sessions are left out until they fit
+	PerVisit int    // steps of one session
+	Session  string // this one too, however old
+}
+
+// DefaultJourney is the limit for the dashboard and the API.
+var DefaultJourney = JourneyLimit{Sessions: 200, Steps: 5000, PerVisit: 500}
+
+// journeyPick returns the ids of the sessions to list, and by id: the number of the visit and how many visits before
+// it are left out.
+func journeyPick(db DB, site, person string, lim JourneyLimit) (ids []string, visit, skipped map[string]int, err error) {
+	type row struct {
+		id    string
+		steps int
+	}
+	all := []row{}
+	err = forRows(db, journeyListSQL, []any{site, site, person, person, person, site}, func(r *sql.Rows) error {
+		var s row
+		if err := r.Scan(&s.id, &s.steps); err != nil {
+			return err
+		}
+		all = append(all, s)
+		return nil
+	})
+	if err != nil {
+		return nil, nil, nil, err
+	}
+	keep := make([]bool, len(all))
+	left, steps := lim.Sessions, lim.Steps
+	take := func(i int) {
+		if !keep[i] {
+			keep[i] = true
+			left--
+			steps -= min(all[i].steps, lim.PerVisit)
+		}
+	}
+	for i, s := range all { // the first visit says where the person came from
+		if i == 0 || s.id == lim.Session {
+			take(i)
+		}
+	}
+	for i := len(all) - 1; i >= 0 && left > 0; i-- {
+		if i < len(all)-1 && !keep[i] && min(all[i].steps, lim.PerVisit) > steps {
+			break
+		}
+		take(i)
+	}
+	visit, skipped = map[string]int{}, map[string]int{}
+	gap := 0
+	for i, s := range all {
+		if !keep[i] {
+			gap++
+			continue
+		}
+		ids = append(ids, s.id)
+		visit[s.id], skipped[s.id] = i+1, gap
+		gap = 0
+	}
+	return ids, visit, skipped, nil
+}
 
 // Journey returns every session of person on site (a person's or an AI agent's, never other bots), oldest first, numbered from the
 // person's first visit ever. person is a user id or an anon id, resolved through identity_map
-// as in base. Each session lists the goals among goals it hit (first hit of each).
+// as in base. Each session lists the goals among goals it hit (first hit of each). A very long journey is cut to
+// DefaultJourney.
 func Journey(db DB, site, person string, goals []Goal) ([]JourneySession, error) {
+	return JourneyPart(db, site, person, goals, DefaultJourney)
+}
+
+// JourneyPart is Journey with a limit of its own.
+func JourneyPart(db DB, site, person string, goals []Goal, lim JourneyLimit) ([]JourneySession, error) {
 	out := []JourneySession{}
+	ids, visit, skipped, err := journeyPick(db, site, person, lim)
+	if err != nil {
+		return nil, fmt.Errorf("journey: %w", err)
+	}
+	if len(ids) == 0 {
+		return out, nil
+	}
+	idsJSON, err := json.Marshal(ids)
+	if err != nil {
+		return nil, fmt.Errorf("journey: %w", err)
+	}
 	bySession := map[string]int{}
 	lastPV := map[string]int{} // session → index of its latest pageview step
 	hit := map[string]map[int64]bool{}
 	via := map[string]int{} // session → best viaRank seen
-	err := forRows(db, journeySQL, []any{site, site, person, person, person, site}, func(r *sql.Rows) error {
+	err = forRows(db, journeySQL, []any{site, site, person, person, person, site, string(idsJSON)}, func(r *sql.Rows) error {
 		var sid, props, src, country, city, device, agent, agentVia string
 		var dwell int64
 		var s Step
@@ -345,7 +461,7 @@ func Journey(db DB, site, person string, goals []Goal) ([]JourneySession, error)
 			bySession[sid] = i
 			hit[sid] = map[int64]bool{}
 			out = append(out, JourneySession{SessionID: sid, Start: s.TS, Source: src, Steps: []Step{}, Goals: []GoalHit{},
-				Visit: i + 1, Country: country, City: city, Device: device})
+				Visit: visit[sid], Skipped: skipped[sid], Country: country, City: city, Device: device})
 		}
 		sess := &out[i]
 		sess.DurationMs = max(sess.DurationMs, s.TS+dwell-sess.Start)
@@ -368,6 +484,11 @@ func Journey(db DB, site, person string, goals []Goal) ([]JourneySession, error)
 				pv.ScrollPct = max(pv.ScrollPct, s.ScrollPct)
 				return nil
 			}
+		}
+		if len(sess.Steps) >= lim.PerVisit {
+			sess.MoreSteps++
+			delete(lastPV, sid) // its pageview is not in the list
+			return nil
 		}
 		s.Props = json.RawMessage(`{}`)
 		if props != "" && json.Valid([]byte(props)) {
@@ -401,9 +522,7 @@ func KeepSessions(db DB, p Params, js []JourneySession) ([]JourneySession, error
 	for _, j := range js {
 		lp.From = min(lp.From, j.Start)
 		lp.To = max(lp.To, j.Start)
-		for _, st := range j.Steps {
-			lp.To = max(lp.To, st.TS)
-		}
+		lp.To = max(lp.To, j.Start+j.DurationMs)
 		ids = append(ids, j.SessionID)
 		marks = append(marks, "?")
 	}

@@ -150,11 +150,11 @@ func TestPrivateSessionMapCapped(t *testing.T) {
 	if len(p.sess) > p.max {
 		t.Fatalf("sess size %d > cap %d", len(p.sess), p.max)
 	}
-	// overflow visitors get a stable fallback session within the 30-min bucket
+	// a visitor beyond the cap has a stable session
 	_, a := p.Identify("s1", ip, "overflow-ua")
 	_, b := p.Identify("s1", ip, "overflow-ua")
 	if a == "" || a != b {
-		t.Errorf("fallback session not stable: %q vs %q", a, b)
+		t.Errorf("session not stable: %q vs %q", a, b)
 	}
 	// after expiry and a minute-spaced sweep, space frees up
 	c.add(sessIdle + 2*time.Minute)
@@ -210,22 +210,22 @@ func TestPrivateResumeNewSource(t *testing.T) {
 	a, s := p.IdentifyFrom("s1", ip, ua, "google", p.now())
 	v := visit{Anon: a, Session: s, Issued: c.now()}
 	c.add(time.Minute)
-	if _, s2 := p.ResumeFrom(v, "google", p.now()); s2 != s {
+	if _, s2 := p.ResumeFrom("s1", v, "google", p.now()); s2 != s {
 		t.Errorf("same source: session %s, want %s", s2, s)
 	}
-	if _, s3 := p.Resume(v); s3 != s {
+	if _, s3 := p.Resume("s1", v); s3 != s {
 		t.Errorf("no source: session %s, want %s", s3, s)
 	}
-	_, s4 := p.ResumeFrom(v, "facebook", p.now())
+	_, s4 := p.ResumeFrom("s1", v, "facebook", p.now())
 	if s4 == s {
 		t.Error("a single-page-app pageview with a new utm_source must start a new session")
 	}
 	// after a restart the token's session is taken back, whatever source the pageview names
 	p = NewPrivate(time.UTC, c.now)
-	if _, s5 := p.ResumeFrom(v, "google", p.now()); s5 != s {
+	if _, s5 := p.ResumeFrom("s1", v, "google", p.now()); s5 != s {
 		t.Errorf("after restart: session %s, want the token's %s", s5, s)
 	}
-	if _, s6 := p.ResumeFrom(v, "google", p.now()); s6 != s {
+	if _, s6 := p.ResumeFrom("s1", v, "google", p.now()); s6 != s {
 		t.Errorf("after restart, same campaign again: session %s, want %s", s6, s)
 	}
 }
@@ -295,5 +295,83 @@ func TestSessionsBeforeAreBounded(t *testing.T) {
 	p.Identify("s1", ip, ua) // any request sweeps
 	if n := len(p.before); n != 0 {
 		t.Errorf("%d entries kept after two days, want 0", n)
+	}
+}
+
+// One website with more live sessions than there is room for must not touch the visits on another website, with or
+// without a visit token.
+func TestFullTableSparesTheQuietSite(t *testing.T) {
+	c := newClock(time.UTC, 12, 20)
+	p := NewPrivate(time.UTC, c.now)
+	p.max = 100
+	flood := func(n int) {
+		for i := range n {
+			p.Identify("noisy", ip, fmt.Sprintf("ua-%d-%d", i, c.now().Unix()))
+		}
+	}
+	flood(150)
+	_, first := p.Identify("quiet", ip, ua)
+	_, noisy := p.Identify("noisy", ip, ua)
+	v := visit{Anon: "p_" + strings.Repeat("ab", 11), Session: strings.Repeat("cd", 8), Issued: c.now()}
+	for range 6 {
+		c.add(5 * time.Minute) // over 12:30, where the old fallback id changed
+		flood(150)
+		if _, s := p.Identify("quiet", ip, ua); s != first {
+			t.Fatalf("the visit on the quiet site was split at %s", c.now().Format("15:04"))
+		}
+		// On the noisy site itself the token keeps the visit together, also when its session had to go.
+		if _, s := p.Resume("noisy", v); s != v.Session {
+			t.Fatalf("the visit with a token was split at %s", c.now().Format("15:04"))
+		}
+		v.Issued = c.now()
+	}
+	if len(p.sess) != 100 {
+		t.Fatalf("%d sessions, want 100", len(p.sess))
+	}
+	if _, s := p.Identify("noisy", ip, ua); s == noisy {
+		t.Error("the longest idle session of the busiest site did not go")
+	}
+	c.add(sessIdle + time.Minute)
+	p.Identify("quiet", ip, ua)
+	if len(p.sess) != 1 || len(p.sites) != 1 {
+		t.Errorf("%d sessions of %d sites are left after the sweep", len(p.sess), len(p.sites))
+	}
+}
+
+// A visit whose session had to go for room comes back with its token: same session, and the campaign of the
+// pageview that brings it back does not split it. The sessions before it and a join of it are still known.
+func TestVisitThatGaveWayKeepsItsHistory(t *testing.T) {
+	c := newClock(time.UTC, 9, 0)
+	p := NewPrivate(time.UTC, c.now)
+	p.max = 10
+	_, first := p.IdentifyFrom("s1", ip, ua, "google", p.now())
+	c.add(time.Second)
+	a, second := p.IdentifyFrom("s1", ip, ua, "login.example", p.now())
+	v := visit{Anon: a, Session: second, Issued: c.now()}
+	c.add(time.Minute)
+	for i := range 20 {
+		p.Identify("s1", ip, fmt.Sprint("other-", i))
+	}
+	if p.sess[a] != nil {
+		t.Fatal("the session did not give way")
+	}
+	if got := p.Before("s1", v); len(got) != 1 || got[0] != first {
+		t.Errorf("sessions before it: %v, want %s", got, first)
+	}
+	p.Link("s1", v, "anon-new", "sess-new", c.now())
+	for range 2 {
+		if _, s := p.ResumeFrom("s1", v, "login.example", p.now()); s != second {
+			t.Errorf("back with its token: session %s, want %s", s, second)
+		}
+	}
+	if l, ok := p.Linked("s1", v); !ok || l.session != "sess-new" {
+		t.Errorf("the join is forgotten: %+v %v", l, ok)
+	}
+	n := 0
+	for _, l := range p.sites {
+		n += l.Len()
+	}
+	if len(p.sess) > p.max || n != len(p.sess) {
+		t.Errorf("%d sessions, %d in the lists by site, room for %d", len(p.sess), n, p.max)
 	}
 }

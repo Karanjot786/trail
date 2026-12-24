@@ -273,3 +273,30 @@ func TestAIVisibilityListsConvertersFromEarlierVisits(t *testing.T) {
 		t.Errorf("pages %+v", r.Pages)
 	}
 }
+
+// Crawler requests stored before paths were decoded count for the page they asked for.
+func TestCrawledPagesJoinWhateverTheEncoding(t *testing.T) {
+	db := fixture(t, landing("A", "a1", "/@ann/x", "chatgpt.com", t0))
+	withCrawlerInfo(t)
+	hitV(t, db, t0, "GPTBot", "/%40ann/x", 5, false)
+	hitV(t, db, t0, "ChatGPT-User", "/@ann/x", 3, false)
+	c, err := Crawlers(db, thirtyDays())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(c.Pages) != 1 || c.Pages[0].Path != "/@ann/x" || c.Pages[0].Requests != 8 || c.Pages[0].Crawler != "GPTBot" {
+		t.Errorf("crawler pages: %+v", c.Pages)
+	}
+	v, err := AIVisibility(db, thirtyDays())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(v.Pages) != 1 || v.Pages[0].Crawled != 5 || v.Pages[0].Fetched != 3 || v.Pages[0].Visits != 1 {
+		t.Errorf("AI pages: %+v", v.Pages)
+	}
+	p := thirtyDays()
+	p.Filters = map[string]string{"path": "/@ann/x"}
+	if n, _, err := CrawlTotal(db, p); err != nil || n != 8 {
+		t.Errorf("filtered by the page: %d %v", n, err)
+	}
+}

@@ -114,6 +114,26 @@ describe('JourneySheet', () => {
     expect(text).toContain('Identified as user-42')
   })
 
+  // The server cuts a journey of hundreds of visits: the first one and the latest.
+  it('a long journey says what it does not list, and still opens the visit of a link', async () => {
+    const [a, b, c] = journey()
+    state.journey = [a, { ...c, visit: 390, skipped: 388, moreSteps: 12 }]
+    vi.mocked(api.journey).mockImplementation((async (_q: URLSearchParams, _p: string, _s?: AbortSignal, session?: string) =>
+      session ? [a, { ...b, visit: 20, skipped: 18 }, { ...c, visit: 390, skipped: 369 }] : state.journey) as typeof api.journey)
+    visit('/activity/visitors?site=demo&v=p9')
+    render(<JourneySheet />)
+    await flush()
+    const dlg = screen.getByRole('dialog')
+    expect(within(dlg).getByTestId('journey-count').textContent).toMatch(/^the first and the latest, 2 of 390 visits/)
+    expect(dlg.textContent).toContain('388 visits not listed')
+    expect(dlg.textContent).toContain('12 more steps not listed')
+    act(() => navigate({ sheet: { kind: 'journey', person: 'p9', session: b.sessionId } }))
+    await flush()
+    await flush()
+    expect(within(screen.getByRole('dialog')).getByRole('heading', { name: /^Visit 20/ }).getAttribute('aria-current')).toBe('true')
+    vi.mocked(api.journey).mockImplementation(async () => state.journey)
+  })
+
   it('an unknown person gets a calm state', async () => {
     state.journey = []
     visit('/activity/visitors?site=demo&v=nobody')

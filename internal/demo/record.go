@@ -291,7 +291,7 @@ func (r *recorder) perCombo(plan Plan, path string, b url.Values) error {
 	case "/series":
 		for _, m := range plan.Metrics {
 			kv := []string{"metric", m}
-			if plan.SeriesExtras {
+			if plan.SeriesExtras && m == "visitors" { // the dashboard asks for the extras once
 				kv = append(kv, "extras", "1")
 			}
 			if _, err := r.get(path, with(b, kv...)); err != nil {
@@ -476,6 +476,18 @@ func (r *recorder) write(plan Plan, out string) error {
 	for _, name := range names {
 		if err := os.WriteFile(filepath.Join(out, name), r.files[name], 0o644); err != nil {
 			return fmt.Errorf("record: %w", err)
+		}
+	}
+	// The names follow the content, so an earlier recording leaves files that nothing refers to.
+	old, err := filepath.Glob(filepath.Join(out, strings.Repeat("[0-9a-f]", 16)+".json"))
+	if err != nil {
+		return fmt.Errorf("record: %w", err)
+	}
+	for _, f := range old {
+		if _, ok := r.files[filepath.Base(f)]; !ok {
+			if err := os.Remove(f); err != nil {
+				return fmt.Errorf("record: %w", err)
+			}
 		}
 	}
 	return nil

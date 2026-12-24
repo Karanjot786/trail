@@ -64,6 +64,8 @@ TRAIL_TZ=Europe/Berlin               # optional, default UTC
 TRAIL_SITES=blog=example.com         # optional, you can add sites in the dashboard
 ```
 
+Every other setting [below](#environment-variables) goes there too, except `TRAIL_DB` and `TRAIL_ADDR`. A `compose.yaml` from v0.2.0 or earlier passes on only the ones above; download it again to use the others.
+
 Trail's port is not published; only Caddy reaches it, over the private Compose network, so the visitor IP that Caddy forwards is trusted with no extra setup.
 
 If ports 80 and 443 are already taken by another proxy on the server, skip Compose: run option 1 with `-p 127.0.0.1:8080:8080` and point your existing proxy at it (see [Reverse proxies](#reverse-proxies-and-the-visitor-ip)).
@@ -141,17 +143,19 @@ What an update changes for people:
 
 - Everyone signed in to the dashboard is signed out once (session cookies are now bound to the password).
 - IPv6 visitors get a new private-mode id once, and share a rate-limit bucket per /64 network. IPv4 is unchanged.
+- `TRAIL_TZ` defaults to `UTC`. Before v0.2.0 it was `Asia/Kolkata`: if you ran v0.1 without setting it, set `TRAIL_TZ=Asia/Kolkata` to keep your day boundaries. Stored events are the same either way.
+- Visits to subdomains count as `production`. Those stored before v0.2.0 keep `preview`, so the default view can show a jump on the day of the upgrade.
 - The server no longer sets the `_t_id` cookie; the script does. On Safari, script-written storage expires after 7 days without a visit.
 
 Pin a version (`ghcr.io/karanjot786/trail:0.2`, `TRAIL_VERSION=v0.2.0`) if you want to choose when to move. Read the [changelog](site/docs/changelog.md) before a big jump. The tracker is embedded, so your sites get the new `t.js` once the server restarts.
 
 ### Upgrading: history fold
 
-The first start of a release that stores engagement on the pageview row (a visit's engaged time and scroll depth are folded into the pageview, instead of one extra row per engage) folds your existing history in the background, in small steps, while Trail keeps collecting. Reports read the same numbers during and after.
+The first start of a release that stores engagement on the pageview row (a visit's engaged time and scroll depth are folded into the pageview, instead of one extra row per engage) folds your existing history in the background, in small steps, while Trail keeps collecting. Totals stay the same; single sessions at the edge of a range, or under an hour filter, can show another duration ([why](site/docs/operations/upgrades.md)).
 
-- **Backup.** Before the first step, Trail copies the database to `<db>.pre-fold` (`VACUUM INTO`). It needs about 1.2 times the database size free in that folder; without it the fold waits and the log says how much. `TRAIL_FOLD_NO_BACKUP=1` skips the copy.
-- **Disk.** Deleted rows leave free space inside the file. Files up to 256 MB are compacted automatically once the fold is done. For a larger file run `trail compact` in a quiet hour (it needs as much free space as the file holds).
-- **Roll back.** Stop Trail, run `trail unfold` (it rewrites the engage rows older binaries read), then start the older binary. Restoring `<db>.pre-fold` also works but loses events collected since.
+- **Backup.** Before the first step, Trail copies the database to `<db>.pre-fold` (`VACUUM INTO`). It needs about 1.2 times the database size free in that folder; without it the fold waits and the log says how much. `TRAIL_FOLD_NO_BACKUP=1` skips the copy. Delete the file once you are sure that you keep the new version.
+- **Disk.** Deleted rows leave free space inside the file. Files up to 256 MB are compacted automatically once the fold is done. That needs about twice as much free space as the file holds data, on top of the backup; with less, Trail leaves it out and the log says so. For a larger file, or later, run `trail compact` in a quiet hour: `docker exec trail /trail compact`, or `sudo -u trail env TRAIL_DB=/var/lib/trail/trail.db trail compact`.
+- **Roll back.** Stop Trail, run `trail unfold` with the newer version (it rewrites the engage rows older ones read), then start the older one. The command is `sudo -u trail env TRAIL_DB=/var/lib/trail/trail.db trail unfold`, or `docker run --rm --volumes-from trail ghcr.io/karanjot786/trail unfold` with the image tag you are leaving, or `docker compose run --rm trail unfold`. Restoring `<db>.pre-fold` also works but loses events collected since.
 - **Export.** The NDJSON export now carries a `dwell_ms` field, and has no engage rows for folded pageviews.
 
 ## Backups
@@ -176,7 +180,7 @@ sudo sh -c 'test -s /var/lib/trail/trail.db && sqlite3 /var/lib/trail/trail.db "
 
 Check the size of the first one. Run it daily from root's cron (one line, and write `%` as `\%` inside a crontab), and copy `/backups` off the server.
 
-When Trail is stopped, a plain `cp` of `trail.db` is a complete backup. While it runs, a plain copy can miss writes still in `trail.db-wal`, so use `.backup`.
+`.backup` also works when Trail is stopped. A plain `cp` of `trail.db` is complete only after a clean stop: while Trail runs, or after a kill or a crash, recent events are still in `trail.db-wal`. If that file is there and not empty, a copy of `trail.db` alone misses them.
 
 To restore, put your backup's name in place of `trail-2026-11-24.db`:
 
@@ -225,9 +229,13 @@ Commands, run as `trail <command>` (`docker exec trail /trail <command>` in Dock
 | `serve` | Run the server (the default) |
 | `health` | Exit 0 if the local server is healthy (`/healthz`), else print the reason. The Docker health check uses it |
 | `reset-password` | Replace the generated password and print the new one. Restart Trail afterwards |
+| `compact` | Shrink the `TRAIL_DB` file. Needs free disk space |
+| `unfold` | Prepare the database for a version older than v0.2.0. Stop the server first |
 | `version` | Print the version |
 | `seed` | Fill `TRAIL_DB` with fake data, for trying the dashboard |
 | `crawlers import` | Import AI crawler hits from server logs |
+| `compact` | Return free space inside the database file to the disk |
+| `unfold` | Prepare the database for a version before v0.2.0, see [Upgrading](#upgrading-history-fold) |
 
 `GET /healthz` returns `200 ok` for uptime monitors, and needs no login. It returns `503` when the database does not answer, or when no event could be written for a minute or more (a full disk, for example). Events wait in memory meanwhile, so fix the cause before you restart Trail. See [Health check](site/docs/operations/configuration.md#health).
 
@@ -271,6 +279,7 @@ To load the tracker from your own site's domain (it survives more ad blockers), 
 ## Troubleshooting
 
 - **`unable to open database file` in Docker.** The volume's directory is not writable by the container user (uid 65532). Use a named volume (`-v trail-data:/data`) as above. For a bind mount, `sudo chown 65532:65532 /path/on/host` first.
+- **`readonly database` at the start.** The database belongs to another user, usually root after a restore. Give it back: see the last lines of [Backups](#backups).
 - **No password in the log.** It is printed only on the very first start of a new database. Run `trail reset-password` (see [above](#first-login-and-adding-a-site)) or set `TRAIL_PASSWORD`.
 - **Caddy cannot get a certificate.** Check that the domain's DNS points at this server and that ports 80 and 443 are open in the firewall and the cloud provider's security group: `docker compose logs caddy` says which.
 - **Signed out after every restart.** You set `TRAIL_SECRET` to a value that changes on each start. Unset it, or fix it to one value.

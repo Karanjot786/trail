@@ -286,14 +286,17 @@ type KeyCount struct {
 
 // LiveResult is the /api/live payload (TS Live).
 type LiveResult struct {
-	AsOf        int64       `json:"asOf"`
-	Active      int         `json:"active"`
-	Events5m    int         `json:"events5m"`
-	Countries   []KeyCount  `json:"countries"`
-	Sources     []KeyCount  `json:"sources"`
-	Pages       []KeyCount  `json:"pages"`
-	Stream      []LiveEvent `json:"stream"`
-	StreamTotal int         `json:"streamTotal"`
+	AsOf      int64      `json:"asOf"`
+	Active    int        `json:"active"`
+	Events5m  int        `json:"events5m"`
+	Countries []KeyCount `json:"countries"`
+	Sources   []KeyCount `json:"sources"`
+	Pages     []KeyCount `json:"pages"`
+	// Sources and Pages list the top liveListCap; these count all.
+	SourcesTotal int         `json:"sourcesTotal"`
+	PagesTotal   int         `json:"pagesTotal"`
+	Stream       []LiveEvent `json:"stream"`
+	StreamTotal  int         `json:"streamTotal"`
 }
 
 // Person is one person in the visitors list.
@@ -359,9 +362,11 @@ type JourneySession struct {
 	City       string    `json:"city"`
 	Device     string    `json:"device"`
 	Goals      []GoalHit `json:"goals"`
-	Agent      string    `json:"agent"`    // AI agent id, "" for people
-	Via        string    `json:"via"`      // how the agent was recognised: ua | ip | relay | sig ("" for people)
-	Verified   bool      `json:"verified"` // via is ip, relay or sig (not the user agent alone)
+	Agent      string    `json:"agent"`               // AI agent id, "" for people
+	Via        string    `json:"via"`                 // how the agent was recognised: ua | ip | relay | sig ("" for people)
+	Verified   bool      `json:"verified"`            // via is ip, relay or sig (not the user agent alone)
+	Skipped    int       `json:"skipped,omitempty"`   // visits just before this one that a long journey leaves out
+	MoreSteps  int       `json:"moreSteps,omitempty"` // later steps of this visit that are left out
 }
 
 // Session is the v2 name of JourneySession.

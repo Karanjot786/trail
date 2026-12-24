@@ -1,7 +1,6 @@
 package api
 
 import (
-	"errors"
 	"fmt"
 	"net/http"
 	"strconv"
@@ -19,21 +18,7 @@ type list struct {
 // reportRoutes wires the v3 report routes of plan §0.4 to their query functions.
 func (s *server) reportRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("GET /api/stats", s.handleWindow(func(p query.Params, r *http.Request) (any, error) {
-		st, err := query.Stats(s.q(r), p)
-		if err != nil {
-			return nil, err
-		}
-		if p.Site != "all" {
-			n, configured, err := query.CrawlTotal(s.q(r), p)
-			switch {
-			case errors.Is(err, query.ErrNotImplemented):
-			case err != nil:
-				return nil, err
-			case configured:
-				st.BotRequests = &n
-			}
-		}
-		return st, nil
+		return query.Stats(s.q(r), p)
 	}))
 	mux.HandleFunc("GET /api/series", s.handleWindow(func(p query.Params, r *http.Request) (any, error) {
 		return query.Series(s.q(r), p, r.URL.Query().Get("metric"), r.URL.Query().Get("extras") == "1")
@@ -75,7 +60,9 @@ func (s *server) reportRoutes(mux *http.ServeMux) {
 		if err != nil {
 			return nil, err
 		}
-		js, err := query.Journey(s.q(r), p.Site, person, goals)
+		lim := query.DefaultJourney
+		lim.Session = r.URL.Query().Get("session")
+		js, err := query.JourneyPart(s.q(r), p.Site, person, goals, lim)
 		if err != nil {
 			return nil, err
 		}

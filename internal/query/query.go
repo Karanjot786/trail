@@ -112,10 +112,13 @@ func (p Params) offsetSQL(tsCol string) string {
 
 const (
 	defaultLimit = 100
-	maxLimit     = 1000
 	onlineWindow = 5 * time.Minute
 	foldLookback = int64(24 * time.Hour / time.Millisecond) // how far back a folded pageview's dwell can reach
 )
+
+// ExportRows is the most rows of a list, for an export. A page is shorter: the API and MCP keep a
+// caller's limit to 1000.
+const ExportRows = 50_000
 
 // Params scopes a dashboard query. Env "" or "all" means every environment.
 type Params struct {
@@ -128,9 +131,10 @@ type Params struct {
 	Conv          int64     // goal id for conversion columns; 0 = the site's first goal
 	Limit, Offset int
 	Sort          string
-	Search        string // Visitors and Sessions: keep rows whose shown text contains it
-	Actor         string // "" or "human": people only; "all": people and AI agents
-	lookback      int64  // ms: also read folded pageviews that started up to this long before From and are still in dwell at From
+	Search        string   // Visitors and Sessions: keep rows whose shown text contains it
+	SearchCountry []string // with Search: country codes that match too (a reader sees and types names)
+	Actor         string   // "" or "human": people only; "all": people and AI agents
+	lookback      int64    // ms: also read folded pageviews that started up to this long before From and are still in dwell at From
 }
 
 // CheckFilters refuses a filter on a dimension Trail does not have, also for the reports that
@@ -325,6 +329,13 @@ func Stats(db DB, p Params) (StatsResult, error) {
 	if r.AgentSessions, err = agentSessions(db, p); err != nil {
 		return r, err
 	}
+	n, configured, err := CrawlTotal(db, p)
+	if err != nil {
+		return r, err
+	}
+	if configured {
+		r.BotRequests = &n
+	}
 	return r, nil
 }
 
@@ -369,7 +380,7 @@ func activeNow(db DB, p Params) (int, error) {
 		return 0, err
 	}
 	var n int
-	if err := db.QueryRow(cte+`SELECT count(DISTINCT person) FROM ev WHERE `+activeEnd+`>=?`, append(args, from)...).Scan(&n); err != nil {
+	if err := db.QueryRow(cte+`SELECT count(DISTINCT person) FROM ev WHERE `+activeEnd+`>=? AND `+inVisit, append(args, from)...).Scan(&n); err != nil {
 		return 0, fmt.Errorf("online: %w", err)
 	}
 	return n, nil
@@ -391,7 +402,7 @@ func totals(db DB, p Params, goal *Goal, currency string) (Totals, error) {
 	}
 	var engaged int
 	var dur float64
-	if err := db.QueryRow(cte+`SELECT count(*), coalesce(sum(`+engagedExpr+`),0), coalesce(avg(dur),0) FROM (`+sessionAgg+`)`, args...).
+	if err := db.QueryRow(groupFor(db, p, cte+`SELECT count(*), coalesce(sum(`+engagedExpr+`),0), coalesce(avg(dur),0) FROM (`+sessionAgg+`)`), args...).
 		Scan(&t.Sessions, &engaged, &dur); err != nil {
 		return t, fmt.Errorf("sessions: %w", err)
 	}
@@ -564,7 +575,7 @@ func seriesPoints(db DB, p Params, metric string, b buckets, goal *Goal, currenc
 		durs := make([]float64, n)
 		var eng int
 		var dur float64
-		err = perBucket(cte+`SELECT start, `+engagedExpr+`, dur FROM (`+sessionAgg+`)`, args,
+		err = perBucket(groupFor(db, p, cte+`SELECT start, `+engagedExpr+`, dur FROM (`+sessionAgg+`)`), args,
 			func() []any { return []any{&eng, &dur} },
 			func(i int) { sessions[i]++; engaged[i] += eng; durs[i] += dur })
 		if metric != "sessions" {
@@ -656,7 +667,7 @@ func seriesExtras(db DB, p Params, b buckets, goal *Goal, currency string) ([]Bu
 	if err != nil {
 		return nil, err
 	}
-	err = forRows(db, cte+`SELECT start, source, person FROM (`+sessSrc+`)`, args, func(r *sql.Rows) error {
+	err = forRows(db, groupFor(db, p, cte+`SELECT start, source, person FROM (`+sessSrc+`)`), args, func(r *sql.Rows) error {
 		var ts int64
 		var s, person string
 		if err := r.Scan(&ts, &s, &person); err != nil {
@@ -718,8 +729,8 @@ func clampLimit(n int) int {
 	switch {
 	case n <= 0:
 		return defaultLimit
-	case n > maxLimit:
-		return maxLimit
+	case n > ExportRows:
+		return ExportRows
 	}
 	return n
 }

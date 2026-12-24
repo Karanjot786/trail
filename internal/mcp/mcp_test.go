@@ -260,6 +260,48 @@ func TestMCPOtherTools(t *testing.T) {
 	}
 }
 
+// A list longer than one answer can be read on.
+func TestMCPListsHaveAnOffset(t *testing.T) {
+	h, db := setup(t)
+	f, err := query.CreateFunnel(db, "s", query.Funnel{Name: "F", WindowMs: 86400000,
+		Steps: []query.FunnelStep{{Kind: "page", Match: "/"}, {Kind: "page", Match: "/never"}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for name, args := range map[string]map[string]any{
+		"list_visitors": {}, "get_sessions": {}, "get_funnel_dropoff": {"id": f.ID, "step": 1},
+	} {
+		args["site"], args["offset"] = "s", 2
+		res := callTool(t, h, name, args)
+		var rows []struct{ Person string }
+		if err := json.Unmarshal(res.StructuredContent, &rows); err != nil || len(rows) != 1 || rows[0].Person != "C" {
+			t.Errorf("%s from the third row: %s %+v", name, res.StructuredContent, res.Content)
+		}
+	}
+}
+
+// An assistant that mistypes an event must not read zeros.
+func TestMCPUnknownEventIsNotFound(t *testing.T) {
+	h, _ := setup(t)
+	res := callTool(t, h, "get_event", map[string]any{"site": "s", "name": "nope"})
+	if !res.IsError || !strings.Contains(res.Content[0].Text, "not found") {
+		t.Errorf("get_event nope: %+v", res)
+	}
+}
+
+func TestMCPStatsHaveCrawlerRequests(t *testing.T) {
+	h, db := setup(t)
+	ts := fixedNow.UnixMilli() - 3600_000
+	if _, err := db.Exec(`INSERT INTO crawl_hits(site_id, hour, bot, path, status, n, last_ts) VALUES('s',?,'GPTBot','/',2,5,?)`, ts, ts); err != nil {
+		t.Fatal(err)
+	}
+	var got struct{ BotRequests *int }
+	res := callTool(t, h, "get_stats", map[string]any{"site": "s"})
+	if err := json.Unmarshal(res.StructuredContent, &got); err != nil || got.BotRequests == nil || *got.BotRequests != 5 {
+		t.Errorf("get_stats: %s", res.StructuredContent)
+	}
+}
+
 func TestMCPUnknownSiteIsError(t *testing.T) {
 	h, _ := setup(t)
 	// "other" has data in the DB but is not a configured site.
@@ -518,7 +560,7 @@ func TestScopeActorAll(t *testing.T) {
 func TestMCP24hComparesPrevious24h(t *testing.T) {
 	h, db := setup(t)
 	if _, err := db.Exec(`INSERT INTO events(site_id,ts,type,anon_id,session_id,path,env) VALUES('s',?,'pageview','P','p1','/','production')`,
-		fixedNow.UnixMilli()-30*3600_000); err != nil {
+		fixedNow.UnixMilli()-47*3600_000); err != nil { // the site has data for the whole earlier day
 		t.Fatal(err)
 	}
 	res := callTool(t, h, "get_stats", map[string]any{"site": "s", "range": "24h"})
@@ -777,7 +819,7 @@ var everyTool = map[string]map[string]any{
 	"get_breakdown": {"site": "s", "dim": "path"}, "list_visitors": {"site": "s"}, "get_sessions": {"site": "s"},
 	"get_journey": {"site": "s", "person": "A"}, "goal_report": {"site": "s"}, "get_goal": {"site": "s", "id": 1},
 	"get_campaigns": {"site": "s"}, "get_ai_referrals": {"site": "s"}, "list_events": {"site": "s"},
-	"get_event": {"site": "s", "name": "Signup"}, "list_funnels": {"site": "s"}, "get_funnel": {"site": "s", "id": 1},
+	"get_event": {"site": "s", "name": "Outbound link"}, "list_funnels": {"site": "s"}, "get_funnel": {"site": "s", "id": 1},
 	"get_funnel_dropoff": {"site": "s", "id": 1, "step": 1}, "get_revenue": {"site": "s"}, "get_heatmap": {"site": "s"},
 	"get_live": {"site": "s"}, "what_changed": {"site": "s"}, "get_crawlers": {"site": "s"},
 	"get_ai_visibility": {"site": "s"}, "get_agents": {"site": "s"}, "list_notes": {"site": "s"},

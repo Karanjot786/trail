@@ -16,7 +16,7 @@
 .wc-d { display: inline-flex; align-items: center; gap: 3px; font-weight: 500; font-variant-numeric: tabular-nums; }
 .wc-d.good { color: var(--success); } .wc-d.bad { color: var(--danger); } .wc-d.flat { color: var(--muted); }
 .wc-s { color: var(--muted); white-space: nowrap; }
-.wc-m { border: 0; background: none; padding: 0 4px; color: var(--muted); font: inherit; font-size: var(--text-caption); white-space: nowrap; text-decoration: underline dotted; text-underline-offset: 3px; cursor: pointer; }
+.wc-m { position: relative; border: 0; background: none; padding: 0 4px; color: var(--muted); font: inherit; font-size: var(--text-caption); white-space: nowrap; text-decoration: underline dotted; text-underline-offset: 3px; cursor: pointer; }
 @media (hover: hover) and (pointer: fine) { .wc-i:hover { background: var(--hover); } .wc-m:hover { color: var(--fg); } }
 @media (prefers-reduced-motion: reduce) { .wc-i { transition: none; } .wc-i:active { transform: none; } }
 @media (min-width: 641px) and (max-width: 1100px) {

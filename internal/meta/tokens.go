@@ -142,6 +142,32 @@ func RevokeToken(db *sql.DB, id string) error {
 // token costs at most one write a minute.
 var lastTouch sync.Map // id → time.Time
 
+// touchWait is how long a request waits for the write of its last_used. The request itself only reads, and must not
+// stand in line for the write lock, which another site's long write can hold for seconds.
+const touchWait = 100 * time.Millisecond
+
+// touch writes now to last_used with query (time, id) unless that was done within lastUsedPeriod. seen holds the
+// time of the last write per id.
+func touch(db *sql.DB, seen *sync.Map, query, id string, now time.Time) {
+	if prev, ok := seen.Load(id); ok {
+		if d := now.Sub(prev.(time.Time)); d >= 0 && d < lastUsedPeriod {
+			return
+		}
+	}
+	seen.Store(id, now)
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		if _, err := db.Exec(query, now.UnixMilli(), id); err != nil {
+			seen.Delete(id) // the next request tries again
+		}
+	}()
+	select {
+	case <-done:
+	case <-time.After(touchWait):
+	}
+}
+
 // LookupToken finds a live stored token by the SHA-256 of plain. It never
 // logs or stores the plaintext.
 func LookupToken(db *sql.DB, plain string) (auth.Token, bool) {
@@ -160,10 +186,6 @@ func LookupToken(db *sql.DB, plain string) (auth.Token, bool) {
 		return auth.Token{}, false
 	}
 	t.Site = site.String
-	now := time.Now()
-	if prev, ok := lastTouch.Load(t.ID); !ok || now.Sub(prev.(time.Time)) >= lastUsedPeriod {
-		lastTouch.Store(t.ID, now)
-		_, _ = db.Exec(`UPDATE api_tokens SET last_used=? WHERE id=?`, now.UnixMilli(), t.ID)
-	}
+	touch(db, &lastTouch, `UPDATE api_tokens SET last_used=? WHERE id=?`, t.ID, time.Now())
 	return t, true
 }

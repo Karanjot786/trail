@@ -16,6 +16,7 @@ import { Kbd } from '../ui/small'
 import { useLayer } from '../ui/layers'
 import { fmtInt } from '../lib/format'
 import { visitsText } from '../lib/journey'
+import { siteName } from '../lib/siteName'
 import { DIM_LABEL, MONO_DIMS, RANGE_GROUPS, rangeLabel, valueLabel } from './labels'
 import { NAV_ICON, NAV_KEY, useNavScreens } from './Sidebar'
 import { useSite } from './useSite'
@@ -116,7 +117,7 @@ function Palette({ scope, instant, close }: { scope: '' | 'filter'; instant: boo
       if (!share) for (const v of views.data ?? []) add('Saved views', { icon: Bookmark, label: v.name, kw: 'view saved pinned', run: () => go(viewHref(v)) })
       if (!share) {
         add('Sites', { icon: Building2, label: 'All websites', kw: 'site switch', run: () => navigate({ site: 'all', filters: [], sheet: null }) })
-        for (const x of sites) add('Sites', { icon: Globe, label: x.domain, sub: x.lastEventAt == null ? 'Waiting for first event' : x.id, kw: 'site switch', run: () => navigate({ site: x.id, filters: [], sheet: null }) })
+        for (const x of sites) add('Sites', { icon: Globe, label: siteName(x.id, sites), sub: x.lastEventAt == null ? 'Waiting for first event' : x.id, kw: 'site switch', run: () => navigate({ site: x.id, filters: [], sheet: null }) })
       }
       for (const g of RANGE_GROUPS)
         for (const k of g.keys) add('Ranges', { icon: Calendar, label: rangeLabel(k)[0], kw: 'range date period', end: s.range === k ? <span className="badge" data-tone="blue">on</span> : undefined, run: () => navigate({ range: k as RangeKey }) })

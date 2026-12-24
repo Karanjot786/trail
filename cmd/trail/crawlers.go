@@ -11,6 +11,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"net/netip"
 	"net/url"
 	"os"
 	"os/signal"
@@ -52,8 +53,8 @@ func runCrawlers(args []string, stdin io.Reader, out io.Writer) error {
 	site := fs.String("site", "", "site id")
 	format := fs.String("format", "combined", "log format: combined (nginx/Apache) or caddy (JSON)")
 	sinceFlag := fs.String("since", "auto", "skip records at or before this time: auto (the newest stored record, here or on --url) or RFC 3339")
-	remote := fs.String("url", "", "base URL of a remote Trail (ships over HTTPS instead of writing TRAIL_DB)")
-	token := fs.String("token", "", "crawl-scoped API token for --url (or TRAIL_TOKEN)")
+	remote := fs.String("url", "", "base URL of a remote Trail (ships the records there instead of writing TRAIL_DB)")
+	token := fs.String("token", "", "crawl-scoped API token for --url; better set TRAIL_TOKEN, which stays out of the process list and the shell history")
 	if err := fs.Parse(args[1:]); err != nil {
 		return err
 	}
@@ -88,6 +89,7 @@ func runCrawlers(args []string, stdin io.Reader, out io.Writer) error {
 
 	batch := 1000
 	var sh *shipper
+	leftOut, why := 0, "an impossible time or status"
 	var emit func([]crawlers.Record) error
 	if *remote != "" {
 		tok := *token
@@ -132,14 +134,28 @@ func runCrawlers(args []string, stdin io.Reader, out io.Writer) error {
 				return err
 			}
 		}
-		emit = func(recs []crawlers.Record) error { return ingestLocal(ctx, st, *site, recs, out) }
+		emit = func(recs []crawlers.Record) error {
+			kept, err := ingestLocal(ctx, st, *site, recs, out)
+			leftOut += len(recs) - kept
+			return err
+		}
 	}
 	st, err := crawlers.Scan(ctx, in, crawlers.ScanOptions{Format: *format, Since: since, Batch: batch, Every: every,
 		Unreadable: func(err error) { fmt.Fprintf(out, "trail: %v\n", err) }}, emit)
 	if err != nil {
 		return err
 	}
-	fmt.Fprintf(out, "read %d lines, kept %d AI crawler requests for %s\n", st.Lines, st.Kept, *site)
+	if sh != nil {
+		leftOut, why = sh.leftOut, why+", or a crawler that the remote Trail does not know"
+	}
+	fmt.Fprintf(out, "read %d lines, kept %d AI crawler requests for %s\n", st.Lines, st.Kept-leftOut, *site)
+	switch leftOut {
+	case 0:
+	case 1:
+		fmt.Fprintf(out, "1 AI crawler request was left out: %s\n", why)
+	default:
+		fmt.Fprintf(out, "%d AI crawler requests were left out: %s\n", leftOut, why)
+	}
 	if sh != nil && sh.repeats > 0 {
 		fmt.Fprintf(out, "%d of them were already stored and are not counted again\n", sh.repeats)
 	}
@@ -150,6 +166,15 @@ func runCrawlers(args []string, stdin io.Reader, out io.Writer) error {
 	default:
 		fmt.Fprintf(out, "%d lines were not in the %s format\n", st.Bad, *format)
 	}
+	if st.Kept == 0 && st.Old > 0 {
+		// auto on a log from before the last import, such as a rotated one, stores nothing: say so.
+		at := time.UnixMilli(since).UTC().Format(time.RFC3339)
+		fmt.Fprintf(out, "skipped %d AI crawler requests that are not newer than %s", st.Old, at)
+		if *sinceFlag == "auto" {
+			fmt.Fprint(out, ", the newest one already stored. To import an older log that is not stored yet, name a start with --since")
+		}
+		fmt.Fprintln(out)
+	}
 	if name := fs.Arg(0); st.Stopped && name != "-" {
 		return fmt.Errorf("crawlers import: stopped before the end of %s; what was read is stored", name)
 	}
@@ -157,13 +182,13 @@ func runCrawlers(args []string, stdin io.Reader, out io.Writer) error {
 }
 
 // ingestLocal stores recs in the local database, again and again while another process keeps it locked. A failed try
-// stores nothing. The addresses are not checked: that would need a download of the lists.
-func ingestLocal(ctx context.Context, st *store.Store, site string, recs []crawlers.Record, out io.Writer) error {
+// stores nothing. The addresses are not checked: that would need a download of the lists. It returns how many were kept.
+func ingestLocal(ctx context.Context, st *store.Store, site string, recs []crawlers.Record, out io.Writer) (int, error) {
 	giveUp := time.Now().Add(shipGiveUp)
 	for wait := localRetryWait; ; wait = min(2*wait, 30*time.Second) {
-		_, err := crawlers.Ingest(st.DB(), site, recs, nil)
+		kept, err := crawlers.Ingest(st.DB(), site, recs, nil)
 		if !store.IsBusy(err) || ctx.Err() != nil || time.Now().Add(wait).After(giveUp) {
-			return err
+			return kept, err
 		}
 		fmt.Fprintf(out, "trail: %v; trying again in %v\n", err, wait)
 		select {
@@ -185,6 +210,7 @@ type shipper struct {
 	dedupes         bool   // the remote is known to spot records it has stored before
 	last            int64  // the newest record the remote has confirmed, unix ms
 	repeats         int    // records the remote had already stored
+	leftOut         int    // records the remote did not keep
 	again           string // what to add to the command to go on after a failure
 	// Each remoteBatchLines records are a batch. A batch goes out in one request or, when a live flush cuts it or it
 	// is large, in several. Its id depends on the log alone and pos says where a request starts, so the remote finds
@@ -200,6 +226,9 @@ func newShipper(base, site, token string, out io.Writer) (*shipper, error) {
 	u, err := url.Parse(strings.TrimRight(base, "/"))
 	if err != nil || (u.Scheme != "https" && u.Scheme != "http") || u.Host == "" {
 		return nil, fmt.Errorf("--url: want https://host")
+	}
+	if ip, _ := netip.ParseAddr(u.Hostname()); u.Scheme == "http" && u.Hostname() != "localhost" && !ip.IsLoopback() {
+		fmt.Fprintf(out, "trail: %s has no encryption, so anybody on the way can read the token and the addresses; use https unless the network is private\n", u.Redacted())
 	}
 	q := url.Values{"site": {site}}
 	return &shipper{
@@ -222,7 +251,7 @@ func (s *shipper) ship(ctx context.Context, recs []crawlers.Record) error {
 		if err != nil {
 			return err
 		}
-		repeats, err := s.postAgain(ctx, body)
+		ans, err := s.postAgain(ctx, body)
 		if errors.Is(err, errOldRemote) && !s.noIP {
 			s.noIP = true
 			fmt.Fprintln(s.out, "trail: the remote Trail is older and ignores crawler IPs; upgrade it to verify crawlers")
@@ -234,7 +263,8 @@ func (s *shipper) ship(ctx context.Context, recs []crawlers.Record) error {
 		for _, r := range recs[:n] {
 			s.last = max(s.last, r.TS)
 		}
-		s.repeats += repeats
+		s.repeats += ans.Repeats
+		s.leftOut += ans.Accepted - ans.Kept - ans.Repeats
 		s.pos = (s.pos + n) % remoteBatchLines
 		recs = recs[n:]
 	}
@@ -291,7 +321,7 @@ func (s *shipper) retry(ctx context.Context, try func() error) error {
 
 // postAgain posts body, again and again while the remote is down or busy. After a failure that may have come once
 // the batch was stored, it first makes sure that the remote spots repeats.
-func (s *shipper) postAgain(ctx context.Context, body []byte) (repeats int, err error) {
+func (s *shipper) postAgain(ctx context.Context, body []byte) (ans crawlAnswer, err error) {
 	unsure := false
 	var tmp temporaryError
 	err = s.retry(ctx, func() error {
@@ -308,8 +338,8 @@ func (s *shipper) postAgain(ctx context.Context, body []byte) (repeats int, err 
 				return fmt.Errorf("ship crawls: a request failed, and the remote Trail is too old to say whether it was stored: %s", upTo)
 			}
 		}
-		ans, err := s.post(ctx, s.endpoint, body)
-		repeats = ans.Repeats
+		var err error
+		ans, err = s.post(ctx, s.endpoint, body)
 		if errors.As(err, &tmp) {
 			unsure = unsure || tmp.unsure
 		}
@@ -318,7 +348,7 @@ func (s *shipper) postAgain(ctx context.Context, body []byte) (repeats int, err 
 	if errors.As(err, &tmp) {
 		err = fmt.Errorf("%w; run the same command again%s to go on, what is stored is not counted twice", err, s.again)
 	}
-	return repeats, err
+	return ans, err
 }
 
 // newest asks the remote for the time of its newest crawler request (0 = none). It is nil when the remote is too
@@ -339,10 +369,12 @@ type temporaryError struct {
 
 func (e temporaryError) Error() string { return "ship crawls: " + e.msg }
 
-// crawlAnswer is what the shipper reads of the endpoint's 202; an older remote sends neither field.
+// crawlAnswer is what the shipper reads of the endpoint's 202; an older remote sends no repeats and no newest.
 type crawlAnswer struct {
-	Repeats int    `json:"repeats"`
-	Newest  *int64 `json:"newest"`
+	Accepted int    `json:"accepted"`
+	Kept     int    `json:"kept"`
+	Repeats  int    `json:"repeats"`
+	Newest   *int64 `json:"newest"`
 }
 
 // post sends one batch and returns the answer. It also runs after ctx has ended, to store what was read.

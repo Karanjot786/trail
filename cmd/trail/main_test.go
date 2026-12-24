@@ -115,7 +115,7 @@ func testRoutesOn(t *testing.T, path string, demoH http.Handler, dir agentDirect
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := addEnvSites(reg, map[string]string{"s": "example.com"}, t.Logf); err != nil {
+	if _, err := addEnvSites(reg, map[string]string{"s": "example.com"}, t.Logf); err != nil {
 		t.Fatal(err)
 	}
 	return routes(st, geo, reg, time.UTC, a, fstest.MapFS{"index.html": {Data: []byte("app")}}, demoH, 0, nil, dir, appConfig{Version: "test", TZ: "UTC"}), st
@@ -128,14 +128,15 @@ func TestAddEnvSitesKeepsEdits(t *testing.T) {
 	}
 	t.Cleanup(func() { _ = st.Close() })
 	reg, _ := sites.Open(st.DB())
-	if err := addEnvSites(reg, map[string]string{"a": "a.com"}, t.Logf); err != nil {
+	if _, err := addEnvSites(reg, map[string]string{"a": "a.com"}, t.Logf); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := reg.Update(sites.Site{ID: "a", Domain: "edited.com"}); err != nil {
+	edited := "edited.com"
+	if _, err := reg.Update("a", &edited, nil); err != nil {
 		t.Fatal(err)
 	}
 	// A restart with the same TRAIL_SITES must not undo the dashboard edit.
-	if err := addEnvSites(reg, map[string]string{"a": "a.com", "b": "b.com"}, t.Logf); err != nil {
+	if _, err := addEnvSites(reg, map[string]string{"a": "a.com", "b": "b.com"}, t.Logf); err != nil {
 		t.Fatal(err)
 	}
 	if s, _ := reg.Get("a"); s.Domain != "edited.com" {
@@ -144,7 +145,7 @@ func TestAddEnvSitesKeepsEdits(t *testing.T) {
 	if _, ok := reg.Get("b"); !ok {
 		t.Error("new env site not added")
 	}
-	if err := addEnvSites(reg, map[string]string{"c": "https://c.com"}, t.Logf); err == nil {
+	if _, err := addEnvSites(reg, map[string]string{"c": "https://c.com"}, t.Logf); err == nil {
 		t.Error("invalid env domain: want error")
 	}
 }
@@ -167,7 +168,7 @@ func TestAddEnvSitesLeavesOutRefusedEntries(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if err := addEnvSites(reg, env, logf); err != nil {
+		if _, err := addEnvSites(reg, env, logf); err != nil {
 			t.Fatalf("the server does not start: %v", err)
 		}
 		for id, want := range map[string]bool{"a": true, "b": true, "all": false} {
@@ -673,11 +674,40 @@ func TestCompactAndUnfoldSubcommands(t *testing.T) {
 	if err := runUnfold(path, &out); err != nil || !strings.Contains(out.String(), "Unfolded 1 engage rows") {
 		t.Fatalf("unfold: %v %q", err, out.String())
 	}
+	release, _ := store.Serve(path)
+	if err := runUnfold(path, &out); err == nil || !strings.Contains(err.Error(), "stop it") {
+		t.Errorf("unfold under a running server: %v", err)
+	}
+	release()
 	out.Reset()
 	if err := runCompact(path, &out); err != nil || !strings.Contains(out.String(), "Compacted") {
 		t.Fatalf("compact: %v %q", err, out.String())
 	}
 	if err := runUnfold(filepath.Join(t.TempDir(), "none.db"), &out); err == nil {
 		t.Error("unfold of a missing database succeeded")
+	}
+}
+
+// A command that takes no arguments must not run when it gets some: reset-password --help reset the password.
+func TestCommandLine(t *testing.T) {
+	for _, c := range []struct {
+		args string
+		cmd  string
+		help bool
+		bad  bool
+	}{
+		{"", "serve", false, false},
+		{"--help", "--help", true, false},
+		{"reset-password", "reset-password", false, false},
+		{"reset-password --help", "reset-password", true, false},
+		{"serve --addr :9999", "serve", false, true},
+		{"compact now", "compact", false, true},
+		{"seed --help", "seed", false, false},
+		{"crawlers import --site a -", "crawlers", false, false},
+	} {
+		cmd, _, help, err := command(strings.Fields(c.args))
+		if cmd != c.cmd || help != c.help || (err != nil) != c.bad {
+			t.Errorf("trail %s: command %s, help %v, error %v", c.args, cmd, help, err)
+		}
 	}
 }

@@ -70,6 +70,7 @@ func TestCheckReasonCodes(t *testing.T) {
 		{"preview only", fakeFetch{page: html(goodTag)}, []store.Event{ev("preview", false, 0)}, false, "first_event", CodeEventsPreviewOnly, "receiving"},
 		{"bots only", fakeFetch{page: html(goodTag)}, []store.Event{ev("production", true, 0)}, false, "first_event", CodeBotFiltered, "waiting"},
 		{"retries", fakeFetch{page: html(goodTag)}, []store.Event{ev("production", false, 1), ev("production", false, 0)}, false, "delivery", CodeRetriesHigh, "receiving"},
+		{"retries hidden by bots", fakeFetch{page: html(goodTag)}, append(slices.Repeat([]store.Event{ev("production", true, 0)}, 50), ev("production", false, 1)), false, "delivery", CodeRetriesHigh, "receiving"},
 		{"ok", fakeFetch{page: html(goodTag)}, []store.Event{ev("production", false, 0)}, false, "first_event", CodeOK, "receiving"},
 		{"origin while receiving", fakeFetch{page: html(goodTag)}, []store.Event{ev("production", false, 0)}, true, "origin", CodeOriginNotAllowed, "receiving"},
 		{"csp while receiving", fakeFetch{page: csp("script-src 'self'")}, []store.Event{ev("production", false, 0)}, false, "csp", CodeCSPBlocked, "receiving"},

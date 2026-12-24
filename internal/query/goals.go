@@ -202,18 +202,9 @@ func goalNumbers(db DB, p Params, g Goal, total int) (GoalPrev, error) {
 	if err != nil {
 		return n, err
 	}
-	var where string
-	switch {
-	case g.Kind == "event":
-		where, args = "type IN ('event','form') AND name<>'' AND name=?", append(args, g.Match)
-	case strings.HasSuffix(g.Match, "*"):
-		// substr = is case-sensitive like the exact-path goal; LIKE is not.
-		prefix := strings.TrimSuffix(g.Match, "*")
-		where, args = `type='pageview' AND substr(path, 1, length(?)) = ?`, append(args, prefix, prefix)
-	default:
-		where, args = "type='pageview' AND path=?", append(args, g.Match)
-	}
-	if err := db.QueryRow(cte+`SELECT count(*), count(DISTINCT CASE WHEN `+pvPeople+` THEN person END) FROM ev WHERE `+where, args...).
+	where, wargs := goalWhere(g)
+	args = append(args, wargs...)
+	if err := db.QueryRow(cte+`SELECT count(*), count(DISTINCT CASE WHEN `+pvPeople+` THEN person END) FROM ev WHERE (`+where+`)`, args...).
 		Scan(&n.Conversions, &n.Visitors); err != nil {
 		return n, fmt.Errorf("goal %q: %w", g.Name, err)
 	}

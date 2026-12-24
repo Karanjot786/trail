@@ -16,19 +16,19 @@ type activity struct {
 	Events24h   int    `json:"events24h"`
 }
 
-// activity reads a site's newest event and its event count over the last 24h.
-// Both are index lookups on events(site_id, ts).
+// activity reads a site's newest event and its event count over the last 24h, bots left out as in
+// the install check. Both walk events(site_id, ts) from its end.
 func (s *server) activity(id string) (activity, error) {
 	var a activity
 	var last sql.NullInt64
-	if err := s.db.QueryRow(`SELECT max(ts) FROM events WHERE site_id=?`, id).Scan(&last); err != nil {
+	if err := s.db.QueryRow(`SELECT max(ts) FROM events WHERE site_id=? AND is_bot=0`, id).Scan(&last); err != nil {
 		return a, err
 	}
 	if last.Valid {
 		a.LastEventAt = &last.Int64
 	}
 	since := time.Now().Add(-24 * time.Hour).UnixMilli()
-	err := s.db.QueryRow(`SELECT count(*) FROM events WHERE site_id=? AND ts>=? AND type<>'engage'`, id, since).Scan(&a.Events24h)
+	err := s.db.QueryRow(`SELECT count(*) FROM events WHERE site_id=? AND ts>=? AND type<>'engage' AND is_bot=0`, id, since).Scan(&a.Events24h)
 	return a, err
 }
 
@@ -117,18 +117,7 @@ func (s *server) updateSite(w http.ResponseWriter, r *http.Request) {
 	if !readJSON(w, r, &in) {
 		return
 	}
-	site, ok := s.sites.Get(r.PathValue("id"))
-	if !ok {
-		s.fail(w, r, sites.ErrNotFound)
-		return
-	}
-	if in.Domain != nil {
-		site.Domain = *in.Domain
-	}
-	if in.Origins != nil {
-		site.Origins = *in.Origins
-	}
-	site, err := s.sites.Update(site)
+	site, err := s.sites.Update(r.PathValue("id"), in.Domain, in.Origins)
 	if err != nil {
 		s.fail(w, r, err)
 		return
@@ -138,7 +127,7 @@ func (s *server) updateSite(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
-// deleteSite stops ingest for the site. ?purge=1 also deletes its data.
+// deleteSite stops ingest for the site. ?purge=1 also deletes its data; for a large site that goes on after the answer.
 func (s *server) deleteSite(w http.ResponseWriter, r *http.Request) {
 	purge := r.URL.Query().Get("purge")
 	if purge != "" && purge != "0" && purge != "1" {
