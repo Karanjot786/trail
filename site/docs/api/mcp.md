@@ -56,11 +56,11 @@ Cursor reads this from `~/.cursor/mcp.json`, and VS Code from `.vscode/mcp.json`
 | `get_stats` | Visitors, pageviews, sessions, duration, bounce, conversions and revenue, with the previous period and visitors online |
 | `get_series` | One metric over time, by hour or day, with the previous period |
 | `get_breakdown` | Top values of one dimension (pages, sources, channels, countries, devices, events) |
-| `get_live` | Active visitors, countries, sources, pages and the latest events right now |
+| `get_live` | Active visitors, countries, the top 50 sources and pages, and the latest events right now |
 | `get_heatmap` | Visitors by weekday and hour over the last four weeks |
 | `list_visitors` | People with first and last seen, visits, location, device and source |
 | `get_sessions` | Sessions with duration, pages, entry and exit, source, goals and revenue |
-| `get_journey` | One person's sessions and every step, oldest first |
+| `get_journey` | One person's visits with their steps, oldest first: the first visit and the latest ones, up to 20 visits and 300 steps, with a count of what is left out |
 | `goal_report` | Conversions, converting visitors and rate per goal, with the previous period |
 | `get_goal` | One goal in detail: series, first-touch sources, landing pages and converter paths |
 | `list_funnels` | The site's funnel definitions |

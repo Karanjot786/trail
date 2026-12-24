@@ -150,6 +150,15 @@ func runCrawlers(args []string, stdin io.Reader, out io.Writer) error {
 	default:
 		fmt.Fprintf(out, "%d lines were not in the %s format\n", st.Bad, *format)
 	}
+	if st.Kept == 0 && st.Old > 0 {
+		// auto on a log from before the last import, such as a rotated one, stores nothing: say so.
+		at := time.UnixMilli(since).UTC().Format(time.RFC3339)
+		fmt.Fprintf(out, "skipped %d AI crawler requests that are not newer than %s", st.Old, at)
+		if *sinceFlag == "auto" {
+			fmt.Fprint(out, ", the newest one already stored. To import an older log that is not stored yet, name a start with --since")
+		}
+		fmt.Fprintln(out)
+	}
 	if name := fs.Arg(0); st.Stopped && name != "-" {
 		return fmt.Errorf("crawlers import: stopped before the end of %s; what was read is stored", name)
 	}

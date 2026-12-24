@@ -15,6 +15,8 @@ const recorded: Live = {
   countries: [],
   sources: [],
   pages: [],
+  sourcesTotal: 0,
+  pagesTotal: 0,
   stream: [ev(29.5, 'old'), ev(29, 'a'), ev(27, 'b', 'US', 'Direct', '/docs'), ev(25.5, 'c'), ev(24.5, 'd', 'DE'), ev(2, 'z')],
   streamTotal: 6,
 }

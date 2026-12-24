@@ -6,7 +6,6 @@ import (
 
 	"trail/internal/enrich"
 	"trail/internal/query"
-	"trail/internal/sites"
 	"trail/internal/store"
 )
 
@@ -58,7 +57,7 @@ func TestPrivateSessionsFollowTheSource(t *testing.T) {
 // the site's own pages must still not look like an outside source.
 func TestPrivateSessionsOfAWwwSite(t *testing.T) {
 	st, reg := newRegistry(t, map[string]string{"s1": "www.example.com"})
-	if _, err := reg.Update(sites.Site{ID: "s1", Domain: "www.example.com", Origins: []string{"app.example.com"}}); err != nil {
+	if _, err := reg.Update("s1", nil, &[]string{"app.example.com"}); err != nil {
 		t.Fatal(err)
 	}
 	geo, err := enrich.OpenGeo("")

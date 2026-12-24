@@ -54,6 +54,7 @@ import (
 func init() {
 	// The crawler report names each bot's provider and category from the ingest catalogue.
 	query.CrawlerInfo = crawlers.Info
+	store.RegionName = enrich.RegionName
 }
 
 func main() {
@@ -281,17 +282,37 @@ func runServe() error {
 	if err != nil {
 		return err
 	}
-	st, err := store.Open(env("TRAIL_DB", "trail.db"))
+	dbPath := env("TRAIL_DB", "trail.db")
+	st, err := store.Open(dbPath)
 	if err != nil {
 		return err
 	}
+	release, other := store.Serve(dbPath)
+	defer release()
+	if other {
+		// Not an error: during a rolling update the old server is still there for a moment.
+		log.Printf("another Trail server uses %s. Run one server per database: two of them count private visitors twice and have separate rate limits", dbPath)
+	}
 	reg, err := sites.Open(st.DB())
 	if err == nil {
-		err = addEnvSites(reg, envSites, log.Printf)
+		var late map[string]string
+		late, err = addEnvSites(reg, envSites, log.Printf)
+		if err == nil {
+			err = reg.ResumePurges(func() {
+				if _, err := addEnvSites(reg, late, log.Printf); err != nil {
+					log.Print(err)
+				}
+			})
+		}
 	}
 	var a *auth.Auth
 	if err == nil {
 		a, err = serverAuth(st.DB(), os.Getenv("TRAIL_PASSWORD"), os.Getenv("TRAIL_SECRET"), log.Printf)
+	}
+	if err == nil {
+		// Made here because the ingest handler cannot refuse to start. Without it private visitors would be matched by
+		// address and browser alone until the next restart.
+		_, err = st.EngageKey()
 	}
 	if err != nil {
 		return errors.Join(err, st.Close())
@@ -331,7 +352,7 @@ func runServe() error {
 	}
 	slices.Sort(ids)
 	cfg := appConfig{Version: version, TZ: tz.String(), Demo: demoH != nil,
-		IngestRPS: rps, EnvSites: ids, EnvTokens: len(tokens), DBFile: env("TRAIL_DB", "trail.db")}
+		IngestRPS: rps, EnvSites: ids, EnvTokens: len(tokens), DBFile: dbPath}
 	mux := routes(st, geo, reg, tz, a, dist, demoH, rps, ips, dir, cfg)
 
 	srv := &http.Server{
@@ -344,6 +365,7 @@ func runServe() error {
 	}
 	ln, err := net.Listen("tcp", srv.Addr)
 	if err != nil {
+		reg.Close()
 		return errors.Join(err, st.Close())
 	}
 	errc := make(chan error, 1)
@@ -364,6 +386,7 @@ func runServe() error {
 	if errors.Is(err, http.ErrServerClosed) {
 		err = nil
 	}
+	reg.Close() // the rest of a site's data is deleted after the next start
 	return errors.Join(err, st.Close())
 }
 
@@ -397,18 +420,22 @@ func trustedProxies() (*netx.Resolver, error) {
 // addEnvSites registers TRAIL_SITES entries that the database lacks. Sites
 // already there keep any edits made in the dashboard. An entry that only older
 // versions accepted is left out with a line in the log: the other sites run on.
-func addEnvSites(reg *sites.Registry, env map[string]string, logf func(string, ...any)) error {
+// late are the entries that have to wait until the data of a deleted site with
+// the same id is gone.
+func addEnvSites(reg *sites.Registry, env map[string]string, logf func(string, ...any)) (late map[string]string, err error) {
+	late = map[string]string{}
 	for id, domain := range env {
 		_, err := reg.Add(sites.Site{ID: id, Domain: domain})
-		if errors.Is(err, sites.ErrNotNew) {
+		switch {
+		case errors.Is(err, sites.ErrNotNew):
 			logf("TRAIL_SITES %s=%s is left out, the other sites are not affected: %v", id, domain, err)
-			continue
-		}
-		if err != nil && !errors.Is(err, sites.ErrExists) {
-			return fmt.Errorf("TRAIL_SITES %s: %w", id, err)
+		case errors.Is(err, sites.ErrPurging):
+			late[id] = domain
+		case err != nil && !errors.Is(err, sites.ErrExists):
+			return nil, fmt.Errorf("TRAIL_SITES %s: %w", id, err)
 		}
 	}
-	return nil
+	return late, nil
 }
 
 // parseAgentLists reads TRAIL_AGENT_LISTS: empty (the default) fetches the
@@ -523,7 +550,7 @@ func routes(st *store.Store, geo *enrich.Geo, reg *sites.Registry, tz *time.Loca
 	mux.Handle("/_t/", ingest.TrackerFiles())
 	mux.HandleFunc("POST /api/login", a.Login)
 	mux.Handle("POST /api/logout", a.Require(http.HandlerFunc(a.Logout)))
-	mux.Handle("/api/", a.Require(apiH))
+	mux.Handle("/api/", gzipJSON(a.Require(apiH)))
 	cfg.Geo = geo.Info()
 	if cfg.EnvSites == nil {
 		cfg.EnvSites = []string{}
@@ -533,8 +560,8 @@ func routes(st *store.Store, geo *enrich.Geo, reg *sites.Registry, tz *time.Loca
 		w.Header().Set("Cache-Control", "no-store")
 		_ = json.NewEncoder(w).Encode(cfg)
 	})))
-	mux.Handle("/api/v1/", v1)        // scope matrix of plan §0.12
-	mux.Handle("/api/share/", shareH) // read-only links; the token is the credential
+	mux.Handle("/api/v1/", gzipJSON(v1))        // scope matrix of plan §0.12
+	mux.Handle("/api/share/", gzipJSON(shareH)) // read-only links; the token is the credential
 	mcpH := a.API(mcp.New(st.DB(), reg, tz, mcp.WithReportTimeout(reportTimeout), mcp.WithReportGate(gate)))
 	mux.Handle("/mcp", mcpH)
 	mux.Handle("/mcp/{$}", mcpH) // typed with a slash at the end
@@ -631,10 +658,13 @@ func runCompact(path string, out io.Writer) error {
 }
 
 // runUnfold turns folded engagement back into engage rows, the shape older binaries read.
-// Stop the server first, or it folds them again.
+// A running server would go on to store the older binary's visits in the new shape, so it must be stopped first.
 func runUnfold(path string, out io.Writer) error {
 	if _, err := os.Stat(path); err != nil {
 		return fmt.Errorf("database %s: %w (set TRAIL_DB)", path, err)
+	}
+	if store.Served(path) {
+		return fmt.Errorf("a Trail server is running on %s: stop it, run this again, then start the older version", path)
 	}
 	st, err := store.Open(path)
 	if err != nil {
@@ -644,7 +674,7 @@ func runUnfold(path string, out io.Writer) error {
 	if err = errors.Join(err, st.Close()); err != nil {
 		return err
 	}
-	fmt.Fprintf(out, "Unfolded %d engage rows. Stop the server before starting an older binary.\n", n)
+	fmt.Fprintf(out, "Unfolded %d engage rows. Now start the older version. If a Trail server was running on this database, stop it and run this again first.\n", n)
 	return nil
 }
 
@@ -699,6 +729,7 @@ func spaHandler(fsys fs.FS) http.Handler {
 		})
 	}
 	files := http.FileServerFS(fsys)
+	assets := assetHandler(fsys, files)
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.Method != http.MethodGet && r.Method != http.MethodHead {
 			// A page is no answer to a request that sends something, such as an API or MCP call to a
@@ -718,7 +749,11 @@ func spaHandler(fsys fs.FS) http.Handler {
 		name := strings.TrimPrefix(path.Clean("/"+r.URL.Path), "/")
 		if name != "" && name != "index.html" {
 			if fi, err := fs.Stat(fsys, name); err == nil && !fi.IsDir() {
-				files.ServeHTTP(w, r)
+				if strings.HasPrefix(name, "assets/") {
+					assets.ServeHTTP(w, r)
+				} else {
+					files.ServeHTTP(w, r)
+				}
 				return
 			}
 		}

@@ -53,6 +53,28 @@ describe('shortcuts', () => {
     expect(current().filters).toHaveLength(1)
   })
 
+  // Typing a name in the open website menu must find the website, not change the theme or leave the screen.
+  it('keys pressed in an open menu or list stay there', () => {
+    const a = actions()
+    render(
+      <>
+        <Harness a={a} />
+        <div role="menu"><div role="menuitem" tabIndex={-1} data-testid="mi" /></div>
+        <div role="listbox"><div role="option" tabIndex={-1} aria-selected data-testid="op" /></div>
+      </>,
+    )
+    for (const id of ['mi', 'op']) {
+      const el = document.querySelector(`[data-testid="${id}"]`)!
+      for (const k of ['t', 's', 'f', '2', 'g', 'v']) el.dispatchEvent(new KeyboardEvent('keydown', { key: k, bubbles: true, cancelable: true }))
+      expect(location.pathname + location.search).toBe('/?site=demo&f=country:IN')
+    }
+    expect(a.toggleTheme).not.toHaveBeenCalled()
+    expect(a.saveView).not.toHaveBeenCalled()
+    expect(a.palette).not.toHaveBeenCalled()
+    document.querySelector('[data-testid="mi"]')!.dispatchEvent(new KeyboardEvent('keydown', { key: 'k', metaKey: true, bubbles: true, cancelable: true }))
+    expect(a.palette).toHaveBeenCalledTimes(1)
+  })
+
   it('G then V within 1 s goes to /activity/visitors', () => {
     render(<Harness a={actions()} />)
     key('g')

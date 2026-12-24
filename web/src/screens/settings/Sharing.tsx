@@ -2,6 +2,7 @@
 import { Link2 } from 'lucide-react'
 import { api } from '../../api/client'
 import { invalidate, useQuery } from '../../api/useQuery'
+import { siteName } from '../../lib/siteName'
 import { useSite } from '../../shell/useSite'
 import { useDemo } from '../../shell/useDataMode'
 import { writeFailed } from '../../shell/writes'
@@ -47,7 +48,7 @@ export default function Sharing() {
           <div key={l.id} className="srow">
             <span className="who">
               <b>
-                {sites.find((x) => x.id === l.site)?.domain ?? l.site} · {l.label || 'Read-only view'}
+                {siteName(l.site, sites)} · {l.label || 'Read-only view'}
               </b>
               <span>
                 <span className="mono">…{l.id.slice(-6)}</span> · created {fmtDate(l.created)} · {expiresText(l.expires, now)} · opened {ago(l.lastUsed, now)}

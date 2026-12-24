@@ -31,6 +31,25 @@ Subscribe with the [RSS feed](/changelog.xml).
 - The install check says when a page is larger than the 512 KB it reads, so that a script further down is not reported as missing.
 - The install check recognises the Next.js component with its props in any order and with only `site` set, as the docs show it. It also reports a wrong site id in those forms.
 - The install check no longer says the security policy allows Trail when it cannot see how the page loads it and the policy allows only one of the ways. It warns and names what each way needs.
+- **Rolling back and upgrading again is safe.** A second upgrade after `trail unfold`, or after restoring `<db>.pre-fold`, took the old copy for its backup, so nothing covered what had been collected since; it now makes a new one. After an interrupted fold, `trail unfold` left rows that the next upgrade did not pick up until another restart. `trail unfold` refuses to run while a Trail server uses the database, and keeps the scroll depth of a page view without reading time.
+- `trail compact`, and the compacting that Trail does by itself after the fold, check for the space they really need: about twice the data, when the temp directory is on the same disk. They passed the check and then failed with "database or disk is full". When there is too little, the log says so at each start until it is done.
+- When the backup before the fold cannot be written, Trail tries again after a growing pause and logs the reason once. It made a new copy and a log line every second. Stopping Trail during the backup, or while it compacts, no longer waits for the end of it.
+- The write-ahead file next to the database (`trail.db-wal`) no longer stays as large as the largest write so far, and no longer grows without limit while reports overlap. It could take as much space as the database until the next restart.
+- Trail says which file it cannot write, and does not start, when the database belongs to another user, as after a restore by root. With `TRAIL_SECRET` set it started, looked healthy and lost every event.
+- Trail warns in the log when a second Trail server uses the same database. A website added through one of them is accepted by the other after at most 10 seconds.
+- The upgrade guide gives the exact `unfold` and `compact` commands for each kind of install. It says that the default time zone was `Asia/Kolkata` before v0.2.0, that subdomain visits stored before v0.2.0 stay `preview`, which durations can change, and when `<db>.pre-fold` can go. The backup guide says when a plain copy of the file is not complete. [Configuration](/operations/configuration#durability) says when an event is on disk and what a crash can lose.
+
+### Websites and stored data
+
+- Regions that edge headers sent as codes before v0.2.0 (`MH`) get the name that is stored now (`Maharashtra`), so a region is one row again. This runs once, in the background, and once more after a rollback with `trail unfold`.
+- A page view keeps its reading time when the server's clock is set back by a few seconds while the page is open.
+- Websites that are added, edited or removed at the same moment all take effect. The server could keep an old copy of the list in memory, so a website that was just created was refused as "unknown site" until the next change or a restart, and a removed one stayed active. When two people edited the domain and the allowed origins of one website at once, one of the edits was lost although both got `200`.
+- **Deleting a website with its data leaves nothing behind.** Events that arrived in the last second before the deletion, or while it ran, were stored afterwards and came back when the same id was added again.
+- Deleting a large website no longer holds up the others. It was one long write, and while it ran the other websites' crawler reports and any saved setting failed, and under heavy traffic their events were refused. The data now goes in small steps. The website itself is gone at once; when its data takes longer than about 10 seconds, the rest is deleted in the background, also after a restart. Until then, adding a website with the same id answers `409`.
+- Reports read with an API token, MCP or a share link no longer pause for up to 5 seconds when another website's large write is running. Trail noted the time of use before it answered.
+- One website with a flood of private visitors no longer splits the visits on other websites. Trail follows at most 200,000 private visits at once, for all websites together; when that is full, the website with the most now gives up its longest idle ones, and the log says so.
+- The log names every website whose events are refused because of the origin or a bad proxy signature, once a minute each. One line a minute was shared by all, so a misconfigured website could hide another.
+- Trail does not start when it cannot read or create the key for visit tokens. Before, it ran until the next restart with private visitors matched by address and browser only, and said nothing.
 
 ### Long reports and exports
 
@@ -39,6 +58,12 @@ Subscribe with the [RSS feed](/changelog.xml).
 - A report stops when nobody is waiting for it. Closing the tab, switching the range or the site, or giving up on an API, MCP or share-link request used to leave the query running to the end, so abandoned requests piled up and kept a CPU core and memory busy.
 - Exports finish on a slow connection. The raw event export in Settings, and a panel or table saved as CSV or JSON, were cut off 30 seconds after the request, whatever had been sent by then: the answer was `200` and the file was broken (a gzip file that ends early). A large site hit the limit on a fast connection too. Now an export takes as long as it needs while the download keeps moving, and stops only when the client takes nothing for 30 seconds.
 - Reports no longer hang in time zones where daylight saving starts at midnight (`America/Santiago`, `America/Havana`, `Atlantic/Azores`, `Asia/Beirut` and others). A request whose range, or comparison range, held the day without a midnight never finished and kept a CPU core busy, from the dashboard with such a `TRAIL_TZ`, the API's `tz` parameter, MCP or a share link; with exact `from` and `to` it also used up memory. Such a day now starts at 01:00. The public demo (`TRAIL_DEMO=1`) rebuilt its sample data without a pause for the last hour before such a day; it now does so once, at 01:05.
+- **Export all events** saves a real gzip file. A browser unpacked it while saving, so `trail-…-events-….ndjson.gz` held plain text and `gunzip` refused it. Files saved earlier are complete: rename them to `.ndjson`. The answer now has `Content-Type: application/gzip` and no `Content-Encoding`.
+- The dashboard loads much less. Its scripts and styles are sent compressed and kept by the browser until the next version, instead of about 640 KB again on every page load, and the JSON answers of the dashboard, the API and share links are compressed for clients that accept it.
+- Reports on a short range no longer read the site's whole history. The Today view of every screen with sessions (totals, sources, entry and exit pages, campaigns, the Sessions list) got slower with every month of data, whatever today's traffic was. On a site with 390,000 events over a year, the Sessions list for Today takes a third of the time.
+- The Overview asks for the chart's sources and goals once, not once for each of its seven tiles.
+- The journey of a person with a very long history, such as a login that an office shares or a screen that never closes, is cut to the first visit and the latest ones: up to 200 visits, 5,000 steps together and 500 steps in one visit. The journey says what it leaves out, and a link to an older visit still opens it. It used to be one answer of many megabytes. `get_journey` in MCP lists up to 20 visits and 300 steps, so that it fits an assistant's context. In the API, `skipped` and `moreSteps` count what is left out.
+- Live lists the 50 pages and sources with the most visitors, and counts all of them (`pagesTotal`, `sourcesTotal`). During a rush the full list was downloaded every 5 seconds.
 
 ### Visitors, sessions and goals
 
@@ -93,6 +118,8 @@ Subscribe with the [RSS feed](/changelog.xml).
 - Log import leaves out images, scripts, styles, fonts and media, as the server hook always did, so they no longer fill **Requested pages**. Requests stored earlier stay.
 - The AI crawler report and the AI visibility funnel name the days they show. One day that is over, such as December 1, is widened to the seven days that end on it, but was called "Last 7 days". The API and MCP carry the real dates in `window` too.
 - A page filter applies to crawler requests: the Crawlers tab, the first two steps of the AI visibility funnel and the crawler count on the Overview. Other filters cannot, because Trail knows only which page a crawler asked for, and the Agents tab always covers the whole site. A line on these screens now names the filters that do not apply, and the API and MCP list them in `ignoredFilters`. They were ignored without a word, so a funnel filtered by country compared the crawls of the whole site with the visits of one country. MCP also refuses an unknown filter name on these reports.
+- Crawler reports that arrive while another program keeps the database locked are no longer lost: Trail answers `503` instead of `500`, and the hook and the log importer send them again. The same `503` tells anybody who saves a goal or a setting at that moment to try again.
+- `trail crawlers import` says so when it skips a whole log because nothing in it is newer than the newest stored request, as with an older, rotated log. It ended with "kept 0" and no reason.
 
 ### API and MCP
 
@@ -117,6 +144,8 @@ Subscribe with the [RSS feed](/changelog.xml).
 
 ### Dashboard
 
+- Typing in an open menu, such as the website list, finds the item that starts with those letters. It triggered the page's single-key shortcuts, so a name with an s, f or t changed the theme or opened another dialog.
+- Two websites with the same domain can be told apart: the website list, the All websites cards, the command palette, API tokens, share links and assistants show the id behind the domain when it is not unique.
 - The reports on the screen refresh by themselves, not only the Overview totals. When the totals have moved, the lists and the chart follow every 5 minutes, less often when they take the server long, and at once when you come back to the tab. In between, the line under the header gives their age: "Updated 7s ago · reports from 3 min ago". When nothing new happened, only the totals are asked for.
 - A report that failed is tried again by itself until the server answers. Before, it stayed broken until you pressed Try again.
 - A report that failed to load says so everywhere. Recent journeys, What changed, the chart, the row report, a goal's paths and the Events tiles used to show zeros, "Nobody in this range" or a loading state without end.

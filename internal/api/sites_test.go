@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"strings"
+	"sync"
 	"testing"
 
 	"trail/internal/query"
@@ -157,5 +158,26 @@ func TestAPISiteStatus(t *testing.T) {
 	}
 	if w := get(h, "/api/sites/nope/status"); w.Code != http.StatusNotFound {
 		t.Errorf("missing: %d", w.Code)
+	}
+}
+
+// Two people edit one site at the same moment, one its domain and one its origins. Both got 200, but the later
+// write put back the other column from an old copy.
+func TestAPIParallelSiteEditsKeepBoth(t *testing.T) {
+	h, reg := setupReg(t)
+	for round := range 100 {
+		send(h, http.MethodPatch, "/api/sites/s", `{"domain":"example.com","origins":[]}`)
+		var wg sync.WaitGroup
+		for _, body := range []string{`{"domain":"new.com"}`, `{"origins":["*.vercel.app"]}`} {
+			wg.Go(func() {
+				if w := send(h, http.MethodPatch, "/api/sites/s", body); w.Code != http.StatusOK {
+					t.Errorf("%s: %d %s", body, w.Code, w.Body)
+				}
+			})
+		}
+		wg.Wait()
+		if s, _ := reg.Get("s"); s.Domain != "new.com" || len(s.Origins) != 1 {
+			t.Fatalf("round %d: %+v", round, s)
+		}
 	}
 }

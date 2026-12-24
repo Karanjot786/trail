@@ -85,7 +85,7 @@ func aiVisitSteps(db DB, p Params, hasGoal bool) (aiVisits, error) {
 	}
 	conv := map[string]int{}
 	jobs := []func() error{func() error {
-		return forRows(db, cte+sessRows()+`SELECT ai, entry, count(*) FROM ss WHERE ai!='' GROUP BY 1, 2`, args,
+		return forRows(db, groupFor(db, p, cte+sessRows()+`SELECT ai, entry, count(*) FROM ss WHERE ai!='' GROUP BY 1, 2`), args,
 			func(r *sql.Rows) error {
 				var ai, entry string
 				var n int

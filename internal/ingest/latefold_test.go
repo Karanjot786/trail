@@ -207,7 +207,11 @@ func TestBatchAnswersWithTheLastPageviewsToken(t *testing.T) {
 	if err := st.DB().QueryRow(`SELECT session_id FROM events WHERE path='/b'`).Scan(&want); err != nil {
 		t.Fatal(err)
 	}
-	if v, ok := openVisit(st.EngageKey(), "s1", k, c.now()); !ok || v.Session != want {
+	key, err := st.EngageKey()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if v, ok := openVisit(key, "s1", k, c.now()); !ok || v.Session != want {
 		t.Errorf("token names session %q, want %q of the last pageview", v.Session, want)
 	}
 }

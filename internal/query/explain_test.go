@@ -60,8 +60,8 @@ func (c *logConnector) Connect(context.Context) (driver.Conn, error) {
 func (c *logConnector) Driver() driver.Driver { d, _ := sql.Open("sqlite", ""); return d.Driver() }
 
 // explainAll runs every report against db (through a logging connection) and returns each distinct
-// SQL text that touches events with its EXPLAIN QUERY PLAN detail lines.
-func explainAll(t *testing.T, db *sql.DB, now time.Time) map[string][]string {
+// SQL text that touches events with its EXPLAIN QUERY PLAN detail lines, and which texts ran for the range today.
+func explainAll(t *testing.T, db *sql.DB, now time.Time) (plans map[string][]string, today map[string]bool) {
 	t.Helper()
 	var file string
 	if err := db.QueryRow(`SELECT file FROM pragma_database_list WHERE name='main'`).Scan(&file); err != nil {
@@ -70,13 +70,20 @@ func explainAll(t *testing.T, db *sql.DB, now time.Time) map[string][]string {
 	lc := &logConnector{dsn: "file:" + file + "?mode=ro"}
 	ldb := sql.OpenDB(lc)
 	defer ldb.Close()
+	today = map[string]bool{}
 	for _, rk := range []string{"30d", "today", "7d"} {
+		from := len(lc.out)
 		w, err := ResolveWindow(rk, "prev", now, ist, 0)
 		if err != nil {
 			t.Fatal(err)
 		}
 		p := Params{Site: "demo", Env: "production", From: w.From, To: w.To, Win: w, TZ: ist, Now: now, Limit: 100}
 		allReports(t, ldb, p)
+		if rk == "today" {
+			for _, l := range lc.out[from:] {
+				today[l.q] = true
+			}
+		}
 		if rk == "30d" { // the outbound filter, a session subquery allReports does not issue
 			p.Filters = map[string]string{"event": outboundKey}
 			if _, err := Stats(ldb, p); err != nil {
@@ -84,7 +91,7 @@ func explainAll(t *testing.T, db *sql.DB, now time.Time) map[string][]string {
 			}
 		}
 	}
-	plans := map[string][]string{}
+	plans = map[string][]string{}
 	for _, l := range lc.out {
 		if _, done := plans[l.q]; done || !strings.Contains(l.q, "events") {
 			continue
@@ -105,7 +112,7 @@ func explainAll(t *testing.T, db *sql.DB, now time.Time) map[string][]string {
 		rs.Close()
 		plans[l.q] = lines
 	}
-	return plans
+	return plans, today
 }
 
 // typeOnlyShapes are the (site, type) lookups with no name term: the event catalogue, the outbound
@@ -120,7 +127,7 @@ var typeOnlyShapes = []string{
 
 func TestPlanGuard(t *testing.T) {
 	_, b, now := seedPair(t)
-	plans := explainAll(t, b, now)
+	plans, today := explainAll(t, b, now)
 	if len(plans) < 50 {
 		t.Fatalf("captured only %d statements", len(plans))
 	}
@@ -142,6 +149,18 @@ func TestPlanGuard(t *testing.T) {
 			if bare && !strings.Contains(q, "ORDER BY id") { // ExportEvents reads by id on purpose
 				t.Errorf("full scan of events: %q\n%s", l, q)
 			}
+		}
+		// Today, a small part of the 14 days, must start from a range seek. An index with the grouping column second gives
+		// the groups in order, and the planner prefers it, but then reads the site's whole history. For a range that
+		// is most of the history that is the faster way, and the sort is not.
+		week := strings.HasSuffix(q, "FROM ss WHERE ai!='' GROUP BY 1, 2") // AI visibility widens a day to 7 days
+		for _, l := range lines {
+			if today[q] && !week && wholeSite.MatchString(l) && strings.Contains(q, "ts BETWEEN") {
+				t.Errorf("reads the whole history for today: %q\n%s", l, q)
+			}
+		}
+		if !today[q] && strings.Contains(q, "GROUP BY +session_id") {
+			t.Errorf("sorts a large part of the history by session\n%s", q)
 		}
 		for _, old := range []string{"events_site_user_ts", "events_site_type_name_ts"} {
 			if strings.Contains(plan, old) {
@@ -175,6 +194,9 @@ func TestPlanGuard(t *testing.T) {
 		t.Errorf("only %d name lookups were checked, the classifier lost its statements", named)
 	}
 }
+
+// wholeSite matches a plan line that seeks events by the site alone.
+var wholeSite = regexp.MustCompile(`events_site_\w+ \(site_id=\?\)$`)
 
 // nameLookup matches a WHERE that looks an event up by name: purchaseWhere, eventWhere, goalWhere's
 // event branch and the ev CTE filters built from them.
