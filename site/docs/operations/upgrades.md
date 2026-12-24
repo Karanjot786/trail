@@ -12,7 +12,7 @@ An upgrade is a new binary or image over the same SQLite file. Schema changes ru
 
    | Install | Update |
    |---|---|
-   | Docker | `docker pull ghcr.io/karanjot786/trail`, then `docker rm -f trail` and the same `docker run` as before |
+   | Docker | `docker pull ghcr.io/karanjot786/trail`, then `docker stop -t 30 trail && docker rm trail` and the same `docker run` as before. Not `docker rm -f`: it kills Trail before it can write the last events |
    | Compose | `docker compose pull && docker compose up -d` |
    | Install script | Run the [install command](/install/binary) again. It replaces the binary and restarts `trail.service`, leaving `/etc/trail.env` and the data alone |
    | From source, built on the server | `git pull && make build`, then `sudo install -m 0755 trail /usr/local/bin/trail && sudo systemctl restart trail` (or `docker build` and recreate the container) |

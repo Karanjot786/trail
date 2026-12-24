@@ -16,10 +16,12 @@ The image `ghcr.io/karanjot786/trail` is built for `linux/amd64` and `linux/arm6
 ## One command
 
 ```sh
-docker run -d --name trail --restart unless-stopped \
+docker run -d --name trail --restart unless-stopped --stop-timeout 30 \
   -p 8080:8080 -v trail-data:/data \
   ghcr.io/karanjot786/trail
 ```
+
+`--stop-timeout 30` gives Trail time to write the last events when the container stops while the database is busy. Docker's default is 10 seconds.
 
 The first start prints a generated dashboard password:
 
