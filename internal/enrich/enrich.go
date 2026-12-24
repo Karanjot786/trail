@@ -7,6 +7,7 @@ import (
 	"net/url"
 	"regexp"
 	"strings"
+	"unicode/utf8"
 
 	"github.com/mileusna/useragent"
 )
@@ -147,6 +148,18 @@ func ParseURL(u string) (host, path string, utm [5]string) {
 		utm[i] = q.Get(k)
 	}
 	return host, path, utm
+}
+
+// DecodePath writes a path from a server log the way ParseURL gives a page's: without percent-encoding,
+// so /@ann and /%40ann are one page. What is not valid encoding stays as it is.
+func DecodePath(p string) string {
+	if !strings.Contains(p, "%") {
+		return p
+	}
+	if d, err := url.PathUnescape(p); err == nil && utf8.ValidString(d) {
+		return d
+	}
+	return p
 }
 
 // RefHost returns the referrer's host without "www.", or "" when empty,

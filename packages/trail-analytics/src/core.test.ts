@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { consent, identify, inject, pageview, reset, track } from './index';
 
 const w = window as any;
@@ -19,6 +19,19 @@ describe('inject', () => {
   ])('derives data-api from src %s', (src, api) => {
     inject({ site: 's', src });
     expect((scripts()[0] as HTMLScriptElement).dataset.api).toBe(api);
+  });
+
+  it('sends the landing page when the app has moved on before the tracker came', () => {
+    history.replaceState(null, '', '/blog/one?utm_source=news');
+    const landing = location.href;
+    inject({ site: 's', route: '/blog/[slug]' });
+    const s = scripts()[0] as HTMLScriptElement;
+    w.__trail = vi.fn();
+    s.onload!(new Event('load'));
+    expect(w.__trail).not.toHaveBeenCalled(); // the tracker counts the page it finds
+    history.pushState(null, '', '/pricing');
+    s.onload!(new Event('load'));
+    expect(w.__trail.mock.calls).toEqual([['pageview', { u: landing, r: '', rt: '/blog/[slug]', c: expect.any(Number) }]]);
   });
 
   it('adds one deferred script with data attributes', () => {

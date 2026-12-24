@@ -61,6 +61,10 @@ npx trail-analytics verify --url https://your-site.example.com
 
 It finds the script on the page, fetches it, posts one `trail_verify` event (stored as a bot with env `verify`, so it stays out of your reports) and reads `/robots.txt`. It reports a missing `TRAIL_URL`, a blocked origin, a rejected token, a wrong client IP header or a robots.txt that disallows AI crawlers. `--site` and `--api` override what it finds, `--json` prints JSON, and it exits 1 when a check fails.
 
+The React component, and `<Analytics>` in the Pages Router's `pages/_app`, add the script in the browser, where `verify` cannot see it. When the page's JavaScript contains the package, that line is a warning. Pass `--site <id>` to test the event too, and `--api <event URL>` when events do not go to `/t/e` or `/_t/e`.
+
+If bot protection stops the check, `--site <id>` still tests everything but the page, and `--user-agent "<your browser's>"` gets past rules that stop old browsers.
+
 ## Wire a consent banner
 
 By default the tracker is private until consent: nothing is stored in the browser until you call `consent(true)` or `identify()`. Wire your banner to `consent`:
@@ -88,4 +92,4 @@ Load a page. The network panel should show `POST /_t/e` answered with `204`, and
 - Pick a [privacy mode](/tracking/privacy).
 - Read your numbers in the [dashboard](/dashboard/overview).
 
-<small>Reviewed on 2026-11-24 against `trail-analytics` 0.3.0.</small>
+<small>Reviewed on 2026-12-23 against `trail-analytics` 0.3.1.</small>

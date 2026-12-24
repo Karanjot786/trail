@@ -38,7 +38,7 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
 }
 ```
 
-Route patterns such as `/blog/[slug]` are computed from `useParams()` and `usePathname()`. The tracker already records a pageview on every `pushState`/`popstate`, so the component never fires its own: it only keeps `data-route` in sync (during render, before Next commits the URL change). One navigation, one pageview. On the Pages Router `useParams()` is empty and the plain path is used.
+Route patterns such as `/blog/[slug]` are computed from `useParams()` and `usePathname()`. These hold the values, not the pattern, so an optional catch-all (`[[...path]]`) counts as `/docs` for its bare URL and `/docs/[...path]` below it, and an earlier folder with the same name as the value is taken for the parameter (`/blog/blog` becomes `/[slug]/blog`). The tracker already records a pageview on every `pushState`/`popstate`, so the component never fires its own: it only keeps `data-route` in sync (during render, before Next commits the URL change). One navigation, one pageview. The Pages Router changes the URL before it renders, so there the component sends no route and pages are grouped by path; `trail-analytics/react` in `pages/_app` does the same.
 
 ## React
 
@@ -159,7 +159,7 @@ export default withTrail(function proxy(req, event) {
 
 A matcher scoped to a few paths (for example `/docs/:path*`) still serves the script, but AI crawlers are only captured on matching pages. Init prints how to widen it. It also finds root layouts under `[locale]` and route groups, aliases Trail's tag as `TrailAnalytics` when `Analytics` is already taken (Vercel Analytics, your own component), and detects pnpm, yarn, bun and workspaces from `packageManager` and the lockfile. It writes the dependency into `package.json` and only runs an install when a lockfile exists.
 
-Next's proxy runs before the route, so crawler hits show status "n/a" there. Static Astro sites never run code at request time: crawlers are not captured (use server output), and the script loads straight from `TRAIL_URL`.
+Next's proxy runs before the route, so crawler hits show status "n/a" there. Static Astro sites never run code at request time: crawlers are not captured (use server output), and the script loads straight from `TRAIL_URL`. With an adapter and some pages set to `prerender = false`, crawlers are captured on those pages only.
 
 Other servers use `trail-analytics/crawl` (set the same three env vars):
 
@@ -171,16 +171,23 @@ app.use(express());                           // Express, before any body parser
 export default { fetch: withTrail(handler) }; // Cloudflare Workers
 ```
 
+In a framework with its own hooks, such as SvelteKit, call `forward(request, { peer: clientAddress })` for `/t/t.js` and `/t/e`: it returns the `Response`. `env` takes the variables when they are not in `process.env`.
+
 Then load the script first-party: `<script defer src="/t/t.js" data-site="SITE_ID" data-api="/t/e"></script>`.
 
 ## Client IP
 
-The proxy signs the visitor's IP and location and forwards them with the beacon. It trusts, in order:
+The proxy signs the visitor's IP and location and forwards them with the beacon. Crawler reports use the same address, unless the proxy can tell that it belongs to a load balancer: then the report names no address, and Trail cannot verify that crawler by IP. It trusts, in order:
 
-1. `TRAIL_IP_HEADER` (or the `ipHeader` option of `trail-analytics/crawl`), when set: that header's first value, with a `:port` suffix removed. Use it for AWS CloudFront: `TRAIL_IP_HEADER=cloudfront-viewer-address` and add the header to your origin request policy.
+1. `TRAIL_IP_HEADER` (or the `ipHeader` option of `trail-analytics/crawl`), when set: that header's first valid address. Use it for AWS CloudFront: `TRAIL_IP_HEADER=cloudfront-viewer-address` and add the header to your origin request policy.
 2. Cloudflare Workers: `cf-connecting-ip` and `request.cf`.
 3. Vercel (`x-vercel-id`) and Netlify (`x-nf-client-connection-ip`): the platform's own header. When that peer is a Cloudflare address (Cloudflare in front), the `cf-connecting-ip` header and Cloudflare's geo headers are used instead.
-4. Unknown host: `cf-connecting-ip` only when a Cloudflare address appears in `x-forwarded-for`, otherwise the first `x-forwarded-for` value. That value can be spoofed on a server with no reverse proxy, so the proxy logs a warning; set `TRAIL_IP_HEADER`.
+4. Unknown host: `cf-connecting-ip` only when a Cloudflare address appears in `x-forwarded-for`, otherwise the first valid address in `x-forwarded-for`. That value can be spoofed on a server with no reverse proxy, so the proxy logs a warning; set `TRAIL_IP_HEADER`.
+5. No header at all: the address of the connection, where the server gives it (Express, Hono on Node, Astro).
+
+A `:port` suffix is removed, and entries that are not an address (`unknown`) are skipped.
+
+With Express, forwarded headers (rules 3 and 4) count only when `req.ip` is a private or loopback address, which means a proxy or load balancer sits in front, or a Cloudflare address. A public `req.ip` is used as it is, because anyone can send `x-forwarded-for` to a server that faces the internet. If your load balancer connects from a public address, set `TRAIL_IP_HEADER`, or set Express's own `trust proxy` so that it covers every proxy in front (with a CDN and a load balancer, that is both). Cloudflare's location headers count as well when `req.ip` is the address in `cf-connecting-ip` and the request came through Cloudflare.
 
 Cloudflare sends the country with IP Geolocation on. Region and city need the "Add visitor location headers" managed transform. Cloudflare's "Block AI bots" and managed robots.txt can stop real AI crawlers.
 
@@ -194,6 +201,10 @@ Trail ignores localhost and automated browsers, so a local run records nothing. 
 npx trail-analytics verify --url https://your-site.example.com
 ```
 
-It loads the page, finds the Trail script (in the HTML, or in the Next payload for the component), fetches the tracker, posts one `trail_verify` event (stored as a bot with `env` `verify`, so it stays out of production reports) and reads `/robots.txt`. It reports what is wrong: a missing `TRAIL_URL`, a blocked origin, a rejected token, an IP read from the wrong header, or a robots.txt that disallows AI crawlers. Flags: `--site` and `--api` override what it finds, `--json` prints JSON. It exits 1 when a check fails.
+It loads the page, finds the Trail script (in the HTML, in the Next payload for the component, or in an inline loader such as the Astro integration's), fetches the tracker, posts one `trail_verify` event (stored as a bot with `env` `verify`, so it stays out of production reports) and reads `/robots.txt`. It reports what is wrong: a missing `TRAIL_URL`, a blocked origin, a rejected token, an IP read from the wrong header, or a robots.txt that disallows AI crawlers. Flags: `--site` and `--api` override what it finds, `--json` prints JSON. It exits 1 when a check fails.
+
+A component in client code (`trail-analytics/react`, or `pages/_app`) adds the tag in the browser, where `verify` cannot see it. When the page's JavaScript contains the package, that is a warning; pass `--site mysite` to test the event too, and `--api https://trail.example.com/_t/e` when events do not go to `/t/e` or `/_t/e`.
+
+If bot protection stops the check, `--site mysite` still tests everything but the page, and `--user-agent "<your browser's>"` gets past rules that stop old browsers.
 
 MIT

@@ -80,6 +80,14 @@ describe('wrapHook', () => {
     expect(again).toMatchObject({ kind: 'already', after: mid.after });
   });
 
+  it('wraps a handler whose file imports withTrail but does not use it', () => {
+    const src = "import { withTrail } from 'trail-analytics/next/proxy';\n// export default withTrail(proxy);\nexport function proxy() {}\n";
+    const r = wrapped(src, 'proxy.ts', 'proxy');
+    expect(r.kind).toBe('wrapped');
+    expect(r.after).toBe("import { withTrail } from 'trail-analytics/next/proxy';\n// export default withTrail(proxy);\nfunction proxyHandler() {}\n\nexport const proxy = withTrail(proxyHandler);\n");
+    expect(wrapHook(r.after, 'proxy.ts', 'proxy').kind).toBe('already');
+  });
+
   it('leaves the init-generated hook alone (its matcher already covers /t/*)', () => {
     const generated = "import trail from 'trail-analytics/next/proxy';\nexport default function proxy(req, event) { return trail(req, event); }\nexport const config = { matcher: ['/((?!_next/static|_next/image).*)'] };\n";
     expect(wrapHook(generated, 'proxy.js', 'proxy')).toMatchObject({ kind: 'already', after: generated, matcher: { status: 'present' } });
@@ -129,5 +137,13 @@ describe('wrapHook', () => {
     const r = wrapped("import a from 'a'\r\nexport default function proxy() {}\r\n", 'proxy.js', 'proxy');
     expect(r.after).toContain("import a from 'a'\r\nimport { withTrail } from 'trail-analytics/next/proxy'\r\nfunction proxy() {}");
     expect(r.after.replace(/\r\n/g, '')).not.toContain('\n');
+  });
+
+  it('leaves a comment on the last import line with that import', () => {
+    const line = (end: string) => `import { NextResponse } from 'next/server';${end}\nexport default () => NextResponse.next();\n`;
+    const added = "import { withTrail } from 'trail-analytics/next/proxy';";
+    for (const end of [' // eslint-disable-line', ' /* a\n b */ // c']) {
+      expect(wrapped(line(end), 'proxy.ts', 'proxy').after).toContain(`from 'next/server';${end}\n${added}\nexport default`);
+    }
   });
 });

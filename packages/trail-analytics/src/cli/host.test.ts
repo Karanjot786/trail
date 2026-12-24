@@ -1,4 +1,5 @@
 // @vitest-environment node
+import { execFileSync } from 'node:child_process';
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -21,7 +22,7 @@ const tmp = (files: Record<string, string> = {}) => {
 };
 const ws = (root: string): Workspace => ({ root, pm: 'npm', isWorkspace: false });
 const o = { url: 'https://trail.example.com', site: 'shop', envFile: '.env.local' };
-const TOKEN_FROM_FILE = `"$(grep '^TRAIL_CRAWL_TOKEN=' .env.local | cut -d= -f2-)"`;
+const TOKEN_FROM_FILE = `"$(sed -nE 's/^ *(export +)?TRAIL_CRAWL_TOKEN *= *[^[:alnum:]]?([[:alnum:]_-]+).*/\\2/p' .env.local)"`;
 
 describe('detectHost', () => {
   it('cloudflare from wrangler config or the opennext dependency', () => {
@@ -29,6 +30,9 @@ describe('detectHost', () => {
     expect(detectHost(d, ws(d), {})).toBe('cloudflare');
     const e = tmp();
     expect(detectHost(e, ws(e), { '@opennextjs/cloudflare': '1' })).toBe('cloudflare');
+    expect(detectHost(e, ws(e), { '@astrojs/cloudflare': '15' })).toBe('cloudflare');
+    const f = tmp({ 'cloudflare.config.ts': '' }); // replaces the wrangler file from @astrojs/cloudflare 15 on
+    expect(detectHost(f, ws(f), {})).toBe('cloudflare');
   });
   it('vercel from .vercel/project.json or vercel.json', () => {
     const d = tmp({ '.vercel/project.json': '{}' });
@@ -69,13 +73,22 @@ describe('envSteps', () => {
       ].join('\n'),
     );
   });
+  it.skipIf(process.platform === 'win32')('the printed command reads the token out of every form of the line', () => {
+    const d = tmp();
+    const cmd = envSteps('vercel', o).split('\n')[2].split(' | npx')[0];
+    for (const line of ['TRAIL_CRAWL_TOKEN=trl_a-B1', 'TRAIL_CRAWL_TOKEN="trl_a-B1"\r', 'export TRAIL_CRAWL_TOKEN=trl_a-B1', "TRAIL_CRAWL_TOKEN = 'trl_a-B1' # note"]) {
+      writeFileSync(join(d, '.env.local'), `# TRAIL_CRAWL_TOKEN=old\nA=1\n${line}\nB=2\n`);
+      expect(execFileSync('sh', ['-c', cmd], { cwd: d, encoding: 'utf8' }), line).toBe('trl_a-B1');
+    }
+  });
   it('cloudflare', () => {
     expect(envSteps('cloudflare', o)).toBe(
       [
         "printf %s 'https://trail.example.com' | npx wrangler secret put TRAIL_URL",
         "printf %s 'shop' | npx wrangler secret put TRAIL_SITE",
         `printf %s ${TOKEN_FROM_FILE} | npx wrangler secret put TRAIL_CRAWL_TOKEN`,
-        'For local preview put the same lines in .dev.vars (gitignored).',
+        'Without a wrangler file (a project with cloudflare.config.ts), add --name <your Worker> to each command.',
+        'For local preview put the three TRAIL_ lines of .env.local in .dev.vars (gitignored). A project with cloudflare.config.ts must also declare the three names as secrets there, or the preview does not get them.',
       ].join('\n'),
     );
   });

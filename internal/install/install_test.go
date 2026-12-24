@@ -42,6 +42,13 @@ func TestCheckReasonCodes(t *testing.T) {
 		pg.Header.Set("Content-Security-Policy", p)
 		return pg
 	}
+	cspOnly := func(p string) Page { // a client-rendered page: the scan sees no script
+		pg := html("")
+		pg.Header.Set("Content-Security-Policy", p)
+		return pg
+	}
+	old := ev("production", false, 0)
+	old.TS = now - 3*24*3600*1000
 	for _, c := range []struct {
 		name   string
 		fetch  fakeFetch
@@ -66,6 +73,9 @@ func TestCheckReasonCodes(t *testing.T) {
 		{"ok", fakeFetch{page: html(goodTag)}, []store.Event{ev("production", false, 0)}, false, "first_event", CodeOK, "receiving"},
 		{"origin while receiving", fakeFetch{page: html(goodTag)}, []store.Event{ev("production", false, 0)}, true, "origin", CodeOriginNotAllowed, "receiving"},
 		{"csp while receiving", fakeFetch{page: csp("script-src 'self'")}, []store.Event{ev("production", false, 0)}, false, "csp", CodeCSPBlocked, "receiving"},
+		{"csp unclear, no events", fakeFetch{page: cspOnly("default-src 'self'")}, nil, false, "csp", CodeCSPBlocked, "waiting"},
+		{"csp unclear, events arrive", fakeFetch{page: cspOnly("default-src 'self'")}, []store.Event{ev("production", false, 0)}, false, "csp", CodeOK, "receiving"},
+		{"csp unclear, last event is old", fakeFetch{page: cspOnly("default-src 'self'")}, []store.Event{old}, false, "csp", CodeOK, "receiving"},
 		{"fetch failed while receiving", fakeFetch{err: errors.New("dial: no such host")}, []store.Event{ev("production", false, 0)}, false, "page", CodeFetchFailed, "receiving"},
 	} {
 		t.Run(c.name, func(t *testing.T) {
@@ -265,6 +275,9 @@ func TestFindTrackerAndScriptCheck(t *testing.T) {
 		{"none, no events", ``, "agent-skills", false, "warn", CodeScriptMissing},
 		{"trail host, no api", `<script src="https://trail.example.net/_t/t.js" data-site="agent-skills">`, "agent-skills", false, "fail", CodeAPIMissing},
 		{"other trail", `<script src="https://old.example.org/_t/t.js" data-site="agent-skills" data-api="https://old.example.org/_t/e">`, "agent-skills", false, "fail", CodeWrongHost},
+		// #429: a loader of the site's own, as on agentskills.in.
+		{"loader with setAttribute", `<script>s.src="https://trail.example.net/_t/t.js";s.setAttribute("data-site","agent-skills");s.setAttribute("data-api","https://trail.example.net/_t/e")</script>`, "agent-skills", false, "pass", CodeOK},
+		{"loader with an unreadable site", `<script>s.src="https://trail.example.net/_t/t.js";s.setAttribute("data-site",id)</script>`, "agent-skills", false, "warn", CodeScriptMissing},
 		{"next rsc wrong site", string(next), "other", false, "fail", CodeWrongSiteID},
 	} {
 		t.Run(c.name, func(t *testing.T) {
@@ -276,6 +289,86 @@ func TestFindTrackerAndScriptCheck(t *testing.T) {
 	}
 	if fix := scriptCheck(findTracker(""), site("x"), "trail.example.net", false).Fix; !strings.Contains(fix, `data-api="https://trail.example.net/_t/e"`) {
 		t.Errorf("snippet lacks data-api: %s", fix)
+	}
+}
+
+// flight is the page a Next.js build serves for a component with these props
+// in the root layout (taken from a Next 16.3.2 build).
+func flight(export, props string) string {
+	esc := strings.ReplaceAll(`0:{"f":[["$","body",null,{"children":[["$","$L2",null,{}],["$","$L4",null,`+props+`]]}]]}`, `"`, `\"`)
+	return `<!DOCTYPE html><html><body><script>self.__next_f.push([1,"3:I[39756,[\"/_next/static/chunks/a.js\"],\"default\"]\n4:I[60544,[\"/_next/static/chunks/a.js\",\"/_next/static/chunks/b.js\"],\"` +
+		export + `\"]\n"])</script><script>self.__next_f.push([1,"` + esc + `\n"])</script></body></html>`
+}
+
+// #427: the props may come in any order and the documented tag has only site.
+func TestFindTrackerNextProps(t *testing.T) {
+	const trail = "https://trail.example.net"
+	for _, c := range []struct {
+		name, export, props string
+		src, api            string // empty src: nothing found
+		code                ReasonCode
+	}{
+		{"documented tag", "Analytics", `{"site":"n16"}`, "/_t/t.js", "/_t/e", CodeOK},
+		{"private", "Analytics", `{"site":"n16","mode":"private"}`, "/_t/t.p.js", "/_t/e", CodeOK},
+		{"env before src", "Analytics", `{"site":"n16","env":"production","src":"/t/t.js","api":"/t/e"}`, "/t/t.js", "/t/e", CodeOK},
+		{"src before site", "Analytics", `{"src":"/t/t.js","api":"/t/e","site":"n16"}`, "/t/t.js", "/t/e", CodeOK},
+		{"env between src and api", "Analytics", `{"site":"n16","src":"` + trail + `/_t/t.js","env":"production","api":"` + trail + `/_t/e"}`, trail + "/_t/t.js", trail + "/_t/e", CodeOK},
+		{"api follows src", "Analytics", `{"site":"n16","src":"` + trail + `/_t/t.js"}`, trail + "/_t/t.js", trail + "/_t/e", CodeOK},
+		{"props passed as undefined", "Analytics", `{"site":"n16","src":"$undefined","api":"$undefined","env":"$undefined"}`, "/_t/t.js", "/_t/e", CodeOK},
+		{"flags", "Analytics", `{"dev":true,"site":"n16","dnt":false}`, "/_t/t.js", "/_t/e", CodeOK},
+		{"hash router", "Analytics", `{"site":"n16","hash":true}`, "/_t/t.js", "/_t/e", CodeOK},
+		{"query pageviews", "Analytics", `{"site":"n16","query":true}`, "/_t/t.js", "/_t/e", CodeOK},
+		{"wrong site id", "Analytics", `{"env":"production","site":"wrong"}`, "/_t/t.js", "/_t/e", CodeWrongSiteID},
+		{"another component's site prop", "Banner", `{"site":"n16"}`, "", "", CodeScriptMissing},
+		{"another component's props", "Analytics", `{"site":"n16","theme":"dark"}`, "", "", CodeScriptMissing},
+		{"another vendor's script", "Analytics", `{"site":"n16","src":"https://cdn.example.org/script.js"}`, "", "", CodeScriptMissing},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			got := findTracker(flight(c.export, c.props))
+			if got.Src != c.src || got.API != c.api {
+				t.Errorf("src %q api %q, want %q %q", got.Src, got.API, c.src, c.api)
+			}
+			if it := scriptCheck(got, sites.Site{ID: "n16", Domain: "example.com"}, "trail.example.net", false); it.Code != c.code {
+				t.Errorf("script check %s/%s (%s), want %s", it.Status, it.Code, it.Detail, c.code)
+			}
+		})
+	}
+}
+
+// The page belongs to the tracked site: reading it must stay cheap whatever it
+// holds. Each of these took minutes when every "site" key scanned the page again.
+func TestFindTrackerHostilePage(t *testing.T) {
+	const module = `12:I[1,[],"Analytics"]`
+	full := func(s string) string { return strings.Repeat(s, fetchMaxBody/len(s)) }
+	fill := func(s string) string { return strings.Repeat(s, fetchMaxBody/4/len(s)) } // enough to be slow, and quick with -race
+	for name, page := range map[string]string{
+		"another component's site prop": full(`["$","$L12",null,{"site":"x"}]`),
+		"escaped":                       fill(`[\"$\",\"$L12\",null,{\"site\":\"x\"}]`),
+		"with a module row":             module + fill(`["$","$L13",null,{"site":"x"}]`),
+		"no brace":                      full(`"site":"`),
+		"open brace only":               `{` + fill(`"site":"`),
+		"closing brace only":            fill(`"site":"`) + `}`,
+		"one object, many keys":         `{` + fill(`"site":"x",`) + `"a":1}`,
+		"module rows":                   fill(`1:I[1,[],"Analytics"]`) + `["$","$L2",null,{"site":"x"}]`,
+		"open module rows":              fill(`1:I[`) + `["$","$L1",null,{"site":"x"}]`,
+		"long id":                       fill(`a`) + `["$","$L1",null,{"site":"x"}]`,
+	} {
+		t.Run(name, func(t *testing.T) {
+			start := time.Now()
+			if got := findTracker(page); got.Via != "" {
+				t.Errorf("found %+v", got)
+			}
+			// 0.2 s here, and minutes when the work grows with the square of the page. The slack is for
+			// a loaded machine with -race, which took 10 s.
+			if d := time.Since(start); d > 60*time.Second {
+				t.Errorf("took %v", d)
+			}
+		})
+	}
+	// The tracker is still found behind thousands of look-alikes.
+	page := fill(`["$","$L13",null,{"site":"x"}]`) + module + `["$","$L12",null,{"site":"shop"}]`
+	if got := findTracker(page); got.Site != "shop" || got.Src != "/_t/t.js" {
+		t.Errorf("got %+v", got)
 	}
 }
 
@@ -321,7 +414,13 @@ func TestCSPCheck(t *testing.T) {
 		{"strict-dynamic, next component", []string{"script-src 'nonce-a' 'strict-dynamic'; connect-src 'self'"}, nextExcerpt, "pass"},
 		{"strict-dynamic, plain tag no nonce", []string{"script-src 'nonce-a' 'strict-dynamic'; connect-src *"}, goodTag, "fail"},
 		{"strict-dynamic, plain tag with nonce", []string{"script-src 'nonce-a' 'strict-dynamic'; connect-src *"}, strings.Replace(goodTag, "<script ", `<script nonce="a" `, 1), "pass"},
-		{"nothing found, self allowed", []string{"script-src 'self'; connect-src 'self'"}, ``, "pass"},
+		// #428: the scan does not know which way an unseen install loads, so one allowed way is not a pass.
+		{"nothing found, self allowed", []string{"script-src 'self'; connect-src 'self'"}, ``, "warn"},
+		{"nothing found, trail host allowed", []string{"script-src https://trail.example.net; connect-src https://trail.example.net"}, ``, "warn"},
+		{"nothing found, script from both, events to trail only", []string{"script-src 'self' https://trail.example.net; connect-src https://trail.example.net"}, ``, "warn"},
+		{"nothing found, both allowed", []string{"default-src 'self' https://trail.example.net"}, ``, "pass"},
+		{"nothing found, script from one, events to the other", []string{"script-src 'self'; connect-src https://trail.example.net"}, ``, "fail"},
+		{"next documented tag, events to trail only", []string{"script-src 'self' https://trail.example.net; connect-src https://trail.example.net"}, flight("Analytics", `{"site":"s"}`), "fail"},
 		{"nothing found, blocked", []string{"script-src https://cdn.other.com; connect-src 'none'"}, ``, "fail"},
 		{"no header", nil, goodTag, "pass"},
 		{"comma joined policies", []string{"script-src *, connect-src 'self'"}, goodTag, "fail"},
@@ -331,7 +430,7 @@ func TestCSPCheck(t *testing.T) {
 			if got.Status != c.want {
 				t.Fatalf("got %s (%s)", got.Status, got.Detail)
 			}
-			if c.want == "fail" && (got.Code != CodeCSPBlocked || got.Fix == "") {
+			if c.want != "pass" && (got.Code != CodeCSPBlocked || got.Fix == "") {
 				t.Errorf("code %s fix %q", got.Code, got.Fix)
 			}
 		})
@@ -424,8 +523,36 @@ func TestRobotsBlocked(t *testing.T) {
 	if got := robotsBlocked("User-agent: GPTBot\nUser-agent: CCBot # both\nDisallow: /  # all\n", bots); !slices.Equal(got, []string{"GPTBot", "CCBot"}) {
 		t.Errorf("shared group and comments: %v", got)
 	}
+	for txt, want := range map[string]int{
+		"Disallow: /*":                      1, // #86
+		"Disallow: *":                       1,
+		"Disallow: /$":                      1,
+		"Disallow: /\nAllow: /":             0,
+		"Disallow: /\nAllow: /$":            0,
+		"Disallow: /*.pdf$":                 0,
+		"Disallow:":                         0,
+		"Disallow: /a\nDisallow: /*/print/": 0,
+	} {
+		if got := robotsBlocked("User-agent: GPTBot\n"+txt+"\n", bots); len(got) != want {
+			t.Errorf("%q: %v, want %d", txt, got, want)
+		}
+	}
 	if got := robotsBlocked("", bots); len(got) != 0 {
 		t.Errorf("empty: %v", got)
+	}
+}
+
+// Like the page, robots.txt is the site's own text: the work must not grow with
+// agents times rules.
+func TestRobotsBlockedHostileFile(t *testing.T) {
+	half := fetchMaxBody / 2
+	txt := strings.Repeat("user-agent:*\n", half/13) + strings.Repeat("allow:/\n", half/8) + "disallow:/*\n"
+	start := time.Now()
+	if got := robotsBlocked(txt, []string{"GPTBot"}); len(got) != 1 {
+		t.Errorf("blocked %v", got)
+	}
+	if d := time.Since(start); d > 5*time.Second {
+		t.Errorf("took %v", d)
 	}
 }
 
@@ -497,5 +624,26 @@ func TestCheckProxy(t *testing.T) {
 	it := proxyCheck(3)
 	if it.Status != "warn" || it.Code != CodeProxyBadSignature || !strings.Contains(it.Detail, "3 forwarded") {
 		t.Errorf("3: %+v", it)
+	}
+}
+
+// #430: a script after the part of a large page that is read is not reported as missing from the page.
+func TestCheckSaysWhenThePageIsCut(t *testing.T) {
+	srv := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		_, _ = w.Write([]byte(strings.Repeat("<p>x</p>", fetchMaxBody/8) + goodTag))
+	}))
+	defer srv.Close()
+	st, err := store.Open(filepath.Join(t.TempDir(), "i.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer st.Close()
+	reg, _ := sites.Open(st.DB())
+	got, err := Check(context.Background(), st.DB(), reg, sites.Site{ID: "s", Domain: strings.TrimPrefix(srv.URL, "https://")}, "trail.example.net", testFetcher(srv))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if c := got.Checks[1]; c.Code != CodeScriptMissing || !strings.Contains(c.Detail, "larger than 512 KB") {
+		t.Errorf("script check: %+v", c)
 	}
 }

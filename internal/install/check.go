@@ -37,7 +37,11 @@ func Load(ctx context.Context, domain string, fetch Fetcher) Live {
 	if err == nil && !l.walled {
 		// Copies: the caller keeps them, and a part of the page would keep the whole page.
 		t := findTracker(string(page.Body))
-		l.tag = trackerTag{Src: strings.Clone(t.Src), API: strings.Clone(t.API), Site: strings.Clone(t.Site), Nonce: strings.Clone(t.Nonce), Via: t.Via}
+		for _, s := range []*string{&t.Src, &t.API, &t.Site, &t.Nonce} {
+			*s = strings.Clone(*s)
+		}
+		t.Truncated = page.Truncated
+		l.tag = t
 	}
 	l.robots = <-robots
 	return l
@@ -79,7 +83,17 @@ func Judge(db *sql.DB, reg *sites.Registry, site sites.Site, trailHost string, l
 			item("csp", "Your security policy allows Trail", "pending", CodeFetchFailed, "Needs the page to load first.", ""))
 	default:
 		out.Checks = append(out.Checks, item("page", "Your home page loads", "pass", CodeOK, fmt.Sprintf("https://%s/ answered %d.", site.Domain, live.status), ""))
-		out.Checks = append(out.Checks, scriptCheck(live.tag, site, trailHost, last != nil), cspCheck(live.csp, live.tag, site, trailHost))
+		csp := cspCheck(live.csp, live.tag, site, trailHost)
+		if live.tag.Via == "" && csp.Status == "warn" && last != nil {
+			// Events got through, so the policy allowed this site's way. A quiet site must not read
+			// "your Content Security Policy blocks Trail" (the dashboard's words for the code).
+			detail := "Events arrive, so the Content-Security-Policy allows the way this site loads Trail."
+			if time.Since(time.UnixMilli(*last)) >= 24*time.Hour {
+				detail = csp.Detail + " Events arrived before, so this is probably fine. If they stopped after you changed the policy, look here first."
+			}
+			csp = item("csp", cspLabel, "pass", CodeOK, detail, "")
+		}
+		out.Checks = append(out.Checks, scriptCheck(live.tag, site, trailHost, last != nil), csp)
 	}
 
 	if n := reg.Rejected24h(site.ID); n > 0 {
@@ -228,5 +242,5 @@ func proxyCheck(badSig int) CheckItem {
 	}
 	return item("proxy", label, "warn", CodeProxyBadSignature,
 		fmt.Sprintf("%d forwarded requests in the last 24 hours had a signature this server could not verify. Every visitor behind them looks like your proxy.", badSig),
-		"Set TRAIL_SITE and TRAIL_CRAWL_TOKEN on your host to a token that exists under Settings → Tokens, then redeploy.")
+		"Set TRAIL_SITE and TRAIL_CRAWL_TOKEN on your host to a token that exists under Settings → Tokens, then redeploy. If the token is right, your host may not pass the visitor's IP: `npx trail-analytics verify` tells which.")
 }

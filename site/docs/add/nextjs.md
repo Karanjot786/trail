@@ -42,7 +42,14 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
 ```
 :::
 
-The Next.js component also works out the route template, such as `/blog/[slug]`, from `useParams()` and `usePathname()`, so the dashboard's Routes panel groups pages by template. On the Pages Router it falls back to the plain path.
+The Next.js component also works out the route template, such as `/blog/[slug]`, from `useParams()` and `usePathname()`, so the dashboard's Routes panel groups pages by template. That works on the App Router. On the Pages Router, render `<Analytics>` from `trail-analytics/react` in `pages/_app`; pages are grouped by path there.
+
+Next.js gives the component the parameter values, not the template itself, so two cases come out differently:
+
+- An optional catch-all such as `app/docs/[[...path]]` has two templates: `/docs` for the bare URL and `/docs/[...path]` for every page below it.
+- When a parameter has the same value as a folder before it, the folder is taken for the parameter: `/blog/blog` in `app/blog/[slug]` becomes `/[slug]/blog`.
+
+Paths, visitors and pageviews are right in both cases; only the Routes panel is affected.
 
 ## Track an event in Next.js
 
@@ -62,6 +69,8 @@ The tracker is private until consent: it stores nothing in the browser until you
 ## Avoid double pageviews in Next.js
 
 The component never sends a pageview of its own. The tracker counts each client navigation once, and the component only keeps the route template in step. Do not add `pageview()` calls on navigation.
+
+A page that redirects in the browser is the exception: a link to a route whose server component calls `redirect()`, or that calls `router.replace()` on mount, counts once for that route and once for the page it leads to. Put such redirects in `next.config`, or in your proxy file, to count only the final page.
 
 ## Verify the Next.js install
 

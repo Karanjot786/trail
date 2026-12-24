@@ -288,7 +288,7 @@ func runServe() error {
 	}
 	reg, err := sites.Open(st.DB())
 	if err == nil {
-		err = addEnvSites(reg, envSites)
+		err = addEnvSites(reg, envSites, log.Printf)
 	}
 	var a *auth.Auth
 	if err == nil {
@@ -402,10 +402,16 @@ func trustedProxies() (*netx.Resolver, error) {
 }
 
 // addEnvSites registers TRAIL_SITES entries that the database lacks. Sites
-// already there keep any edits made in the dashboard.
-func addEnvSites(reg *sites.Registry, env map[string]string) error {
+// already there keep any edits made in the dashboard. An entry that only older
+// versions accepted is left out with a line in the log: the other sites run on.
+func addEnvSites(reg *sites.Registry, env map[string]string, logf func(string, ...any)) error {
 	for id, domain := range env {
-		if _, err := reg.Add(sites.Site{ID: id, Domain: domain}); err != nil && !errors.Is(err, sites.ErrExists) {
+		_, err := reg.Add(sites.Site{ID: id, Domain: domain})
+		if errors.Is(err, sites.ErrNotNew) {
+			logf("TRAIL_SITES %s=%s is left out, the other sites are not affected: %v", id, domain, err)
+			continue
+		}
+		if err != nil && !errors.Is(err, sites.ErrExists) {
 			return fmt.Errorf("TRAIL_SITES %s: %w", id, err)
 		}
 	}

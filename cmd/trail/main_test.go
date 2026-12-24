@@ -115,7 +115,7 @@ func testRoutesOn(t *testing.T, path string, demoH http.Handler, dir agentDirect
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := addEnvSites(reg, map[string]string{"s": "example.com"}); err != nil {
+	if err := addEnvSites(reg, map[string]string{"s": "example.com"}, t.Logf); err != nil {
 		t.Fatal(err)
 	}
 	return routes(st, geo, reg, time.UTC, a, fstest.MapFS{"index.html": {Data: []byte("app")}}, demoH, 0, nil, dir, appConfig{Version: "test", TZ: "UTC"}), st
@@ -128,14 +128,14 @@ func TestAddEnvSitesKeepsEdits(t *testing.T) {
 	}
 	t.Cleanup(func() { _ = st.Close() })
 	reg, _ := sites.Open(st.DB())
-	if err := addEnvSites(reg, map[string]string{"a": "a.com"}); err != nil {
+	if err := addEnvSites(reg, map[string]string{"a": "a.com"}, t.Logf); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := reg.Update(sites.Site{ID: "a", Domain: "edited.com"}); err != nil {
 		t.Fatal(err)
 	}
 	// A restart with the same TRAIL_SITES must not undo the dashboard edit.
-	if err := addEnvSites(reg, map[string]string{"a": "a.com", "b": "b.com"}); err != nil {
+	if err := addEnvSites(reg, map[string]string{"a": "a.com", "b": "b.com"}, t.Logf); err != nil {
 		t.Fatal(err)
 	}
 	if s, _ := reg.Get("a"); s.Domain != "edited.com" {
@@ -144,8 +144,56 @@ func TestAddEnvSitesKeepsEdits(t *testing.T) {
 	if _, ok := reg.Get("b"); !ok {
 		t.Error("new env site not added")
 	}
-	if err := addEnvSites(reg, map[string]string{"c": "https://c.com"}); err == nil {
+	if err := addEnvSites(reg, map[string]string{"c": "https://c.com"}, t.Logf); err == nil {
 		t.Error("invalid env domain: want error")
+	}
+}
+
+// An entry that v0.2.0 accepted and the rules for new sites refuse must not stop the server, which would
+// take every other site down: on an empty database, and when the site was deleted in the dashboard.
+func TestAddEnvSitesLeavesOutRefusedEntries(t *testing.T) {
+	st, err := store.Open(filepath.Join(t.TempDir(), "e.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = st.Close() })
+	var logged strings.Builder
+	logf := func(format string, args ...any) { fmt.Fprintf(&logged, format+"\n", args...) }
+	env := map[string]string{"intra": "intranet", "all": "all.com", "a": "a.com", "b": "b.com"}
+	start := func() *sites.Registry {
+		t.Helper()
+		logged.Reset()
+		reg, err := sites.Open(st.DB())
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := addEnvSites(reg, env, logf); err != nil {
+			t.Fatalf("the server does not start: %v", err)
+		}
+		for id, want := range map[string]bool{"a": true, "b": true, "all": false} {
+			if _, ok := reg.Get(id); ok != want {
+				t.Errorf("site %s registered: %v, want %v", id, ok, want)
+			}
+		}
+		return reg
+	}
+	refused := "TRAIL_SITES intra=intranet is left out, the other sites are not affected: invalid site: domain needs a dot"
+	reg := start()
+	if _, ok := reg.Get("intra"); ok || !strings.Contains(logged.String(), refused) || !strings.Contains(logged.String(), "TRAIL_SITES all=all.com is left out") {
+		t.Errorf("intra registered: %v, log:\n%s", ok, &logged)
+	}
+	// A database of v0.2.0 holds the site: it is kept without a word until somebody deletes it.
+	if _, err := st.DB().Exec(`INSERT INTO sites(id, domain, origins, created) VALUES('intra', 'intranet', '', 1)`); err != nil {
+		t.Fatal(err)
+	}
+	if reg = start(); strings.Contains(logged.String(), "intra") {
+		t.Errorf("a site that exists is logged: %s", &logged)
+	}
+	if err := reg.Remove("intra", false); err != nil {
+		t.Fatal(err)
+	}
+	if start(); !strings.Contains(logged.String(), refused) {
+		t.Errorf("after the delete, log:\n%s", &logged)
 	}
 }
 

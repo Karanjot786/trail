@@ -239,6 +239,37 @@ func TestProxyGeoValidation(t *testing.T) {
 	}
 }
 
+// trail-analytics 0.2 and 0.3.0 sign the UTF-8 location but Node sends the
+// header as Latin-1, so "São Paulo" arrives as "S\xe3o Paulo".
+func TestProxyAcceptsLatin1GeoFromOldPackage(t *testing.T) {
+	f := good()
+	f.geo = "BR|SP|São Paulo"
+	h := f.header()
+	f.geo = "BR|SP|S\xe3o Paulo"
+	got, ok := verify(t, f, h)
+	if !ok || got.City != "São Paulo" || got.Country != "BR" || got.IP != "203.0.113.7" {
+		t.Fatalf("got %+v %v", got, ok)
+	}
+	// The fallback does not weaken the check: another city still fails.
+	f.geo = "BR|SP|S\xe3o Pedro"
+	assertRejected(t, f, h)
+}
+
+// On Netlify the same packages read each UTF-8 byte of the city as a character
+// and signed that text, "ZÃ¼rich". Sent as Latin-1, the bytes are "Zürich".
+func TestProxyAcceptsNetlifyGeoFromOldPackage(t *testing.T) {
+	f := good()
+	f.geo, f.src = "CH|ZH|Z\u00c3\u00bcrich", "netlify"
+	h := f.header()
+	f.geo = "CH|ZH|Zürich"
+	got, ok := verify(t, f, h)
+	if !ok || got.City != "Zürich" || got.Country != "CH" {
+		t.Fatalf("got %+v %v", got, ok)
+	}
+	f.geo = "CH|ZH|Zörich"
+	assertRejected(t, f, h)
+}
+
 func TestProxyOversizedHeadersRejected(t *testing.T) {
 	f := good()
 	f.geo = "IN|MH|" + strings.Repeat("x", 2000) // over the 1 KiB cap

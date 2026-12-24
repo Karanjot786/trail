@@ -37,6 +37,8 @@ example.com {
 	handle /_t/* {
 		reverse_proxy https://stats.example.com {
 			header_up Host {upstream_hostport}
+			header_up -Cookie
+			header_up -Authorization
 		}
 	}
 	# ...the rest of your site
@@ -47,6 +49,8 @@ location /_t/ {
     proxy_pass https://stats.example.com;
     proxy_set_header Host stats.example.com;
     proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+    proxy_set_header Cookie "";
+    proxy_set_header Authorization "";
     proxy_ssl_server_name on;
 }
 ```
@@ -57,6 +61,8 @@ Then the script tag needs no host:
 ```html
 <script defer src="/_t/t.js" data-site="mysite"></script>
 ```
+
+The Caddy and nginx recipes drop your site's cookies and `Authorization` header, which Trail does not need. A Vercel, Next.js or Netlify rewrite cannot drop them: the browser sends your site's cookies to your own domain, and the rewrite passes them on. Trail does not read or store them, but if they must not leave your site, use the [first-party proxy](/add/ai-crawlers#the-first-party-proxy), which never forwards them, or load the script straight from your Trail host.
 
 ## Check the rewrite
 

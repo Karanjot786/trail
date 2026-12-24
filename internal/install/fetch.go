@@ -16,9 +16,10 @@ import (
 
 // Page is a fetched home page.
 type Page struct {
-	Status int
-	Header http.Header
-	Body   []byte
+	Status    int
+	Header    http.Header
+	Body      []byte
+	Truncated bool // the page goes on after Body
 }
 
 // Fetcher loads https://{host}/. Tests inject a fake.
@@ -171,11 +172,12 @@ func (f *SafeFetcher) FetchPath(ctx context.Context, host, path string) (Page, e
 		return Page{}, err
 	}
 	defer resp.Body.Close()
-	body, err := io.ReadAll(io.LimitReader(resp.Body, fetchMaxBody))
+	body, err := io.ReadAll(io.LimitReader(resp.Body, fetchMaxBody+1))
 	if err != nil {
 		return Page{}, err
 	}
-	return Page{Status: resp.StatusCode, Header: resp.Header, Body: body}, nil
+	cut := min(len(body), fetchMaxBody)
+	return Page{Status: resp.StatusCode, Header: resp.Header, Body: body[:cut], Truncated: cut < len(body)}, nil
 }
 
 // sameSite reports whether to is host itself, a subdomain of it, or its parent when host is a www. name.
