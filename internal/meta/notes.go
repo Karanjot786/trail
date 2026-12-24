@@ -139,17 +139,15 @@ func AddView(db *sql.DB, v SavedView) (SavedView, error) {
 	if _, err := url.ParseQuery(v.State); err != nil {
 		return v, fmt.Errorf("%w: state must be a URL query string", ErrInvalid)
 	}
-	var n int
-	if err := db.QueryRow(`SELECT count(*) FROM views`).Scan(&n); err != nil {
-		return v, fmt.Errorf("add view: %w", err)
-	}
-	if n >= maxViews {
-		return v, fmt.Errorf("%w: at most %d saved views", ErrInvalid, maxViews)
-	}
 	v.Created = time.Now().UnixMilli()
-	res, err := db.Exec(`INSERT INTO views(name, site_id, state, created) VALUES(?,?,?,?)`, v.Name, v.Site, v.State, v.Created)
+	// One statement, so that requests sent together cannot all count before one of them inserts.
+	res, err := db.Exec(`INSERT INTO views(name, site_id, state, created) SELECT ?,?,?,? WHERE (SELECT count(*) FROM views)<?`,
+		v.Name, v.Site, v.State, v.Created, maxViews)
 	if err != nil {
 		return v, fmt.Errorf("add view: %w", err)
+	}
+	if n, _ := res.RowsAffected(); n == 0 {
+		return v, fmt.Errorf("%w: at most %d saved views", ErrInvalid, maxViews)
 	}
 	if v.ID, err = res.LastInsertId(); err != nil {
 		return v, fmt.Errorf("add view: %w", err)

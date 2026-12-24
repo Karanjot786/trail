@@ -6,6 +6,8 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"strings"
+	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -172,5 +174,45 @@ func TestDeleteViewTokenSiteScope(t *testing.T) {
 	}
 	if c := del("b"); c != http.StatusNoContent {
 		t.Fatalf("own site's token: %d", c)
+	}
+}
+
+// Requests sent together cannot get past the limits on goals, funnels and saved views (#285): the
+// count and the insert were two steps, and everyone counted before anyone inserted.
+func TestLimitsHoldForRequestsSentTogether(t *testing.T) {
+	h := setup(t)
+	for _, c := range []struct {
+		list, create string
+		body         string // %d makes the name unique
+		most         int
+	}{
+		{"/api/goals?site=s", "/api/goals", `{"site":"s","name":"G%d","kind":"page","match":"/"}`, 50},
+		{"/api/funnels?site=s", "/api/funnels", `{"site":"s","name":"F%d","windowMs":3600000,"steps":[{"kind":"page","match":"/"},{"kind":"page","match":"/x"}]}`, 20},
+		{"/api/views", "/api/views", `{"name":"V%d","site":null,"state":"range=7d"}`, 50},
+	} {
+		var wg sync.WaitGroup
+		var made atomic.Int32
+		start := make(chan struct{})
+		for i := range c.most + 30 {
+			wg.Go(func() {
+				<-start
+				switch w := send(h, http.MethodPost, c.create, fmt.Sprintf(c.body, i)); w.Code {
+				case http.StatusCreated:
+					made.Add(1)
+				case http.StatusBadRequest:
+					if !strings.Contains(w.Body.String(), fmt.Sprintf("at most %d", c.most)) {
+						t.Errorf("%s: %s", c.create, w.Body)
+					}
+				default:
+					t.Errorf("%s: %d %s", c.create, w.Code, w.Body)
+				}
+			})
+		}
+		close(start)
+		wg.Wait()
+		var rows []json.RawMessage
+		if err := json.Unmarshal(get(h, c.list).Body.Bytes(), &rows); err != nil || len(rows) != c.most || int(made.Load()) != c.most {
+			t.Errorf("%s: %d rows and %d created, want %d (%v)", c.create, len(rows), made.Load(), c.most, err)
+		}
 	}
 }
