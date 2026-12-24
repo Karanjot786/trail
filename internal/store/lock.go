@@ -1,19 +1,38 @@
 package store
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"os"
+	"time"
 
 	sqlite "modernc.org/sqlite"
 	sqlite3 "modernc.org/sqlite/lib"
 )
 
 // Serve marks the database at path as served by this process, with a lock on <path>.lock that ends with the process.
-// other is true when another process already serves it. Where files cannot be locked it reports nothing.
+// other is true when another process already serves it; then it takes over the lock when that process ends, as in a
+// restart that overlaps. Where files cannot be locked it reports nothing.
 func Serve(path string) (release func(), other bool) {
 	f, other := lockFile(path+".lock", os.O_CREATE)
-	return func() { _ = f.Close() }, other // Close on a nil file is an error, no more
+	if !other {
+		return func() { _ = f.Close() }, false // Close on a nil file is an error, no more
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		for held := true; held; {
+			select {
+			case <-ctx.Done():
+				return
+			case <-time.After(2 * time.Second):
+			}
+			f, held = lockFile(path+".lock", os.O_CREATE)
+		}
+	}()
+	return func() { cancel(); <-done; _ = f.Close() }, true
 }
 
 // Served reports whether a server has the database at path open.
