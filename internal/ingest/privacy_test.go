@@ -118,3 +118,21 @@ func TestUserIDIsCleaned(t *testing.T) {
 		t.Errorf("stored %q", got)
 	}
 }
+
+// The site's own hosts are not a source: a visitor who comes from app.example.com to
+// example.com did not arrive from outside (#40).
+func TestOwnHostsAreNoReferrer(t *testing.T) {
+	st, h := newHandler(t, map[string]string{"s1": "example.com", "w": "www.shop.test"})
+	for _, c := range [][3]string{
+		{"s1", "https://example.com/", "https://app.example.com/a"},
+		{"s1", "https://app.example.com/", "https://www.example.com/a"},
+		{"w", "https://cart.www.shop.test/", "https://www.shop.test/a"},
+		{"s1", "https://example.com/", "https://notexample.com/a"},
+	} {
+		postEvent(t, h, map[string]any{"s": c[0], "t": "pageview", "a": "a1", "ss": "x1", "u": c[1], "r": c[2]},
+			map[string]string{"Origin": strings.TrimSuffix(c[1], "/")})
+	}
+	if got := strings.Join(stored(t, st, "referrer_host"), "|"); got != "|||notexample.com" {
+		t.Errorf("referrer hosts %q", got)
+	}
+}

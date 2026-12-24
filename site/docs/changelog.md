@@ -65,6 +65,7 @@ Subscribe with the [RSS feed](/changelog.xml).
 - An event sent without a name (`trail.track('')`, `trail.track(undefined)` or an empty `data-trail` attribute) no longer adds a row with no name to the Events list. The row could not be opened or filtered and was missing from the Overview's Events panel, so the two disagreed. Such an event is not an event on any screen now, and "people who sent an event" no longer counts someone who only sent nameless ones. The rows stay in the database and in the raw export.
 - Events posted by your own code in full mode without a session id (`ss`) are grouped into sessions per visitor, after the same 30 minutes as everybody's. They all fell into one session. The tracker always sends a session id.
 - Spaces around the id passed to `identify` are removed, and an id with a line break or another control character is refused. Such ids counted as separate people.
+- A site's own hosts are no longer listed as sources. On a site that covers `example.com` and `app.example.com`, a visitor who moved between them in full mode seemed to arrive from the site itself. New visits only; stored ones keep their source. Such a visitor still has one id per hostname in full mode, which the [privacy page](/tracking/privacy#subdomains) now explains. If you run two sites, one for `example.com` and one for `app.example.com`, the first no longer shows the second as a source.
 
 ### Revenue
 

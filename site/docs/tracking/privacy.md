@@ -72,6 +72,12 @@ In full mode the tracker writes `_t_id` itself, in the browser, and mirrors it t
 
 Safari limits what a script can store. Its tracking prevention deletes script-written cookies and localStorage for a site that was not visited in 7 days. On a same-site install, where a server cookie would have lasted a year, a Safari visitor who comes back after more than a week now gets a new id and counts as a new visitor. Chrome and Firefox keep the id for the cookie's year. The [private modes](#how-a-private-visitor-is-counted) do not depend on storage and are not affected.
 
+### A site on several hostnames {#subdomains}
+
+The cookie and localStorage belong to one hostname. If one site id covers `example.com` and `app.example.com`, a visitor in full mode has an id on each: they count as two visitors, and moving from one to the other starts a new session without an outside source. Someone you [identify](/tracking/identify) with the same id on both is one person. Private visitors are not affected, because the server works out who is who. Trail does not widen the cookie to the whole domain, since every subdomain would then receive it.
+
+A page on one of the site's own hosts (its domain, subdomains and [allowed origins](/operations/configuration#allowed-origins)) is never listed as a source for another one.
+
 ## IP addresses
 
 Trail never stores an IP address, in any mode. The client IP is used in memory for a few things, then dropped:
