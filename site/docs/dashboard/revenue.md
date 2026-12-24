@@ -22,7 +22,7 @@ A site's money is shown in one currency: the one most of its `Purchase` events u
 Purchases in any other currency are never added in and never converted. The Revenue screen says how many it left out for the range you are looking at. The API and MCP name the currency next to the amount (`currency`) and count the purchases left out (`otherCurrencyPurchases`).
 
 - If you sell in several currencies, convert the amount on your page and send one currency.
-- If you change the currency you send, the site keeps the old one until most of its purchases use the new one. From then on the old purchases are the ones left out.
+- If you change the currency you send, the site keeps the old one until most of its purchases use the new one. From then on the old purchases are the ones left out. The server works the currency out at most once a minute for each site, so the change shows on every screen up to a minute after the purchase that tips the balance. A site's first purchase sets the currency at once.
 - Up to v0.2.0 each report chose the most common currency of its own range and filters, so two ranges, or a range and its comparison period, could show different currencies under one sign.
 
 Each purchase is credited to the visitor's first source, so Revenue, [Acquisition](/dashboard/acquisition) and goals agree row for row.

@@ -39,6 +39,17 @@ func (b boundDB) Exec(q string, args ...any) (sql.Result, error) {
 	return b.db.ExecContext(b.ctx, q, args...)
 }
 
+// rootDB is the database behind db: db itself or the one Bound wraps, nil for any other DB.
+func rootDB(db DB) *sql.DB {
+	switch d := db.(type) {
+	case *sql.DB:
+		return d
+	case boundDB:
+		return d.db
+	}
+	return nil
+}
+
 // Stopped reports whether err is a statement cut short because its context ended, not a fault
 // of the database: the context's own error, or SQLite's "interrupted".
 func Stopped(err error) bool {

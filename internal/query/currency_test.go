@@ -1,7 +1,10 @@
 package query
 
 import (
+	"context"
 	"database/sql"
+	"fmt"
+	"strings"
 	"testing"
 	"time"
 
@@ -187,5 +190,201 @@ func TestSiteCurrencyRule(t *testing.T) {
 		if c, err := SiteCurrency(db, site); err != nil || c != want {
 			t.Errorf("site %s: currency %q %v, want %s", site, c, err, want)
 		}
+	}
+}
+
+// loggedDB opens db's file once more through the logging driver: every statement the reports run
+// on it is recorded.
+func loggedDB(t *testing.T, db *sql.DB) (*sql.DB, *logConnector) {
+	t.Helper()
+	var file string
+	if err := db.QueryRow(`SELECT file FROM pragma_database_list WHERE name='main'`).Scan(&file); err != nil {
+		t.Fatal(err)
+	}
+	lc := &logConnector{dsn: "file:" + file + "?mode=ro"}
+	ldb := sql.OpenDB(lc)
+	t.Cleanup(func() { _ = ldb.Close() })
+	return ldb, lc
+}
+
+// unboundedPurchaseReads counts the logged statements that read the site's purchases of all time:
+// they filter on the purchase name and on no time at all.
+func unboundedPurchaseReads(lc *logConnector) (n int) {
+	lc.mu.Lock()
+	defer lc.mu.Unlock()
+	for _, l := range lc.out {
+		if strings.Contains(l.q, purchaseWhere) && !strings.Contains(l.q, "ts BETWEEN") && !strings.Contains(l.q, "EXISTS") {
+			n++
+		}
+	}
+	return n
+}
+
+// The site's currency is the majority over all of its purchases, so finding it reads every
+// purchase the site ever made. Every money report asked for it on every call: one Overview load
+// read the whole sales history about a dozen times, whatever the range, and the cost grew with
+// the shop for ever. It is found once and remembered: the reports of two Overview loads on a 7
+// day range read all purchases one time, and their own statements are bounded by the range.
+func TestReportsDoNotReadAllPurchasesOnEveryCall(t *testing.T) {
+	db := mixedShop(t)
+	g := mustGoal(t, db, Goal{Name: "Bought", Kind: "event", Match: "Purchase"})
+	ldb, lc := loggedDB(t, db)
+	p := b3Win(t0-7*day, t0, t0-14*day, t0-7*day-1)
+	p.Limit = 100
+	overview := func() {
+		t.Helper()
+		st := mustStats(t, ldb, p)
+		if st.Currency != "USD" || st.RevenueMinor != 7000 || st.OtherCurrencyPurchases != 2 {
+			t.Fatalf("stats %s %d, %d others", st.Currency, st.RevenueMinor, st.OtherCurrencyPurchases)
+		}
+		if _, err := Series(ldb, p, "revenue", false); err != nil {
+			t.Fatal(err)
+		}
+		for _, dim := range []string{"source", "channel", "country"} {
+			if _, err := Breakdown(ldb, p, dim, "", 50); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if _, _, err := Sessions(ldb, p, ""); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := Campaigns(ldb, p); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := Revenue(ldb, p); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := RevenueBreakdown(ldb, p, "source"); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := GoalDetail(ldb, p, g.ID); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := SiteFeatures(ldb, "s"); err != nil {
+			t.Fatal(err)
+		}
+	}
+	overview()
+	overview()
+	if n := unboundedPurchaseReads(lc); n != 1 {
+		t.Errorf("two Overview loads read all of the site's purchases %d times, want once", n)
+	}
+}
+
+// currencyClock puts the currency memory on a clock the test moves.
+func currencyClock(t *testing.T) (advance func(time.Duration)) {
+	t.Helper()
+	at := time.Now()
+	set := func(now func() time.Time) (old func() time.Time) {
+		currencies.mu.Lock()
+		defer currencies.mu.Unlock()
+		old, currencies.now = currencies.now, now
+		return old
+	}
+	old := set(func() time.Time { return at }) // read under the cache's lock, as at is written
+	t.Cleanup(func() { set(old) })
+	return func(d time.Duration) {
+		currencies.mu.Lock()
+		defer currencies.mu.Unlock()
+		at = at.Add(d)
+	}
+}
+
+// insertBuy adds a purchase behind the reports' back, as ingest does while a dashboard is open.
+func insertBuy(t *testing.T, db *sql.DB, anon, currency string, ts int64) {
+	t.Helper()
+	if _, err := db.Exec(`INSERT INTO events(site_id, ts, type, anon_id, session_id, name, props, env) VALUES('s',?,'event',?,?,'Purchase',?,'production')`,
+		ts, anon, anon+"1", `{"amount":10,"currency":"`+currency+`"}`); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// The remembered currency lasts a minute. A site whose majority changes shows the old currency,
+// with the amounts in that currency, until then, and the new one after: every screen changes
+// together, and no amount is ever under the wrong code.
+func TestSiteCurrencyIsRememberedForAMinute(t *testing.T) {
+	advance := currencyClock(t)
+	db := fixture(t, landing("a", "a1", "/", "x.com", t0-hour), buy("a", "a1", "30", "USD", t0-hour+minute))
+	p := b3Win(t0-7*day, t0, 0, 0)
+	if st := mustStats(t, db, p); st.Currency != "USD" || st.RevenueMinor != 3000 || st.OtherCurrencyPurchases != 0 {
+		t.Fatalf("stats %+v", st)
+	}
+	insertBuy(t, db, "b", "EUR", t0-2*minute)
+	insertBuy(t, db, "c", "EUR", t0-minute)
+	advance(currencyLife - time.Second)
+	// Still USD, and the amount is the USD purchase only: the new purchases are counted apart.
+	if st := mustStats(t, db, p); st.Currency != "USD" || st.RevenueMinor != 3000 || st.OtherCurrencyPurchases != 2 {
+		t.Errorf("inside the minute: %s %d, %d others; want USD 3000, 2 others", st.Currency, st.RevenueMinor, st.OtherCurrencyPurchases)
+	}
+	advance(time.Second)
+	if st := mustStats(t, db, p); st.Currency != "EUR" || st.RevenueMinor != 2000 || st.OtherCurrencyPurchases != 1 {
+		t.Errorf("after the minute: %s %d, %d others; want EUR 2000, 1 other", st.Currency, st.RevenueMinor, st.OtherCurrencyPurchases)
+	}
+	if c, err := SiteCurrency(Bound(t.Context(), db), "s"); err != nil || c != "EUR" {
+		t.Errorf("through Bound: %q %v", c, err)
+	}
+}
+
+// A site without purchases is not remembered as USD: its first purchase sets the currency at once.
+func TestFirstPurchaseSetsTheCurrencyAtOnce(t *testing.T) {
+	currencyClock(t)
+	db := fixture(t, landing("a", "a1", "/", "x.com", t0-hour))
+	p := b3Win(t0-7*day, t0, 0, 0)
+	if st := mustStats(t, db, p); st.Currency != "USD" || st.Purchases != 0 {
+		t.Fatalf("stats %+v", st)
+	}
+	insertBuy(t, db, "a", "EUR", t0-minute)
+	if st := mustStats(t, db, p); st.Currency != "EUR" || st.RevenueMinor != 1000 || st.OtherCurrencyPurchases != 0 {
+		t.Errorf("after the first purchase: %s %d, %d others; want EUR 1000, 0 others", st.Currency, st.RevenueMinor, st.OtherCurrencyPurchases)
+	}
+}
+
+// Two databases may hold a site with the same id (tests, the demo next to real data, one process
+// per tenant database): each keeps its own currency. A failed lookup is not remembered.
+func TestSiteCurrencyIsPerDatabase(t *testing.T) {
+	currencyClock(t)
+	usd := fixture(t, buy("a", "a1", "5", "USD", t0))
+	eur := fixture(t, buy("a", "a1", "5", "EUR", t0))
+	for range 2 {
+		if c, err := SiteCurrency(usd, "s"); err != nil || c != "USD" {
+			t.Errorf("first database: %q %v", c, err)
+		}
+		if c, err := SiteCurrency(Bound(t.Context(), eur), "s"); err != nil || c != "EUR" {
+			t.Errorf("second database: %q %v", c, err)
+		}
+	}
+	gbp := fixture(t, buy("a", "a1", "5", "GBP", t0))
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+	if c, err := SiteCurrency(Bound(ctx, gbp), "s"); err == nil {
+		t.Fatalf("a stopped request answered %q", c)
+	}
+	if c, err := SiteCurrency(gbp, "s"); err != nil || c != "GBP" {
+		t.Errorf("after a stopped request: %q %v", c, err)
+	}
+}
+
+// The memory is bounded: it never holds more than maxCurrencies sites, and filling it does not
+// change an answer.
+func TestSiteCurrencyMemoryIsBounded(t *testing.T) {
+	at := time.Now()
+	c := &currencyCache{m: map[currencyKey]currencyEntry{}, now: func() time.Time { return at }}
+	advance := func(d time.Duration) { at = at.Add(d) }
+	for i := range maxCurrencies {
+		c.put(currencyKey{nil, fmt.Sprint("old", i)}, "USD")
+	}
+	advance(currencyLife)
+	c.put(currencyKey{nil, "new"}, "EUR") // the old ones ran out: they go
+	if cur, ok := c.get(currencyKey{nil, "new"}); len(c.m) != 1 || !ok || cur != "EUR" {
+		t.Fatalf("%d entries, new %q %v", len(c.m), cur, ok)
+	}
+	for i := range maxCurrencies + 10 { // all fresh
+		c.put(currencyKey{nil, fmt.Sprint("s", i)}, "USD")
+		if len(c.m) > maxCurrencies {
+			t.Fatalf("%d entries", len(c.m))
+		}
+	}
+	if cur, ok := c.get(currencyKey{nil, fmt.Sprint("s", maxCurrencies+9)}); !ok || cur != "USD" {
+		t.Errorf("the last site: %q %v", cur, ok)
 	}
 }

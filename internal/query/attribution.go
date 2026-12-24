@@ -5,6 +5,8 @@ import (
 	"errors"
 	"fmt"
 	"strings"
+	"sync"
+	"time"
 )
 
 // goalHitCond is true when events row x is a hit of goals row g: an event goal matches the
@@ -137,8 +139,19 @@ func SiteFeatures(db DB, site string) (Features, error) {
 // this currency only and counts the others apart, so an amount never mixes currencies and means
 // the same in every range, filter and comparison period. It is the currency in /api/sites.
 //
-// The rows come from events_site_name_ts, so the cost follows the site's purchases, not its events.
+// Finding it reads every purchase the site ever made (through events_site_name_ts, so the cost
+// follows the site's purchases, not its events), and every money report asks for it. The answer
+// is therefore remembered for currencyLife per database and site: a report on 7 days must not
+// read the whole sales history on every call. A site whose majority changes shows the new
+// currency within that time. A site without purchases is asked every time, which reads nothing,
+// so its first purchase counts at once.
 func SiteCurrency(db DB, site string) (string, error) {
+	key := currencyKey{rootDB(db), site}
+	if key.db != nil {
+		if cur, ok := currencies.get(key); ok {
+			return cur, nil
+		}
+	}
 	var cur string
 	err := db.QueryRow(`SELECT `+currencyExpr+` FROM events WHERE site_id=? AND `+peopleOnly("events")+` AND `+purchaseWhere+`
   GROUP BY 1 ORDER BY count(*) DESC, 1 LIMIT 1`, site).Scan(&cur)
@@ -148,5 +161,61 @@ func SiteCurrency(db DB, site string) (string, error) {
 	case err != nil:
 		return "", fmt.Errorf("site currency: %w", err)
 	}
+	if key.db != nil {
+		currencies.put(key, cur)
+	}
 	return cur, nil
+}
+
+const (
+	currencyLife  = time.Minute // how long a site's currency is remembered
+	maxCurrencies = 4096        // remembered sites; beyond it the ones that ran out are dropped
+)
+
+// currencyKey names a site of one database: two databases may hold a site with the same id.
+// Holding the *sql.DB keeps its address from being reused while the entry lives.
+type currencyKey struct {
+	db   *sql.DB
+	site string
+}
+
+type currencyEntry struct {
+	cur   string
+	until time.Time
+}
+
+// currencyCache remembers SiteCurrency answers. now is the clock (tests move it).
+type currencyCache struct {
+	mu  sync.Mutex
+	m   map[currencyKey]currencyEntry
+	now func() time.Time
+}
+
+var currencies = &currencyCache{m: map[currencyKey]currencyEntry{}, now: time.Now}
+
+func (c *currencyCache) get(k currencyKey) (string, bool) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	e, ok := c.m[k]
+	if !ok || !c.now().Before(e.until) {
+		return "", false
+	}
+	return e.cur, true
+}
+
+func (c *currencyCache) put(k currencyKey, cur string) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	now := c.now()
+	if _, ok := c.m[k]; !ok && len(c.m) >= maxCurrencies {
+		for old, e := range c.m {
+			if !now.Before(e.until) {
+				delete(c.m, old)
+			}
+		}
+		if len(c.m) >= maxCurrencies { // all still fresh: start over instead of growing
+			clear(c.m)
+		}
+	}
+	c.m[k] = currencyEntry{cur, now.Add(currencyLife)}
 }
