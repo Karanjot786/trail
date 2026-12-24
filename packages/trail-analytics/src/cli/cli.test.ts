@@ -179,6 +179,21 @@ describe('init', () => {
     }
   });
 
+  // pages/_document renders on the server only: a script tag works there, the component's effect never runs.
+  it.each([
+    ['a script', true, '', '<script defer src="/t/t.js" data-site="shop" data-api="/t/e" />'],
+    ['next/script before hydration', true, "import Script from 'next/script';\n", '<Script src="/t/t.js" data-site="shop" strategy="beforeInteractive" />'],
+    ['next/script with its default strategy', false, "import Script from 'next/script';\n", '<Script src="/t/t.js" data-site="shop" />'],
+    ['the component', false, REACT, '<Analytics site="shop" src="/t/t.js" />'],
+    ['a script for another site', false, '', '<script defer src="/t/t.js" data-site="other" />'],
+  ])('knows what loads Trail in pages/_document: %s', async (_n, ok, imports, tag) => {
+    const d = fixture('next15-pages');
+    writeFileSync(join(d, 'pages/_document.tsx'), `import { Head, Html, Main, NextScript } from 'next/document';\n${imports}export default function Document() { return <Html><Head>${tag}</Head><body><Main /><NextScript /></body></Html>; }\n`);
+    const r = await run(d, ['--yes', '--no-install']);
+    expect(r.text().includes('Manual step')).toBe(!ok);
+    expect(r.code).toBe(ok ? 0 : 2);
+  });
+
   it('names the Pages Router pages of a mixed project as a manual step', async () => {
     const put = (d: string, f: string, body: string) => {
       mkdirSync(dirname(join(d, f)), { recursive: true });

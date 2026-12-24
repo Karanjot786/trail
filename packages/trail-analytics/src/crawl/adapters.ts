@@ -82,18 +82,19 @@ export function express(opts: TrailCrawlOptions = {}) {
     } catch {
       return next();
     }
-    const peer: string | undefined = req.ip ?? req.socket?.remoteAddress;
+    const socket: string | undefined = req.socket?.remoteAddress;
+    const peer: string | undefined = req.ip ?? socket;
     if (isTrailPath(r)) {
       (async () => {
         const body = req.method === 'POST' ? await readBody(req) : undefined;
-        const out = await forward(toRequest(req, body), { ...opts, peer });
+        const out = await forward(toRequest(req, body), { ...opts, peer, socket });
         res.statusCode = out.status;
         out.headers.forEach((v, k) => res.setHeader(k, v));
         res.end(new Uint8Array(await out.arrayBuffer()));
       })().catch(next);
       return;
     }
-    if (shouldReport(r)) res.on('finish', () => report(r, { ...opts, peer, status: res.statusCode }));
+    if (shouldReport(r)) res.on('finish', () => report(r, { ...opts, peer, socket, status: res.statusCode }));
     next();
   };
 }

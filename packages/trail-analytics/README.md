@@ -185,7 +185,7 @@ The proxy signs the visitor's IP and location and forwards them with the beacon.
 
 A `:port` suffix is removed, and entries that are not an address (`unknown`) are skipped.
 
-With Express, forwarded headers (rules 3 and 4) count only when `req.ip` is a private or loopback address, which means a proxy or load balancer sits in front, or a Cloudflare address. A public `req.ip` is used as it is, because anyone can send `x-forwarded-for` to a server that faces the internet. If your load balancer connects from a public address, set `TRAIL_IP_HEADER`, or set Express's own `trust proxy` so that it covers every proxy in front (with a CDN and a load balancer, that is both).
+With Express, forwarded headers (rules 3 and 4) count only when `req.ip` is a private or loopback address, which means a proxy or load balancer sits in front, or a Cloudflare address. A public `req.ip` is used as it is, because anyone can send `x-forwarded-for` to a server that faces the internet. If your load balancer connects from a public address, set `TRAIL_IP_HEADER`, or set Express's own `trust proxy` so that it covers every proxy in front (with a CDN and a load balancer, that is both). Cloudflare's location headers count as well when `req.ip` is the address in `cf-connecting-ip` and the request came through Cloudflare.
 
 Cloudflare sends the country with IP Geolocation on. Region and city need the "Add visitor location headers" managed transform. Cloudflare's "Block AI bots" and managed robots.txt can stop real AI crawlers.
 
