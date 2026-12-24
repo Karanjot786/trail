@@ -147,10 +147,12 @@ func foldEngage(upd *sql.Stmt, e Event) (bool, error) {
 }
 
 // earlyEngageSQL finds the engage events of a pageview that were stored before it: the pageview was tried again after a
-// failure, or lost the race. They can be older than it by a visit's 30 idle minutes at most. The unary plus on type is
-// for the same index as in foldTargetSQL.
+// failure, or lost the race. They can be older than it by a visit's 30 idle minutes at most. It runs for every
+// pageview, through events_engage_early, which holds only such rows: the conditions on type and agent must
+// stay as that index has them, or the planner falls back to reading every row of the visit
+// (TestEarlyEngageLookupSkipsTheVisit).
 const earlyEngageSQL = `SELECT id, ts, engaged_ms, scroll_pct FROM events
-	WHERE site_id=? AND session_id=? AND +type='engage' AND path=? AND agent='' AND ts>=?-1800000`
+	WHERE site_id=? AND session_id=? AND type='engage' AND agent='' AND path=? AND ts>=?-1800000`
 
 // foldEarlier merges the engage events that were stored before their pageview pv into it, and deletes their rows.
 func foldEarlier(tx *sql.Tx, early, upd *sql.Stmt, pv Event) error {
