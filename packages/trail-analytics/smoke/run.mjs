@@ -19,7 +19,14 @@ const CHROME = 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.
 
 const TARGETS = {
   next15: { fixture: 'next15-app', port: 3301, hook: 'middleware.ts', status: 0, build: ['npx', ['next', 'build']], start: (p) => ['npx', ['next', 'start', '-p', String(p), '-H', '127.0.0.1']] },
-  next16: { fixture: 'next16-app', port: 3302, hook: 'proxy.ts', status: 0, build: ['npx', ['next', 'build']], start: (p) => ['npx', ['next', 'start', '-p', String(p), '-H', '127.0.0.1']] },
+  // As create-next-app sets it up, with a dynamic route: there the build fails when the tag reads the URL on the server.
+  next16: {
+    fixture: 'next16-app', port: 3302, hook: 'proxy.ts', status: 0, build: ['npx', ['next', 'build']], start: (p) => ['npx', ['next', 'start', '-p', String(p), '-H', '127.0.0.1']],
+    scaffold: {
+      'next.config.ts': 'export default { cacheComponents: true };\n',
+      'app/blog/[slug]/page.tsx': "import { Suspense } from 'react';\n\nasync function Post({ params }: { params: Promise<{ slug: string }> }) {\n  return <h1>{(await params).slug}</h1>;\n}\n\nexport default function Page(props: { params: Promise<{ slug: string }> }) {\n  return (\n    <Suspense>\n      <Post {...props} />\n    </Suspense>\n  );\n}\n",
+    },
+  },
   astro: { fixture: 'astro-ssr', port: 3303, hook: 'astro.config.mjs', status: 200, build: ['npx', ['astro', 'build']], start: () => ['node', ['dist/server/entry.mjs']] },
   // Astro sends a 404 page built ahead of time without calling the middleware: /t/* must still answer, and a missing robots.txt sends no crawl line.
   'astro-404': {
@@ -103,7 +110,10 @@ async function target(name, tarball, mock) {
   const res = { name, buildMs: 0, lines: 0 };
   try {
     cpSync(join(PKG, 'test/fixtures', t.fixture), dir, { recursive: true });
-    for (const [f, body] of Object.entries(t.scaffold ?? {})) writeFileSync(join(dir, f), body);
+    for (const [f, body] of Object.entries(t.scaffold ?? {})) {
+      mkdirSync(dirname(join(dir, f)), { recursive: true });
+      writeFileSync(join(dir, f), body);
+    }
     log(`${name}: install in ${dir}`);
     run('npm', ['install', '--no-audit', '--no-fund', '--loglevel=error', tarball], dir);
     const ver = JSON.parse(readFileSync(join(dir, `node_modules/${isAstro ? 'astro' : 'next'}/package.json`), 'utf8')).version;
@@ -143,7 +153,7 @@ async function target(name, tarball, mock) {
     check(lines().length === 0, 'Chrome GET / sends no line');
     if (isAstro) check(html.includes('/t/t.js') && html.includes(JSON.stringify(SITE)) && html.includes('/t/e'), 'page carries the first-party script loader');
     // 3. robots.txt
-    if (!t.scaffold) {
+    if (name !== 'astro-404') {
       await fetch(base + '/robots.txt', { headers: { 'user-agent': GPT } });
       await until(() => lines().length >= 1);
       check(lines().length === 1 && lines()[0].line.path === '/robots.txt', 'GPTBot GET /robots.txt sends one line');

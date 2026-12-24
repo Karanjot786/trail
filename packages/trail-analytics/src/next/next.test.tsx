@@ -1,9 +1,16 @@
 import { act } from 'react';
 import { createRoot } from 'react-dom/client';
+import { renderToString } from 'react-dom/server';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-const nav = vi.hoisted(() => ({ pathname: '/blog/a', params: { slug: 'a' } as Record<string, string | string[]> | null }));
-vi.mock('next/navigation.js', () => ({ usePathname: () => nav.pathname, useParams: () => nav.params }));
+const nav = vi.hoisted(() => ({ onServer: false, pathname: '/blog/a', params: { slug: 'a' } as Record<string, string | string[]> | null }));
+vi.mock('next/navigation.js', () => ({
+  usePathname: () => {
+    if (nav.onServer) throw new Error('URL data outside of <Suspense>');
+    return nav.pathname;
+  },
+  useParams: () => nav.params,
+}));
 
 import { Analytics } from './index';
 
@@ -38,6 +45,7 @@ beforeEach(() => {
   delete w.__trail;
   pageviews = [];
   origPush = history.pushState;
+  nav.onServer = false;
   nav.pathname = '/blog/a';
   nav.params = { slug: 'a' };
   root = createRoot(document.body.appendChild(document.createElement('div')));
@@ -94,6 +102,12 @@ describe('next Analytics', () => {
     } finally {
       data.remove();
     }
+  });
+
+  // With cacheComponents, reading the URL there fails `next build` on every dynamic route.
+  it('does not read the URL on the server', () => {
+    nav.onServer = true;
+    expect(renderToString(<Analytics site="s" />)).toBe('');
   });
 
   it('uses the plain pathname when params are unavailable', async () => {
