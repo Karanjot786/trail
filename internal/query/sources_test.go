@@ -67,6 +67,18 @@ func TestBreakdownEntryTopSource(t *testing.T) {
 	}
 }
 
+// The top source is the one that sends the most people: one person who came three times from
+// Google does not outweigh two from GitHub.
+func TestEntryTopSourceCountsPeople(t *testing.T) {
+	rows := mustBreakdown(t, around(), "entry",
+		ref(pv("A", "s1", "/", t0), "google.com"), ref(pv("A", "s2", "/", t0+1000), "google.com"), ref(pv("A", "s3", "/", t0+2000), "google.com"),
+		ref(pv("B", "s4", "/", t0), "github.com"), ref(pv("C", "s5", "/", t0), "github.com"),
+	)
+	if r := rowsByKey(t, rows)["/"]; r.Top != "GitHub" || r.Visitors != 3 {
+		t.Fatalf("/ = %+v, want GitHub on top of 3 visitors", r)
+	}
+}
+
 func TestBreakdownSourceColumns(t *testing.T) {
 	g := ref(pv("A", "s1", "/", t0-40*day), "google.com") // A's first touch: Google, long ago
 	db := fixture(t,

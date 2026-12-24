@@ -718,6 +718,66 @@ func TestEventAgeBackdates(t *testing.T) {
 	}
 }
 
+// The tracker sends a failed event again, and it cannot tell a refused event from one whose answer got lost. An event
+// that was stored counts once, however often it comes; two equal ones of one request are two (U7).
+func TestResentEventCountsOnce(t *testing.T) {
+	now := time.UnixMilli(1_700_000_000_000)
+	st, h := newHandler(t, map[string]string{"s1": "example.com"}, withNow(func() time.Time { return now }))
+	send := func(rc, age int) {
+		t.Helper()
+		var evs []string
+		for _, e := range []string{`"t":"pageview"`, `"t":"event","n":"Purchase","d":{"amount":19}`, `"t":"event","n":"Add"`, `"t":"event","n":"Add"`} {
+			evs = append(evs, fmt.Sprintf(`{"s":"s1","a":"anon-1","ss":"sess-1","u":"https://example.com/shop",%s,"rc":%d,"c":%d}`, e, rc, age))
+		}
+		if w := post(h, "["+strings.Join(evs, ",")+"]"); w.Code != http.StatusNoContent {
+			t.Fatalf("status %d", w.Code)
+		}
+	}
+	stored := func(want string) {
+		t.Helper()
+		if err := st.Flush(); err != nil {
+			t.Fatal(err)
+		}
+		var got string
+		if err := st.DB().QueryRow(`SELECT group_concat(n, ' ') FROM (SELECT type||name||':'||count(*) AS n FROM events GROUP BY type, name ORDER BY type DESC, name)`).Scan(&got); err != nil {
+			t.Fatal(err)
+		}
+		if got != want {
+			t.Errorf("stored %q, want %q", got, want)
+		}
+	}
+	send(1, 500) // stored, but the answer does not reach the page
+	stored("pageview:1 eventAdd:2 eventPurchase:1")
+	now = now.Add(3 * time.Second)
+	send(2, 2700) // again, 800 ms faster, and the answer is lost once more
+	send(3, 3500) // written together with the second
+	stored("pageview:1 eventAdd:2 eventPurchase:1")
+	now = now.Add(time.Minute)
+	send(1, 1000) // a minute later the visitor does the same again
+	stored("pageview:2 eventAdd:4 eventPurchase:2")
+}
+
+// Chromium sends a request again by itself when the connection breaks before the answer: same bytes, no retry count
+// (U7). A page that is loaded twice sends the same bytes too, and counts twice.
+func TestBrowserCopyCountsOnce(t *testing.T) {
+	st, h := setup(t)
+	for range 2 {
+		post(h, `[{"s":"s1","m":"p","u":"https://example.com/","t":"pageview","c":0}]`)
+		post(h, `[{"s":"s1","m":"p","u":"https://example.com/","t":"event","n":"Purchase","d":{"amount":19},"c":812}]`)
+	}
+	post(h, `[{"s":"s1","m":"p","u":"https://example.com/","t":"event","n":"Purchase","d":{"amount":19},"c":640}]`) // another one
+	if err := st.Flush(); err != nil {
+		t.Fatal(err)
+	}
+	var views, buys int
+	if err := st.DB().QueryRow(`SELECT sum(type='pageview'), sum(name='Purchase') FROM events`).Scan(&views, &buys); err != nil {
+		t.Fatal(err)
+	}
+	if views != 2 || buys != 2 {
+		t.Errorf("%d pageviews and %d purchases, want 2 and 2", views, buys)
+	}
+}
+
 // #431: a client sends the route as its router has it, percent-encoded; the path beside it is decoded.
 func TestIngestDecodesRoute(t *testing.T) {
 	st, h := setup(t)

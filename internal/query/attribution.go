@@ -140,7 +140,8 @@ func SiteFeatures(db DB, site string) (Features, error) {
 
 // SiteCurrency is the one currency a site's money is reported in: the currency most of its
 // purchases use (people's purchases, over all time and in every environment; a tie goes to the
-// first code in the alphabet), and USD while it has none. Every report adds up the purchases in
+// first code in the alphabet), and USD while it has none. A refund is
+// no purchase and does not count here either. Every report adds up the purchases in
 // this currency only and counts the others apart, so an amount never mixes currencies and means
 // the same in every range, filter and comparison period. It is the currency in /api/sites.
 //
@@ -159,7 +160,7 @@ func SiteCurrency(db DB, site string) (string, error) {
 	}
 	var cur string
 	err := db.QueryRow(`SELECT `+currencyExpr+` FROM events WHERE site_id=? AND `+peopleOnly("events")+` AND `+purchaseWhere+`
-  GROUP BY 1 ORDER BY count(*) DESC, 1 LIMIT 1`, site).Scan(&cur)
+  GROUP BY 1 ORDER BY sum(`+amountMinorExpr+`>=0) DESC, 1 LIMIT 1`, site).Scan(&cur)
 	switch {
 	case errors.Is(err, sql.ErrNoRows):
 		return "USD", nil

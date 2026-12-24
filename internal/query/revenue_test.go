@@ -162,6 +162,17 @@ func TestRevenueSeriesCountsEveryPurchase(t *testing.T) {
 	}
 }
 
+// The average order is rounded, not cut: $232 in 9 orders is $25.78.
+func TestAverageOrderRounds(t *testing.T) {
+	list := []sale{{person: "A", currency: "USD", amount: 23200 - 8*2500}}
+	for i := 0; i < 8; i++ {
+		list = append(list, sale{person: "A", currency: "USD", amount: 2500})
+	}
+	if m, _ := money(list, "USD"); m.Purchases != 9 || m.AovMinor != 2578 {
+		t.Errorf("average of %d purchases = %d, want 2578 of 9", m.Purchases, m.AovMinor)
+	}
+}
+
 // A refund is a Purchase with a negative amount. It lowers the revenue, and no screen counts it as a
 // purchase or a buyer or lets it lower the average order.
 func TestRefundIsNoPurchase(t *testing.T) {
@@ -202,5 +213,11 @@ func TestRefundIsNoPurchase(t *testing.T) {
 	}
 	if n(r.Series) != 3 || n(ser.Points) != 3 {
 		t.Errorf("the charts count %d and %d purchases, want 3", n(r.Series), n(ser.Points))
+	}
+	// Two sales in EUR, one in USD and two USD refunds: most purchases are in EUR.
+	db = fixture(t, buy("A", "a1", "10", "EUR", t0), buy("A", "a1", "11", "EUR", t0), buy("B", "b1", "12", "USD", t0),
+		buy("B", "b1", "-12", "USD", t0+minute), buy("B", "b1", "-3", "USD", t0+minute))
+	if c, err := SiteCurrency(db, "s"); err != nil || c != "EUR" {
+		t.Errorf("site currency %q %v, want EUR", c, err)
 	}
 }

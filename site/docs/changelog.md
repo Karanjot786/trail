@@ -17,6 +17,8 @@ This release makes Trail's numbers agree on every screen, keeps a visitor's refu
 
 [Back up the database](/operations/backups) first. The steps for each kind of install are in [Upgrades](/operations/upgrades).
 
+The first start builds one small index and sets the version of the database to 5. On a database of about 200 MB this took a tenth of a second. v0.2.0 still opens the file, so you can go back without `trail unfold`.
+
 **Do this**
 
 - **Check your backups if you use Docker Compose.** The old command on the Backups page named the wrong volume and saved an empty file without an error. The one on the landing page did the same outside the data folder. The [new commands](/operations/backups) work for each kind of install and fail loudly.
@@ -157,6 +159,7 @@ As with every upgrade, the restart gives private visitors a new id, so Visitors 
 - A source written in two ways is one row. A tag that spells a source Trail knows gets its name, and any other tag is shown in small letters, so `Newsletter` and `newsletter` are together. A filter such as `source:google` finds both, also in an old link or saved view. The **UTM source** report and Campaigns keep each tag as it was sent.
 - Google and Yandex count as a search only when the visit came from the search. A return from a Google sign-in, a link in the Gmail app and other Google sites are referrals under their own name. Google Images, Lens, Scholar and custom search, and the phone and image search of Yandex, stay organic search.
 - A site's own hosts are no longer listed as sources, for new visits. Such a visitor still has one id per hostname in full mode, as the [privacy page](/tracking/privacy#subdomains) explains. A host that only a wildcard among the allowed origins covers, such as `*.vercel.app`, and a subdomain that you track as a website of its own are still sources.
+- **Top source** on Landing pages is the source that brought the most people. It counted visits, so one person who came back often could decide it.
 - With a page filter, Exit pages lists where the visits that viewed the page left. It counted each of them as an exit on that page.
 - The dashboard, the API and the docs say what the numbers for private visitors mean. A visitor counted without a cookie is one person on one day, by design. A line on the Overview, Revenue, goal and funnel screens says how many are counted this way, and the API and MCP have the counts as `privateVisitors`, `privatePurchases`, `privateConverters` and `privateStarted`. See [What private counting cannot do](/tracking/privacy#limits).
 - Visitors without an id of yours have names that differ. In full mode, everybody who first came within the same three days was "Visitor 19B4". The name is now the last six characters of the id.
@@ -171,8 +174,9 @@ As with every upgrade, the restart gives private visitors a new id, so Visitors 
 
 ### Revenue
 
-- A refund (a `Purchase` with a negative amount) no longer counts as a purchase or a buyer, and no longer lowers the average order. It still lowers net revenue. Three orders and one refund showed as 4 purchases. The Revenue screen lists refunds and says how many there are (`refunds` in the API).
+- A refund (a `Purchase` with a negative amount) no longer counts as a purchase or a buyer, and no longer lowers the average order. It still lowers net revenue. Three orders and one refund showed as 4 purchases. The Revenue screen lists refunds and says how many there are (`refunds` in the API). Refunds do not count when Trail picks the currency that most purchases use, so send a refund with the currency of its purchase.
 - **A site has one currency,** the one most of its purchases use over its whole history, on every screen and for every range and filter. Each report used to pick its own, so euros could appear under a dollar sign, and a 7 day total could be larger than the 30 day total. Purchases in other currencies are counted and left out, and the Overview says how many. The API and MCP name the currency in `currency` and count the others in `otherCurrencyPurchases`. When most purchases move to another currency, the screens follow within a minute. See [One currency per site](/dashboard/revenue#currency).
+- The average order is rounded to the nearest cent. It was cut, so $232 in 9 orders showed $25.77, not $25.78.
 - Revenue in a currency without two decimals is right. Stored purchases were always correct.
 - A `Purchase` sent without properties no longer makes the site list, Overview, Sessions, Acquisition and Campaigns answer `500`. It has no amount, so it counts as an event, not as a purchase. An absurd amount can no longer break reports either: one purchase counts for at most 100,000,000,000 in either direction, and an amount that is not a number counts as 0. Nothing stored needs repair.
 - Acquisition credits a purchase by someone who never viewed a page to Direct, as the Revenue screen does. It left that money out. `revenueMinor` of `get_breakdown` in MCP follows.
@@ -237,7 +241,7 @@ As with every upgrade, the restart gives private visitors a new id, so Visitors 
 - A report that failed says so everywhere, instead of zeros, "Nobody in this range" or endless loading, and is tried again by itself. One broken report no longer takes the whole page with it, and an answer that did not come from Trail (a sign-in page, a captive portal) counts as an error.
 - While a new range or filter loads, the last numbers are faded. Live says "as of 10:05, not updating" when the server stops answering.
 - The tiles for average session, bounce rate and goal rate say "n/a" when nobody came, not "0s" and "0%". The Overview chart leaves out hours and days without visits, and a change against fewer than 5 visits says "too little data". Points of these metrics in `/api/series` carry `n`, the visits or people behind the value.
-- A row whose visitors all first came from somewhere else has no goal rate ("n/a") instead of 0%. A share of a little is "<1%", not "0%".
+- A row whose visitors all first came from somewhere else has no goal rate ("n/a") instead of 0%, and says why. A share of a little is "<1%", not "0%".
 - The tiles on Acquisition count each person once.
 - **When people visit** shows the average of one week, as it says. The cells showed the total of four weeks. It names the days that it covers, and no longer counts today, which is not over, against its weekday.
 - A website that has sent nothing for a day or more says so under Settings > Websites and Install. It read "Receiving" for ever after its first event. The last event, the events of the last 24 hours and the delivery line leave bots out.
@@ -249,6 +253,7 @@ As with every upgrade, the restart gives private visitors a new id, so Visitors 
 
 - **Load more** on Activity > Visitors and Sessions reaches the end of the list; it stopped at 1,000 rows. The line under a table counts the whole list, "Rows 1–50 of 5,217".
 - The search box there looks through everybody in the range, not only the rows on the page (`search` in `GET /api/visitors` and `/api/sessions`). On share links it still searches the loaded rows, and says so. Export CSV has the order of the table.
+- Live lists clicks on links to other sites, as **Outbound link**. Only the other screens showed them.
 - A journey says which site an outbound click went to, and which user id the visitor was identified as. It showed the visitor's own page, and nothing after "Identified as". In the API and MCP, the `name` of an `identify` step is the user id; share links leave it out.
 - The journey explains how it measures times, no longer says that it covers 180 days, and starts its strip of visits on the right day around a clock change. Closing it returns the keyboard to the row that opened it.
 - The visitor and session lists and the journey name the country where no city is known. They showed "US US".
@@ -297,6 +302,7 @@ As with every upgrade, the restart gives private visitors a new id, so Visitors 
   - Earlier visits, which ended 30 minutes or more before, and a visit that was open while the server restarted are not joined.
   - With the npm package, `identify()` or `consent(true)` at app start needs version 0.3.1. In a hand-written queue (`window.trailq`) on a later page of the visit, make the call from the tag's `load` event.
   - People behind one address with the same browser version share a private visit, so [pages the others opened in it](/tracking/privacy#shared-addresses) move too. See [Privacy modes](/tracking/privacy#consent).
+- A visitor who refused earlier and accepts on a later page is counted from that page, with its campaign and referrer. Its pageview was never sent, so a sale after it was credited to Direct. While the answer is no, nothing is sent, as before.
 - **The queue stub from the docs works.** A page that made one call before the tracker loaded recorded nothing at all, and a queued `consent(false)` was lost. Pages with the old stub need no change.
 - `identify()` without an id does nothing. `trail.identify(user?.id)` on a page where the user had not loaded yet merged every such visitor into one person called "undefined". People merged this way in the past are not separated.
 - With two tabs open, a tab that missed a sign-out and a new sign-in no longer records the new user's pages and purchases under the old user.
@@ -306,8 +312,10 @@ As with every upgrade, the restart gives private visitors a new id, so Visitors 
 - **A `history.replaceState` that changes only the query string is no longer a pageview.** A search box that keeps `?q=` in the URL recorded one pageview per keystroke. `pushState`, a new path and Back still count. Add `data-query` to the tag, or pass `query: true` to the npm package, to count them as before.
 - A page the browser restores from its back/forward cache counts as a pageview.
 - In Chrome, a pageview is no longer stored twice when the visitor leaves before the server has answered it. In full mode, one page only sends a failed event again.
-- **A purchase made while Trail restarts is no longer lost when the visitor moves on, in full mode.** If the page already knows that the server does not answer, it keeps its events in the browser, and the next page sends them, once. An event is still lost when the server stops between the pageview and the moment the visitor leaves, and in the private modes, which store nothing.
-- A batch of events refused with `503` or `429` is sent again when it was sent because the tab was hidden. After any other failure it is not, because the server may already have stored it. A batch sent while the visitor leaves the page cannot be sent again.
+- **A purchase made while Trail restarts is no longer lost when the visitor moves on, in full mode.** If the page already knows that the server does not answer, it keeps its events in the browser when the visitor leaves or hides it, and its next try or the next page sends them. An event is still lost when the server stops between the pageview and the moment the visitor goes to another page, and in the private modes, which store nothing, when the visitor leaves before the server is back.
+- A page keeps trying to send for as long as it is open, with pauses of up to about 8 minutes. It gave up after 31 seconds.
+- A batch of events that fails is sent again when it was sent because the tab was hidden (another tab or app, a locked phone). A batch sent while the visitor leaves the page still cannot be sent again.
+- **An event that is sent again counts once.** When the server had stored it and only the answer got lost, a pageview or a purchase was stored twice. If a visitor does exactly the same thing twice within 5 seconds and the second one had to be sent again, the two can count as one. See [Delivery health](/dashboard/delivery).
 - One `trail.track()` call with a value that cannot be written as JSON, such as a `BigInt`, loses that event only. It used to lose every later event on the page.
 - On a site that enforces Trusted Types, turning on an extra (`data-vitals`, `data-forms` and so on) no longer loses every pageview. The extras themselves still need the site's `default` policy to allow `t.x.js`.
 - For visitors with Do Not Track or Global Privacy Control, and on `localhost` without `data-dev`, `window.trail` exists and does nothing, so your own calls no longer throw.

@@ -10,9 +10,13 @@ Delivery health is on the [API](/api/read-api) (`GET /api/v1/delivery`). For a r
 - **Events**: non-bot events that reached the server.
 - **On a retry**: the share of them that arrived on a second or later attempt.
 
-The tracker sends each pageview at once. Other events are queued and sent together when the page is hidden. If a send fails (a network error, a server error, a `408` or a `429`), the tracker retries with backoff while the page is open, up to 5 times, and marks the event with its retry count, which the server stores. Other errors, such as a `403` for an origin that is not allowed, are not retried.
+The tracker sends each pageview at once. Other events are queued and sent together when the page is hidden. If a send fails (a network error, a server error, a `408` or a `429`), the tracker tries again for as long as the page is open, first after 1 second and then after growing pauses of up to about 8 minutes, and marks the event with its retry count, which the server stores. Other errors, such as a `403` for an origin that is not allowed, are not retried.
 
-When a visitor leaves a page, the browser does not tell the page whether the last batch arrived. So if the page's previous send failed, for example because Trail is restarting, the events wait in the visitor's browser in full mode, and the next page of your site sends them. In the private modes nothing is stored, so events made on a page the visitor leaves while the server is down are lost. The same goes, in every mode, for a server that stops after the pageview has arrived and before the visitor leaves.
+In full mode, events that failed wait in the visitor's browser, and the page's next try or the next page of your site sends them. When the page's previous send failed, for example because Trail is restarting, the batch of a page that is hidden or left waits there too, instead of being sent to a server that does not answer.
+
+Two cases stay lost, because a browser does not tell a page that is going away whether its last batch arrived. In the private modes nothing is stored in the browser, so what has not arrived when the visitor leaves the page is gone. And in every mode, so is the last batch of a page whose previous send still arrived, when the server stops before the visitor leaves the page.
+
+An event that is sent again counts once, also when the first copy was stored and only the answer got lost. A copy that the browser made by itself is recognised as the same request. An event that the tracker sends again is recognised by its visit, type, name, page and properties, and by its time, within 5 seconds. So when a visitor does exactly the same thing twice within 5 seconds and the second one had to be sent again, the two can count as one.
 
 A small retry share is normal: it is mostly phones on weak connections. A share that climbs suddenly points at a problem between visitors and your server, such as a proxy or rewrite that fails some of the time, or a [rate limit](/operations/configuration#rate-limit) set too low.
 

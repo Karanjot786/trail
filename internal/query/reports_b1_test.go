@@ -93,6 +93,21 @@ func TestLiveWindowAndCap(t *testing.T) {
 	}
 }
 
+// A click on a link to another site is listed under the name it has in the Events list, and counted.
+func TestLiveListsOutboundClicks(t *testing.T) {
+	out := pv("A", "s1", "/", t0-minute)
+	out.Type = "outbound"
+	p := around()
+	p.Now = time.UnixMilli(t0)
+	l, err := Live(fixture(t, pv("A", "s1", "/", t0-2*minute), out), p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(l.Stream) != 2 || l.StreamTotal != 2 || l.Stream[0].Type != "outbound" || l.Stream[0].Name != "Outbound link" || l.Stream[1].Name != "" {
+		t.Fatalf("total %d, stream %+v", l.StreamTotal, l.Stream)
+	}
+}
+
 // heatEvents gives n distinct people one pageview each at local (dow offset from Monday Nov 9, hour).
 func heatEvents(start time.Time, cells map[[2]int]int) []store.Event {
 	var evs []store.Event
