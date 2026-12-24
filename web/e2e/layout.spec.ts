@@ -120,3 +120,15 @@ test('funnel names are whole on a phone; the switcher scrolls (#208)', async ({ 
     expect(h).toEqual({ cut: 0, lines: 1, tall: 0 })
   }
 })
+
+test('phone: the open drawer fits the screen, so its last row can be tapped (#64) @phone', async ({ app }) => {
+  await app.goto('/?site=demo')
+  await app.page.locator('#menu-btn').click()
+  const side = app.page.locator('#side')
+  await expect.poll(async () => (await side.boundingBox())!.x).toBe(0)
+  expect(await app.page.evaluate(() => [innerWidth, innerHeight])).toEqual([390, 844])
+  const out = (await side.getByRole('button', { name: 'Log out' }).boundingBox())!
+  expect(out.y + out.height).toBeLessThanOrEqual(844)
+  // A tap that lands: it reaches the button at its place on the screen. (Logging out would end the session of the other tests.)
+  expect(await app.page.evaluate(([x, y]) => document.elementFromPoint(x, y)?.closest('button')?.getAttribute('aria-label'), [out.x + out.width / 2, out.y + out.height / 2])).toBe('Log out')
+})
