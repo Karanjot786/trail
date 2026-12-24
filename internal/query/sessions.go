@@ -18,6 +18,10 @@ FROM sev GROUP BY session_id HAVING pv>0`
 // It must match the events_site_end index expression (store.migrateVersioned, v3).
 const activeEnd = "(ts+dwell_ms)"
 
+// inVisit leaves out an engage row (on alias ev) of a session without a pageview, which no report counts as a visit.
+// The unary plus on type is for the index on the session.
+const inVisit = `(ev.type<>'engage' OR EXISTS(SELECT 1 FROM events v WHERE v.site_id=ev.site_id AND v.session_id=ev.session_id AND +v.type='pageview'))`
+
 // engagedExpr is 1 when a sessionAgg row is an engaged session (GA4 rule).
 const engagedExpr = `(pv>=2 OR em>=10000 OR ce)`
 

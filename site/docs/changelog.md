@@ -66,6 +66,8 @@ Subscribe with the [RSS feed](/changelog.xml).
 - On a site that sends its own event named `Outbound link`, that event and the built-in row for outbound clicks no longer show each other's properties in the Events list. The name is still the built-in row's: opening or filtering by either row shows the outbound clicks, so pick another name for your own event.
 - An event sent without a name (`trail.track('')`, `trail.track(undefined)` or an empty `data-trail` attribute) no longer adds a row with no name to the Events list. The row could not be opened or filtered and was missing from the Overview's Events panel, so the two disagreed. Such an event is not an event on any screen now, and "people who sent an event" no longer counts someone who only sent nameless ones. The rows stay in the database and in the raw export.
 - Routes are stored decoded, like paths: a Next.js page with a non-English name shows as `/café`, not `/caf%C3%A9`, in Routes. Rows from before the upgrade keep the old spelling.
+- Time on page that reaches Trail before its pageview, as when the pageview had to be sent again, is added to that page. It was kept apart, and the page showed no reading time. Rows from before the upgrade stay as they are.
+- **Live** and the online count leave out somebody of whom only time on page arrived and no pageview, as Visitors does.
 - A page goal or funnel step copied from the address bar, such as `/caf%C3%A9`, matches the page. Open and save an existing goal or funnel that shows 0 for this reason.
 
 ### Revenue

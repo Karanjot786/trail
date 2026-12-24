@@ -25,7 +25,7 @@ func Live(db DB, p Params) (LiveResult, error) {
 	}
 	// Active is what happened in the last five minutes: a row at ts, or a pageview whose folded
 	// engage reaches ts+dwell_ms. ev reaches a day further back to find those pageviews.
-	cte += `, ap AS MATERIALIZED (SELECT * FROM ev WHERE ` + activeEnd + `>=?)
+	cte += `, ap AS MATERIALIZED (SELECT * FROM ev WHERE ` + activeEnd + `>=? AND ` + inVisit + `)
 `
 	args = append(args, from)
 	// The landing source of each active session, read from the session's whole history.
