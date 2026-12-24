@@ -713,6 +713,14 @@ describe('init', () => {
         expect(r.text()).not.toContain('Init could not read');
       });
 
+      it('reads a basePath that is deleted, and a key written as [\'basePath\']', async () => {
+        const gone = await withNext("const c = { basePath: '/docs' };\ndelete c.basePath;\nexport default c;\n");
+        expect(gone.layout).toContain('src="/t/t.js" api="/t/e"');
+        expect(gone.text()).not.toContain('Init could not read');
+        expect((await withNext("const c = { basePath: '/docs' };\nconst other = {};\ndelete other.x;\nexport default c;\n")).layout).toContain('src="/docs/t/t.js"');
+        expect((await withNext("export default { ['basePath']: '/docs' };\n")).layout).toContain('src="/docs/t/t.js"');
+      });
+
       it('reads a static export from a function', async () => {
         const r = await withNext("export default () => ({ output: 'export' });\n");
         expect(r.hook).toBe(false);
@@ -740,6 +748,17 @@ describe('init', () => {
         ['an appended member', "const c = { basePath: '/a' };\nc.basePath += '/b';\nexport default c;\n", 'basePath'],
         ['a plugin of its own that sets basePath', "const withDocs = (c) => ({ ...c, basePath: '/docs' });\nexport default withDocs({});\n", 'basePath'],
         ['a reassignment in a config function', "export default (phase) => {\n  let c = {};\n  if (phase === 'x') c = { basePath: '/docs' };\n  return c;\n};\n", 'basePath'],
+        ['a computed key', "const k = 'basePath';\nexport default { [k]: '/docs' };\n", 'output and basePath'],
+        ['a computed key over a plain one', "const k = 'basePath';\nexport default { basePath: '/a', [k]: '/docs' };\n", 'output and basePath'],
+        ['a computed member', "const c = {};\nconst k = 'basePath';\nc[k] = '/docs';\nexport default c;\n", 'output and basePath'],
+        ['a computed member in a loop', "const c = {};\nfor (const k of ['basePath']) c[k] = '/docs';\nexport default c;\n", 'output and basePath'],
+        ['a computed member in a config function', "export default () => {\n  const c = {};\n  c[process.env.K] = '/docs';\n  return c;\n};\n", 'output and basePath'],
+        ['a plugin of its own that takes options first', "const withX = (o) => (c) => ({ ...c, basePath: o.p });\nexport default withX({ p: '/docs' })({});\n", 'basePath'],
+        ['the same plugin under a name', "const withX = (o) => (c) => ({ ...c, basePath: o.p });\nconst w = withX({ p: '/docs' });\nexport default w({});\n", 'basePath'],
+        ['a plugin of its own that spreads its options', "const withX = (o) => (c) => ({ ...c, ...o });\nexport default withX({ basePath: '/docs' })({});\n", 'basePath'],
+        ['a plugin of its own with a computed key', "const withX = (k, v) => (c) => ({ ...c, [k]: v });\nexport default withX('basePath', '/docs')({});\n", 'output and basePath'],
+        ['a plugin of its own that sets a computed member', "const withX = (c) => {\n  c[process.env.K] = '/docs';\n  return c;\n};\nexport default withX({});\n", 'output and basePath'],
+        ['a delete in an if', "const c = { basePath: '/docs' };\nif (process.env.X) delete c.basePath;\nexport default c;\n", 'basePath'],
         ['a syntax error', 'export default {\n', 'output and basePath'],
       ])('warns that the tag paths need a check with %s', async (_n, config, keys) => {
         const r = await withNext(config);
@@ -803,7 +822,7 @@ describe('init', () => {
       });
 
       it('stays quiet for a config with nothing to miss', async () => {
-        for (const c of ['export default {};\n', "export default { output: process.env.CI ? 'standalone' : undefined };\n", "const withX = (c) => c;\nexport default withX([], { images: {} });\n", "let c = {};\nif (process.env.X) c = { ...c, images: {} };\nconsole.log(c);\nexport default c;\n", "let output;\nif (process.env.DOCKER) output = 'standalone';\nmodule.exports = { output };\n"]) expect((await withNext(c)).text()).not.toContain('Init could not read');
+        for (const c of ['export default {};\n', "const seen = {};\nfor (const k of ['a']) seen[k] = 1;\nconst withX = (o) => (c) => ({ ...c, env: o });\nexport default withX({ a: 1 })({ async headers() { const h = {}; h[seen.a] = 1; return []; } });\n", "export default { output: process.env.CI ? 'standalone' : undefined };\n", "const withX = (c) => c;\nexport default withX([], { images: {} });\n", "let c = {};\nif (process.env.X) c = { ...c, images: {} };\nconsole.log(c);\nexport default c;\n", "let output;\nif (process.env.DOCKER) output = 'standalone';\nmodule.exports = { output };\n"]) expect((await withNext(c)).text()).not.toContain('Init could not read');
       });
     });
 

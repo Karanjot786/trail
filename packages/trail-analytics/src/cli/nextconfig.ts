@@ -1,4 +1,4 @@
-import { boundNames, findAll, parse, unwrapTs, type Node } from './ast';
+import { boundNames, findAll, parse, stringValue, unwrapTs, type Node } from './ast';
 import type { PlanFs } from './plan';
 
 export interface NextConfigInfo {
@@ -14,7 +14,9 @@ const FILES = ['next.config.ts', 'next.config.mjs', 'next.config.js', 'next.conf
 const KEYS = ['output', 'basePath', 'trailingSlash'] as const;
 type Key = (typeof KEYS)[number];
 const FN = ['ArrowFunctionExpression', 'FunctionExpression', 'FunctionDeclaration'];
-const keyName = (p: Node) => (p.computed ? undefined : (p.key.name ?? p.key.value));
+/** The name of a key or member, undefined when it is computed from anything but a plain string. */
+const keyName = (p: Node) => (p.computed ? stringValue(p.key) : (p.key.name ?? p.key.value));
+const memberName = (m: Node) => (m.computed ? stringValue(m.property) : m.property.name);
 
 type Scope = Map<string, Node>;
 /** What each key can be; `open` when something unreadable (a spread, an import) could still set any of them. */
@@ -139,6 +141,33 @@ function returns(body: Node, out: Node[] = []): Node[] {
   return out;
 }
 
+/** The function in this file that a call runs, `withX` in both `withX(config)` and `withX(options)(config)`, and the options. */
+function localPlugin(n: Node, scope: Scope): { fn: Node; options: Node[] } | undefined {
+  const options: Node[] = [];
+  for (let i = 0; n && i < MAX_DEPTH; i++) {
+    n = unwrapTs(n);
+    if (FN.includes(n.type)) return { fn: n, options };
+    if (n.type === 'Bound') {
+      scope = n.scope;
+      n = n.node;
+    } else if (n.type === 'CallExpression') {
+      for (const a of n.arguments) options.push(bound(a, scope));
+      n = n.callee;
+    } else n = scope.get(refName(n) ?? '');
+  }
+  return undefined;
+}
+
+/** Whether a function sets a key whose name is not known here, on an object it gets or in one it makes. */
+function setsAnyKey(fn: Node): boolean {
+  let any = false;
+  walk({ type: 'ExpressionStatement', expression: fn }, (n, { params }) => {
+    if (n.type === 'ObjectProperty' && n.computed && keyName(n) === undefined) any = true;
+    if (n.type === 'AssignmentExpression' && n.left.type === 'MemberExpression' && memberName(n.left) === undefined && params.has(refName(n.left.object) ?? '')) any = true;
+  });
+  return any;
+}
+
 /** The keys whose value is the same in every shape stay readable. */
 function merge(all: (Shape | undefined)[]): Shape | undefined {
   if (all.length < 2) return all[0];
@@ -174,6 +203,7 @@ function shape(n: Node, scope: Scope, names: Set<string>, depth = 0): Shape | un
         continue;
       }
       const k = keyName(p) as Key;
+      if (k === undefined) for (const x of KEYS) s.props.set(x, UNREADABLE);
       if (KEYS.includes(k)) s.props.set(k, bound(p.type === 'ObjectProperty' ? p.value : p, scope));
     }
     return s;
@@ -202,8 +232,17 @@ function shape(n: Node, scope: Scope, names: Set<string>, depth = 0): Shape | un
       // Object.assign(base, { basePath }): how the call merges its arguments is not known.
       for (const b of n.arguments.slice(i + 1)) for (const k of at(b)?.props.keys() ?? []) r.props.set(k, UNREADABLE);
       // A plugin written in this file: it may set the keys it names.
-      const fn = scope.get(refName(n.callee) ?? '');
-      if (fn?.type === 'Bound' && FN.includes(unwrapTs(fn.node).type)) for (const p of findAll(fn.node, 'ObjectProperty')) if (KEYS.includes(keyName(p) as Key)) r.props.set(keyName(p) as Key, UNREADABLE);
+      const own = localPlugin(n.callee, scope);
+      if (own) {
+        for (const p of findAll(own.fn, 'ObjectProperty')) if (KEYS.includes(keyName(p) as Key)) r.props.set(keyName(p) as Key, UNREADABLE);
+        // It may also copy its options into the config.
+        for (const o of own.options) {
+          const more = shape(o, scope, new Set(), depth + 1);
+          for (const k of more?.props.keys() ?? []) r.props.set(k, UNREADABLE);
+          if (more ? more.open : !values(o, scope)) skipped = true;
+        }
+        if (setsAnyKey(own.fn)) for (const k of KEYS) r.props.set(k, UNREADABLE);
+      }
       return skipped ? { ...r, open: true } : r;
     }
   }
@@ -230,9 +269,15 @@ export function readNextConfig(fs: PlanFs): NextConfigInfo {
   const atTop = (e: Node) => body.some((n) => n.type === 'ExpressionStatement' && n.expression === e);
   walk(ast.program, (n, { own, params }) => {
     if (n.type === 'AssignmentExpression' && n.left.type === 'MemberExpression') {
-      const k = (n.left.computed ? n.left.property.value : n.left.property.name) as Key;
+      const k = memberName(n.left) as Key;
+      if (k === undefined && names.has(refName(n.left.object) ?? '')) for (const x of KEYS) unsure.add(x);
       if (!KEYS.includes(k)) return;
       if (n.operator === '=' && atTop(n)) s.props.set(k, bound(n.right, top));
+      else unsure.add(k);
+    } else if (n.type === 'UnaryExpression' && n.operator === 'delete' && n.argument.type === 'MemberExpression') {
+      const k = memberName(n.argument) as Key;
+      if (!KEYS.includes(k)) return;
+      if (atTop(n) && names.has(refName(n.argument.object) ?? '')) s.props.set(k, { type: 'NullLiteral' });
       else unsure.add(k);
     } else if (n.type === 'CallExpression' && isCallOf(n, 'Object', 'assign')) {
       const target = refName(n.arguments[0]);
