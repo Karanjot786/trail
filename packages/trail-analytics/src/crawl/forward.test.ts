@@ -139,6 +139,26 @@ describe('forward', () => {
     expect(p.s).toBe(expectedSig('demo', p.t, '49.36.1.2', 'IN||Pune', 'vercel', 'shop.example', '[]'));
   });
 
+  it('sends the visit without its location when the runtime refuses the location header', async () => {
+    const set = Headers.prototype.set;
+    const spy = vi.spyOn(Headers.prototype, 'set').mockImplementation(function (this: Headers, k: string, v: string) {
+      if (k === 'x-trail-geo' && v) throw new TypeError('invalid header value');
+      set.call(this, k, v);
+    });
+    try {
+      const res = await forward(beacon({ 'x-vercel-id': 'a', 'x-real-ip': '49.36.1.2', 'x-vercel-ip-country': 'IN' }, '[]'), opts);
+      expect(res.status).toBe(202);
+      expect(res.headers.get('x-trail-geo-src')).toBe('');
+    } finally {
+      spy.mockRestore();
+    }
+    const h = new Headers(fetchMock.mock.calls[0][1].headers);
+    expect(h.get('x-trail-geo')).toBe('');
+    expect(h.get('x-trail-geo-src')).toBe('');
+    const p = parseProxy(h.get('x-trail-proxy'));
+    expect(p.s).toBe(expectedSig('demo', p.t, '49.36.1.2', '', '', 'shop.example', '[]'));
+  });
+
   it('copies Signature headers', async () => {
     await forward(beacon({ signature: 'sig1=:AA==:', 'signature-input': 'sig1=("@authority");created=1', 'signature-agent': '"https://chatgpt.com"' }), opts);
     const h = new Headers(fetchMock.mock.calls[0][1].headers);
