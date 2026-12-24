@@ -202,7 +202,7 @@ describe('Shell', () => {
     vi.mocked(api.stats).mockRejectedValue(new HttpError(400, 'unknown site'))
     act(() => invalidate('stats|'))
     expect(await screen.findByText('This website no longer exists')).toBeTruthy()
-    expect(document.body.textContent).not.toContain('events are still being recorded')
+    expect(document.body.textContent).not.toMatch(/events are still being recorded|Refresh failed/)
     vi.mocked(api.stats).mockImplementation(async () => baseStats())
   })
 

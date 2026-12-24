@@ -8,6 +8,8 @@ export interface SiteContext {
   site: Site | null
   sites: Site[]
   share: ShareMeta | null
+  /** The URL names a site that does not exist (any more): the page says so and shows no numbers. */
+  unknown: boolean
 }
 
 export function useSitesQuery(): { sites: QueryResult<Site[]>; meta: QueryResult<ShareMeta>; isShare: boolean } {
@@ -23,7 +25,7 @@ export function useSite(): SiteContext {
   const { sites, meta, isShare } = useSitesQuery()
   const list = isShare ? (meta.data ? [meta.data.site] : []) : (sites.data ?? [])
   const site = id === 'all' ? null : (list.find((s) => s.id === id) ?? null)
-  return { site, sites: list, share: isShare ? (meta.data ?? null) : null }
+  return { site, sites: list, share: isShare ? (meta.data ?? null) : null, unknown: !isShare && id !== 'all' && list.length > 0 && !site }
 }
 
 /** Revenue shows only when the site has ever sent a Purchase, and never in a share that hides it. */

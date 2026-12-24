@@ -42,7 +42,7 @@ function ScreenFallback() {
 export function Shell() {
   const s = useUrlState()
   const ui = useUi()
-  const { site, sites } = useSite()
+  const { site, sites, unknown: unknownSite } = useSite()
   const showRevenue = useShowRevenue()
   const gone = useGone()
   const online = useOnline()
@@ -87,7 +87,6 @@ export function Shell() {
   const always: ShortcutMap = map['mod+k'] ? { 'mod+k': map['mod+k'] } : {}
   useShortcuts(overlay || !ui.keys ? always : map)
 
-  const unknownSite = !share && s.site !== 'all' && sites.length > 0 && !site
   // The numbers of the last range stay until the new ones are in; faded, they do not pass for the new range's.
   const outdated = useOutdated()
   // Another tab may have deleted the site: then the list of sites is out of date too.
@@ -95,7 +94,7 @@ export function Shell() {
   useEffect(() => {
     if (siteGone && !share) invalidate('sites')
   }, [siteGone, share, s.site])
-  const greyed = stats.error != null && stats.data != null && online
+  const greyed = !unknownSite && stats.error != null && stats.data != null && online
 
   return (
     <div className="app">

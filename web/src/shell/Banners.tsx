@@ -38,14 +38,14 @@ export function resetGone(): void {
 export function Banners() {
   const tz = useReportTz()
   const s = useUrlState()
-  const { site, share } = useSite()
+  const { site, share, unknown } = useSite()
   const online = useOnline()
   const stats = useStats()
   const isGone = useGone()
   const { preset, presetLabel } = useDataMode()
   const isShare = s.prefix.startsWith('/share/')
-  // Settings and welcome show no numbers and fetch no stats, so no stats notice belongs there.
-  const noStats = s.screen === 'settings' || s.screen === 'welcome'
+  // Settings, welcome and the page of a deleted site show no numbers, so no stats notice belongs there.
+  const noStats = s.screen === 'settings' || s.screen === 'welcome' || unknown
 
   // A goal filter names its goal, and a goal can be renamed or deleted: then the filter in a bookmark, a saved
   // view or a share link matches nothing, and every number reads 0.
