@@ -978,6 +978,27 @@ describe('init', () => {
       expect(r.text()).toContain('also loads the Trail script by hand (line 10); remove it, the component replaces it.');
     });
 
+    it('does not add a second tag when one is there from trail-analytics/react or in a component', async () => {
+      const d = fixture('next16-app');
+      const layout = (from: string, tag: string) => `import { ${tag} } from '${from}';\nexport default ({ children }) => <html><body>{children}<${tag} site="shop" /></body></html>;\n`;
+      writeFileSync(join(d, 'app/layout.tsx'), layout('trail-analytics/react', 'Analytics'));
+      expect((await run(d, ['--yes', '--no-install'])).code).toBe(0);
+      expect(read(d, 'app/layout.tsx')).toBe(layout('trail-analytics/react', 'Analytics').replace('site="shop"', 'site="shop" src="/t/t.js" api="/t/e"'));
+
+      writeFileSync(join(d, 'app/layout.tsx'), layout('../components/stats', 'Stats'));
+      mkdirSync(join(d, 'components'));
+      const stats = (paths: string) => writeFileSync(join(d, 'components/stats.tsx'), `import { Analytics } from 'trail-analytics/react';\nexport const Stats = () => <Analytics site="shop"${paths} />;\n`);
+      stats('');
+      const old = await run(d, ['--yes', '--no-install']);
+      expect(old.code).toBe(2);
+      expect(old.text()).toContain('components/stats.tsx already loads Trail, but not from the paths your site serves');
+      stats(' src="/t/t.js" api="/t/e"');
+      const good = await run(d, ['--yes', '--no-install']);
+      expect(good.code).toBe(0);
+      expect(good.text()).toContain('components/stats.tsx already loads Trail, so init did not add a tag');
+      expect(read(d, 'app/layout.tsx')).toBe(layout('../components/stats', 'Stats'));
+    });
+
     it('TestInitIdempotent on every report fixture: a second plan has no changes', async () => {
       for (const name of ['report-agent-skills', 'report-genzcareer', 'report-reelcn', 'report-plumb', 'report-termui']) {
         const d = fixture(name);

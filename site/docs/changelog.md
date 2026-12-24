@@ -25,6 +25,7 @@ Subscribe with the [RSS feed](/changelog.xml).
 - `init` installs in the right directory: an app that the workspace does not list, or that only has an unrelated lockfile somewhere above it, is treated as its own project.
 - `init` recognises Cloudflare by `cloudflare.config.ts` and by the `@astrojs/cloudflare` adapter too: it prints the Cloudflare steps and adds `.dev.vars` to `.gitignore`.
 - `init` wraps a `proxy.ts` that imports `withTrail` without using it. Before, it reported such a file as done, although `/t/*` was not served.
+- `init` no longer adds a second tag next to one from `trail-analytics/react`, or when a component of yours already loads Trail. It updates the tag in the root layout, and names the component when that one needs the change.
 - `init` leaves a comment behind your last import, such as `// eslint-disable-line`, on that import.
 - `withTrail(auth((req) => …))` and `withTrail(auth)` type-check with Auth.js v5, so a type error no longer stops the build in the file `init` edited.
 - The Next.js component no longer labels each Pages Router navigation with the route of the page being left. Pages are grouped by path there.

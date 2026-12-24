@@ -52,6 +52,12 @@ export const layoutSnippet = (site: string, file: string, src?: string, api?: st
   // just before </body>:
   ${analyticsTag(site, src, api)}`;
 
+export const otherTag = (file: string, site: string, src: string, api: string) => `${file} already loads Trail, but not from the paths your site serves, so init did not add a second tag to the root layout (only the first one on a page counts). If every page renders it, change its tag:
+
+  ${analyticsTag(site, src, api)}
+
+If not, remove it and run init again: it puts the tag in the root layout.`;
+
 export const astroSnippet = (site: string) => `Add the integration to the integrations list of your Astro config:
 
   import trail from 'trail-analytics/astro';

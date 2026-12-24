@@ -7,7 +7,7 @@ import { withoutComments } from './ast';
 import { editAstroConfig, readAstroConfig } from './astroconfig';
 import { wrapHook } from './hook';
 import { CLOUDFLARE_DEPS, CLOUDFLARE_FILES } from './host';
-import { editLayout, findRootLayouts, handScriptLines, loadsTrail, tagSrc } from './layout';
+import { editLayout, findRootLayouts, findTag, handScriptLines, importsTag, loadsTrail } from './layout';
 import { readNextConfig } from './nextconfig';
 import * as T from './templates';
 
@@ -72,11 +72,26 @@ interface TagPaths {
 const dirOf = (s: string) => s.replace(/[^/]*$/, '');
 const isUrl = (s: string) => /^https?:/.test(s);
 
+/** Whether a script path that a tag names works on this site. */
+const serves = (tp: TagPaths) => (s: string) => tp.keep(s) || isUrl(s) || s.includes('/_t/') || dirOf(s) === dirOf(tp.src);
+
+const NOT_SOURCE = new Set(['node_modules', 'public', 'dist', 'build', 'out', 'coverage']);
+
+/** The project's own files under `dir`, other than `skip`, that load Trail in the browser. */
+function trailFiles(fs: PlanFs, dir: string, skip: string[], depth = 0): string[] {
+  return fs.list(dir || '.').sort().flatMap((n) => {
+    const rel = dir ? `${dir}/${n}` : n;
+    if (n.startsWith('.') || NOT_SOURCE.has(n) || skip.includes(rel)) return [];
+    if (/\.[jt]sx?$/.test(n)) return importsTag(fs.read(rel) ?? '', rel) ? [rel] : [];
+    // A folder with a package.json of its own is another app or package. The depth stops a link that leads back up.
+    return depth < 8 && fs.isDir(rel) && fs.read(`${rel}/package.json`) === null ? trailFiles(fs, rel, skip, depth + 1) : [];
+  });
+}
+
 /** pages/_app, when it already loads Trail in a way that works here. */
 function appWithTrail(fs: PlanFs, at: string, o: PlanOptions, tp: TagPaths): string | undefined {
   const app = firstExisting(fs, ['tsx', 'jsx', 'ts', 'js'].map((e) => `${at}pages/_app.${e}`));
-  const served = (s: string) => tp.keep(s) || isUrl(s) || s.includes('/_t/') || dirOf(s) === dirOf(tp.src);
-  return app && loadsTrail(fs.read(app)!, app, o.site, served) ? app : undefined;
+  return app && loadsTrail(fs.read(app)!, app, o.site, serves(tp)) ? app : undefined;
 }
 
 function planLayout(fs: PlanFs, p: Project, o: PlanOptions, out: Plan, tp: TagPaths) {
@@ -92,9 +107,16 @@ function planLayout(fs: PlanFs, p: Project, o: PlanOptions, out: Plan, tp: TagPa
     out.manual.push(`No root layout (a layout with <html>) found in ${appDir}/layout.* or ${appDir}/[*]/layout.*.\n\n${T.layoutSnippet(o.site, `${appDir}/layout`, tp.src, tp.api)}`);
     return;
   }
-  for (const file of files) {
+  const tagged = files.filter((f) => findTag(fs.read(f)!, f));
+  // A tag in a component of the user's own: only the first tag on a page counts, so a second one would do nothing.
+  const other = tagged.length < files.length ? trailFiles(fs, '', [...files, `${at}pages`])[0] : undefined;
+  if (other) {
+    if (loadsTrail(fs.read(other)!, other, o.site, serves(tp))) out.warnings.push(`${other} already loads Trail, so init did not add a tag to the root layout. Check that every page renders it.`);
+    else out.manual.push(T.otherTag(other, o.site, tp.src, tp.api));
+  }
+  for (const file of other ? tagged : files) {
     const before = fs.read(file)!;
-    const e = editLayout(before, file, { site: o.site, src: tp.src, api: tp.api }, tp.keep(tagSrc(before, file)));
+    const e = editLayout(before, file, { site: o.site, src: tp.src, api: tp.api }, tp.keep(findTag(before, file)?.src));
     if (e && 'manual' in e) out.manual.push(`${e.manual}\n\n${T.layoutSnippet(o.site, file, tp.src, tp.api)}`);
     else if (e) out.changes.push({ path: file, before, after: e.after });
     for (const n of handScriptLines(before, file)) out.warnings.push(`${file} also loads the Trail script by hand (line ${n}); remove it, the component replaces it.`);
@@ -118,7 +140,7 @@ function planNext(fs: PlanFs, p: Project, o: PlanOptions, out: Plan) {
     // The warning asks for a correction by hand, so a tag that has paths keeps them.
     const files = p.router === 'app' ? findRootLayouts(fs, `${at}app`) : [];
     const app = appWithTrail(fs, at, o, tp);
-    const kept = [...files.filter((f) => tp.keep(tagSrc(fs.read(f)!, f))), ...(app ? [app] : [])];
+    const kept = [...files.filter((f) => tp.keep(findTag(fs.read(f)!, f)?.src)), ...(app ? [app] : [])];
     const wrote = p.router === 'app' ? files.some((f) => !kept.includes(f)) || !files.length : !app;
     out.warnings.push(T.unreadConfig(cfg.file!, unknown, wrote ? tp : undefined, `${o.url}/_t`, kept));
   }

@@ -64,24 +64,36 @@ const attrText = (el: Node, name: string): string | undefined => {
   return a && (stringValue(a.value?.type === 'JSXExpressionContainer' ? a.value.expression : a.value) ?? '');
 };
 
-/** The src of the Trail tag that editLayout would update, as attrText gives it. */
-export function tagSrc(src: string, file: string): string | undefined {
+/** The <Analytics> tag of either component, the Next.js or the React one. */
+const trailTag = (ast: Ast): Node | undefined => {
+  const locals = localsOf(ast, /^trail-analytics\/(?:next|react)$/, 'Analytics');
+  return findAll(ast.program, 'JSXElement').find((e) => locals.includes(jsxName(e) ?? ''));
+};
+
+/** The Trail tag that editLayout would update, its src as attrText gives it; undefined when it would add one. */
+export function findTag(src: string, file: string): { src: string | undefined } | undefined {
   const ast = parse(src, file);
-  const local = ast && localsOf(ast, /^trail-analytics\/next$/, 'Analytics').pop();
-  const el = local && findAll(ast.program, 'JSXElement').find((e) => jsxName(e) === local);
-  return el ? attrText(el, 'src') : undefined;
+  const el = ast && trailTag(ast);
+  return el ? { src: attrText(el, 'src') } : undefined;
+}
+
+const SDK = /^trail-analytics(?:\/(?:react|next))?$/;
+
+/** Whether a file takes what loads Trail in the browser from the package. */
+export function importsTag(src: string, file: string): boolean {
+  const ast = src.includes('trail-analytics') ? parse(src, file) : null;
+  return ast !== null && ['Analytics', 'inject'].some((n) => localsOf(ast, SDK, n).length > 0);
 }
 
 /** Whether `src` (pages/_app) loads Trail for `site`. `served` tells whether a script path works on this site. */
 export function loadsTrail(src: string, file: string, site: string, served: (path: string) => boolean): boolean {
   const ast = parse(src, file);
   if (!ast) return false; // a text match would also find what is commented out
-  const from = /^trail-analytics(?:\/(?:react|next))?$/;
   const calls = findAll(ast.program, 'CallExpression');
   // import('trail-analytics/react') or require, for the component or inject: how it is used is not followed.
-  const dynamic = calls.some((c) => (c.callee.type === 'Import' || c.callee.name === 'require') && from.test(stringValue(c.arguments[0]) ?? ''));
+  const dynamic = calls.some((c) => (c.callee.type === 'Import' || c.callee.name === 'require') && SDK.test(stringValue(c.arguments[0]) ?? ''));
   if (dynamic && ['Analytics', 'inject'].some((n) => [...findAll(ast.program, 'Identifier'), ...findAll(ast.program, 'JSXIdentifier')].some((x) => x.name === n))) return true;
-  const inject = localsOf(ast, from, 'inject');
+  const inject = localsOf(ast, SDK, 'inject');
   if (calls.some((c) => inject.includes(c.callee.name))) return true;
   // An expression gets the benefit of the doubt.
   const works = (el: Node, siteAttr: string, path: string | undefined) => {
@@ -90,7 +102,7 @@ export function loadsTrail(src: string, file: string, site: string, served: (pat
     return (id === '' || id === site) && path !== undefined && (path === '' || served(path));
   };
   if (trailScripts(src, ast).some((el) => works(el, 'data-site', attrText(el, 'src')))) return true;
-  const tags = localsOf(ast, from, 'Analytics');
+  const tags = localsOf(ast, SDK, 'Analytics');
   // Without src the component asks for /_t/t.js, which the proxy does not serve.
   return findAll(ast.program, 'JSXElement').some((el) => tags.includes(jsxName(el) ?? '') && works(el, 'site', attrText(el, 'src')));
 }
@@ -99,36 +111,28 @@ export function loadsTrail(src: string, file: string, site: string, served: (pat
 export function editLayout(src: string, file: string, tag: TagAttrs, keepPaths = false): LayoutEdit {
   const ast = parse(src, file);
   if (!ast) return { manual: `${file} could not be parsed; add <Analytics site="${tag.site}" src="${tag.src}" api="${tag.api}" /> inside the <body> yourself.` };
-  const body: Node[] = ast.program.body;
-  let local: string | undefined;
-  let imported = false;
-  for (const n of body) {
-    if (n.type !== 'ImportDeclaration' || n.source.value !== TRAIL_IMPORT) continue;
-    for (const s of n.specifiers) if (s.type === 'ImportSpecifier' && (s.imported.name ?? s.imported.value) === 'Analytics') (local = s.local.name), (imported = true);
-  }
-  const want: [string, string][] = [['site', tag.site], ['src', tag.src], ['api', tag.api]];
-  const elements = findAll(ast.program, 'JSXElement');
-  if (local) {
-    const el = elements.find((e) => jsxName(e) === local);
-    if (el) {
-      const op = el.openingElement;
-      const edits: Edit[] = [];
-      const missing: string[] = [];
-      for (const [k, v] of want) {
-        if (keepPaths && k !== 'site') continue;
-        const a = attrOf(el, k);
-        if (!a) missing.push(` ${k}="${v}"`);
-        else if (a.value?.type === 'StringLiteral' && a.value.value !== v) edits.push({ start: a.value.start, end: a.value.end, text: `"${v}"` });
-        else if (!a.value) edits.push({ start: a.end, end: a.end, text: `="${v}"` });
-      }
-      if (missing.length) {
-        const last = op.attributes[op.attributes.length - 1];
-        const at = last ? last.end : op.name.end;
-        edits.push({ start: at, end: at, text: missing.join('') });
-      }
-      return edits.length ? { after: applyEdits(src, edits), local } : null;
+  const el = trailTag(ast);
+  if (el) {
+    const op = el.openingElement;
+    const edits: Edit[] = [];
+    const missing: string[] = [];
+    const want: [string, string][] = [['site', tag.site], ['src', tag.src], ['api', tag.api]];
+    for (const [k, v] of want) {
+      if (keepPaths && k !== 'site') continue;
+      const a = attrOf(el, k);
+      if (!a) missing.push(` ${k}="${v}"`);
+      else if (a.value?.type === 'StringLiteral' && a.value.value !== v) edits.push({ start: a.value.start, end: a.value.end, text: `"${v}"` });
+      else if (!a.value) edits.push({ start: a.end, end: a.end, text: `="${v}"` });
     }
+    if (missing.length) {
+      const last = op.attributes[op.attributes.length - 1];
+      const at = last ? last.end : op.name.end;
+      edits.push({ start: at, end: at, text: missing.join('') });
+    }
+    return edits.length ? { after: applyEdits(src, edits), local: jsxName(el)! } : null;
   }
+  const elements = findAll(ast.program, 'JSXElement');
+  const local = localsOf(ast, /^trail-analytics\/next$/, 'Analytics').pop();
   const bound = boundNames(ast);
   const name = local ?? (!bound.has('Analytics') ? 'Analytics' : !bound.has('TrailAnalytics') ? 'TrailAnalytics' : undefined);
   if (!name) return { manual: `${file} already uses the names Analytics and TrailAnalytics; import Analytics from '${TRAIL_IMPORT}' under another name and add <… site="${tag.site}" src="${tag.src}" api="${tag.api}" /> inside the <body>.` };
@@ -150,6 +154,6 @@ export function editLayout(src: string, file: string, tag: TagAttrs, keepPaths =
   } else {
     edits.push({ start: b.closingElement.start, end: b.closingElement.start, text });
   }
-  if (!imported) edits.push(importEdit(src, ast, name === 'Analytics' ? `import { Analytics } from '${TRAIL_IMPORT}'` : `import { Analytics as ${name} } from '${TRAIL_IMPORT}'`));
+  if (!local) edits.push(importEdit(src, ast, name === 'Analytics' ? `import { Analytics } from '${TRAIL_IMPORT}'` : `import { Analytics as ${name} } from '${TRAIL_IMPORT}'`));
   return { after: applyEdits(src, edits), local: name };
 }
