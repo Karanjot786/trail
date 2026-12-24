@@ -70,9 +70,11 @@ declare const MODE: string;
   // delivery: pageview posts at once; everything else waits in q for the leave batch.
   // Failed events (F, rc counts resends) retry with backoff; in full mode they are also
   // mirrored in localStorage._t_q and resent on the next page load.
+  // T: {k: the visit token of this page}. Events hold the object, not the token, so one made
+  // before the pageview is answered has the token too when it is sent.
   // gone: the pagehide event, from pagehide until the page is shown again.
   let route: string | undefined;
-  let q: any[] = [], F: any[] = [], tries = 0, rtm: any, K: any, gone: any;
+  let q: any[] = [], F: any[] = [], tries = 0, rtm: any, T: any = {}, gone: any;
   const save = () => MODE == 'full' && full && ls('_t_q', F[0] ? JSON.stringify(F.slice(-50)) : '');
   // denial: drop the queue and any armed retry, wipe everything, keep only _t_c = "0";
   // data-mode="private" (st false) stops this page only and touches no storage
@@ -123,14 +125,14 @@ declare const MODE: string;
   // off: after consent(false) nothing goes out, not even a retry armed before it
   // gone: while the page is going away a batch leaves by sendBeacon. Otherwise by fetch, also
   // when the tab is only hidden: a 503 or 429 answer is then seen and the batch is sent again.
-  const post = (evs: any[], b = JSON.stringify(evs.map((v: any) => ({ ...v, c: Date.now() - v.c })))) =>
+  const post = (evs: any[], b = JSON.stringify(evs.map((v: any) => ({ ...v, k: v.k?.k, c: Date.now() - v.c })))) =>
     off() ||
     (gone
       ? n.sendBeacon(api, b) || fail(evs)
       : fetch(api, { method: 'POST', keepalive: true, body: b })
           .then((r) => {
             if (/^5|408|429/.test(r.status as any)) throw 0;
-            K = r.headers.get('x-trail-k') || K;
+            T.k = r.headers.get('x-trail-k') || T.k;
             save(); // keeps _t_q in step with F (full mode)
           })
           // A failure landing after a denial is dropped. So is one landing after pagehide: it
@@ -143,7 +145,7 @@ declare const MODE: string;
   };
   const send = (t: string, x?: any) => {
     if (off()) return;
-    const ev = { c: Date.now(), s: site, t, a, ss: sess(sr), uid: U, u: l.href, rt: route, env: D.env, w: +n.webdriver, m: full ? 'f' : 'p', k: K, ...x };
+    const ev = { c: Date.now(), s: site, t, a, ss: sess(sr), uid: U, u: l.href, rt: route, env: D.env, w: +n.webdriver, m: full ? 'f' : 'p', k: T, ...x };
     try {
       JSON.stringify(ev); // throws for a BigInt or circular prop: that loses this event, not the batch
       t == 'pageview' ? ((P = ev.ss), post([ev])) : q.push(ev) > 49 && flush();
@@ -172,6 +174,7 @@ declare const MODE: string;
 
   const page = (rt?: any) => {
     eng(); // the page before this one, if any
+    T.k && (T = { k: T.k }); // its events keep their token, also when this page's answer brings another
     source();
     route = rt || D.route;
     acc = fl = sc = 0;

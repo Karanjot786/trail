@@ -1176,6 +1176,67 @@ test('default: consent after a long read with a tab switch still names the landi
   expect(of('pageview')[1]).toMatchObject({ m: 'f', k: 'K/default.html' });
 });
 
+// Answers like the server: a token on the answer to a private pageview only, named after its path.
+const tokens = async (page: Page, delay = 0) => {
+  const seen: Ev[] = [];
+  await page.route('**/_t/e', async (route) => {
+    const batch: Ev[] = [].concat(JSON.parse(route.request().postData() ?? 'null'));
+    seen.push(...batch);
+    const pv = batch.filter((e) => e.t === 'pageview' && e.m === 'p').pop();
+    if (delay) await new Promise((r) => setTimeout(r, delay));
+    await route.fulfill({ status: 204, headers: { 'access-control-expose-headers': 'x-trail-k', ...(pv ? { 'x-trail-k': 'K' + new URL(pv.u).pathname } : {}) } });
+  });
+  return (t: string) => seen.filter((e) => e.t === t);
+};
+
+test.describe('events made before the pageview is answered (#35, #123, #355)', () => {
+  test('track() before load, then consent and a navigation: the event names the landing visit', async ({ page }) => {
+    const of = await tokens(page);
+    await page.goto('/queue.html?utm_source=newsletter');
+    await expect.poll(() => of('pageview').length).toBe(1);
+    await page.waitForTimeout(200); // the token arrives
+    await trail(page, 'consent', true);
+    await page.evaluate(() => history.pushState({}, '', '/signup'));
+    await expect.poll(() => of('pageview').length).toBe(2);
+    await hide(page);
+    await expect.poll(() => of('event').length).toBe(1);
+    expect(of('event')[0]).toMatchObject({ n: 'early', m: 'p', k: 'K/queue.html' });
+    expect(of('pageview')[1]).toMatchObject({ m: 'f', k: 'K/queue.html' });
+  });
+
+  test('track() before load, then a read of 45 minutes', async ({ page }) => {
+    await page.clock.install();
+    const of = await tokens(page);
+    await page.goto('/queue.html');
+    await expect.poll(() => of('pageview').length).toBe(1);
+    await page.waitForTimeout(200);
+    await page.clock.fastForward('45:00');
+    await hide(page);
+    await expect.poll(() => of('event').length).toBe(1);
+    expect(of('event')[0]).toMatchObject({ n: 'early', k: 'K/queue.html' });
+  });
+
+  test('every event names the visit of the page it was made on, also after a long read of the page before', async ({ page }) => {
+    await page.clock.install();
+    const of = await tokens(page, 100);
+    await page.goto('/queue.html'); // tracks 'early' before load
+    await expect.poll(() => of('pageview').length).toBe(1);
+    await page.waitForTimeout(300);
+    await page.clock.fastForward('45:00');
+    await page.evaluate(() => {
+      history.pushState({}, '', '/two');
+      (window as any).trail.track('on mount'); // before /two is answered
+    });
+    await expect.poll(() => of('pageview').length).toBe(2);
+    await page.waitForTimeout(300);
+    await page.clock.fastForward('45:00');
+    await hide(page);
+    await expect.poll(() => of('event').length).toBe(2);
+    expect(of('event').map((e) => [e.n, e.k])).toEqual([['early', 'K/queue.html'], ['on mount', 'K/two']]);
+    expect(of('engage').map((e) => e.k)).toEqual(['K/queue.html', 'K/two']);
+  });
+});
+
 test.describe('leaving before the answer (#122)', () => {
   test('Chromium: leaving before the pageview is answered does not store it for a second send (#122)', async ({ page }) => {
     const seen: Ev[] = [];
