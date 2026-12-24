@@ -27,8 +27,9 @@ const (
 // at midnight in tz. Salts and sessions live only in memory: a restart forgets
 // them, and neither the salt nor the IP is ever logged or stored.
 type Private struct {
-	tz  *time.Location
-	now func() time.Time
+	tz   *time.Location
+	now  func() time.Time
+	born time.Time // when this process started, in whole seconds as a token's issue time is
 
 	mu        sync.Mutex
 	salts     map[string]*[32]byte // day (YYYY-MM-DD in tz) -> salt; today and yesterday only
@@ -58,7 +59,7 @@ type link struct {
 
 // NewPrivate returns a Private whose days roll over at midnight in tz.
 func NewPrivate(tz *time.Location, now func() time.Time) *Private {
-	return &Private{tz: tz, now: now, salts: map[string]*[32]byte{}, sess: map[string]*session{}, links: map[string]link{}, max: maxSessions}
+	return &Private{tz: tz, now: now, born: now().Truncate(time.Second), salts: map[string]*[32]byte{}, sess: map[string]*session{}, links: map[string]link{}, max: maxSessions}
 }
 
 // Link remembers that the private visit v of site was joined to (anon, session)
@@ -71,6 +72,15 @@ func (p *Private) Link(site string, v visit, anon, session string, at time.Time)
 	if _, ok := p.links[site+"|"+v.Session]; !ok && len(p.links) < p.max {
 		p.links[site+"|"+v.Session] = link{anon: anon, session: session, at: at}
 	}
+}
+
+// Joinable reports whether the visit of token v may still be joined: it was not
+// joined before, as far as this process can know. links is empty after a
+// restart, so a token from before it is refused: its visit may have been joined
+// then, and the pages others opened in it since would move with a second join.
+func (p *Private) Joinable(site string, v visit) bool {
+	_, linked := p.Linked(site, v)
+	return !linked && !v.Issued.Before(p.born)
 }
 
 // Linked reports where the private visit v was joined to, if it was.

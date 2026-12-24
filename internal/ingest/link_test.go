@@ -6,6 +6,7 @@ import (
 	"testing"
 	"time"
 
+	"trail/internal/enrich"
 	"trail/internal/store"
 )
 
@@ -319,5 +320,56 @@ func TestSlowRequestAllowanceSparesOthers(t *testing.T) {
 	}
 	if anon == "anon-new" {
 		t.Error("a page opened after the yes moved to the first person")
+	}
+}
+
+// Which visits were joined is kept in memory. A page that was open before a
+// restart still sends its token afterwards, and must not join the visit a
+// second time: by then it holds pages that others behind the address opened
+// after the yes.
+func TestRestartDoesNotJoinAgain(t *testing.T) {
+	c := newClock(time.UTC, 9, 0)
+	st, reg := newRegistry(t, map[string]string{"s1": "example.com"})
+	geo, err := enrich.OpenGeo("")
+	if err != nil {
+		t.Fatal(err)
+	}
+	start := func() http.Handler {
+		return New(st, geo, reg, WithPrivate(NewPrivate(time.UTC, c.now)), withNow(c.now))
+	}
+	h := start()
+	k := post(h, landing).Header().Get("X-Trail-K")
+	c.add(time.Minute)
+	post(h, `{`+fullHead+`,"t":"pageview","u":"https://example.com/signup","k":"`+k+`"}`) // one of them accepts
+	c.add(time.Minute)
+	post(h, `{"s":"s1","t":"pageview","m":"p","u":"https://example.com/pricing"}`) // someone else, same address and browser
+	c.add(time.Minute)
+	h = start() // the restart
+	// the first one goes on
+	post(h, `{`+fullHead+`,"t":"event","n":"Signup","u":"https://example.com/signup","k":"`+k+`"}`)
+	if err := st.Flush(); err != nil {
+		t.Fatal(err)
+	}
+	var mine, theirs int
+	if err := st.DB().QueryRow(`SELECT count(*) FILTER (WHERE anon_id='anon-new'), count(*) FILTER (WHERE anon_id LIKE 'p\_%' ESCAPE '\') FROM events`).Scan(&mine, &theirs); err != nil {
+		t.Fatal(err)
+	}
+	if mine != 3 || theirs != 1 {
+		t.Errorf("%d rows under the new id and %d private, want 3 (landing, /signup, Signup) and 1 (/pricing)", mine, theirs)
+	}
+
+	// A visit that begins after the restart is joined as always, also when its
+	// first page still came with a token from before.
+	k2 := post(h, `{"s":"s1","t":"pageview","m":"p","u":"https://example.com/docs","k":"`+k+`"}`).Header().Get("X-Trail-K")
+	post(h, `{"s":"s1","m":"f","a":"anon-two","ss":"sess-two","t":"pageview","u":"https://example.com/docs/install","k":"`+k2+`"}`)
+	if err := st.Flush(); err != nil {
+		t.Fatal(err)
+	}
+	var anon string
+	if err := st.DB().QueryRow(`SELECT anon_id FROM events WHERE path='/docs'`).Scan(&anon); err != nil {
+		t.Fatal(err)
+	}
+	if anon != "anon-two" {
+		t.Errorf("/docs is under %s, want anon-two: a visit of after the restart was not joined", anon)
 	}
 }

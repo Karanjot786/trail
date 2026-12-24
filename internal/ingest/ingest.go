@@ -346,11 +346,9 @@ func (h *handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			// in private mode: the visitor has just said yes, or was identified. Join that
 			// visit to the new ids, or the same person is two visitors and the second has no
 			// landing page and no source. A visit is joined once (see Private.Link).
-			if hasVisit && join < 0 && evs[i].SessionID != "" {
-				if _, linked := h.priv.Linked(site.ID, v); !linked {
-					join = i
-					evs[i].LinkAnon, evs[i].LinkSession = v.Anon, v.Session
-				}
+			if hasVisit && join < 0 && evs[i].SessionID != "" && h.priv.Joinable(site.ID, v) {
+				join = i
+				evs[i].LinkAnon, evs[i].LinkSession = v.Anon, v.Session
 			}
 			continue
 		}
