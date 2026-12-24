@@ -629,7 +629,7 @@ func realUID(uid string) bool {
 
 // cleanURL keeps scheme, host and path of an absolute URL and drops the rest: a query string
 // or a fragment can hold a reset token, an OAuth code or an email address, and no report
-// reads them. A % that starts no escape is written as %25: browsers leave it as it is in the
+// reads them. The path is masked as a page's own. A % that starts no escape is written as %25: browsers leave it as it is in the
 // addresses they send, and url.Parse refuses it. Anything that still does not parse as such a URL
 // is not stored at all.
 func cleanURL(raw string) string {
@@ -645,7 +645,7 @@ func cleanURL(raw string) string {
 	if err != nil || u.Host == "" {
 		return ""
 	}
-	return (&url.URL{Scheme: u.Scheme, Host: u.Host, Path: u.Path, RawPath: u.RawPath}).String()
+	return enrich.Mask((&url.URL{Scheme: u.Scheme, Host: u.Host, Path: u.Path, RawPath: u.RawPath}).String())
 }
 
 // trimOutbound reduces the url prop of an outbound click to cleanURL. The tracker sends the
@@ -817,7 +817,7 @@ func (h *handler) event(r *http.Request, p *payload, domain, props string, res e
 	// Campaign tags and the referrer's host are read from the whole URLs;
 	// only what is stored is cut.
 	host, path, utm := enrich.ParseURL(p.U)
-	ref := enrich.Mask(cleanURL(p.R))
+	ref := cleanURL(p.R)
 	refHost := enrich.RefHost(ref, host)
 	if h.sites.Own(p.S, refHost) || h.sites.Own(p.S, "www."+refHost) {
 		refHost = "" // another host of the same site (RefHost cuts a leading "www.")

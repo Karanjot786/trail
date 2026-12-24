@@ -161,10 +161,11 @@ func TestAddressesAreMasked(t *testing.T) {
 		"https://example.com/cart;jsessionid=0A1B2C?x=1",
 		"https://example.com/@jane", "https://example.com/@jane@mastodon.social", "https://example.com/pkg/react@18.2.0/a.b",
 		"https://example.com/docs/jquery@3.6.0.min.js", "https://example.com/u/jane@163.com",
+		"https://example.com/img/logo@2x.png", "https://example.com/u/jane@2x.com",
 	} {
 		postEvent(t, h, map[string]any{"s": "s1", "t": "pageview", "a": "a1", "ss": "x1", "u": u, "rt": "", "r": u}, nil)
 	}
-	want := "/unsubscribe/[email]|/unsubscribe/[email]/ok|/reset/[token]|/#/invite/[email]|/cart|/@jane|/@jane@mastodon.social|/pkg/react@18.2.0/a.b|/docs/jquery@3.6.0.min.js|/u/[email]"
+	want := "/unsubscribe/[email]|/unsubscribe/[email]/ok|/reset/[token]|/#/invite/[email]|/cart|/@jane|/@jane@mastodon.social|/pkg/react@18.2.0/a.b|/docs/jquery@3.6.0.min.js|/u/[email]|/img/logo@2x.png|/u/[email]"
 	for _, col := range []string{"path", "route"} {
 		if got := strings.Join(stored(t, st, col), "|"); got != want {
 			t.Errorf("%s:\n got %s\nwant %s", col, got, want)
@@ -174,5 +175,9 @@ func TestAddressesAreMasked(t *testing.T) {
 		if strings.Contains(r, "jane@example") || strings.Contains(r, "jane%40example") || strings.Contains(r, "eyJ") || strings.Contains(r, "0A1B2C") {
 			t.Errorf("referrer %s", r)
 		}
+	}
+	postEvent(t, h, map[string]any{"s": "s1", "t": "outbound", "a": "a1", "ss": "x1", "u": "https://example.com/", "d": map[string]any{"url": "https://lists.example.net/leave/jane@example.com"}}, nil)
+	if p := stored(t, st, "props"); p[len(p)-1] != `{"url":"https://lists.example.net/leave/[email]"}` {
+		t.Errorf("outbound link %s", p[len(p)-1])
 	}
 }

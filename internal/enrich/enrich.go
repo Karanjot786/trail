@@ -46,7 +46,7 @@ func ParseUA(ua string) (device, browser, os string, bot bool) {
 var (
 	// Not after an "@": "/@jane@mastodon.social" is a profile page.
 	reEmail   = regexp.MustCompile(`(^|[/;:=,?&#])[^/;:=,?&#@\s]+?(?:@|%40)([A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)*\.[A-Za-z]{2,})`)
-	reVersion = regexp.MustCompile(`^[vV]?\d+\.\d+[.-]`) // jquery@3.6.0.min.js is a file, jane@163.com a person
+	reFile    = regexp.MustCompile(`^[vV]?\d+\.\d+[.-]|^\d+(?:\.\d+)?x\.(?i:png|jpe?g|webp|avif|gif)$`) // jquery@3.6.0.min.js and logo@2x.png are files, jane@163.com a person
 	reJWT     = regexp.MustCompile(`eyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]+(?:\.[A-Za-z0-9_-]+)?`)
 	reJavaSID = regexp.MustCompile(`(?i);jsessionid=[^/;?#]*`)
 )
@@ -58,7 +58,7 @@ func Mask(path string) string {
 	path = reJWT.ReplaceAllString(path, "[token]")
 	return reEmail.ReplaceAllStringFunc(path, func(m string) string {
 		g := reEmail.FindStringSubmatch(m)
-		if reVersion.MatchString(g[2]) {
+		if reFile.MatchString(g[2]) {
 			return m
 		}
 		return g[1] + "[email]"
