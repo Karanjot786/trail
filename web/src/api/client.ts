@@ -16,6 +16,8 @@ export class Unauthorized extends Error {
     super('unauthorized')
   }
 }
+/** Somebody pressed Log out, as opposed to a session that ended. */
+export class SignedOut extends Unauthorized {}
 /** A non-2xx response; `message` is the server's own text when it sent one. */
 export class HttpError extends Error {
   constructor(

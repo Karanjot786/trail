@@ -61,6 +61,10 @@ Subscribe with the [RSS feed](/changelog.xml).
 - A funnel step that you point at another page or event no longer keeps the name of the old one.
 - Export CSV on Activity > Visitors and Sessions has the order of the table.
 - Activity > Events no longer says that "150% of 8 visitors" sent an event, when some senders had no page view.
+- While a new range or filter loads, the numbers of the last one are faded, so they do not pass for the new ones.
+- Live says "as of 10:05, not updating" when the server stops answering, and asks again by itself; it said "updated just now" for as long as nobody reloaded.
+- When your session ends, the sign-in covers the page and a half-written goal or funnel is still there afterwards.
+- A website that was deleted in another tab is reported as gone, not as "Refresh failed ... events are still being recorded".
 
 ## v0.2.0: bug-fix pass {#v0-2-0}
 

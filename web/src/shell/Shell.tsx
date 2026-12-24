@@ -10,7 +10,8 @@ import { Button } from '../ui/button'
 import { Boundary } from '../ui/boundary'
 import { ShareDialog } from '../screens/settings/ShareDialog'
 import { AddSiteDialog } from '../screens/settings/AddSiteDialog'
-import { invalidate } from '../api/useQuery'
+import { HttpError } from '../api/client'
+import { invalidate, useOutdated } from '../api/useQuery'
 import { Sidebar } from './Sidebar'
 import { Header, toggleRail } from './Header'
 import { Banners, RangeNote, useGone } from './Banners'
@@ -86,6 +87,13 @@ export function Shell() {
   useShortcuts(overlay ? { 'mod+k': () => setUi({ palette: ui.palette ? null : { scope: '', instant: true } }) } : map)
 
   const unknownSite = !share && s.site !== 'all' && sites.length > 0 && !site
+  // The numbers of the last range stay until the new ones are in; faded, they do not pass for the new range's.
+  const outdated = useOutdated()
+  // Another tab may have deleted the site: then the list of sites is out of date too.
+  const siteGone = stats.error instanceof HttpError && stats.error.status === 400 && /^unknown site\b/.test(stats.error.message)
+  useEffect(() => {
+    if (siteGone && !share) invalidate('sites')
+  }, [siteGone, share, s.site])
   const greyed = stats.error != null && stats.data != null && online
 
   return (
@@ -97,7 +105,7 @@ export function Shell() {
       <div className="main" id="mainwrap">
         <Header />
         <Banners />
-        <main id="main" tabIndex={-1} className={`page${greyed ? ' stale-wrap' : ''}`}>
+        <main id="main" tabIndex={-1} className={`page${greyed ? ' stale-wrap' : ''}`} aria-busy={outdated || undefined}>
           {gone && share ? (
             <EmptyState title="This link has expired or was revoked" body="Ask the person who shared it for a new link." />
           ) : unknownSite ? (

@@ -331,6 +331,8 @@ b, strong { font-weight: 600; }
 .range-note { display: flex; gap: 8px; align-items: center; margin: 0 0 10px; padding: 8px 12px; border-radius: 10px; background: var(--warn-bg); color: var(--fg); font-size: 13px; }
 .range-note svg { color: var(--warn); }
 .stale-wrap { filter: grayscale(1); }
+/* The last range's numbers while the new range loads. A fast answer comes before the fade starts. */
+.page[aria-busy="true"] { opacity: .5; transition: opacity 150ms linear 250ms; }
 .fresh { display: flex; align-items: center; flex-wrap: wrap; gap: 4px 8px; margin: 0 0 10px; color: var(--muted); font-size: 12px; font-variant-numeric: tabular-nums; }
 .fresh .sdot { width: 6px; height: 6px; }
 .fresh .sep { color: var(--subtle); }
@@ -364,6 +366,8 @@ b, strong { font-weight: 600; }
 .auth-mark svg { width: 16px; height: 16px; }
 .auth-mark-lg { width: 44px; height: 44px; border-radius: 12px; }
 .auth-mark-lg svg { width: 24px; height: 24px; }
+/* Over everything that can be open when the session ends. */
+.login-over { position: fixed; inset: 0; z-index: var(--z-toast); overflow-y: auto; background: var(--bg); outline: none; }
 .login { width: min(380px, 100%); display: flex; flex-direction: column; gap: 16px; text-align: left; padding: 28px; border: 1px solid var(--border); border-radius: var(--radius-panel); background: var(--surface); }
 .login-head { display: flex; flex-direction: column; gap: 4px; }
 .login h1 { font: var(--type-heading-lg, var(--type-heading)); letter-spacing: -.01em; }

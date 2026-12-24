@@ -102,8 +102,8 @@ export function Banners() {
       <div key="fail" className="notice" data-tone="bad" role="alert">
         <TriangleAlert size={14} aria-hidden="true" />
         <span>
-          <b>Refresh failed.</b> These numbers are from {stats.updatedAt ? hhmm(stats.updatedAt, tz) : 'earlier'} and may be out of date; they stay greyed until Trail can refresh. Nothing is lost:
-          events are still being recorded.
+          <b>Refresh failed.</b> These numbers are from {stats.updatedAt ? hhmm(stats.updatedAt, tz) : 'earlier'} and may be out of date; they stay greyed until Trail can refresh. It
+          tries again by itself.
         </span>
         <span className="spacer" />
         <Button size="sm" onClick={() => stats.refetch()}>

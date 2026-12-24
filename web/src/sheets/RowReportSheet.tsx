@@ -160,7 +160,8 @@ function RowReport({ dim, rowKey }: { dim: Dim; rowKey: string }) {
 }
 
 function Related({ dim, label, q, qkey }: { dim: Dim; label: string; q: URLSearchParams; qkey: string }) {
-  const r = useQuery(`breakdown|${dim}|${qkey}`, async (sig) => api.breakdown(q, dim, { limit: 5 }, sig), { keepPrevious: false, report: true })
+  const r = useQuery(`breakdown5|${dim}|${qkey}`, // not the panels' key: they need more rows
+    async (sig) => api.breakdown(q, dim, { limit: 5 }, sig), { keepPrevious: false, report: true })
   const cat = columnCatalog()
   const rows = toRows((r.data?.rows ?? []).slice(0, 5), dim, cat.visitors, null)
   return (
