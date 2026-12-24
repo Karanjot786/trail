@@ -31,6 +31,7 @@ const (
 	clockSkew       = 60 * time.Second
 	defaultLifetime = 5 * time.Minute
 	maxLifetime     = 24 * time.Hour
+	maxAge          = time.Hour // a signature proves nothing this long after it was made, whatever it says
 	wbaTag          = "web-bot-auth"
 	maxWBAMembers   = 2 // web-bot-auth signatures tried per request
 )
@@ -85,10 +86,19 @@ func parseSignatureAgent(s string) (signatureAgent, error) {
 //     ErrUnlistedAgent with no key lookup.
 //  2. Signature-Input has tag="web-bot-auth", alg absent or "ed25519", a
 //     keyid, created ≤ now+60 s, expires (default created+5 min) > now−60 s,
-//     and a lifetime of at most 24 h.
-//  3. Only "@authority" and "signature-agent" (optionally ;key=) may be covered.
+//     and a lifetime of at most 24 h, of which the first hour counts.
+//  3. "@authority" and "signature-agent" (optionally ;key=) must be covered. "@method" and "@path" may be, and are
+//     checked against s.Method and s.Path. Any other component, or one whose value is unknown, is refused.
 //  4. The Signature member with the same label verifies with the key.
 func Verify(s Signed, authority string, keys KeySource, now time.Time) (Agent, error) {
+	return verify(s, authority, keys, now, new(sigBytes))
+}
+
+// sigBytes is one raw Ed25519 signature. Unlike the headers around it, it cannot be rewritten and stay valid.
+type sigBytes [ed25519.SignatureSize]byte
+
+// verify is Verify, and sets used to the signature that verified.
+func verify(s Signed, authority string, keys KeySource, now time.Time, used *sigBytes) (Agent, error) {
 	for _, h := range []string{s.SignatureAgent, s.SignatureInput, s.Signature, authority} {
 		if len(h) > maxHeader {
 			return Agent{}, errTooLong
@@ -118,7 +128,7 @@ func Verify(s Signed, authority string, keys KeySource, now time.Time) (Agent, e
 		if tried++; tried > maxWBAMembers {
 			break
 		}
-		a, err := verifyMember(m, sa, sigs, authority, keys, now)
+		a, err := verifyMember(m, s, sa, sigs, authority, keys, now, used)
 		if err == nil {
 			return a, nil
 		}
@@ -127,7 +137,7 @@ func Verify(s Signed, authority string, keys KeySource, now time.Time) (Agent, e
 	return Agent{}, lastErr
 }
 
-func verifyMember(m sfMember, sa signatureAgent, sigs []sfMember, authority string, keys KeySource, now time.Time) (Agent, error) {
+func verifyMember(m sfMember, s Signed, sa signatureAgent, sigs []sfMember, authority string, keys KeySource, now time.Time, used *sigBytes) (Agent, error) {
 	// Which origin does this signature claim? The covered signature-agent
 	// component names it; otherwise the member with the same label, or the
 	// single string.
@@ -159,13 +169,17 @@ func verifyMember(m sfMember, sa signatureAgent, sigs []sfMember, authority stri
 	if err := checkCovered(m.list); err != nil {
 		return Agent{}, err
 	}
-	values := make([]string, 0, len(m.list))
-	for _, c := range m.list {
-		v, err := componentValue(c, authority, sa)
-		if err != nil {
-			return Agent{}, err
+	var bases []string
+	for _, auth := range authorities(authority) {
+		values := make([]string, 0, len(m.list))
+		for _, c := range m.list {
+			v, err := componentValue(c, auth, s, sa)
+			if err != nil {
+				return Agent{}, err
+			}
+			values = append(values, v)
 		}
-		values = append(values, v)
+		bases = append(bases, signatureBase(m.list, values, serializeInnerList(m.list, m.params)))
 	}
 
 	var sig []byte
@@ -181,11 +195,24 @@ func verifyMember(m sfMember, sa signatureAgent, sigs []sfMember, authority stri
 	if !ok {
 		return Agent{}, ErrUnknownKey
 	}
-	base := signatureBase(m.list, values, serializeInnerList(m.list, m.params))
-	if !ed25519.Verify(pub, []byte(base), sig) {
-		return Agent{}, ErrBadSignature
+	for _, base := range bases {
+		if ed25519.Verify(pub, []byte(base), sig) {
+			*used = sigBytes(sig)
+			return agent, nil
+		}
 	}
-	return agent, nil
+	return Agent{}, ErrBadSignature
+}
+
+// authorities is authority as received and, when it ends in a default port, without it: RFC 9421 §2.2.3 leaves that
+// port out of @authority, but a proxy may add it to Host.
+func authorities(authority string) []string {
+	for _, port := range []string{":443", ":80"} {
+		if host, ok := strings.CutSuffix(authority, port); ok && host != "" {
+			return []string{authority, host}
+		}
+	}
+	return []string{authority}
 }
 
 // checkParams validates the signature parameters and returns the keyid.
@@ -213,7 +240,7 @@ func checkParams(ps []sfParam, now time.Time) (string, error) {
 	switch {
 	case created.i > nowS+skew:
 		return "", fmt.Errorf("%w: created in the future", errSigParams)
-	case expires <= nowS-skew:
+	case expires <= nowS-skew || created.i+int64(maxAge/time.Second) <= nowS-skew:
 		return "", fmt.Errorf("%w: expired", errSigParams)
 	case expires-created.i > int64(maxLifetime/time.Second) || expires < created.i:
 		return "", fmt.Errorf("%w: lifetime", errSigParams)
@@ -249,7 +276,7 @@ func checkCovered(list []sfInner) error {
 }
 
 // componentValue returns the value of one covered component.
-func componentValue(c sfInner, authority string, sa signatureAgent) (string, error) {
+func componentValue(c sfInner, authority string, s Signed, sa signatureAgent) (string, error) {
 	if c.item.kind != sfString {
 		return "", ErrUnsupportedComponent
 	}
@@ -259,6 +286,15 @@ func componentValue(c sfInner, authority string, sa signatureAgent) (string, err
 			return "", ErrUnsupportedComponent
 		}
 		return authority, nil
+	case "@method", "@path":
+		v := s.Method
+		if c.item.s == "@path" {
+			v = s.Path
+		}
+		if len(c.params) > 0 || v == "" {
+			return "", ErrUnsupportedComponent
+		}
+		return v, nil
 	case "signature-agent":
 		switch {
 		case len(c.params) == 0:

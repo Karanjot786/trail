@@ -304,3 +304,71 @@ func TestVerifyBoundsWork(t *testing.T) {
 		t.Error("a 41-member Signature-Input was accepted")
 	}
 }
+
+// A real ChatGPT agent request (2025-08-11), published at chairnerd.seatgeek.com/chasing-signature, and the public
+// key OpenAI listed for its keyid. It covers @method and @path besides the two components Trail always needs.
+func TestVerifyPublishedChatGPTRequest(t *testing.T) {
+	const kid = "otMqcjr17mGyruktGvJU8oojQTSMHlVm7uO-lrcqbdg"
+	pub, err := base64.RawURLEncoding.DecodeString("7F_3jDlxaquwh291MiACkcS3Opq88NksyHiakzS-Y1g")
+	if err != nil {
+		t.Fatal(err)
+	}
+	ks := &fakeKeys{keys: map[string]ed25519.PublicKey{"https://chatgpt.com|" + kid: pub}}
+	now := time.Unix(1754904040, 0)
+	req := Signed{
+		Method: "GET", Path: "/2/events", SignatureAgent: `"https://chatgpt.com"`,
+		SignatureInput: `sig1=("@authority" "@method" "@path" "signature-agent");created=1754904031;keyid="` + kid + `";expires=1754907631;` +
+			`nonce="e4DAqAsy0-wYYNXqJhtW4fWySSbigxcU6nuqaBQnzky8vMtci4g6WYHSdnSWMS4oiOCxx5s9wBq5Q9ipbqdJZg";tag="web-bot-auth";alg="ed25519"`,
+		Signature: `sig1=:HMum+uuZ2Xy3H/v+W1V5+YFhT9rOEefm5/MJOPaon2Spib8KQRdSwHpz+rS8jj9A4viGptVWLGFUvFGxgdlwDw==:`,
+	}
+	if a, err := Verify(req, "api.seatgeek.com", ks, now); err != nil || a.ID != "chatgpt-agent" {
+		t.Fatalf("a genuine ChatGPT agent request was refused: %q %v", a.ID, err)
+	}
+	// The covered method and path are checked, never skipped.
+	for name, c := range map[string]struct {
+		method, path string
+		want         error
+	}{
+		"another method": {"POST", "/2/events", ErrBadSignature},
+		"another path":   {"GET", "/2/venues", ErrBadSignature},
+		"no method":      {"", "/2/events", ErrUnsupportedComponent},
+		"no path":        {"GET", "", ErrUnsupportedComponent},
+	} {
+		s := req
+		s.Method, s.Path = c.method, c.path
+		if a, err := Verify(s, "api.seatgeek.com", ks, now); !errors.Is(err, c.want) {
+			t.Errorf("%s: %q %v, want %v", name, a.ID, err, c.want)
+		}
+	}
+}
+
+// Components Trail cannot check stay refused, also when it knows the method and the path.
+func TestVerifyRefusesUncheckedComponents(t *testing.T) {
+	for _, comp := range []string{"@query", "@target-uri", "@scheme", "cookie"} {
+		s := signWBA(wbaReq{origin: "https://chatgpt.com", authority: "shop.example", extraComponent: comp})
+		s.Method, s.Path = "GET", "/"
+		if a, err := Verify(s, "shop.example", testKeySource(), testNow); !errors.Is(err, ErrUnsupportedComponent) {
+			t.Errorf("%s: %q %v", comp, a.ID, err)
+		}
+	}
+}
+
+// RFC 9421 leaves a default port out of @authority, but some proxies add it to Host. Everything else about the
+// authority still has to match.
+func TestVerifyDefaultPortAuthority(t *testing.T) {
+	s := signWBA(wbaReq{origin: "https://chatgpt.com", authority: "shop.example"})
+	for authority, ok := range map[string]bool{
+		"shop.example": true, "shop.example:443": true, "Shop.Example:80": true,
+		"shop.example:8443": false, "shop.example:": false, "shop.example:443:443": false, "other.example:443": false,
+	} {
+		if _, err := Verify(s, authority, testKeySource(), testNow); (err == nil) != ok {
+			t.Errorf("signed for shop.example, received as %q: %v", authority, err)
+		}
+	}
+	// A signer that kept the port, or a trailing dot, still verifies for exactly that authority.
+	for _, authority := range []string{"shop.example:443", "shop.example."} {
+		if _, err := Verify(signWBA(wbaReq{origin: "https://chatgpt.com", authority: authority}), authority, testKeySource(), testNow); err != nil {
+			t.Errorf("signed for and received as %q: %v", authority, err)
+		}
+	}
+}

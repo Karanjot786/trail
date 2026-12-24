@@ -125,6 +125,14 @@ func migrate(db *sql.DB) error {
 	if err := migrateCrawlHits(db); err != nil {
 		return err
 	}
+	// Rows from before this column stay at 0: their verified=0 may mean "not in the list" or "never checked".
+	if ok, err := hasColumn(db, "crawl_hits", "checked"); err != nil {
+		return err
+	} else if !ok {
+		if err := addColumn(db, "crawl_hits", "checked", "checked INTEGER NOT NULL DEFAULT 0"); err != nil {
+			return err
+		}
+	}
 	return migrateVersioned(db)
 }
 
@@ -494,7 +502,16 @@ func (s *Store) write(batch []Event) error {
 		defer fold.Close()
 	}
 
+	// The marks are read before anything is written. Take the write lock first: a transaction that starts with a
+	// read fails at its first write when another writer has committed in between.
+	if _, err := tx.Exec(`DELETE FROM settings WHERE key=''`); err != nil {
+		return fmt.Errorf("lock: %w", err)
+	}
+	marks := agentMarks{}
 	for _, e := range batch {
+		if err := marks.apply(tx, &e); err != nil {
+			return fmt.Errorf("agent session: %w", err)
+		}
 		if fold != nil && e.Type == "engage" {
 			if ok, err := foldEngage(fold, e); err != nil {
 				return fmt.Errorf("fold engage: %w", err)
@@ -543,4 +560,10 @@ func (s *Store) Close() error {
 	}
 	s.bwg.Wait() // a running backup holds a read transaction; wait after the writes, it can take minutes
 	return errors.Join(err, s.db.Close())
+}
+
+// IsBusy reports whether err says that another process kept the database locked for longer than the busy timeout.
+func IsBusy(err error) bool {
+	var se *sqlite.Error
+	return errors.As(err, &se) && (se.Code()&0xff == sqlite3.SQLITE_BUSY || se.Code()&0xff == sqlite3.SQLITE_LOCKED)
 }

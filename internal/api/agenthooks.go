@@ -6,7 +6,7 @@ import "trail/internal/agents"
 // crawler IP verification and the signed-agent relay for crawl lines.
 type AgentHooks interface {
 	Status() []agents.ListStatus
-	VerifyCrawler(bot, ip string) bool
+	VerifyCrawler(bot, ip string) (verified, checked bool)
 	RelaySigned(site, ip, ua string, s agents.Signed, hostOK func(string) bool) agents.Result
 }
 
@@ -15,7 +15,7 @@ type noAgents struct{}
 
 func (noAgents) Status() []agents.ListStatus { return []agents.ListStatus{} }
 
-func (noAgents) VerifyCrawler(string, string) bool { return false }
+func (noAgents) VerifyCrawler(string, string) (verified, checked bool) { return false, false }
 
 func (noAgents) RelaySigned(string, string, string, agents.Signed, func(string) bool) agents.Result {
 	return agents.Result{}

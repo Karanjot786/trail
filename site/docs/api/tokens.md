@@ -56,7 +56,7 @@ Send the token as a header:
 curl -H "Authorization: Bearer $TOKEN" https://stats.example.com/api/v1/sites
 ```
 
-A missing or unknown token gets `401`. Each token may make 300 requests a minute; past that the answer is `429` until the bucket refills.
+A missing or unknown token gets `401`. Each token may make 300 requests a minute; past that the answer is `429` until the bucket refills. Crawler reports (`POST /api/v1/crawls`) have their own limit of 6,000 a minute, because a busy crawl sends one for almost every page. A large body counts as more than one report: up to 20 for 1 MiB. Neither limit uses up the other.
 
 API tokens cannot sign in to the dashboard, and the dashboard password does not work as a bearer token.
 

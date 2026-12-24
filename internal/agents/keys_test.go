@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/ed25519"
 	"encoding/base64"
+	"fmt"
 	"net/http"
 	"os"
 	"testing"
@@ -88,16 +89,11 @@ func TestDirectoryKeySource(t *testing.T) {
 	if _, ok := d.Key("https://chatgpt.com", "old"); ok {
 		t.Error("expired key returned")
 	}
-	// Misses kick at most once per 10 minutes per origin.
+	// Many misses are one request for a refresh, and none is forgotten: the loop decides when it may come.
 	d.Key("https://chatgpt.com", "nope")
 	d.Key("https://chatgpt.com", "nope2")
-	if len(l.kick) != 0 {
-		t.Error("kicked again within 10 minutes")
-	}
-	clock = clock.Add(11 * time.Minute)
-	d.Key("https://chatgpt.com", "nope")
 	if len(l.kick) != 1 {
-		t.Error("no kick after 10 minutes")
+		t.Errorf("%d refreshes asked for, want 1", len(l.kick))
 	}
 	if _, ok := d.Key("https://evil.example", "short"); ok {
 		t.Error("unlisted origin returned a key")
@@ -118,5 +114,95 @@ func TestThumbprintIgnoresPadding(t *testing.T) {
 	b, _ := parseJWKS([]byte(`{"keys":[{"kty":"OKP","crv":"Ed25519","x":"` + x + `="}]}`))
 	if len(a) != 1 || len(b) != 1 || a[0].thumb != b[0].thumb {
 		t.Errorf("padded x changes the thumbprint: %v %v", a, b)
+	}
+}
+
+func jwksFor(kid string, priv ed25519.PrivateKey) string {
+	x := base64.RawURLEncoding.EncodeToString(priv.Public().(ed25519.PublicKey))
+	return `{"keys":[{"kty":"OKP","crv":"Ed25519","x":"` + x + `","kid":"` + kid + `"}]}`
+}
+
+// An operator starts to sign with a key Trail has not fetched yet. The first signed page asks for the new keys and is
+// checked again once they are here, also when a made-up key id had asked just before.
+func TestNewSigningKeyKeepsTheFirstVisit(t *testing.T) {
+	d, body, hits := bodyServer(t, func() time.Time { return testNow }, "openai-keys")
+	d.kickEvery = 100 * time.Millisecond
+	body.Store(jwksFor("old", ed25519.NewKeyFromSeed(make([]byte, 32))))
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	d.Start(ctx)
+	waitFor(t, "the old key", func() bool { return statusOf(d, "openai-keys").OK })
+	ok := func(string) bool { return true }
+	sign := func(kid string) Signed {
+		return signWBA(wbaReq{origin: "https://chatgpt.com", authority: "shop.example", keyid: kid})
+	}
+	// Anyone can send a key id that does not exist.
+	for i := range 50 {
+		d.RelaySigned("s", "198.51.100.1", chromeUA, sign(fmt.Sprint("junk", i)), ok)
+	}
+	waitFor(t, "a fetch for the junk", func() bool { return hits.Load() >= 2 })
+	body.Store(jwksFor("new", testPriv))
+	if r := d.RelaySigned("s", "203.0.113.9", chromeUA, sign("new"), ok); r.ID != "" {
+		t.Fatalf("verified with a key nobody has: %+v", r)
+	}
+	forged := sign("new")
+	forged.Signature = signWBA(wbaReq{origin: "https://chatgpt.com", authority: "evil.example", keyid: "new"}).Signature
+	d.RelaySigned("s", "203.0.113.66", chromeUA, forged, ok)
+	waitFor(t, "the first visit is recognised", func() bool {
+		return d.Classify(Input{Site: "s", UA: chromeUA, IP: "203.0.113.9"}).Via == ViaRelay
+	})
+	for _, ip := range []string{"203.0.113.66", "198.51.100.1"} {
+		if r := d.Classify(Input{Site: "s", UA: chromeUA, IP: ip}); r != (Result{}) {
+			t.Errorf("%s: a signature that does not verify was relayed: %+v", ip, r)
+		}
+	}
+	// Junk does not make Trail hammer the operator.
+	before := hits.Load()
+	for i := range 200 {
+		d.RelaySigned("s", "198.51.100.1", chromeUA, sign(fmt.Sprint("more", i)), ok)
+		time.Sleep(time.Millisecond)
+	}
+	if n := hits.Load() - before; n > 5 {
+		t.Errorf("%d fetches in about 0.2 s, want at most one per 0.1 s", n)
+	}
+}
+
+func waitFor(t *testing.T, what string, cond func() bool) {
+	t.Helper()
+	for end := time.Now().Add(5 * time.Second); !cond(); time.Sleep(5 * time.Millisecond) {
+		if time.Now().After(end) {
+			t.Fatal("never happened: " + what)
+		}
+	}
+}
+
+// Pages that wait for a key are few and forgotten soon, so junk cannot fill the memory or crowd out another site.
+func TestWaitingPagesAreBounded(t *testing.T) {
+	now := testNow
+	d, body, _ := bodyServer(t, func() time.Time { return now }, "openai-keys")
+	ok := func(string) bool { return true }
+	page := func(kid string) Signed {
+		return signWBA(wbaReq{origin: "https://chatgpt.com", authority: "shop.example", keyid: kid, expires: testNow.Unix() + 3600})
+	}
+	d.RelaySigned("quiet", "203.0.113.9", chromeUA, page("new"), ok)
+	for i := range 5000 {
+		d.RelaySigned("noisy", fmt.Sprint(i), chromeUA, page("junk"), ok)
+	}
+	if n := len(d.waiting); n > maxWaiting {
+		t.Errorf("%d pages wait, want at most %d", n, maxWaiting)
+	}
+	body.Store(jwksFor("new", testPriv))
+	if err := d.refresh(context.Background(), d.byName["openai-keys"]); err != nil {
+		t.Fatal(err)
+	}
+	if r := d.Classify(Input{Site: "quiet", UA: chromeUA, IP: "203.0.113.9"}); r.Via != ViaRelay {
+		t.Errorf("the quiet site's page was crowded out: %+v", r)
+	}
+	now = now.Add(5 * time.Minute)
+	if err := d.refresh(context.Background(), d.byName["openai-keys"]); err != nil {
+		t.Fatal(err)
+	}
+	if n := len(d.waiting); n != 0 {
+		t.Errorf("%d pages still wait after 5 minutes", n)
 	}
 }

@@ -9,8 +9,14 @@ import (
 // hitV inserts n crawler requests in one hour, verified or not.
 func hitV(t *testing.T, db *sql.DB, hourMs int64, bot, path string, n int, verified bool) {
 	t.Helper()
-	if _, err := db.Exec(`INSERT INTO crawl_hits(site_id, hour, bot, path, status, verified, n, last_ts) VALUES('s',?,?,?,2,?,?,?)`,
-		hourMs, bot, path, verified, n, hourMs+minute); err != nil {
+	hitChecked(t, db, hourMs, bot, path, n, verified, n)
+}
+
+// hitChecked is hitV with checked of the requests compared with the operator's list.
+func hitChecked(t *testing.T, db *sql.DB, hourMs int64, bot, path string, n int, verified bool, checked int) {
+	t.Helper()
+	if _, err := db.Exec(`INSERT INTO crawl_hits(site_id, hour, bot, path, status, verified, n, last_ts, checked) VALUES('s',?,?,?,2,?,?,?,?)`,
+		hourMs, bot, path, verified, n, hourMs+minute, checked); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -31,7 +37,7 @@ func aiFixture(t *testing.T) *sql.DB {
 	hitV(t, db, t0, "GPTBot", "/docs", 30, true)
 	hitV(t, db, t0, "GPTBot", "/docs", 10, false)
 	hitV(t, db, t0, "ChatGPT-User", "/docs", 6, true)
-	hitV(t, db, t0, "ClaudeBot", "/pricing", 7, false)
+	hitChecked(t, db, t0, "ClaudeBot", "/pricing", 7, false, 0)
 	return db
 }
 
@@ -182,7 +188,7 @@ func TestAIVisibilityVerifiedShare(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	// GPTBot 30 verified + 10 not, ChatGPT-User 6 verified; ClaudeBot publishes no list.
+	// GPTBot 30 verified + 10 not, ChatGPT-User 6 verified; the ClaudeBot requests were not checked.
 	if r.VerifiedShare == nil || *r.VerifiedShare != 36.0/46.0 {
 		t.Fatalf("verifiedShare %v", r.VerifiedShare)
 	}
@@ -206,5 +212,36 @@ func TestAIVisibilityPagesJoin(t *testing.T) {
 	}
 	if len(r.Pages) != 2 || r.Pages[1].Path != "/other" || r.Pages[1].Visits != 0 || val(r.Pages[1].Conversions) != 0 {
 		t.Fatalf("pages %+v", r.Pages)
+	}
+}
+
+// The share is over the requests that were really compared with an operator's list: whatever the crawler, and never
+// over requests nobody checked (a local log import, no address, lists off, rows from before checked existed).
+func TestAIVisibilityShareOnlyOfChecked(t *testing.T) {
+	db := aiFixture(t)
+	if _, err := db.Exec(`DELETE FROM crawl_hits`); err != nil {
+		t.Fatal(err)
+	}
+	share := func() *float64 {
+		t.Helper()
+		r, err := AIVisibility(db, thirtyDays())
+		if err != nil {
+			t.Fatal(err)
+		}
+		return r.VerifiedShare
+	}
+	h := int64(t0)
+	hitChecked(t, db, h, "GPTBot", "/a", 40, false, 0)
+	hitChecked(t, db, h, "PerplexityBot", "/a", 40, true, 0) // from an older version
+	if s := share(); s != nil {
+		t.Fatalf("share %v although nothing was checked", *s)
+	}
+	hitChecked(t, db, h, "ClaudeBot", "/a", 3, true, 3)
+	if s := share(); s == nil || *s != 1 {
+		t.Fatalf("share %v with three verified ClaudeBot requests, want 1", s)
+	}
+	hitChecked(t, db, h, "GPTBot", "/b", 5, false, 1)
+	if s := share(); s == nil || *s != 0.75 {
+		t.Fatalf("share %v with 3 of 4 checked requests verified, want 0.75", s)
 	}
 }

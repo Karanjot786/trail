@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -209,10 +210,20 @@ func keyServer(t *testing.T, pub ed25519.PublicKey) (*agents.Directory, string) 
 
 // signAgent signs like ChatGPT agent (Web Bot Auth) for authority.
 func signAgent(priv ed25519.PrivateKey, kid, authority string) map[string]string {
+	return signComponents(priv, kid, [2]string{"@authority", authority})
+}
+
+// signComponents signs the given components, in order, and then signature-agent.
+func signComponents(priv ed25519.PrivateKey, kid string, comps ...[2]string) map[string]string {
 	sa := `"https://chatgpt.com"`
-	params := fmt.Sprintf(`("@authority" "signature-agent");created=%d;expires=%d;keyid="%s";nonce="bm9uY2U";tag="web-bot-auth"`,
-		time.Now().Unix()-5, time.Now().Unix()+60, kid)
-	base := `"@authority": ` + authority + "\n" + `"signature-agent": ` + sa + "\n" + `"@signature-params": ` + params
+	var names, base string
+	for _, c := range append(comps, [2]string{"signature-agent", sa}) {
+		names += ` "` + c[0] + `"`
+		base += `"` + c[0] + `": ` + c[1] + "\n"
+	}
+	params := fmt.Sprintf(`(%s);created=%d;expires=%d;keyid="%s";nonce="bm9uY2U";tag="web-bot-auth"`,
+		names[1:], time.Now().Unix()-5, time.Now().Unix()+60, kid)
+	base += `"@signature-params": ` + params
 	sig := ed25519.Sign(priv, []byte(base))
 	return map[string]string{
 		"Signature-Agent": sa,
@@ -222,6 +233,9 @@ func signAgent(priv ed25519.PrivateKey, kid, authority string) map[string]string
 	}
 }
 
+// otherSession is pageview from another browser session.
+var otherSession = strings.Replace(pageview, `"ss":"`, `"ss":"other-`, 1)
+
 func TestIngestSignedBeacon(t *testing.T) {
 	priv := ed25519.NewKeyFromSeed(bytes.Repeat([]byte{9}, 32))
 	dir, kid := keyServer(t, priv.Public().(ed25519.PublicKey))
@@ -229,8 +243,8 @@ func TestIngestSignedBeacon(t *testing.T) {
 	r := beacon("203.0.113.5", pageview, signAgent(priv, kid, "trail.example.net"))
 	r.Host = "trail.example.net"
 	serve(t, h, r)
-	// A signature for another authority is not this request's.
-	r = beacon("203.0.113.5", pageview, signAgent(priv, kid, "elsewhere.example"))
+	// A signature for another authority is not this request's. (Another session: the first one is an agent's by now.)
+	r = beacon("203.0.113.5", otherSession, signAgent(priv, kid, "elsewhere.example"))
 	r.Host = "trail.example.net"
 	serve(t, h, r)
 	rs := storedAgents(t, st)
@@ -252,7 +266,7 @@ func TestIngestSignedViaProxy(t *testing.T) {
 	}
 	serve(t, h, r)
 	// The same signed headers without a valid proxy HMAC: the forged host is ignored.
-	r = forward(tok, "203.0.113.1", "", "", pageview)
+	r = forward(tok, "203.0.113.1", "", "", otherSession)
 	r.Host = "trail.example.net"
 	r.Header.Set("X-Trail-Proxy", "v1;bad")
 	for k, v := range signAgent(priv, kid, "example.com") {
@@ -262,5 +276,42 @@ func TestIngestSignedViaProxy(t *testing.T) {
 	rs := storedAgents(t, st)
 	if len(rs) != 2 || rs[0] != (agentRow{"chatgpt-agent", "sig", 1}) || rs[1].via == "sig" {
 		t.Fatalf("rows %+v", rs)
+	}
+}
+
+// ChatGPT agent also covers the method and the path. A beacon through the site's proxy was signed for /t/e there; one
+// that comes straight to Trail, or through a plain rewrite, was signed for /_t/e.
+func TestIngestSignedMethodAndPath(t *testing.T) {
+	priv := ed25519.NewKeyFromSeed(bytes.Repeat([]byte{9}, 32))
+	dir, kid := keyServer(t, priv.Public().(ed25519.PublicKey))
+	sign := func(host, method, path string) map[string]string {
+		return signComponents(priv, kid, [2]string{"@authority", host}, [2]string{"@method", method}, [2]string{"@path", path})
+	}
+	for name, c := range map[string]struct {
+		proxied            bool
+		host, method, path string
+		want               agentRow
+	}{
+		"direct":             {false, "trail.example.net", "POST", "/_t/e", agentRow{"chatgpt-agent", "sig", 1}},
+		"direct other path":  {false, "trail.example.net", "POST", "/", agentRow{}},
+		"direct a page load": {false, "trail.example.net", "GET", "/_t/e", agentRow{}},
+		"proxied":            {true, "example.com", "POST", "/t/e", agentRow{"chatgpt-agent", "sig", 1}},
+		"proxied other path": {true, "example.com", "POST", "/pricing", agentRow{}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			st, h, tok := edgeSetup(t, WithAgents(dir))
+			r := beacon("203.0.113.5", pageview, nil)
+			if c.proxied {
+				r = forward(tok, "203.0.113.5", "", "", pageview)
+			}
+			r.Host = "trail.example.net"
+			for k, v := range sign(c.host, c.method, c.path) {
+				r.Header.Set(k, v)
+			}
+			serve(t, h, r)
+			if rs := storedAgents(t, st); len(rs) != 1 || rs[0] != c.want {
+				t.Fatalf("rows %+v, want %+v", rs, c.want)
+			}
+		})
 	}
 }

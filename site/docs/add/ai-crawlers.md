@@ -110,7 +110,7 @@ TRAIL_CRAWL_TOKEN=<token>
 If the env file is not git-ignored, init adds it to `.gitignore`. Add the same three variables to your host's environment settings before you deploy.
 
 - The token is shown once in Trail, and init masks it in its output as `••••` plus its last four characters.
-- It has the `crawl` scope: it can only add crawler requests to that one site. It cannot read anything.
+- It has the `crawl` scope: it can only add crawler requests to that one site. It cannot read your analytics; Trail only tells the log importer when the site's newest crawler request was.
 - It stays on your server. It is never a `NEXT_PUBLIC_` or `PUBLIC_` variable.
 - Revoke it in **Settings → API tokens**. That also stops Trail trusting the location your proxy sends.
 
@@ -172,7 +172,15 @@ trail crawlers import --site mysite --format combined access.log
 trail crawlers import --site mysite --format caddy --url https://trail.example.com --token <token> access.log
 ```
 
-The first form writes to `TRAIL_DB` on the Trail server. The second ships the crawler requests to a remote Trail over HTTPS (the token can also come from `TRAIL_TOKEN`). `--since auto` (the default) skips records already stored.
+The first form writes to `TRAIL_DB` on the Trail server. The second ships the crawler requests to a remote Trail over HTTPS (the token can also come from `TRAIL_TOKEN`). `--since auto` (the default) skips records up to the newest crawler request already stored for the site, in `TRAIL_DB` or on the remote Trail. To add an older log, name a start: `--since 2026-11-01T00:00:00Z`. Use `auto` for imports you repeat, for example from cron: with a fixed `--since`, lines can be counted again. A log has one time per second, so `auto` can miss requests from the same second as the newest stored one.
+
+If the remote Trail is down or busy, the importer tries again for up to 5 minutes. If it gives up, run the same command again, with the `--since` that the error names if you used `auto`. Trail remembers for 7 days how much of the log it has stored and does not count that twice. This also works for a log that you pipe in, and for one that has grown since. Trail knows a log by its first crawler request. If two servers follow logs of the same website that start with exactly the same request (same second, crawler, address, path and status), Trail can take requests of one for repeats of the other and leave them out. An import into the local database waits in the same way while another process keeps the database locked.
+
+The importer reads the nginx and Apache `combined` format and Caddy's JSON log with any `time_format`, plain or as a `.gz` file. The Apache `common` format has no user agent, so crawlers cannot be recognised in it. If no line can be read, the command ends with an error.
+
+Images, scripts, styles, fonts and media are left out, as the server hook does. PDF and ZIP files in a log are kept; the hook does not report them.
+
+To follow a live log, pipe it in: `tail -F access.log | trail crawlers import --site mysite -`. New lines are stored within about 5 seconds. Ctrl-C or a service stop stores what was read, then ends. If that happens while a file is imported, the command ends with an error, because the rest of the file is missing.
 
 ## Check it works
 

@@ -174,3 +174,86 @@ func TestBearerNoTokenInResponse(t *testing.T) {
 		}
 	}
 }
+
+const crawlTok = "crawl-token-cccccccccccccccccccc"
+
+// crawlAuth accepts readTok, writeTok and a crawl token on a stopped clock.
+func crawlAuth(t *testing.T) (http.Handler, *time.Time) {
+	t.Helper()
+	a := bearerAuth(t)
+	a.SetLookup(func(plain string) (Token, bool) {
+		return Token{ID: "tok_1", Name: "edge", Scope: "crawl", Site: "s"}, plain == crawlTok
+	})
+	now := time.Unix(1_700_000_000, 0)
+	a.now = func() time.Time { return now }
+	return a.API(okHandler), &now
+}
+
+func postCrawlLines(h http.Handler, tok string, size int64) int {
+	r := httptest.NewRequest(http.MethodPost, "/api/v1/crawls?site=s", strings.NewReader(""))
+	r.ContentLength = size
+	r.Header.Set("Authorization", "Bearer "+tok)
+	w := httptest.NewRecorder()
+	h.ServeHTTP(w, r)
+	return w.Code
+}
+
+// The site hook sends one small report per crawler request, so a burst of them must fit.
+func TestCrawlBurstIsNotRateLimited(t *testing.T) {
+	h, now := crawlAuth(t)
+	for i := range 5000 {
+		if c := postCrawlLines(h, crawlTok, 250); c != http.StatusTeapot {
+			t.Fatalf("crawl report %d of a burst: %d", i+1, c)
+		}
+	}
+	// There is still a limit, and it refills.
+	n := 0
+	for postCrawlLines(h, crawlTok, 250) == http.StatusTeapot {
+		if n++; n > 100_000 {
+			t.Fatal("crawl reports have no limit")
+		}
+	}
+	*now = now.Add(time.Second)
+	if c := postCrawlLines(h, crawlTok, 250); c != http.StatusTeapot {
+		t.Errorf("one second later: %d", c)
+	}
+}
+
+// Large bodies cost more, so the limit on bytes stays what 300 full requests a minute allowed.
+func TestCrawlLimitCountsBytes(t *testing.T) {
+	for name, size := range map[string]int64{"1 MiB": 1 << 20, "unknown length": -1} {
+		h, _ := crawlAuth(t)
+		n := 0
+		for n < 1000 && postCrawlLines(h, crawlTok, size) == http.StatusTeapot {
+			n++
+		}
+		if n < 200 || n > rateLimit {
+			t.Errorf("%s: %d requests in a burst, want 200 to %d", name, n, rateLimit)
+		}
+	}
+}
+
+// Crawl reports have their own bucket: they neither use up nor raise the limit on other calls.
+func TestCrawlLimitIsSeparate(t *testing.T) {
+	h, _ := crawlAuth(t)
+	for i := range 1000 {
+		if c := postCrawlLines(h, writeTok, 250); c != http.StatusTeapot {
+			t.Fatalf("crawl report %d with a write token: %d", i+1, c)
+		}
+	}
+	n := 0
+	for n < 1000 && call(h, "GET", "Bearer "+writeTok) == http.StatusTeapot {
+		n++
+	}
+	if n != rateLimit {
+		t.Errorf("%d other calls after crawl reports, want %d", n, rateLimit)
+	}
+	// A token that may not report crawls gets no larger allowance on that path.
+	n = 0
+	for n < 1000 && postCrawlLines(h, readTok, 1) == http.StatusForbidden {
+		n++
+	}
+	if n != rateLimit {
+		t.Errorf("%d refused reports with a read token, want %d", n, rateLimit)
+	}
+}

@@ -23,8 +23,12 @@ type Result struct {
 	Via Via
 }
 
-// Signed is the signature material of one request.
-type Signed struct{ Authority, SignatureAgent, SignatureInput, Signature string }
+// Signed is the signature material of one request. Method and Path ("GET", "/docs", no query) are the request's
+// own; leave them empty when unknown, and a signature that covers them is refused.
+type Signed struct {
+	Authority, SignatureAgent, SignatureInput, Signature string
+	Method, Path                                         string
+}
 
 // Input is what ingest knows about one beacon request.
 type Input struct {

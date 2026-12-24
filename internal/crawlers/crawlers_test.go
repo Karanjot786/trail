@@ -1,10 +1,13 @@
 package crawlers
 
 import (
+	"context"
 	"database/sql"
+	"fmt"
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"trail/internal/store"
 )
@@ -145,6 +148,11 @@ func TestIngestAggregatesPerHour(t *testing.T) {
 	}
 }
 
+// scan runs Scan over a whole log.
+func scan(log, format string, since int64, batch int, emit func([]Record) error) (ScanStats, error) {
+	return Scan(context.Background(), strings.NewReader(log), ScanOptions{Format: format, Since: since, Batch: batch}, emit)
+}
+
 func TestImportSinceAutoNoDoubleCount(t *testing.T) {
 	db := openDB(t)
 	log := strings.Join([]string{
@@ -158,14 +166,14 @@ func TestImportSinceAutoNoDoubleCount(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		lines, kept, err := Scan(strings.NewReader(log), "combined", since, 1, func(r []Record) error {
+		st, err := scan(log, "combined", since, 1, func(r []Record) error {
 			_, err := Ingest(db, "s", r, nil)
 			return err
 		})
 		if err != nil {
 			t.Fatal(err)
 		}
-		return lines, kept
+		return st.Lines, st.Kept
 	}
 	if lines, kept := run(); lines != 4 || kept != 2 {
 		t.Fatalf("first import: %d lines %d kept", lines, kept)
@@ -178,7 +186,7 @@ func TestImportSinceAutoNoDoubleCount(t *testing.T) {
 	if total != 2 {
 		t.Fatalf("total %d after re-import", total)
 	}
-	if _, _, err := Scan(strings.NewReader(""), "apache2", 0, 1, nil); err == nil {
+	if _, err := scan("", "apache2", 0, 1, nil); err == nil {
 		t.Error("bad format accepted")
 	}
 }
@@ -260,34 +268,37 @@ func TestIngestVerifiedSplit(t *testing.T) {
 	db := openDB(t)
 	h := int64(1795633200000)
 	var asked []string
-	verify := func(bot, ip string) bool {
+	verify := func(bot, ip string) (verified, checked bool) {
 		asked = append(asked, bot+"@"+ip)
-		return ip == "192.0.2.1"
+		return ip == "192.0.2.1", ip != "203.0.113.1"
 	}
 	kept, err := Ingest(db, "s", []Record{
 		{TS: h + 1, UA: "GPTBot", Path: "/a", Status: 200, IP: "192.0.2.1"},
 		{TS: h + 2, UA: "GPTBot", Path: "/a", Status: 200, IP: "198.51.100.1"},
 		{TS: h + 3, UA: "GPTBot", Path: "/a", Status: 200},
 		{TS: h + 4, UA: "GPTBot", Path: "/a", Status: 200, IP: "192.0.2.1"},
+		{TS: h + 5, UA: "GPTBot", Path: "/a", Status: 200, IP: "203.0.113.1"}, // no list to compare it with
 	}, verify)
-	if err != nil || kept != 4 {
+	if err != nil || kept != 5 {
 		t.Fatalf("kept %d %v", kept, err)
 	}
-	if len(asked) != 3 {
+	if len(asked) != 4 {
 		t.Errorf("verify called for %v (never without an IP)", asked)
 	}
-	got := map[int]int{}
-	rs, err := db.Query(`SELECT verified, n FROM crawl_hits WHERE bot='GPTBot' AND path='/a' AND status=2`)
+	type row struct{ n, checked int }
+	got := map[int]row{}
+	rs, err := db.Query(`SELECT verified, n, checked FROM crawl_hits WHERE bot='GPTBot' AND path='/a' AND status=2`)
 	if err != nil {
 		t.Fatal(err)
 	}
 	for rs.Next() {
-		var v, n int
-		_ = rs.Scan(&v, &n)
-		got[v] = n
+		var v int
+		var r row
+		_ = rs.Scan(&v, &r.n, &r.checked)
+		got[v] = r
 	}
 	rs.Close()
-	if len(got) != 2 || got[1] != 2 || got[0] != 2 {
+	if len(got) != 2 || got[1] != (row{2, 2}) || got[0] != (row{3, 1}) {
 		t.Errorf("rows by verified %v", got)
 	}
 }
@@ -297,16 +308,159 @@ func TestScanSkipsOverlongLine(t *testing.T) {
 	ok2 := `1.1.1.1 - - [20/Nov/2026:05:00:00 +0000] "GET /b HTTP/1.1" 200 1 "-" "GPTBot"`
 	log := ok1 + "\n" + strings.Repeat("x", 70000) + "\n" + ok2 // no trailing newline
 	var got []Record
-	lines, kept, err := Scan(strings.NewReader(log), "combined", 0, 10, func(r []Record) error {
+	st, err := scan(log, "combined", 0, 10, func(r []Record) error {
 		got = append(got, r...)
 		return nil
 	})
-	if err != nil || lines != 3 || kept != 2 || len(got) != 2 {
-		t.Fatalf("lines=%d kept=%d err=%v got=%d", lines, kept, err, len(got))
+	if err != nil || st != (ScanStats{Lines: 3, Bad: 1, Kept: 2}) || len(got) != 2 {
+		t.Fatalf("%+v err=%v got=%d", st, err, len(got))
 	}
 	// An over-long last line without a newline is skipped too.
-	lines, kept, err = Scan(strings.NewReader(ok1+"\n"+strings.Repeat("x", 70000)), "combined", 0, 10, func([]Record) error { return nil })
-	if err != nil || lines != 2 || kept != 1 {
-		t.Fatalf("tail: lines=%d kept=%d err=%v", lines, kept, err)
+	st, err = scan(ok1+"\n"+strings.Repeat("x", 70000), "combined", 0, 10, func([]Record) error { return nil })
+	if err != nil || st != (ScanStats{Lines: 2, Bad: 1, Kept: 1}) {
+		t.Fatalf("tail: %+v err=%v", st, err)
+	}
+}
+
+// Every time_format Caddy offers, for the same moment (2026-11-20 04:35:00.5 UTC).
+func TestParseCaddyTimeFormats(t *testing.T) {
+	const want = 1795149300500
+	for name, ts := range map[string]string{
+		"unix_seconds_float":  `1795149300.5`,
+		"unix_milli_float":    `1795149300500.25`,
+		"unix_nano":           `1795149300500000000`,
+		"iso8601 in UTC":      `"2026-11-20T04:35:00.500Z"`,
+		"iso8601 with a zone": `"2026-11-20T10:05:00.500+0530"`,
+		"rfc3339_nano":        `"2026-11-20T04:35:00.500000000Z"`,
+		"wall_milli":          `"2026/11/20 04:35:00.500"`,
+		"wall_nano":           `"2026/11/20 04:35:00.500000000"`,
+	} {
+		r, ok := ParseCaddyJSON([]byte(`{"ts":` + ts + `,"request":{"uri":"/","headers":{"User-Agent":["GPTBot"]}},"status":200}`))
+		if !ok || r.TS != want {
+			t.Errorf("%s: %d %v, want %d", name, r.TS, ok, want)
+		}
+	}
+	for name, ts := range map[string]string{"wall": `"2026/11/20 04:35:00"`, "common_log": `"20/Nov/2026:10:05:00 +0530"`, "rfc3339": `"2026-11-20T04:35:00Z"`} {
+		if r, ok := ParseCaddyJSON([]byte(`{"ts":` + ts + `,"request":{"uri":"/"},"status":200}`)); !ok || r.TS != want-500 {
+			t.Errorf("%s: %d %v", name, r.TS, ok)
+		}
+	}
+	for _, ts := range []string{`1e300`, `9e21`, `-5`, `0`, `"yesterday"`} {
+		if r, ok := ParseCaddyJSON([]byte(`{"ts":` + ts + `,"request":{"uri":"/"},"status":200}`)); ok {
+			t.Errorf("%s read as %d", ts, r.TS)
+		}
+	}
+}
+
+// A row stored with a time in the far future (older versions read Caddy's millisecond times as seconds) must not
+// make --since auto skip every real line.
+func TestLastTSIgnoresTheFuture(t *testing.T) {
+	db := openDB(t)
+	now := time.Now().UnixMilli()
+	if _, err := Ingest(db, "s", []Record{
+		{TS: now - 5000, UA: "GPTBot", Path: "/a", Status: 200},
+		{TS: now - 9000, UA: "ClaudeBot", Path: "/b", Status: 200},
+		{TS: now * 1000, UA: "GPTBot", Path: "/far", Status: 200},
+	}, nil); err != nil {
+		t.Fatal(err)
+	}
+	if ts, err := LastTS(db, "s"); err != nil || ts != now-5000 {
+		t.Errorf("LastTS = %d %v, want %d", ts, err, now-5000)
+	}
+	if ts, err := LastTS(db, "other"); err != nil || ts != 0 {
+		t.Errorf("LastTS of an empty site = %d %v", ts, err)
+	}
+}
+
+// A log lists every image and script a crawler fetched. The server hook does not report those, so the importer
+// leaves them out too. Documents a crawler reads stay.
+func TestScanSkipsAssets(t *testing.T) {
+	want := map[string]bool{
+		"/": true, "/docs/a.html": true, "/robots.txt": true, "/llms.txt": true, "/sitemap-0.xml": true, "/feed.xml": true,
+		"/doc.pdf": true, "/data.zip": true, "/node.js/guide": true, "/image?file=a.png": true,
+		"/_next/static/x.js": false, "/_next/image?url=%2Fa": false, "/_astro/a.css": false, "/_t/t.js": false,
+		"/logo.PNG": false, "/style.css?v=2": false, "/font.woff2": false, "/a/b.svg": false, "/m.mjs": false,
+		"https://x.dev/logo.png": false,
+	}
+	var combined, caddy strings.Builder
+	for p := range want {
+		fmt.Fprintf(&combined, `1.1.1.1 - - [20/Nov/2026:04:00:00 +0000] "GET %s HTTP/1.1" 200 1 "-" "GPTBot"`+"\n", p)
+		fmt.Fprintf(&caddy, `{"ts":1795149300,"request":{"method":"GET","uri":%q,"headers":{"User-Agent":["GPTBot"]}},"status":200}`+"\n", p)
+	}
+	fmt.Fprintf(&combined, `1.1.1.1 - - [20/Nov/2026:04:00:00 +0000] "POST /upload.png HTTP/1.1" 200 1 "-" "GPTBot"`+"\n")
+	for format, log := range map[string]string{"combined": combined.String(), "caddy": caddy.String()} {
+		got := map[string]bool{}
+		if _, err := scan(log, format, 0, 10, func(recs []Record) error {
+			for _, r := range recs {
+				got[r.Path] = true
+				if r.Method != "" { // older servers refuse the field
+					t.Errorf("%s: record carries method %q", format, r.Method)
+				}
+			}
+			return nil
+		}); err != nil {
+			t.Fatal(err)
+		}
+		for p, keep := range want {
+			if got[p] != keep {
+				t.Errorf("%s: %s kept=%v, want %v", format, p, got[p], keep)
+			}
+		}
+		if format == "combined" && !got["/upload.png"] {
+			t.Error("a POST to an asset path was dropped")
+		}
+	}
+}
+
+// Without a way to verify, nothing counts as checked.
+func TestIngestUncheckedWithoutVerify(t *testing.T) {
+	db := openDB(t)
+	if _, err := Ingest(db, "s", []Record{{TS: 1795633200000, UA: "GPTBot", Path: "/a", Status: 200, IP: "192.0.2.1"}}, nil); err != nil {
+		t.Fatal(err)
+	}
+	var verified, checked int
+	if err := db.QueryRow(`SELECT verified, checked FROM crawl_hits`).Scan(&verified, &checked); err != nil || verified != 0 || checked != 0 {
+		t.Errorf("verified %d checked %d %v", verified, checked, err)
+	}
+}
+
+// Reports that arrive together wait for each other without a database connection each: a connection costs memory,
+// and those that wait for SQLite's lock can time out.
+func TestIngestBurstNeedsFewConnections(t *testing.T) {
+	db := openDB(t)
+	tx, err := db.Begin()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = tx.Rollback() }()
+	if _, err := tx.Exec(`DELETE FROM crawl_hits`); err != nil { // takes the write lock, so no report can finish
+		t.Fatal(err)
+	}
+	const reports = 20
+	errs := make(chan error, reports)
+	for range reports {
+		go func() {
+			_, err := Ingest(db, "s", []Record{{TS: 1795633200000, UA: "GPTBot", Path: "/a", Status: 200}}, nil)
+			errs <- err
+		}()
+	}
+	most := 0
+	for end := time.Now().Add(300 * time.Millisecond); time.Now().Before(end); time.Sleep(5 * time.Millisecond) {
+		most = max(most, db.Stats().InUse)
+	}
+	if err := tx.Commit(); err != nil {
+		t.Fatal(err)
+	}
+	for range reports {
+		if err := <-errs; err != nil {
+			t.Error(err)
+		}
+	}
+	if most > 2 { // this test's and one report's
+		t.Errorf("%d connections in use for %d reports", most, reports)
+	}
+	var n int
+	if err := db.QueryRow(`SELECT sum(n) FROM crawl_hits`).Scan(&n); err != nil || n != reports {
+		t.Errorf("%d requests stored, want %d; %v", n, reports, err)
 	}
 }

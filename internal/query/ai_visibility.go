@@ -9,13 +9,6 @@ import (
 
 const maxAIPages = 50 // pages in the AI visibility report
 
-// listedCrawlers are the crawlers whose operators publish IP lists (plan §0.11), so their
-// requests can be verified. verifiedShare is measured among these only.
-var listedCrawlers = map[string]bool{
-	"GPTBot": true, "OAI-SearchBot": true, "ChatGPT-User": true, "OAI-AdsBot": true,
-	"PerplexityBot": true, "Perplexity-User": true,
-}
-
 // aiTouchCol keys a person's first touch by AI source and landing page ("" when the first touch
 // was not an AI assistant); it reads firstTouchCTE's ft columns. keySep joins the two parts.
 const (
@@ -27,20 +20,20 @@ const (
 // fetched = fetch), by provider and by path.
 type crawlAgg struct {
 	crawled, fetched         int
-	listed, verified         int // requests from listedCrawlers, and the verified among them
+	checked, verified        int // requests compared with the operator's IP list, and those found in it
 	provCrawled, provFetched map[string]int
 	pages                    map[string]*AIPageRow
 }
 
 func crawlSteps(db DB, p Params) (crawlAgg, error) {
 	a := crawlAgg{provCrawled: map[string]int{}, provFetched: map[string]int{}, pages: map[string]*AIPageRow{}}
-	err := forRows(db, `SELECT bot, path, verified, sum(n), max(last_ts) FROM crawl_hits
+	err := forRows(db, `SELECT bot, path, verified, sum(n), sum(checked), max(last_ts) FROM crawl_hits
 WHERE site_id=? AND hour BETWEEN ? AND ? GROUP BY bot, path, verified`, []any{p.Site, p.From, p.To}, func(r *sql.Rows) error {
 		var bot, path string
 		var verified bool
-		var n int
+		var n, checked int
 		var last int64
-		if err := r.Scan(&bot, &path, &verified, &n, &last); err != nil {
+		if err := r.Scan(&bot, &path, &verified, &n, &checked, &last); err != nil {
 			return err
 		}
 		prov, cat := crawlerInfo(bot)
@@ -61,11 +54,9 @@ WHERE site_id=? AND hour BETWEEN ? AND ? GROUP BY bot, path, verified`, []any{p.
 			a.provCrawled[prov] += n
 			pg.Crawled += n
 		}
-		if listedCrawlers[bot] {
-			a.listed += n
-			if verified {
-				a.verified += n
-			}
+		a.checked += checked
+		if verified {
+			a.verified += checked
 		}
 		return nil
 	})
@@ -131,7 +122,8 @@ func aiVisitSteps(db DB, p Params, hasGoal bool) (aiVisits, error) {
 // fetched (fetches for an answer, in requests), cited (no public source, so no number), visited
 // (sessions from AI assistants, as AIReferrals) and converted (people whose first touch was an AI
 // assistant and who hit the goal, the numerator behind AIReferral.ConvRate). Providers and pages
-// join the crawler and referral sides; verifiedShare is measured among crawlers that publish IPs.
+// join the crawler and referral sides; verifiedShare is measured among the
+// requests whose address was compared with the operator's published list (nil when none was).
 func AIVisibility(db DB, p Params) (AIVisibilityResult, error) {
 	res := AIVisibilityResult{Steps: []AIFunnelStep{}, Providers: []AIProviderRow{}, Pages: []AIPageRow{}}
 	if err := needSite(p); err != nil {
@@ -189,8 +181,8 @@ func AIVisibility(db DB, p Params) (AIVisibilityResult, error) {
 		step("visited", "sessions", visits.visited, func() int { return prevVisits.visited }, true, ""),
 		step("converted", "people", visits.converted, func() int { return prevVisits.converted }, goal != nil, "no_goal"),
 	}
-	if crawls.listed > 0 {
-		share := float64(crawls.verified) / float64(crawls.listed)
+	if crawls.checked > 0 {
+		share := float64(crawls.verified) / float64(crawls.checked)
 		res.VerifiedShare = &share
 	}
 	res.Providers = aiProviders(crawls, visits, goal != nil)

@@ -38,7 +38,7 @@ Notes on the steps:
 - **Visited** and **Converted** use the same counting as the AI referrals report, so the numbers agree across screens.
 - Crawler data is daily, so a single-day range (today, yesterday or one date) is widened to the last 7 days for every step. For today those are the last six days plus today so far, and they are compared with the 7 days before up to the same time of day, as [Last 7 days](/dashboard/navigating#compare) is. A day that has ended is compared with 7 whole days.
 
-Below the funnel, a providers table lists crawled, fetched, visits, converted and fetches per visit for each AI provider, and **Pages AI systems requested** lists pages by path. The **Method** note at the bottom repeats the definitions. When some crawlers publish their IP addresses, it also says what share of their requests came from those listed addresses.
+Below the funnel, a providers table lists crawled, fetched, visits, converted and fetches per visit for each AI provider, and **Pages AI systems requested** lists pages by path. The **Method** note at the bottom repeats the definitions. When Trail could check requests against the IP lists that operators publish, it also says what share of those came from a listed address.
 
 ## Unlock AI crawlers
 
@@ -56,7 +56,7 @@ The status row under the button reads **Receiving**, **Not receiving yet** or **
 
 The Crawlers tab lists requests from known AI crawlers by what they do, and which pages they requested. Crawlers never count as visitors.
 
-Crawlers are recognised by user agent. For crawlers whose operators publish IP lists, the method note says what share of their requests came from the listed addresses. A crawler that fakes its user agent is still counted as the crawler it claims to be. Requests reported by a Next.js proxy have no status code, because the proxy runs before the page, and show as "n/a".
+Crawlers are recognised by user agent. For crawlers whose published IP lists Trail downloads (OpenAI, Anthropic and Perplexity, see [AI agent lists](/operations/configuration#ai-agent-lists)), the method note says what share of the checked requests came from a listed address. Anthropic says its list for ClaudeBot, Claude-User and Claude-SearchBot is not complete, so a request from another address is not always a fake. Trail cannot check a request without an IP address, one that arrived while the lists were off or not loaded, or one from a log import straight into `TRAIL_DB`; those are left out of the share. To have imported logs checked, import with `--url`, also on the Trail server itself. A crawler that fakes its user agent is still counted as the crawler it claims to be. Requests reported by a Next.js proxy have no status code, because the proxy runs before the page, and show as "n/a".
 
 ## Agents
 
@@ -74,14 +74,16 @@ The tab shows agent sessions, pages viewed, the verified share and goal completi
 
 Trail checks each request in this order and keeps the first answer:
 
-1. **Signed request (Web Bot Auth).** The request carries a valid signature from the agent operator's published keys.
+1. **Signed request (Web Bot Auth).** The request carries a valid signature from the agent operator's published keys. A signature counts for one hour after it was made, and only for the first website and IP address that used it.
 2. **Signed request seen by your server hook.** Your server hook saw a verified signed page request from the same browser (same site, IP and user agent) in the last 30 minutes and passed it to Trail.
 3. **IP in the operator's published list.** The client IP is in the agent operator's published IP list.
 4. **User agent only.** The user agent names the agent, but nothing else confirms it.
 
-The first three are shown as **Verified**. The last is shown as **Claimed**, because anyone can send any user agent. The lists and keys are fetched in the background; see [AI agent lists](/operations/configuration#ai-agent-lists). The method note says when they were last updated, or "Lists unavailable: agents are identified by user agent only".
+Once one request of a session is recognised in one of the first three ways, the whole session is that agent's, also the requests before it and those after the 30 minutes. A session is counted as an agent or as a visitor, never as both.
 
-ChatGPT agent signs only page requests, not the requests your script sends. Run `npx trail-analytics init` so your server can pass the signature to Trail. Without it, ChatGPT agent looks like a person.
+The first three are shown as **Verified**. The last is shown as **Claimed**, because anyone can send any user agent. The lists and keys are fetched in the background; see [AI agent lists](/operations/configuration#ai-agent-lists). The method note says when the agents' lists were last updated and names those that could not be downloaded, or says "Lists unavailable: agents are identified by user agent only".
+
+ChatGPT agent signs only page requests, not the requests your script sends. Run `npx trail-analytics init` so your server can pass the signature to Trail. Without it, or with `trail-analytics` 0.3.0 or older, ChatGPT agent looks like a person.
 
 ### The journey badge
 

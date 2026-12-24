@@ -77,7 +77,18 @@ func testRoutesDemo(t *testing.T, demoH http.Handler) http.Handler {
 // (example.com), and the given demo handler and agent directory.
 func testRoutesWith(t *testing.T, demoH http.Handler, dir agentDirectory) (http.Handler, *store.Store) {
 	t.Helper()
-	st, err := store.Open(filepath.Join(t.TempDir(), "r.db"))
+	return testRoutesOn(t, filepath.Join(t.TempDir(), "r.db"), demoH, dir)
+}
+
+// testRoutesAt is testRoutesWith on the database file at path.
+func testRoutesAt(t *testing.T, path string) (http.Handler, *store.Store) {
+	t.Helper()
+	return testRoutesOn(t, path, nil, nil)
+}
+
+func testRoutesOn(t *testing.T, path string, demoH http.Handler, dir agentDirectory) (http.Handler, *store.Store) {
+	t.Helper()
+	st, err := store.Open(path)
 	if err != nil {
 		t.Fatal(err)
 	}

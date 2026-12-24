@@ -154,7 +154,7 @@ func (r *Registry) Update(s Site) (Site, error) {
 }
 
 // purgeTables hold per-site rows deleted by Remove with purge.
-var purgeTables = []string{"events", "goals", "identity_map", "funnels", "notes", "shares", "api_tokens", "views", "crawl_hits"}
+var purgeTables = []string{"events", "goals", "identity_map", "funnels", "notes", "shares", "api_tokens", "views", "crawl_hits", "crawl_batches"}
 
 // Remove deletes the site so ingest stops accepting it. With purge, its
 // events, goals, identities, funnels, notes, share links, site-bound API

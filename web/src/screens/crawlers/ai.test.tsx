@@ -40,6 +40,7 @@ import { api } from '../../api/client'
 import { current, startRouter } from '../../shell/router'
 import { invalidate } from '../../api/useQuery'
 import { AgentBadge } from './AgentBadge'
+import { listsLine } from './Agents'
 import { SETUP_POLL_MS } from './UnlockCard'
 
 function visit(url: string) {
@@ -118,12 +119,15 @@ describe('Crawlers tab', () => {
     expect(screen.getByText(/By user agent; not verified by IP/)).toBeTruthy()
   })
 
-  it('with a verified share, the method says how many requests came from listed IPs', async () => {
-    visit('/ai/crawlers?site=demo')
-    render(<AIScreen />)
-    await screen.findByRole('table')
-    await flush()
-    expect(screen.getByText(/82% of requests among crawlers that publish IPs/)).toBeTruthy()
+  // The share leaves out what Trail could not check, such as a log imported without --url, so the text must too.
+  it('with a verified share, the method notes speak only of the requests that were checked', async () => {
+    for (const url of ['/ai/crawlers?site=demo', '/ai?site=demo']) {
+      visit(url)
+      render(<AIScreen />)
+      await flush()
+      expect(screen.getByText(/82% of the requests Trail could check came from the operators’ listed addresses/)).toBeTruthy()
+      cleanup()
+    }
   })
 
   it('a single day widens to the last 7 days, and says so', async () => {
@@ -314,6 +318,24 @@ describe('Agents tab', () => {
     render(<AIScreen />)
     await flush()
     expect(screen.getByText(/They are counted as visitors right now/)).toBeTruthy()
+  })
+
+  it('the lists line is about the lists that recognise agents, and names the missing ones', () => {
+    const at = Date.now() - 1000
+    const list = (name: string, ok: boolean, fetchedAt: number | null = ok ? at : null) => ({ name, kind: name.endsWith('-keys') ? 'keys' : 'ip', fetchedAt, entries: ok ? 9 : 0, ok }) as const
+    const line = (...lists: ReturnType<typeof list>[]) => listsLine({ ...td.setup('receiving'), lists })
+    const crawlers = [list('openai-gptbot', true), list('perplexity-bot', true)]
+    const all = ['anthropic-sail', 'google-agents', 'openai-keys', 'google-keys']
+    // A firewall that lets openai.com and perplexity.ai through, but none of the agents' operators.
+    expect(line(...crawlers, ...all.map((n) => list(n, false)))).toBe('Lists unavailable: agents are identified by user agent only.')
+    expect(line(...crawlers, list('google-agents', true), list('anthropic-sail', false), list('openai-keys', false), list('google-keys', true))).toBe(
+      'Lists updated just now. Not available: Claude agent’s IP list, ChatGPT agent’s signing keys.',
+    )
+    // A copy too old to use carries its date but is not ok.
+    expect(line(list('google-agents', true), list('anthropic-sail', false, at - 9 * 86_400_000))).toBe('Lists updated just now. Not available: Claude agent’s IP list.')
+    // The crawler lists do not matter here.
+    expect(line(list('openai-gptbot', false), ...all.map((n) => list(n, true)))).toBe('Lists updated just now.')
+    expect(line(...all.map((n) => list(n, true)), list('google-agents', true, at - 3 * 86_400_000))).toBe('Lists updated 3 days ago.')
   })
 
   it('lists unavailable: identified by user agent only', async () => {
