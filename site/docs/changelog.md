@@ -17,6 +17,10 @@ Subscribe with the [RSS feed](/changelog.xml).
 - Event fields have [size limits](/operations/configuration#size-limits), so one client can no longer store huge names or properties. Long paths, referrers, names, UTM tags and text properties are shortened. If the properties of an event take more than 8 KB together, their longest texts are shortened further, and amounts and other short values stay whole. User ids over 256 bytes are not stored. Stored data is not changed.
 - Release binaries and the Docker image are built with Go 1.27.5. The v0.2.0 binaries were built with Go 1.26.0, which has known security fixes missing. On a Mac, the binary now needs macOS 13 or newer.
 
+### Privacy and share links
+
+- **A share link shows nothing from outside its range.** Its viewer could open a listed visitor and read every earlier visit of that person, with pages and event properties, although the link is for fixed dates. A journey in a share link now starts and ends with the range, its visits are numbered within it, and the visitor list no longer says how often a person came in total. The dashboard still shows the whole history. In the private modes this concerned one day at most, because visitors there get a new id every day.
+
 ### Installing, updating and running
 
 - **Check your backups if you use Docker Compose.** The command on the Backups page named the wrong volume for Compose and saved an empty file without an error. The command on the landing page did the same when it was run outside the data folder. The [new commands](/operations/backups) work for each kind of install and fail loudly. The restore steps now also give the file back to Trail's own user.

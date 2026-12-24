@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 )
 
@@ -385,34 +386,26 @@ func Journey(db DB, site, person string, goals []Goal) ([]JourneySession, error)
 	return out, nil
 }
 
-// KeepSessions returns the sessions of js that have at least one row inside p's env and
-// filters (the same rows base(p) keeps). The window is the span of js itself, so the scan
-// stays bounded by one person's history. Agents are not excluded: a journey is one actor's
-// history (journeyCond), so the actor is not narrowed again here.
+// KeepSessions is js as a share link may show it: the sessions with at least one row inside p's
+// range, env and filters (the same rows base(p) keeps), without what happened outside the range,
+// and numbered among themselves, so that nothing tells of a visit before it. Agents are not
+// excluded: a journey is one actor's history (journeyCond), so the actor is not narrowed again here.
 func KeepSessions(db DB, p Params, js []JourneySession) ([]JourneySession, error) {
 	if len(js) == 0 {
 		return js, nil
 	}
 	lp := p
 	lp.Actor = ActorAll
-	lp.From, lp.To = js[0].Start, js[0].Start
 	ids := make([]any, 0, len(js))
-	marks := make([]string, 0, len(js))
 	for _, j := range js {
-		lp.From = min(lp.From, j.Start)
-		lp.To = max(lp.To, j.Start)
-		for _, st := range j.Steps {
-			lp.To = max(lp.To, st.TS)
-		}
 		ids = append(ids, j.SessionID)
-		marks = append(marks, "?")
 	}
 	cte, args, err := base(lp)
 	if err != nil {
 		return nil, err
 	}
 	keep := map[string]bool{}
-	err = forRows(db, cte+"SELECT DISTINCT session_id FROM ev WHERE session_id IN ("+strings.Join(marks, ",")+")",
+	err = forRows(db, cte+"SELECT DISTINCT session_id FROM ev WHERE session_id IN (?"+strings.Repeat(",?", len(ids)-1)+")",
 		append(args, ids...), func(r *sql.Rows) error {
 			var sid string
 			if err := r.Scan(&sid); err != nil {
@@ -426,9 +419,19 @@ func KeepSessions(db DB, p Params, js []JourneySession) ([]JourneySession, error
 	}
 	out := make([]JourneySession, 0, len(js))
 	for _, j := range js {
-		if keep[j.SessionID] {
-			out = append(out, j)
+		if !keep[j.SessionID] {
+			continue
 		}
+		outside := func(ts int64) bool { return ts < p.From || ts >= p.To }
+		end := min(j.Start+j.DurationMs, p.To)
+		j.Steps = slices.DeleteFunc(j.Steps, func(s Step) bool { return outside(s.TS) })
+		j.Goals = slices.DeleteFunc(j.Goals, func(g GoalHit) bool { return outside(g.TS) })
+		if j.Start < p.From && len(j.Steps) > 0 {
+			j.Start = j.Steps[0].TS
+		}
+		j.DurationMs = max(end-j.Start, 0)
+		j.Visit = len(out) + 1
+		out = append(out, j)
 	}
 	return out, nil
 }

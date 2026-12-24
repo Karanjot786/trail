@@ -300,6 +300,25 @@ func TestShareJourneyHonoursForcedFilter(t *testing.T) {
 	}
 }
 
+// The link's range is fixed: what a visitor did before it, or how often they came, is not shown (#369).
+func TestShareJourneyKeepsToTheRange(t *testing.T) {
+	old := time.Now().AddDate(0, 0, -20).UnixMilli()
+	f := newShareFixtureWith(t,
+		store.Event{Type: "pageview", AnonID: "anonB", SessionID: "sb0", Path: "/before", TS: old})
+	for _, state := range []string{"range=7d&env=production", "range=7d&env=all"} {
+		_, tok := f.share(t, state, false, 0)
+		_, key, _ := meta.LookupShare(f.db, tok, time.Now())
+		opaque, _ := share.Pseudonym(key, "anonB")
+		w := f.get(tok, "journey?person="+opaque)
+		if strings.Contains(w.Body.String(), "/before") || !strings.Contains(w.Body.String(), "/pricing") || !strings.Contains(w.Body.String(), `"visit":1`) {
+			t.Errorf("%s: journey: %d %s", state, w.Code, w.Body)
+		}
+		if w := f.get(tok, "visitors"); strings.Contains(w.Body.String(), `"visitsTotal":2`) {
+			t.Errorf("%s: visitors: %s", state, w.Body)
+		}
+	}
+}
+
 func TestDashboardJourneyIgnoresFilters(t *testing.T) {
 	f := newShareFixtureWith(t, alice2())
 	reg, err := sites.Open(f.db)

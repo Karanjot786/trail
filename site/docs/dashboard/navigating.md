@@ -45,7 +45,7 @@ Press `S` (or the **+** under the sidebar entries) to save the current filters a
 
 ## Share a read-only link
 
-Open **Share a read-only link…** from `⌘K`. Anyone with the link can open that view, read-only: the site, range, comparison and filters are fixed. You choose:
+Open **Share a read-only link…** from `⌘K`. Anyone with the link can open that view, read-only: the site, range, comparison and filters are fixed. A visitor's journey shows only what they did inside the range and filters. You choose:
 
 - **Expires after**: 1 day, 7 days, 30 days or never.
 - **Hide revenue**: removes Revenue everywhere in the shared view.
