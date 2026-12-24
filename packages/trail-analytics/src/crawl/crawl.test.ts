@@ -349,6 +349,24 @@ describe('adapters', () => {
     }
   });
 
+  it('express requests in a burst each keep their own address, also on lines that waited (#440, #444, #96)', async () => {
+    let first!: (r: Response) => void;
+    fetchMock.mockImplementationOnce(() => new Promise<Response>((ok) => (first = ok)));
+    const get = (n: number, headers: Record<string, string>, extra: object, o: object = {}) => {
+      const req: any = { method: 'GET', originalUrl: `/p${n}`, url: `/p${n}`, protocol: 'https', headers: { host: 'example.com', 'user-agent': GPT, ...headers }, ...extra };
+      express({ ...opts, token: 'express_burst', ...o })(req, { statusCode: 200, on: (_e: string, fn: () => void) => fn() }, () => {});
+    };
+    get(1, {}, { socket: { remoteAddress: '::ffff:49.36.1.1' } });
+    get(2, {}, { socket: { remoteAddress: '49.36.1.2' } });
+    get(3, { 'x-client': '49.36.1.3:5000' }, { ip: '10.0.0.9' }, { ipHeader: 'x-client' });
+    get(4, {}, { ip: '10.0.0.9' });
+    expect(crawlCalls().length).toBe(1);
+    first(new Response(null, { status: 202 }));
+    await vi.waitFor(() => expect(crawlCalls().length).toBe(2));
+    const lines = crawlCalls().flatMap(([, init]) => init.body.trim().split('\n').map((l: string) => JSON.parse(l)));
+    expect(lines.map((l) => [l.path, l.ip])).toEqual([['/p1', '49.36.1.1'], ['/p2', '49.36.1.2'], ['/p3', '49.36.1.3'], ['/p4', undefined]]);
+  });
+
   // Trail marks every visitor with the address and browser of a verified signed agent as that agent for 30 minutes, so a
   // balancer's address on the agent's line would take real people out of the reports.
   it('express leaves an address that visitors share out of a crawler line, and keeps it on beacons', async () => {
