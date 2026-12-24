@@ -64,8 +64,8 @@ These are the routes behind **Settings** in the dashboard. `GET` works with a re
 | `DELETE /api/v1/sites/{id}` | `?purge=1` also deletes the site's events, goals and identities. `?purge=0` (the default) keeps them | `204`, or `404`. Any other `purge` value is `400` |
 | `GET /api/v1/sites/{id}/status` | none | `{lastEventAt, events24h, rejected24h}`, or `404` |
 
-- `id` is 1 to 40 characters: lowercase letters, digits and dashes, starting with a letter or digit.
-- `domain` is a bare hostname such as `example.com`, with no scheme, path or port. Trail lowercases it.
+- `id` is 1 to 40 characters: lowercase letters, digits and dashes, starting with a letter or digit. `all` is reserved: it means every site.
+- `domain` is a bare hostname such as `example.com`, with no scheme, path or port. Trail lowercases it. It needs a dot, except `localhost`; a host of one word, such as `intranet`, can be one of the `origins`.
 - `origins` is a list of up to 20 extra hosts allowed to send events, each a hostname or a wildcard like `*.example.com`. The site's own domain and its subdomains are always allowed. See [Allowed origins](/operations/configuration#allowed-origins).
 - Bodies must be `application/json` (anything else is `415`), and unknown fields are `400`.
 - Deleting without `purge` stops ingest at once. The data stays, so adding the same id again brings it back.
