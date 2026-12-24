@@ -16,6 +16,7 @@ Subscribe with the [RSS feed](/changelog.xml).
 - **Log out**, at the bottom of the sidebar and in the command palette, ends the session on this browser (`POST /api/logout`).
 - Event fields have [size limits](/operations/configuration#size-limits), so one client can no longer store huge names or properties. Long paths, referrers, names, UTM tags and text properties are shortened. If the properties of an event take more than 8 KB together, their longest texts are shortened further, and amounts and other short values stay whole. User ids over 256 bytes are not stored. Stored data is not changed.
 - Release binaries and the Docker image are built with Go 1.27.5. The v0.2.0 binaries were built with Go 1.26.0, which has known security fixes missing. On a Mac, the binary now needs macOS 13 or newer.
+- The install check visits your website once for all callers that ask at the same time, not once for each. Its answer names the Trail host that you opened: a read token used under another host name could put a foreign script address into the suggested fix for 30 seconds. And a check that its caller gave up no longer shows everybody else an error.
 
 ### Privacy and share links
 

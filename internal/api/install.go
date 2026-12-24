@@ -2,6 +2,7 @@ package api
 
 import (
 	"compress/gzip"
+	"context"
 	"log"
 	"net/http"
 	"sync"
@@ -9,6 +10,7 @@ import (
 
 	"trail/internal/install"
 	"trail/internal/query"
+	"trail/internal/sites"
 )
 
 // checkTTL is how long an install check result is reused per site.
@@ -19,12 +21,28 @@ func WithFetcher(f install.Fetcher) Option { return func(s *server) { s.fetcher 
 
 type checkCache struct {
 	mu   sync.Mutex
-	byID map[string]cachedCheck
+	byID map[string]*siteChecks
 }
 
-type cachedCheck struct {
-	res install.InstallCheck
-	at  time.Time
+// siteChecks is the last check of one site. Its lock is held during a check, so callers that
+// come at the same time wait for one visit to the website and share it.
+type siteChecks struct {
+	mu   sync.Mutex
+	live install.Live
+	at   time.Time // of live; zero: never
+	res  install.InstallCheck
+	host string // the Host header res was made for: its texts name this server
+}
+
+func (c *checkCache) site(id string) *siteChecks {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	e := c.byID[id]
+	if e == nil {
+		e = &siteChecks{}
+		c.byID[id] = e
+	}
+	return e
 }
 
 func (s *server) installRoutes(mux *http.ServeMux) {
@@ -41,22 +59,33 @@ func (s *server) siteCheck(w http.ResponseWriter, r *http.Request) {
 		}
 		return
 	}
-	s.checks.mu.Lock()
-	c, hit := s.checks.byID[site.ID]
-	s.checks.mu.Unlock()
-	if hit && s.now().Sub(c.at) < checkTTL {
-		writeJSON(w, c.res)
-		return
-	}
-	res, err := install.Check(r.Context(), s.db, s.sites, site, r.Host, s.fetcher)
+	res, err := s.check(r.Context(), site, r.Host)
 	if err != nil {
 		s.fail(w, r, err)
 		return
 	}
-	s.checks.mu.Lock()
-	s.checks.byID[site.ID] = cachedCheck{res: res, at: s.now()}
-	s.checks.mu.Unlock()
 	writeJSON(w, res)
+}
+
+// check answers for the name host that the caller knows this server by.
+func (s *server) check(ctx context.Context, site sites.Site, host string) (install.InstallCheck, error) {
+	c := s.checks.site(site.ID)
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.at.IsZero() || s.now().Sub(c.at) >= checkTTL {
+		// Not on the request's context: the answer is for the others too when this caller gives up.
+		// The fetcher has its own time limit.
+		c.live = install.Load(context.WithoutCancel(ctx), site.Domain, s.fetcher)
+		c.at, c.host = s.now(), ""
+	}
+	if c.host != host || host == "" {
+		res, err := install.Judge(s.db, s.sites, site, host, c.live)
+		if err != nil {
+			return res, err
+		}
+		c.res, c.host = res, host
+	}
+	return c.res, nil
 }
 
 // siteExport streams every raw event of the site as gzipped NDJSON (cookie only).

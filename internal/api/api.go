@@ -98,7 +98,7 @@ func New(db *sql.DB, reg *sites.Registry, tz *time.Location, opts ...Option) htt
 
 func newServer(db *sql.DB, reg *sites.Registry, tz *time.Location, opts ...Option) *server {
 	s := &server{db: db, sites: reg, tz: tz, now: time.Now, starts: map[string]startCache{},
-		fetcher: install.NewSafeFetcher(), checks: checkCache{byID: map[string]cachedCheck{}}, agents: noAgents{},
+		fetcher: install.NewSafeFetcher(), checks: checkCache{byID: map[string]*siteChecks{}}, agents: noAgents{},
 		timeout: DefaultReportTimeout, stall: writeStall}
 	for _, o := range opts {
 		o(s)

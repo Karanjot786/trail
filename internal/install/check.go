@@ -13,33 +13,61 @@ import (
 // retriesHigh is the share of retried events (last 24 h) above which delivery warns.
 const retriesHigh = 0.05
 
+// Live is what the site's own pages say, without what depends on who asks.
+type Live struct {
+	status int
+	csp    []string
+	tag    trackerTag
+	vendor string // the bot protection that answered in place of the page
+	walled bool
+	err    error
+	robots CheckItem
+}
+
+// Load reads the home page and robots.txt of domain.
+func Load(ctx context.Context, domain string, fetch Fetcher) Live {
+	// The robots.txt read runs beside the page fetch so both share one 5 s budget.
+	robots := make(chan CheckItem, 1)
+	go func() { robots <- robotsCheck(ctx, fetch, domain) }()
+	page, err := fetch.Fetch(ctx, domain)
+	l := Live{status: page.Status, csp: page.Header.Values("Content-Security-Policy"), err: err}
+	if err == nil {
+		l.vendor, l.walled = botWall(page)
+	}
+	if err == nil && !l.walled {
+		// Copies: the caller keeps them, and a part of the page would keep the whole page.
+		t := findTracker(string(page.Body))
+		l.tag = trackerTag{Src: strings.Clone(t.Src), API: strings.Clone(t.API), Site: strings.Clone(t.Site), Nonce: strings.Clone(t.Nonce), Via: t.Via}
+	}
+	l.robots = <-robots
+	return l
+}
+
 // Check runs the install checklist for site (plan §0.5 order: page, script,
 // csp, origin, first_event, delivery). trailHost is this server's host (as the
 // tracker's src must name it); fetch loads the site's home page.
 func Check(ctx context.Context, db *sql.DB, reg *sites.Registry, site sites.Site, trailHost string, fetch Fetcher) (InstallCheck, error) {
+	return Judge(db, reg, site, trailHost, Load(ctx, site.Domain, fetch))
+}
+
+// Judge is Check for pages that were loaded before.
+func Judge(db *sql.DB, reg *sites.Registry, site sites.Site, trailHost string, live Live) (InstallCheck, error) {
 	out := InstallCheck{CheckedAt: time.Now().UnixMilli(), Checks: make([]CheckItem, 0, 8)}
 	first, last, err := firstEvent(db, site.ID)
 	if err != nil {
 		return out, err
 	}
 	out.LastEventAt = last
-	// The robots.txt read runs beside the page fetch so both share one 5 s budget.
-	robots := make(chan CheckItem, 1)
-	go func() { robots <- robotsCheck(ctx, fetch, site.Domain) }()
-	page, err := fetch.Fetch(ctx, site.Domain)
-	vendor, walled := "", false
-	if err == nil {
-		vendor, walled = botWall(page)
-	}
+	vendor, walled, err := live.vendor, live.walled, live.err
 	if walled {
 		out.Checks = append(out.Checks,
 			item("page", "Your home page loads", "warn", CodeBotProtection,
-				fmt.Sprintf("%s bot protection answered %d instead of the page, so the script and security-policy checks could not run.", vendor, page.Status),
+				fmt.Sprintf("%s bot protection answered %d instead of the page, so the script and security-policy checks could not run.", vendor, live.status),
 				fmt.Sprintf("This does not block real visitors. To run these checks, allow the user agent \"TrailInstallCheck\" in your %s firewall, or confirm with a test visit.", vendor)),
 			item("script", "The Trail script is on the page", "pending", CodeBotProtection, "Needs the page to load first.", ""),
 			item("csp", "Your security policy allows Trail", "pending", CodeBotProtection, "Needs the page to load first.", ""))
-	} else if err == nil && page.Status >= 400 {
-		err = fmt.Errorf("https://%s/ answered %d", site.Domain, page.Status)
+	} else if err == nil && live.status >= 400 {
+		err = fmt.Errorf("https://%s/ answered %d", site.Domain, live.status)
 	}
 	switch {
 	case walled:
@@ -50,9 +78,8 @@ func Check(ctx context.Context, db *sql.DB, reg *sites.Registry, site sites.Site
 			item("script", "The Trail script is on the page", "pending", CodeFetchFailed, "Needs the page to load first.", ""),
 			item("csp", "Your security policy allows Trail", "pending", CodeFetchFailed, "Needs the page to load first.", ""))
 	default:
-		tag := findTracker(string(page.Body))
-		out.Checks = append(out.Checks, item("page", "Your home page loads", "pass", CodeOK, fmt.Sprintf("https://%s/ answered %d.", site.Domain, page.Status), ""))
-		out.Checks = append(out.Checks, scriptCheck(tag, site, trailHost, last != nil), cspCheck(page.Header.Values("Content-Security-Policy"), tag, site, trailHost))
+		out.Checks = append(out.Checks, item("page", "Your home page loads", "pass", CodeOK, fmt.Sprintf("https://%s/ answered %d.", site.Domain, live.status), ""))
+		out.Checks = append(out.Checks, scriptCheck(live.tag, site, trailHost, last != nil), cspCheck(live.csp, live.tag, site, trailHost))
 	}
 
 	if n := reg.Rejected24h(site.ID); n > 0 {
@@ -75,7 +102,7 @@ func Check(ctx context.Context, db *sql.DB, reg *sites.Registry, site sites.Site
 	if err != nil {
 		return out, err
 	}
-	out.Checks = append(out.Checks, del, <-robots, proxyCheck(reg.BadProxy24h(site.ID)))
+	out.Checks = append(out.Checks, del, live.robots, proxyCheck(reg.BadProxy24h(site.ID)))
 
 	out.State, out.Checks = finalize(out.Checks, last)
 	return out, nil
