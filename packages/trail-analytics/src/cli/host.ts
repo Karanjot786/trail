@@ -22,7 +22,8 @@ const q = (s: string) => `'${s.replace(/'/g, `'\\''`)}'`;
 
 /** Exact commands that set the three variables on the host. The token is read from the env file, never printed. */
 export function envSteps(host: Host, o: { url: string; site: string; envFile: string }): string {
-  const tok = `"$(grep '^TRAIL_CRAWL_TOKEN=' ${o.envFile} | cut -d= -f2-)"`;
+  // The line may have an export, spaces, quotes, a comment or a CR, which are not part of the token.
+  const tok = `"$(sed -nE 's/^ *(export +)?TRAIL_CRAWL_TOKEN *= *[^[:alnum:]]?([[:alnum:]_-]+).*/\\2/p' ${o.envFile})"`;
   switch (host) {
     case 'vercel':
       return [

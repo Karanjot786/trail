@@ -1,4 +1,5 @@
 // @vitest-environment node
+import { execFileSync } from 'node:child_process';
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -21,7 +22,7 @@ const tmp = (files: Record<string, string> = {}) => {
 };
 const ws = (root: string): Workspace => ({ root, pm: 'npm', isWorkspace: false });
 const o = { url: 'https://trail.example.com', site: 'shop', envFile: '.env.local' };
-const TOKEN_FROM_FILE = `"$(grep '^TRAIL_CRAWL_TOKEN=' .env.local | cut -d= -f2-)"`;
+const TOKEN_FROM_FILE = `"$(sed -nE 's/^ *(export +)?TRAIL_CRAWL_TOKEN *= *[^[:alnum:]]?([[:alnum:]_-]+).*/\\2/p' .env.local)"`;
 
 describe('detectHost', () => {
   it('cloudflare from wrangler config or the opennext dependency', () => {
@@ -71,6 +72,14 @@ describe('envSteps', () => {
         'Redeploy: env changes apply to new deployments only.',
       ].join('\n'),
     );
+  });
+  it.skipIf(process.platform === 'win32')('the printed command reads the token out of every form of the line', () => {
+    const d = tmp();
+    const cmd = envSteps('vercel', o).split('\n')[2].split(' | npx')[0];
+    for (const line of ['TRAIL_CRAWL_TOKEN=trl_a-B1', 'TRAIL_CRAWL_TOKEN="trl_a-B1"\r', 'export TRAIL_CRAWL_TOKEN=trl_a-B1', "TRAIL_CRAWL_TOKEN = 'trl_a-B1' # note"]) {
+      writeFileSync(join(d, '.env.local'), `# TRAIL_CRAWL_TOKEN=old\nA=1\n${line}\nB=2\n`);
+      expect(execFileSync('sh', ['-c', cmd], { cwd: d, encoding: 'utf8' }), line).toBe('trl_a-B1');
+    }
   });
   it('cloudflare', () => {
     expect(envSteps('cloudflare', o)).toBe(

@@ -1181,7 +1181,7 @@ describe('init', () => {
       const d = fixture('report-agent-skills');
       const r = await run(d, ['--no-install', '--dry-run']);
       expect(r.text()).not.toContain(TOKEN);
-      expect(r.text()).toContain("grep '^TRAIL_CRAWL_TOKEN=' .env.local");
+      expect(r.text()).toMatch(/TRAIL_CRAWL_TOKEN.* \.env\.local\)"/);
     });
   });
 });
