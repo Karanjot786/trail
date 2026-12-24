@@ -72,11 +72,12 @@ interface TagPaths {
 const dirOf = (s: string) => s.replace(/[^/]*$/, '');
 const isUrl = (s: string) => /^https?:/.test(s);
 
-/** pages/_app, when it already loads Trail in a way that works here. */
+/** pages/_app or pages/_document, when it already loads Trail in a way that works here. */
 function appWithTrail(fs: PlanFs, at: string, o: PlanOptions, tp: TagPaths): string | undefined {
-  const app = firstExisting(fs, ['tsx', 'jsx', 'ts', 'js'].map((e) => `${at}pages/_app.${e}`));
   const served = (s: string) => tp.keep(s) || isUrl(s) || s.includes('/_t/') || dirOf(s) === dirOf(tp.src);
-  return app && loadsTrail(fs.read(app)!, app, o.site, served) ? app : undefined;
+  return ['_app', '_document']
+    .map((n) => firstExisting(fs, ['tsx', 'jsx', 'ts', 'js'].map((e) => `${at}pages/${n}.${e}`)))
+    .find((f) => f && loadsTrail(fs.read(f)!, f, o.site, served, f.includes('/_document.')));
 }
 
 function planLayout(fs: PlanFs, p: Project, o: PlanOptions, out: Plan, tp: TagPaths) {

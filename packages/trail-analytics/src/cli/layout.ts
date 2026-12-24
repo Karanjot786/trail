@@ -72,10 +72,22 @@ export function tagSrc(src: string, file: string): string | undefined {
   return el ? attrText(el, 'src') : undefined;
 }
 
-/** Whether `src` (pages/_app) loads Trail for `site`. `served` tells whether a script path works on this site. */
-export function loadsTrail(src: string, file: string, site: string, served: (path: string) => boolean): boolean {
+/**
+ * Whether `src` (pages/_app) loads Trail for `site`. `served` tells whether a script path works on this site.
+ * `serverOnly` is for pages/_document, which never runs in the browser: only a script in its HTML loads anything.
+ */
+export function loadsTrail(src: string, file: string, site: string, served: (path: string) => boolean, serverOnly = false): boolean {
   const ast = parse(src, file);
   if (!ast) return false; // a text match would also find what is commented out
+  // An expression gets the benefit of the doubt.
+  const works = (el: Node, siteAttr: string, path: string | undefined) => {
+    if (el.openingElement.attributes.some((x: Node) => x.type === 'JSXSpreadAttribute')) return true;
+    const id = attrText(el, siteAttr);
+    return (id === '' || id === site) && path !== undefined && (path === '' || served(path));
+  };
+  const inHtml = (el: Node) => !serverOnly || jsxName(el) === 'script' || attrText(el, 'strategy') === 'beforeInteractive';
+  if (trailScripts(src, ast).some((el) => inHtml(el) && works(el, 'data-site', attrText(el, 'src')))) return true;
+  if (serverOnly) return false;
   const from = /^trail-analytics(?:\/(?:react|next))?$/;
   const calls = findAll(ast.program, 'CallExpression');
   // import('trail-analytics/react') or require, for the component or inject: how it is used is not followed.
@@ -83,13 +95,6 @@ export function loadsTrail(src: string, file: string, site: string, served: (pat
   if (dynamic && ['Analytics', 'inject'].some((n) => [...findAll(ast.program, 'Identifier'), ...findAll(ast.program, 'JSXIdentifier')].some((x) => x.name === n))) return true;
   const inject = localsOf(ast, from, 'inject');
   if (calls.some((c) => inject.includes(c.callee.name))) return true;
-  // An expression gets the benefit of the doubt.
-  const works = (el: Node, siteAttr: string, path: string | undefined) => {
-    if (el.openingElement.attributes.some((x: Node) => x.type === 'JSXSpreadAttribute')) return true;
-    const id = attrText(el, siteAttr);
-    return (id === '' || id === site) && path !== undefined && (path === '' || served(path));
-  };
-  if (trailScripts(src, ast).some((el) => works(el, 'data-site', attrText(el, 'src')))) return true;
   const tags = localsOf(ast, from, 'Analytics');
   // Without src the component asks for /_t/t.js, which the proxy does not serve.
   return findAll(ast.program, 'JSXElement').some((el) => tags.includes(jsxName(el) ?? '') && works(el, 'site', attrText(el, 'src')));
