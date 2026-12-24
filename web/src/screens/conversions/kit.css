@@ -42,6 +42,13 @@
 .cellname b { font-weight: 500; }
 .utm { display: flex; flex-wrap: wrap; gap: 4px; }
 .utm .chip { height: 22px; padding: 0 6px; }
+/* On phones one long name must not push the numbers of every row out of view. The first column has the campaign already. */
+@media (max-width: 640px) {
+  .cellname b { max-width: 40vw; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  tr:has(.utm) .cellname b { max-width: 28vw; }
+  .utm .chip[data-utm="campaign"] { display: none; }
+  .utm .chip .v { max-width: 24vw; }
+}
 .chip-btn { cursor: pointer; }
 .chip-btn:focus-visible { outline: 2px solid var(--ring); outline-offset: 2px; }
 @media (hover: hover) and (pointer: fine) { .chip-btn:hover { background: var(--hover); } }

@@ -143,9 +143,9 @@ test('long names keep the numbers in view, and hidden labels do not widen the pa
   await patch(app.page, '**/api/events?*', (l) => l.map((e: object, i: number) => (i ? e : { ...e, name: `A_custom_event_name_${HASH}` })))
   await patch(app.page, '**/api/campaigns?*', (l) => l.map((c: object, i: number) => (i ? c : { ...c, campaign: `launch_${HASH}_${HASH}` })))
   await app.page.setViewportSize({ width: 390, height: 844 })
-  for (const [path, col] of [['/activity/visitors', 'Visits'], ['/activity/events', 'Count']]) {
+  for (const [path, col] of [['/acquisition/campaigns', 'Visitors'], ['/activity/visitors', 'Visits'], ['/activity/events', 'Count']]) {
     await app.goto(`${path}?site=demo`)
-    await expect(app.page.locator('tbody tr').first()).toContainText(path.includes('events') ? HASH : long)
+    await expect(app.page.locator('tbody tr').first()).toContainText(path.includes('visitors') ? long : HASH)
     const head = (await app.page.getByRole('columnheader', { name: col }).boundingBox())!
     expect(head.x + head.width, path).toBeLessThanOrEqual(390)
     expect(await sideways(app.page), path).toBe(0)
