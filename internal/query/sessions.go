@@ -10,7 +10,7 @@ import (
 
 // sessionAgg aggregates ev (from base) into one row per session.
 const sessionAgg = `SELECT session_id, min(ts) AS start, max(` + activeEnd + `) AS end, max(` + activeEnd + `)-min(ts) AS dur,
-  sum(type='pageview') AS pv, max(engaged_ms) AS em, max(type IN ('event','identify')) AS ce
+  sum(type='pageview') AS pv, max(engaged_ms) AS em, max(type IN ('event','form','identify')) AS ce
 FROM sev GROUP BY session_id HAVING pv>0`
 
 // activeEnd is a row's last moment of activity: a pageview whose engage events were folded
@@ -301,7 +301,7 @@ WHERE x.session_id`+in+` AND `+goalHitCond+` GROUP BY 1, 2 ORDER BY 1, 2`,
 // goalHit reports whether a journey step hits g.
 func goalHit(g Goal, s Step) bool {
 	if g.Kind == "event" {
-		return s.Type == "event" && s.Name == g.Match
+		return (s.Type == "event" || s.Type == "form") && s.Name == g.Match
 	}
 	if s.Type != "pageview" {
 		return false

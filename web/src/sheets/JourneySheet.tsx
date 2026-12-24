@@ -377,7 +377,8 @@ function StepRow({ s, st, landed, tz }: { s: JourneySession; st: Step; landed: b
       </li>
     )
   }
-  if (st.type === 'event' && hits.length) {
+  const form = st.type === 'form' // a submit, named by the form's id or name
+  if ((st.type === 'event' || (form && st.name)) && hits.length) {
     return (
       <li className="step goal">
         <div className="p">
@@ -386,16 +387,16 @@ function StepRow({ s, st, landed, tz }: { s: JourneySession; st: Step; landed: b
           <PropChips props={st.props} max={6} />
         </div>
         <span className="t">{hm(st.ts, tz)}</span>
-        <div className="sub">Event “{st.name}” · this is the moment the visit counted as a conversion</div>
+        <div className="sub">{form ? 'Form' : 'Event'} “{st.name}” · this is the moment the visit counted as a conversion</div>
       </li>
     )
   }
-  if (st.type === 'event') {
+  if (st.type === 'event' || form) {
     return (
       <li className="step ev">
         <div className="p">
           <Zap aria-hidden="true" size={14} />
-          <span>{st.name}</span>
+          <span>{form ? `Submitted ${st.name ? `the form ${st.name}` : 'a form'}` : st.name}</span>
           <PropChips props={st.props} />
           {hits.map((g) => (
             <span key={g.id} className="goal-chip">

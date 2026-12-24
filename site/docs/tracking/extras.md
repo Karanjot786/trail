@@ -11,7 +11,7 @@ Five features live in `t.x.js`, a separate file the tracker loads from the same 
 |---|---|
 | `data-vitals` | Largest Contentful Paint, Cumulative Layout Shift and Interaction to Next Paint, sent once when the page is hidden |
 | `data-rage` | A `rage_click` event when someone clicks three times within a second in nearly the same spot |
-| `data-forms` | A `form` event on each submit, named by the form's `id` or `name`. Field values are never read |
+| `data-forms` | An event on each submit, named by the form's `id` or `name`. Field values are never read |
 | `data-hash` | A pageview on each change of a hash route (`#/x`, `#!/x`) when the path stays the same. See [Hash routers](/add/script-tag#hash-routers) |
 | `data-errors` | Uncaught errors and unhandled promise rejections, up to 5 distinct messages per page load, cut to 200 characters |
 
@@ -22,6 +22,8 @@ Five features live in `t.x.js`, a separate file the tracker loads from the same 
 They work with `t.js` and `t.p.js`, in every mode.
 
 Errors thrown before `t.x.js` has loaded are not caught. Rage clicks show in the Events panel as `rage_click`, so you can make one a [goal](/dashboard/conversions) to watch it.
+
+A submitted form counts like a custom event with the form's name: `<form id="contact-form">` shows as `contact-form` under Events and in journeys, and it can be a goal, a funnel step or a filter. Give each form an `id` or a `name`; without one, the submit shows only in the visitor's journey. If your code also sends an event with the same name as the form, both are counted, so give the event another name.
 
 ## Next
 

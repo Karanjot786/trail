@@ -102,13 +102,14 @@ describe('JourneySheet', () => {
     expect(within(screen.getByRole('dialog')).queryAllByRole('button', { name: /^Visit \d/ })).toHaveLength(0)
   })
 
-  it('names the site an outbound link went to, and the user id, as the tracker and the server send them (#147)', async () => {
+  it('names a submitted form, the site an outbound link went to, and the user id, as the tracker and the server send them (#147, #148)', async () => {
     const step = (type: StepType, name: string, props = {}) => ({ ts: IST(20, 9), type, path: '/contact', name, engagedMs: 0, scrollPct: 0, props })
-    state.journey = [{ ...journey()[0], goals: [], steps: [step('outbound', '', { url: 'https://partner.example/deal?id=1' }), step('identify', 'user-42')] }]
+    state.journey = [{ ...journey()[0], goals: [], steps: [step('form', 'contact-form'), step('outbound', '', { url: 'https://partner.example/deal?id=1' }), step('identify', 'user-42')] }]
     visit('/activity/visitors?site=demo&v=p9')
     render(<JourneySheet />)
     await flush()
     const text = screen.getByRole('dialog').textContent
+    expect(text).toContain('Submitted the form contact-form')
     expect(text).toContain('Clicked out to partner.example/deal')
     expect(text).toContain('Identified as user-42')
   })

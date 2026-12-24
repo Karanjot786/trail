@@ -112,10 +112,10 @@ func explainAll(t *testing.T, db *sql.DB, now time.Time) map[string][]string {
 // count, the outbound filter (Stats event=outbound) and the event breakdown. Only the partial
 // events_site_type_ts can seek them, because events_site_name_ts requires name<>”.
 var typeOnlyShapes = []string{
-	"type<>'pageview' AND type='event' GROUP BY name",
+	"type<>'pageview' AND type IN ('event','form') GROUP BY name",
 	"FROM ev WHERE type<>'pageview' AND type='outbound'",
 	"type<>'pageview' AND type='outbound' AND ts BETWEEN",
-	"type<>'pageview' AND type IN ('outbound','event')",
+	"type<>'pageview' AND type IN ('outbound','event','form')",
 }
 
 func TestPlanGuard(t *testing.T) {
@@ -178,7 +178,7 @@ func TestPlanGuard(t *testing.T) {
 
 // nameLookup matches a WHERE that looks an event up by name: purchaseWhere, eventWhere, goalWhere's
 // event branch and the ev CTE filters built from them.
-var nameLookup = regexp.MustCompile(`WHERE [^\n]*?type='event'( AND name<>'')? AND (ev\.)?name( IN \(|=\?)`)
+var nameLookup = regexp.MustCompile(`WHERE [^\n]*?type(='event'| IN \('event','form'\))( AND name<>'')? AND (ev\.)?name( IN \(|=\?)`)
 
 // nameLookupExempt lists the shapes that legitimately plan on another index: a session_id IN (...) list
 // (events_site_session_ts), a goal OR-chain (several goals in one scan), and the Purchase list read

@@ -277,7 +277,7 @@ func evWhere(p Params, skipPage bool) (string, []any, error) {
 				args = append(args, p.Site, lo, p.To)
 				continue
 			}
-			sb.WriteString(" AND e.session_id IN (SELECT session_id FROM events WHERE site_id=? AND type<>'pageview' AND type='event' AND name<>'' AND name=?)")
+			sb.WriteString(" AND e.session_id IN (SELECT session_id FROM events WHERE site_id=? AND type<>'pageview' AND type IN ('event','form') AND name<>'' AND name=?)")
 			args = append(args, p.Site, v)
 		case dimGoal:
 			// A goal filter keeps whole sessions that hit the goal (any kind of goal). The value is the
@@ -380,7 +380,7 @@ func totals(db DB, p Params, goal *Goal, currency string) (Totals, error) {
 		return t, err
 	}
 	if err := db.QueryRow(cte+`SELECT count(DISTINCT CASE WHEN type='pageview' THEN person END), coalesce(sum(type='pageview'),0),
-  count(DISTINCT CASE WHEN type='outbound' OR (type='event' AND name<>'') THEN person END),
+  count(DISTINCT CASE WHEN type='outbound' OR (type IN ('event','form') AND name<>'') THEN person END),
   count(DISTINCT CASE WHEN type='pageview' AND `+privateCond+` THEN person END) FROM ev`, args...).
 		Scan(&t.Visitors, &t.Pageviews, &t.EventPeople, &t.PrivateVisitors); err != nil {
 		return t, fmt.Errorf("totals: %w", err)
