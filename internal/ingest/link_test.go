@@ -406,3 +406,32 @@ func TestTimeOnAPageFollowsItWhenItsVisitIsJoined(t *testing.T) {
 		t.Errorf("/y2 engaged_ms=%d, want 5000 on the private pageview", ms)
 	}
 }
+
+// The time of a page that the other one opened after the yes never goes to the first person,
+// also when its own pageview is missing (lost on the way) and the first person has a pageview
+// of the same path.
+func TestTimeOnAPageOpenedAfterTheJoinStaysOut(t *testing.T) {
+	c, st, h := lateHandler(t, 9, 0)
+	x, y := &tab{h: h}, &tab{h: h}
+	x.post(t, `"t":"pageview","m":"p","u":"https://example.com/x"`)
+	y.post(t, `"t":"pageview","m":"p","u":"https://example.com/y"`)
+	c.add(10 * time.Second)
+	x.post(t, `"m":"f","a":"anon-new","ss":"sess-new","t":"pageview","u":"https://example.com/pricing"`) // X accepts
+	c.add(time.Minute)
+	y.post(t, `"t":"pageview","m":"p","u":"https://example.com/y2"`) // Y's token is from after the yes now
+	c.add(9 * time.Second)
+	y.post(t, `"t":"engage","m":"p","u":"https://example.com/pricing","e":9000`) // Y's /pricing pageview never arrived
+	if err := st.Flush(); err != nil {
+		t.Fatal(err)
+	}
+	if ms := pageEngaged(t, st, `path='/pricing' AND anon_id='anon-new'`); ms != 0 {
+		t.Errorf("the first person's /pricing has engaged_ms=%d, want 0: that time is somebody else's", ms)
+	}
+	var n int
+	if err := st.DB().QueryRow(`SELECT count(*) FROM events WHERE type='engage' AND path='/pricing' AND anon_id LIKE 'p\_%' ESCAPE '\'`).Scan(&n); err != nil {
+		t.Fatal(err)
+	}
+	if n != 1 {
+		t.Errorf("%d engage rows for /pricing under the private id, want 1", n)
+	}
+}

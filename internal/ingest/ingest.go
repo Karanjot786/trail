@@ -374,10 +374,11 @@ func (h *handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 					evs[i].AnonID, evs[i].SessionID, evs[i].UserID = l.anon, l.session, ""
 					continue
 				}
-				if timed {
+				if timed && !v.Issued.After(l.at) {
 					// Time on a page that was open during the join, perhaps somebody else's
 					// behind the same address: its pageview has moved. The writer folds the
 					// time into it there when the visit itself no longer holds the pageview.
+					// Not for a page opened after the join: nothing of it is the joiner's.
 					evs[i].FoldSession = l.session
 				}
 			}
