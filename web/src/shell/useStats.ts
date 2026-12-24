@@ -10,7 +10,7 @@ import { useUrlState } from '../state/useUrlState'
 
 /** The key the shell polls. A row report reads other stats keys, and those lead nobody. */
 let polled = ''
-const TOTALS = ['visitors', 'pageviews', 'sessions', 'durationMs', 'bounce', 'conversions', 'convVisitors', 'baseVisitors', 'revenueMinor', 'purchases', 'eventPeople'] as const
+const TOTALS = ['visitors', 'pageviews', 'sessions', 'durationMs', 'bounce', 'conversions', 'convVisitors', 'baseVisitors', 'revenueMinor', 'purchases', 'otherCurrencyPurchases', 'eventPeople'] as const
 
 // Set when somebody comes back to the tab, until the totals that this asks for are in.
 let back = false

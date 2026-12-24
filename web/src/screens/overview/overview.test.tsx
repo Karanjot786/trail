@@ -351,6 +351,15 @@ describe('the reports follow the totals', () => {
     expect(r.container.textContent).toContain('Show all 13')
   })
 
+  it('a purchase in another currency moves the totals too', async () => {
+    render(<OverviewScreen />)
+    await pass(1_000)
+    const first = reports()
+    m.stats = { ...m.stats, otherCurrencyPurchases: (m.stats.otherCurrencyPurchases ?? 0) + 1 }
+    await pass(7 * 60_000)
+    expect(reports()).toEqual(first.map((n) => n * 2))
+  })
+
   it('slow reports are refreshed less often and one at a time, so an open tab takes a few percent of the server', async () => {
     const t = slow(2_000)
     render(<OverviewScreen />)
