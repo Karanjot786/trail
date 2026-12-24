@@ -27,6 +27,7 @@ Press `F` to add a filter from the keyboard, and `Shift X` to clear them all. Br
 
 - jump to a screen or tab (`G` then a letter also works, for example `G L` for Live);
 - switch site or range;
+- open a goal, or a visitor by name or ID;
 - filter by a page, source, country, device, event or campaign;
 - open a saved view;
 - run an action: share a link, save the view, add a website, switch theme, collapse the sidebar.

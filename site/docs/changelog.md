@@ -46,6 +46,7 @@ Subscribe with the [RSS feed](/changelog.xml).
 - A source, channel, campaign or other row whose visitors all first came from somewhere else has no goal rate ("n/a") instead of 0%. In the API and MCP `convRate` is missing or `null` there.
 - Net revenue on the Revenue screen is compared by the same rule as on the Overview: with fewer than 5 earlier purchases it says "too little data", not "+12,900%". An amount of 0 made of sales and refunds is no longer called "no purchases", and a change from nothing reads "new" instead of "+new".
 - Revenue by campaign names its row of buyers without one: "No campaign (untagged)".
+- The command palette finds countries by name, goals, and visitors by any part of their ID, as its texts say. It lists every screen, website and range before you type; it stopped after six. Filter chips, saved views and share links write "Country is India", not "IN".
 
 ## v0.2.0: bug-fix pass {#v0-2-0}
 

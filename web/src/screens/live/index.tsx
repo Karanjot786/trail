@@ -6,7 +6,7 @@ import { api } from '../../api/client'
 import type { Live } from '../../api/types'
 import { useQuery } from '../../api/useQuery'
 import { bar } from '../../lib/bar'
-import { fmtInt } from '../../lib/format'
+import { countryName, fmtInt } from '../../lib/format'
 import { rel } from '../../lib/journey'
 import { navigate } from '../../state/useUrlState'
 import { useOnline } from '../../shell/useOnline'
@@ -19,23 +19,6 @@ import { CountryCode, hm, sourceText, useAq } from '../activity/shared'
 import { reportSite } from '../../state/url'
 import { Globe } from './Globe'
 import './live.css'
-
-const regions = (() => {
-  try {
-    return new Intl.DisplayNames(['en'], { type: 'region' })
-  } catch {
-    return null
-  }
-})()
-/** "IN" → "India" (the code is shown beside it). */
-function countryName(code: string): string {
-  if (!code) return 'Unknown'
-  try {
-    return regions?.of(code) ?? code
-  } catch {
-    return code
-  }
-}
 
 export const POLL_MS = 5000
 const STREAM_CAP = 50
@@ -155,7 +138,7 @@ export default function LiveScreen() {
                 <li key={x.key}>
                   <span className="lab">
                     {side === 'country' && <CountryCode code={x.key} />}
-                    <span className={`name${side === 'page' ? ' mono' : ''}`}>{side === 'source' ? sourceText(x.key).replace(/^Came from /, '') : side === 'country' ? countryName(x.key) : x.key || 'Unknown'}</span>
+                    <span className={`name${side === 'page' ? ' mono' : ''}`}>{side === 'source' ? sourceText(x.key).replace(/^Came from /, '') : (side === 'country' ? countryName(x.key) : x.key) || 'Unknown'}</span>
                   </span>
                   <span className="track" aria-hidden="true">
                     <i data-bar="" style={{ transform: `scaleX(${bar(x.count, max)})` }} />

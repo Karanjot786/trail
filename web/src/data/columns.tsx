@@ -1,7 +1,7 @@
 // Panel columns, panel tabs and the row helpers behind BarList (Task F2-2).
 // The one bar rule lives in lib/bar.ts; this file only picks which value the bar follows.
 import type { Dim, Row } from '../api/types'
-import { fmtInt, fmtMoney, fmtPct } from '../lib/format'
+import { countryName, fmtInt, fmtMoney, fmtPct } from '../lib/format'
 import type { BarRowModel, ColumnDef } from './BarList'
 import type { PanelTab } from './Panel'
 
@@ -117,25 +117,10 @@ export function panelTabs(panel: string, ctx: ColumnCtx = {}): PanelTab[] {
   return (TABS[panel] ?? []).map((t) => ({ value: t.value, label: t.label, dim: t.dim, columns: t.cols.map((c) => cat[c]), definition: t.definition }))
 }
 
-const regionNames = (() => {
-  try {
-    return new Intl.DisplayNames(['en'], { type: 'region' })
-  } catch {
-    return null
-  }
-})()
-
 /** The visible label of a row key. */
 export function rowLabel(dim: Dim, key: string): string {
   if (!key) return dim === 'source' || dim === 'referrer' || dim === 'channel' ? 'Came directly' : '(none)'
-  if (dim === 'country' && /^[A-Z]{2}$/.test(key)) {
-    try {
-      return regionNames?.of(key) ?? key
-    } catch {
-      return key
-    }
-  }
-  return key
+  return dim === 'country' ? countryName(key) : key
 }
 
 /** Paths, URLs and tags read in Geist Mono. */

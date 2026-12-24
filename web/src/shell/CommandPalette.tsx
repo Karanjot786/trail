@@ -4,7 +4,7 @@ import { useDeferredValue, useEffect, useMemo, useRef, useState, type ComponentT
 import { Dialog as DP } from 'radix-ui'
 import {
   Bookmark, Building2, Calendar, Contrast, FileText, Filter, Globe, Hash, Keyboard, Link2, LogOut, MapPin, PanelLeft, Plus,
-  Search, Smartphone, X, Zap,
+  Search, Smartphone, Target, X, Zap,
 } from 'lucide-react'
 import { api } from '../api/client'
 import type { Dim, RangeKey } from '../api/types'
@@ -99,6 +99,7 @@ function Palette({ scope, instant, close }: { scope: '' | 'filter'; instant: boo
     // eslint-disable-next-line react-hooks/rules-of-hooks
     useQuery(`pal|${dim}|${qs}|${s.prefix}`, (sig) => api.breakdown(aq, dim, { limit: 20 }, sig), { enabled: canBreak, staleMs: 60_000 }),
   )
+  const goals = useQuery(`f4|goals|${s.site}|${s.prefix}`, (sig) => api.goals(s.site, sig), { enabled: scope !== 'filter' && canBreak, staleMs: 60_000 })
   const people = useQuery(`pal|visitors|${qs}|${dq}|${s.prefix}`, (sig) => api.visitors(aq, { q: dq, limit: 8 }, sig), {
     enabled: scope !== 'filter' && reportSite(s) && dq.length > 0,
     staleMs: 30_000,
@@ -109,11 +110,12 @@ function Palette({ scope, instant, close }: { scope: '' | 'filter'; instant: boo
     const add = (group: string, o: Omit<Item, 'group'>) => out.push({ group, ...o })
     if (scope !== 'filter') {
       for (const r of nav) add('Screens', { icon: NAV_ICON[r.id], label: r.label, kw: `screen ${r.id} ${(r.tabs ?? []).map((t) => t.label).join(' ')}`, end: <Kbd>{`G ${NAV_KEY[r.id]}`}</Kbd>, run: () => navigate({ screen: r.id, tab: '', id: null, sheet: null }) })
+      if (!share) add('Screens', { icon: NAV_ICON.settings, label: 'Settings', kw: 'install snippet mcp tokens export sharing', end: <Kbd>G S</Kbd>, run: () => navigate({ screen: 'settings', tab: '', id: null, sheet: null }) })
       for (const r of nav)
         for (const t of (r.tabs ?? []).slice(1))
           add('Screens', { icon: NAV_ICON[r.id], label: t.label, sub: r.label, kw: `${r.id} ${t.value}`, run: () => navigate({ screen: r.id, tab: t.value, id: null, sheet: null }) })
-      if (!share) add('Screens', { icon: NAV_ICON.settings, label: 'Settings', kw: 'install snippet mcp tokens export sharing', end: <Kbd>G S</Kbd>, run: () => navigate({ screen: 'settings', tab: '', id: null, sheet: null }) })
       if (!share) for (const v of views.data ?? []) add('Saved views', { icon: Bookmark, label: v.name, kw: 'view saved pinned', run: () => go(viewHref(v)) })
+      for (const g of goals.data ?? []) add('Goals', { icon: Target, label: g.name, kw: 'goal conversion', run: () => navigate({ screen: 'conversions', tab: 'goals', id: g.id, sheet: null }) })
       if (!share) {
         add('Sites', { icon: Building2, label: 'All websites', kw: 'site switch', run: () => navigate({ site: 'all', filters: [], sheet: null }) })
         for (const x of sites) add('Sites', { icon: Globe, label: x.domain, sub: x.lastEventAt == null ? 'Waiting for first event' : x.id, kw: 'site switch', run: () => navigate({ site: x.id, filters: [], sheet: null }) })
@@ -157,21 +159,22 @@ function Palette({ scope, instant, close }: { scope: '' | 'filter'; instant: boo
           avatar: p.person,
           label: p.label,
           sub: `${p.source ? `Came from ${p.source}` : 'Came directly'} · ${visitsText(p)}`,
-          kw: `visitor journey person ${p.city} ${p.country}`,
+          kw: `visitor journey person ${p.person} ${p.city} ${p.country}`,
           run: () => navigate({ screen: s.screen === 'settings' ? 'activity' : s.screen, sheet: { kind: 'journey', person: p.person } }),
         })
     return out
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [scope, nav, views.data, sites, s, share, people.data, ...tops.map((t) => t.data)])
+  }, [scope, nav, views.data, goals.data, sites, s, share, people.data, ...tops.map((t) => t.data)])
 
   const groups = useMemo(() => {
     const res = items.map((o) => ({ o, s: score(o, dq) })).filter((x) => x.s > 0)
     if (dq) res.sort((a, b) => b.s - a.s)
-    const per = dq ? 8 : 6
+    // Only the lists of values and visitors are cut short; a missing screen or site would look like it does not exist.
+    const cap = (group: string) => (!/^(Filter by|Visitors)/.test(group) ? Infinity : dq ? 8 : 6)
     const map = new Map<string, Item[]>()
     for (const { o } of res) {
       const g = map.get(o.group) ?? []
-      if (g.length < per) g.push(o)
+      if (g.length < cap(o.group)) g.push(o)
       map.set(o.group, g)
     }
     return [...map.entries()]

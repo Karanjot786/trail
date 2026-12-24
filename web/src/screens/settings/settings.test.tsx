@@ -301,7 +301,7 @@ describe('ShareDialog', () => {
     await flush()
     const dlg = screen.getByRole('dialog', { name: /share/i })
     expect(dlg.textContent).toContain('Anyone with the link')
-    expect(dlg.textContent).toContain('Country is IN')
+    expect(dlg.textContent).toContain('Country is India')
     expect(dlg.textContent).toContain('Device is mobile')
     fireEvent.click(within(dlg).getByRole('switch', { name: 'Hide revenue' }))
     fireEvent.click(within(dlg).getByRole('radio', { name: '30 days' }))

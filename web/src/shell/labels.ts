@@ -1,5 +1,6 @@
 // Labels the shell shows for dims, values and ranges. Copy: sentence case; "Came directly".
 import type { Dim, RangeKey } from '../api/types'
+import { countryName } from '../lib/format'
 
 export const DIM_LABEL: Record<Dim, string> = {
   path: 'Page', route: 'Route', host: 'Host', entry: 'Entry page', exit: 'Exit page',
@@ -14,6 +15,7 @@ const DOW = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun']
 
 export function valueLabel(dim: Dim, value: string): string {
   if ((dim === 'source' || dim === 'referrer' || dim === 'channel') && (value === '' || value === '(direct)' || value === 'Direct')) return 'Came directly'
+  if (dim === 'country' && value) return countryName(value)
   if (dim === 'dow' && /^\d$/.test(value)) return DOW[Number(value)] ?? value
   if (dim === 'hour' && /^\d{1,2}$/.test(value)) return `${value.padStart(2, '0')}:00`
   return value

@@ -135,7 +135,7 @@ describe('Shell', () => {
     visit('/?site=demo&f=country:IN&f=device:mobile')
     render(<App />)
     await flush()
-    fireEvent.click(screen.getByRole('button', { name: 'Remove filter Country is IN' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Remove filter Country is India' }))
     await flush()
     expect(document.activeElement?.getAttribute('aria-label')).toBe('Remove filter Device is mobile')
   })

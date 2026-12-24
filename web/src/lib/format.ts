@@ -59,6 +59,23 @@ export function valueEm(text: string): number {
   return Math.round(w * 100) / 100
 }
 
+const regions = (() => {
+  try {
+    return new Intl.DisplayNames(['en'], { type: 'region' })
+  } catch {
+    return null
+  }
+})()
+/** "IN" → "India"; anything that is no country code stays as it is. */
+export function countryName(code: string): string {
+  if (!/^[A-Z]{2}$/.test(code)) return code
+  try {
+    return regions?.of(code) ?? code
+  } catch {
+    return code
+  }
+}
+
 const dayFmts = new Map<string, Intl.DateTimeFormat>()
 function dtf(tz: string, opts: Intl.DateTimeFormatOptions, tag: string): Intl.DateTimeFormat {
   const key = `${tag}|${tz}`
