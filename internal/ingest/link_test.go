@@ -435,3 +435,96 @@ func TestTimeOnAPageOpenedAfterTheJoinStaysOut(t *testing.T) {
 		t.Errorf("%d engage rows for /pricing under the private id, want 1", n)
 	}
 }
+
+// Two tabs of one browser in the default mode. The visitor says yes in the second, and the
+// first follows on its next send: its time on page is then a full-mode engage that still
+// carries the token of its private pageview. That pageview went with the visit to the session
+// the yes began, and the time must find it there, whatever session id the engage has: the
+// joined one, none (a tracker that read the session before it followed), or one of its own
+// (the first tab landed from a campaign, and the tracker began a session for that source).
+func TestTimeOnAPageOpenDuringTheYesInAnotherTab(t *testing.T) {
+	for name, c := range map[string]struct{ landing, ss string }{
+		"the joined session": {"https://example.com/", `"ss":"sess-new",`},
+		"no session id":      {"https://example.com/", ``},
+		"its own session":    {"https://example.com/?utm_source=newsletter", `"ss":"sess-two",`},
+	} {
+		t.Run(name, func(t *testing.T) {
+			clk, st, h := lateHandler(t, 9, 0)
+			one, two := &tab{h: h}, &tab{h: h}
+			one.post(t, `"t":"pageview","m":"p","u":"`+c.landing+`"`)
+			two.post(t, `"t":"pageview","m":"p","u":"https://example.com/pricing"`)
+			clk.add(10 * time.Second)
+			two.post(t, `"m":"f","a":"anon-new","ss":"sess-new","t":"event","n":"Signup","u":"https://example.com/pricing"`) // the yes, then track()
+			clk.add(5 * time.Minute)
+			one.post(t, `"m":"f","a":"anon-new",`+c.ss+`"t":"engage","e":300000,"u":"`+c.landing+`"`) // the first tab is hidden
+			if v, s, n := visits(t, st); v != 1 || s != 1 || n != 3 {
+				t.Errorf("visitors=%d sessions=%d rows=%d, want 1, 1, 3: two pageviews and Signup, the engage folded", v, s, n)
+			}
+			if ms := pageEngaged(t, st, `path='/' AND session_id='sess-new'`); ms != 300000 {
+				t.Errorf("landing engaged_ms=%d, want 300000", ms)
+			}
+		})
+	}
+}
+
+// The visitor accepts the banner at once and reads the page for 40 minutes. The session the
+// tracker began at the yes is over by then, so the next event begins another, and that one
+// joins the visit: the landing pageview moves there. The page's time still names the session
+// of the yes, where nothing was ever stored (BUGS.md #121, #355).
+func TestLongReadAfterTheYesKeepsItsTime(t *testing.T) {
+	const late = `"m":"f","a":"anon-new","ss":"sess-late"`
+	const engage = `"m":"f","a":"anon-new","ss":"sess-new","t":"engage","e":2400000,"u":"https://example.com/"`
+	for name, send := range map[string]func(t *testing.T, c *clock, b *tab){
+		"then an outbound click": func(t *testing.T, c *clock, b *tab) {
+			w := post(b.h, `[{"s":"s1","k":"`+b.k+`",`+late+`,"t":"outbound","d":{"url":"https://other.example/"},"u":"https://example.com/","c":1000},`+
+				`{"s":"s1","k":"`+b.k+`",`+engage+`}]`)
+			if w.Code != http.StatusNoContent {
+				t.Fatalf("status %d", w.Code)
+			}
+		},
+		"then a navigation in a single-page app": func(t *testing.T, c *clock, b *tab) {
+			b.post(t, late+`,"t":"pageview","u":"https://example.com/pricing"`) // sent at once
+			c.add(time.Minute)
+			b.post(t, engage+`,"c":60000`) // waits for the leave batch
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			c, st, h := lateHandler(t, 9, 0)
+			b := &tab{h: h}
+			b.post(t, `"t":"pageview","m":"p","u":"https://example.com/?utm_source=newsletter"`)
+			c.add(40 * time.Minute) // consent(true) right after the load sends nothing
+			send(t, c, b)
+			if v, s, n := visits(t, st); v != 1 || s != 1 || n != 2 {
+				t.Errorf("visitors=%d sessions=%d rows=%d, want 1, 1, 2: no engage row left in a session of its own", v, s, n)
+			}
+			var ms, dwell int
+			if err := st.DB().QueryRow(`SELECT engaged_ms, dwell_ms FROM events WHERE type='pageview' AND path='/' AND session_id='sess-late'`).Scan(&ms, &dwell); err != nil {
+				t.Fatal(err)
+			}
+			if ms != 2400000 || dwell != 2400000 {
+				t.Errorf("landing engaged_ms=%d dwell_ms=%d, want 2400000 and 2400000", ms, dwell)
+			}
+		})
+	}
+}
+
+// Someone else behind the same address said yes first and the shared visit went to that
+// person. A second person who says yes later is not joined to it (a visit is joined once), and
+// their time is not folded into the first person's session either.
+func TestTimeOfASecondPersonStaysOutOfTheJoinedSession(t *testing.T) {
+	c, st, h := lateHandler(t, 9, 0)
+	x, y := &tab{h: h}, &tab{h: h}
+	x.post(t, `"t":"pageview","m":"p","u":"https://example.com/"`)
+	c.add(10 * time.Second)
+	x.post(t, `"m":"f","a":"anon-new","ss":"sess-new","t":"pageview","u":"https://example.com/pricing"`) // X accepts
+	c.add(time.Minute)
+	y.post(t, `"t":"pageview","m":"p","u":"https://example.com/pricing"`) // Y opens the page X is on
+	c.add(time.Minute)
+	y.post(t, `"m":"f","a":"anon-other","ss":"sess-other","t":"engage","e":60000,"u":"https://example.com/pricing"`) // Y accepts and leaves
+	if err := st.Flush(); err != nil {
+		t.Fatal(err)
+	}
+	if ms := pageEngaged(t, st, `path='/pricing' AND anon_id='anon-new'`); ms != 0 {
+		t.Errorf("the first person's /pricing has engaged_ms=%d, want 0: that time is somebody else's", ms)
+	}
+}

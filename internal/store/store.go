@@ -47,6 +47,7 @@ type Event struct {
 	// FoldSession is where the pageviews of this engage's private visit went when the visit
 	// was joined. Not stored: an engage with no pageview to fold into in its own session
 	// tries that one, so the time on a page that was open during the join follows the page.
+	// The engage's own session can be empty: then only FoldSession is tried.
 	FoldSession string
 }
 

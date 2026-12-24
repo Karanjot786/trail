@@ -331,6 +331,7 @@ func (h *handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	// One request comes from one page. A full-mode event in it says that this page's visitor
 	// has said yes, or was identified, by now: private events beside it are the same person's.
 	full, fullVisit := -1, visit{}
+	var joined visit // the visit that join joins
 	for i := range evs {
 		if ps[i].M != "p" && evs[i].SessionID != "" {
 			full = i
@@ -347,8 +348,21 @@ func (h *handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			// visit to the new ids, or the same person is two visitors and the second has no
 			// landing page and no source. A visit is joined once (see Private.Link).
 			if hasVisit && join < 0 && evs[i].SessionID != "" && h.priv.Joinable(site.ID, v) {
-				join = i
+				join, joined = i, v
 				evs[i].LinkAnon, evs[i].LinkSession = v.Anon, v.Session
+			} else if hasVisit && ps[i].T == "engage" {
+				// Time on a page whose pageview was private: the pageview is where this visitor's
+				// join took the visit, and the engage can name another session. The tracker
+				// begins one at the yes and sends nothing then, so after a long read the next
+				// event begins, and joins to, a later one; a tab that follows a yes given in
+				// another tab can have a session of its own, or none. The writer tries the
+				// joined session when the engage's own holds no pageview for it. Only for the
+				// visitor who was joined: someone else behind the address has no page there.
+				if l, ok := h.priv.Linked(site.ID, v); ok && l.anon == evs[i].AnonID {
+					evs[i].FoldSession = l.session
+				} else if join >= 0 && v.Session == joined.Session && evs[i].AnonID == evs[join].AnonID {
+					evs[i].FoldSession = evs[join].SessionID // joined by this batch: Link runs once it is stored
+				}
 			}
 			continue
 		}
