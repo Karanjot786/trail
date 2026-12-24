@@ -3,14 +3,13 @@
 import { useEffect, useId, useState, type FormEvent } from 'react'
 import { api } from '../../api/client'
 import type { Goal } from '../../api/types'
-import { invalidate } from '../../api/useQuery'
 import { goalServerError, validateGoal, type GoalDraft, type GoalErrors } from '../../lib/goals'
 import { HttpError } from '../../api/client'
 import { writeFailed } from '../../shell/writes'
 import { Button } from '../../ui/button'
 import { Dialog } from '../../ui/dialog'
 import { Segmented } from '../../ui/tabs'
-import { useReport } from './kit'
+import { goalsChanged, useReport } from './kit'
 
 export interface GoalDialogProps {
   open: boolean
@@ -53,7 +52,7 @@ export function GoalDialog({ open, onOpenChange, site, goal, onSaved }: GoalDial
     const body = { name: draft.name.trim(), kind: draft.kind, match: draft.match.trim() }
     try {
       const g = goal ? await api.updateGoal(site, goal.id, body) : await api.createGoal(site, body)
-      invalidate('f4|')
+      goalsChanged()
       onSaved?.(g)
       onOpenChange(false)
     } catch (err) {

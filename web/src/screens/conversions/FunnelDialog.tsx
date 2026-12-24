@@ -75,7 +75,13 @@ export function FunnelDialog({ open, onOpenChange, site, funnel, onSaved }: { op
     setTouched(true)
     if (hasErrors(local) || busy) return
     setBusy(true)
-    const body = { name: draft.name.trim(), windowMs: draft.windowMs, steps: draft.steps.map((s) => ({ kind: s.kind, match: s.match.trim(), label: s.label.trim() || s.match.trim() })) }
+    // A label describes its page or event, so a step that now matches something else loses it.
+    const steps = draft.steps.map((s) => {
+      const match = s.match.trim()
+      const same = funnel?.steps.some((o) => o.kind === s.kind && o.match === match && o.label === s.label)
+      return { kind: s.kind, match, label: (same && s.label.trim()) || match }
+    })
+    const body = { name: draft.name.trim(), windowMs: draft.windowMs, steps }
     try {
       const f = funnel ? await api.updateFunnel(site, funnel.id, body) : await api.createFunnel(site, body)
       invalidate('f4|')

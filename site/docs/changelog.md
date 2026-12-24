@@ -57,6 +57,8 @@ Subscribe with the [RSS feed](/changelog.xml).
 - **When people visit** names the days that it covers. It said "Last 4 weeks" also for a range in the past.
 - The goal-rate column of the Overview explains its base as Acquisition does: visitors whose first visit came from the row, not all visitors in it.
 - The journey explains its times as they are measured (how long a page was visible) and no longer says that it covers 180 days: it holds every visit.
+- A new, changed or deleted goal shows at once on Paths, Events and Recent journeys, not after a reload. Deleting a goal, a funnel or a token that is already gone counts as done, and a second click on Delete does nothing.
+- A funnel step that you point at another page or event no longer keeps the name of the old one.
 
 ## v0.2.0: bug-fix pass {#v0-2-0}
 

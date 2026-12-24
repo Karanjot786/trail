@@ -3,7 +3,7 @@
 // `.page-tabs`, `.share-bar`, `.lede`, `.method`.
 import type { CSSProperties, ReactNode } from 'react'
 import { ChevronLeft } from 'lucide-react'
-import { useQuery, type QueryResult } from '../../api/useQuery'
+import { invalidate, useQuery, type QueryResult } from '../../api/useQuery'
 import { bar } from '../../lib/bar'
 import { valueEm } from '../../lib/format'
 import { apiQuery, reportSite, type UrlState } from '../../state/url'
@@ -11,6 +11,11 @@ import { useUrlState, type Patch } from '../../state/useUrlState'
 import { RouteLink } from '../../shell/RouteLink'
 import { EmptyState } from '../../ui/states'
 import './kit.css'
+
+/** After a goal was added, changed or deleted: everything that lists goals or counts one is read again. */
+export function goalsChanged(): void {
+  for (const k of ['f4|', 'goals|', 'stats|', 'paths|', 'goal-detail|']) invalidate(k)
+}
 
 /** A report read keyed by the URL's API query (site, range, cmp, env, tz, filters) plus `name`. */
 export function useReport<T>(

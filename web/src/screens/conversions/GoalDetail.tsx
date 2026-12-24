@@ -5,7 +5,6 @@ import { useState } from 'react'
 import { ArrowRight, ChevronLeft, Filter, Pencil, Trash2 } from 'lucide-react'
 import { api } from '../../api/client'
 import type { FirstTouchRow, Goal } from '../../api/types'
-import { invalidate } from '../../api/useQuery'
 import { alignPrev } from '../../charts/geometry'
 import { LineChart } from '../../charts/LineChart'
 import { rowLabel } from '../../data/columns'
@@ -24,7 +23,7 @@ import { EmptyState, ErrorState, Skeleton } from '../../ui/states'
 import { Tabs } from '../../ui/tabs'
 import LazyTable from '../activity/LazyTable'
 import { GoalDialog } from './GoalDialog'
-import { BarCell, Lede, Method, Stat, StatStrip, StaleState, isNotFound, maxOf, plural, useReport } from './kit'
+import { BarCell, goalsChanged, Lede, Method, Stat, StatStrip, StaleState, isNotFound, maxOf, plural, useReport } from './kit'
 
 type GTab = 'overview' | 'sources' | 'pages'
 
@@ -105,6 +104,7 @@ export function GoalDetail({ id, share }: { id: number; share: boolean }) {
   const [tab, setTab] = useSubTab<GTab>('goal')
   const [editing, setEditing] = useState(false)
   const [deleting, setDeleting] = useState(false)
+  const [busy, setBusy] = useState(false)
   const s = d.s
   const back = { screen: 'conversions' as const, tab: 'goals', id: null, sheet: null }
 
@@ -128,12 +128,14 @@ export function GoalDetail({ id, share }: { id: number; share: boolean }) {
   const currency = site?.features?.currency || 'USD'
 
   const remove = async () => {
+    setBusy(true)
     try {
       await api.deleteGoal(s.site, goal.id)
-      invalidate('f4|')
+      goalsChanged()
       navigate(back)
     } catch (e) {
       writeFailed(e)
+      setBusy(false)
     }
   }
 
@@ -304,7 +306,7 @@ export function GoalDetail({ id, share }: { id: number; share: boolean }) {
           <Dialog open={deleting} onOpenChange={setDeleting} title={`Delete ${goal.name}?`} description="The goal and its numbers go away. Events stay; you can add the goal again later." size="sm">
             <div className="f4-acts">
               <Button onClick={() => setDeleting(false)}>Cancel</Button>
-              <Button variant="danger" onClick={() => void remove()}>
+              <Button variant="danger" disabled={busy} onClick={() => void remove()}>
                 Delete goal
               </Button>
             </div>
