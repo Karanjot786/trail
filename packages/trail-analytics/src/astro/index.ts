@@ -25,10 +25,11 @@ export interface AstroIntegration {
   name: string;
   hooks: {
     'astro:config:setup'?: (o: {
-      config: { output?: string; root?: URL; site?: string; adapter?: { name?: string }; security?: { checkOrigin?: boolean; allowedDomains?: unknown[] } };
+      config: { output?: string; root?: URL; site?: string; base?: string; trailingSlash?: 'always' | 'never' | 'ignore'; adapter?: { name?: string }; security?: { checkOrigin?: boolean; allowedDomains?: unknown[] } };
       updateConfig?: (c: Record<string, unknown>) => unknown;
       command?: 'dev' | 'build' | 'preview' | 'sync';
       addMiddleware: (m: { entrypoint: string; order: 'pre' | 'post' }) => void;
+      injectRoute?: (r: { pattern: string; entrypoint: string; prerender?: boolean }) => void;
       injectScript: (stage: 'head-inline', code: string) => void;
       logger: { warn(msg: string): void; info?(msg: string): void };
     }) => void;
@@ -60,30 +61,40 @@ function trustSite(config: { site?: string; adapter?: { name?: string }; securit
 export const STATIC_WARNING =
   "Static Astro sites never run middleware at request time: AI crawlers are not captured. Use server output or Trail's log import.";
 
+export const MIXED_WARNING =
+  "Static output with an adapter: AI crawlers are captured only on pages with `prerender = false`, and the script loads straight from your Trail server. For the first-party /t/* path, set output: 'server' and `prerender = true` on the pages you build ahead of time.";
+
 /**
  * Trail for Astro: `integrations: [trail({ site: "ID" })]`.
  * Server output: adds request-time crawler reporting and serves the tracker first-party at /t/t.js.
+ * Static output with an adapter: reports crawlers on the on-demand routes. Whether there are any is not known yet
+ * here, and without one no server answers /t/*, so the tracker still loads straight from TRAIL_URL.
  * Static output: loads the tracker straight from TRAIL_URL.
  */
 export default function trail(opts: { site?: string; url?: string; hash?: boolean } = {}): AstroIntegration {
   return {
     name: 'trail-analytics',
     hooks: {
-      'astro:config:setup': ({ config, command, addMiddleware, injectScript, logger, updateConfig }) => {
+      'astro:config:setup': ({ config, command, addMiddleware, injectRoute, injectScript, logger, updateConfig }) => {
         if (command === 'dev') loadDevEnv(config.root);
         else if (command === 'build') loadDevEnv(config.root, 'production');
         const site = opts.site ?? env('TRAIL_SITE') ?? '';
         const url = (opts.url ?? env('TRAIL_URL') ?? '').replace(/\/+$/, '');
         const isStatic = (config.output ?? 'static') === 'static';
-        let src = '/t/t.js';
-        let api = '/t/e';
+        const base = (config.base ?? '').replace(/^\/*(.*?)\/*$/, (_, b: string) => b && `/${b}`);
+        let src = `${base}/t/t.js`;
+        // With trailingSlash 'always' the node adapter redirects /t/e with a 301, which turns the POST into a GET.
+        let api = `${base}/t/e${config.trailingSlash === 'always' ? '/' : ''}`;
         if (isStatic) {
-          logger.warn(STATIC_WARNING);
+          const mixed = Boolean(config.adapter);
+          logger.warn(mixed ? MIXED_WARNING : STATIC_WARNING);
+          if (mixed) addMiddleware({ entrypoint: 'trail-analytics/astro/middleware', order: 'pre' });
           if (!url) logger.warn('Set TRAIL_URL (or trail({ url })) for the Trail script on a static site; crawler capture also needs server output.');
           src = `${url}/_t/t.js`;
           api = `${url}/_t/e`;
         } else {
           addMiddleware({ entrypoint: 'trail-analytics/astro/middleware', order: 'pre' });
+          for (const f of ['t.js', 't.x.js', 't.p.js', 'e']) injectRoute?.({ pattern: `/t/${f}`, entrypoint: 'trail-analytics/astro/route', prerender: false });
           trustSite(config, updateConfig, logger);
         }
         injectScript(

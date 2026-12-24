@@ -20,6 +20,8 @@ var (
 	ErrInvalid  = errors.New("invalid site")
 	ErrExists   = errors.New("site already exists")
 	ErrNotFound = errors.New("site not found")
+	// ErrNotNew is the ErrInvalid of a site that older versions accepted and that cannot be added today.
+	ErrNotNew = fmt.Errorf("%w", ErrInvalid)
 
 	reID   = regexp.MustCompile(`^[a-z0-9][a-z0-9-]{0,39}$`)
 	reHost = regexp.MustCompile(`^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?(\.[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?)*$`)
@@ -124,7 +126,7 @@ func checkDomain(domain string) error {
 	if domain == "localhost" || strings.Contains(domain, ".") {
 		return nil
 	}
-	return fmt.Errorf("%w: domain needs a dot, like example.com. A host of one word can be one of the origins", ErrInvalid)
+	return fmt.Errorf("%w: domain needs a dot, like example.com. A host of one word can be one of the origins", ErrNotNew)
 }
 
 // Add validates and inserts s, setting Created. A taken id is ErrExists, also when s could not be
@@ -138,7 +140,7 @@ func (r *Registry) Add(s Site) (Site, error) {
 		return s, ErrExists
 	}
 	if s.ID == allSites {
-		return s, fmt.Errorf("%w: the id %q means every site, choose another", ErrInvalid, allSites)
+		return s, fmt.Errorf("%w: the id %q means every site, choose another", ErrNotNew, allSites)
 	}
 	if err := checkDomain(s.Domain); err != nil {
 		return s, err

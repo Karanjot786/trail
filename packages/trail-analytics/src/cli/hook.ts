@@ -109,7 +109,9 @@ export function wrapHook(src: string, file: string, name: 'proxy' | 'middleware'
   const manual = (reason: string, exportName = name as string): HookEdit => ({ kind: 'manual', reason, snippet: withTrailSnippet(file, exportName) });
   if (!ast) return manual(`${file} could not be parsed`);
   const body: Node[] = ast.program.body;
-  const already = body.some((n) => n.type === 'ImportDeclaration' && n.source.value === TRAIL_IMPORT);
+  const imported: Node[] = body.filter((n) => n.type === 'ImportDeclaration' && n.source.value === TRAIL_IMPORT).flatMap((n) => n.specifiers);
+  // An import alone does nothing: Trail runs only when the file also uses the name.
+  const already = imported.some((s) => identifierCount(ast, s.local.name) > 1);
   const m = analyseMatcher(src, ast, already);
   if (already) return { kind: 'already', after: applyEdits(src, m.edits), matcher: m.info };
 
@@ -131,10 +133,11 @@ export function wrapHook(src: string, file: string, name: 'proxy' | 'middleware'
 
   const eol = eolOf(src);
   const bound = boundNames(ast);
-  const local = bound.has('withTrail') ? 'trailWithTrail' : 'withTrail';
-  if (bound.has(local)) return manual(`${file} already uses the names withTrail and trailWithTrail`);
+  const own = imported.find((s) => s.type === 'ImportSpecifier' && (s.imported.name ?? s.imported.value) === 'withTrail')?.local.name;
+  const local: string = own ?? (bound.has('withTrail') ? 'trailWithTrail' : 'withTrail');
+  if (!own && bound.has(local)) return manual(`${file} already uses the names withTrail and trailWithTrail`);
   const importLine = local === 'withTrail' ? `import { withTrail } from '${TRAIL_IMPORT}'` : `import { withTrail as ${local} } from '${TRAIL_IMPORT}'`;
-  const edits: Edit[] = [importEdit(src, ast, importLine), ...m.edits];
+  const edits: Edit[] = [...(own ? [] : [importEdit(src, ast, importLine)]), ...m.edits];
   const append = (stmt: string): Edit => ({ start: src.length, end: src.length, text: (src.endsWith('\n') ? '' : eol) + eol + stmt + eol });
   const wrapExpr = (e: Node) => edits.push({ start: e.start, end: e.end, text: `${local}(${src.slice(e.start, e.end)})` });
 

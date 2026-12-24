@@ -39,6 +39,7 @@ The overall state reads **Waiting** (no real visit yet, nothing failed), **Block
 
 - **Bot protection.** If Cloudflare or Vercel challenges the check's request (`403`, `429` or `503`), the home page line is a warning with the code `bot_protection`, and the script and security-policy checks wait. This does not block real visitors. To run them, allow the user agent `TrailInstallCheck` in your firewall, or open the page yourself and confirm with a test visit.
 - **robots.txt.** Trail reads `/robots.txt` and warns, never fails, when it disallows AI crawlers (`robots_blocks_ai`). Cloudflare's managed robots.txt adds such rules under Security, Bots. Crawler tracking then shows little for those crawlers; your page views are not affected.
+- **Security policy.** Some components add the script in the browser, where the check cannot see it. If your policy then allows only your own domain or only your Trail server, the line is a warning that names both ways, because the check cannot tell which one the site uses. It passes once the site has received an event. When the last one is more than a day old, the line still passes and tells you to look at the policy first if events stopped after you changed it.
 - **Preview hosts.** A refused `*.vercel.app` host gets a suggested pattern such as `*-acme.vercel.app`. See [Allowed origins](/operations/configuration#allowed-origins).
 
 ## Next

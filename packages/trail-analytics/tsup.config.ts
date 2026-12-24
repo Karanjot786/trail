@@ -12,6 +12,7 @@ export default defineConfig([
       'next/proxy/index': 'src/next/proxy.ts',
       'astro/index': 'src/astro/index.ts',
       'astro/middleware': 'src/astro/middleware.ts',
+      'astro/route': 'src/astro/route.ts',
       'crawl/index': 'src/crawl/index.ts',
     },
     format: ['esm', 'cjs'],

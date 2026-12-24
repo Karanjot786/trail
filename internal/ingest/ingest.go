@@ -285,8 +285,13 @@ func (h *handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	if res.Proxied {
 		w.Header().Set("X-Trail-Proxy-Status", "ok")
 	} else if r.Header.Get("X-Trail-Proxy") != "" {
-		w.Header().Set("X-Trail-Proxy-Status", "invalid")
-		h.log.Log("proxy", "ingest: proxy signature not verified site=%q (check TRAIL_CRAWL_TOKEN and clock)", short(claimed))
+		if edgegeo.NoClientIP(r) {
+			w.Header().Set("X-Trail-Proxy-Status", "no-ip")
+			h.log.Log("proxy", "ingest: the site's proxy sent no visitor IP site=%q (set TRAIL_IP_HEADER on the site)", short(claimed))
+		} else {
+			w.Header().Set("X-Trail-Proxy-Status", "invalid")
+			h.log.Log("proxy", "ingest: proxy signature not verified site=%q (check TRAIL_CRAWL_TOKEN and clock)", short(claimed))
+		}
 	}
 	// Per visitor: behind a verified proxy that is the forwarded IP, or every
 	// proxied visitor would share the site server's bucket.
@@ -656,7 +661,7 @@ func (h *handler) event(r *http.Request, p *payload, domain, props string, res e
 		// Private and consent-denied visitors: country only.
 		region, city = "", ""
 	}
-	route := p.RT
+	route := enrich.DecodePath(p.RT) // the router's, encoded as in the address bar
 	if route == "" && path != "" {
 		route = enrich.DeriveRoute(path)
 	}

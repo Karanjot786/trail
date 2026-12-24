@@ -36,7 +36,7 @@ The token can come from `--token`, `--token -` (stdin, which keeps it out of she
 
 Before it writes anything, init checks that your Trail server is reachable and accepts the token. `--offline` skips that check.
 
-Init prints a diff, the warnings and any manual steps, then asks `Apply these changes? [y/N]`. Without a terminal it refuses unless you pass `--yes`. Running it again changes only Trail's own lines. It detects pnpm, yarn, bun and workspaces from `packageManager` and the lockfile, and writes `trail-analytics@^0.3.0` into `package.json`. It runs an install only when a lockfile exists and you did not pass `--no-install`.
+Init prints a diff, the warnings and any manual steps, then asks `Apply these changes? [y/N]`. Without a terminal it refuses unless you pass `--yes`. Running it again changes only Trail's own lines. It detects pnpm, yarn, bun and workspaces from `packageManager` and the lockfile, and writes `trail-analytics@^0.3.1` into `package.json`. It runs an install only when a lockfile exists and you did not pass `--no-install`.
 
 After you deploy, run `npx trail-analytics verify --url https://your-site` to check the install end to end. See [the npm package](/add/npm#test-and-verify).
 
@@ -85,15 +85,23 @@ Init prints a manual step instead of a change when:
   ```
 
   Keep, or add, a matcher that includes `/t/t.js`, `/t/t.x.js`, `/t/t.p.js` and `/t/e`.
-- **the app uses the Pages Router.** Render `<Analytics site="mysite" src="/t/t.js" api="/t/e" />` from `trail-analytics/react` in `pages/_app`.
-- **the layout has no `</body>`, or more than one**, uses both the names `Analytics` and `TrailAnalytics`, or the Astro config has no `defineConfig({`.
+- **the app uses the Pages Router.** Render `<Analytics site="mysite" src="/t/t.js" api="/t/e" />` from `trail-analytics/react` in `pages/_app`. A project with both `app/` and pages under `pages/` gets the tag in its root layout and this step for `_app`. The step is gone once `_app` renders the tag with your site id and a `src`.
+- **the layout has no `</body>`, or more than one**, uses both the names `Analytics` and `TrailAnalytics`, or the Astro config's `integrations` is not a plain list (a variable, a spread), is set again later in the file, or sits inside a function other than `defineConfig`.
 - **the env file is tracked by git.** Init will not write the token into it. Run `git rm --cached <file> && echo <file> >> .gitignore`, then rerun init, or set the three variables only in your host.
+
+When init cannot read `basePath` or `output` from `next.config` (a value from the environment, an import), it prints a warning with the paths to check. Correct `src` and `api` in the layout by hand if needed: a later init run leaves them as they are.
 
 If `app/t`, `src/app/t`, `pages/t` or `src/pages/t` exists, init warns that `/t/t.js` and `/t/e` are now served by Trail. Other `/t/...` paths still reach your routes.
 
 ### Static sites
 
-Static Astro output never runs code at request time. Init warns, crawlers are not captured, and the integration loads the script straight from `TRAIL_URL/_t/t.js` with no first-party path and no edge location. Use server output, or import your access logs (below). On a Node adapter, set `site` in `astro.config` so Astro's origin check accepts the `/t/e` beacons.
+Static Astro output never runs code at request time. Init warns, crawlers are not captured, and the integration loads the script straight from `TRAIL_URL/_t/t.js` with no first-party path and no edge location. Use server output, or import your access logs (below).
+
+Static output with an adapter and some on-demand pages (`export const prerender = false`) is in between. Crawlers are captured on the on-demand pages only, and the script still loads straight from your Trail server. To get the first-party path and edge location too, set `output: 'server'` and add `export const prerender = true` to the pages you build ahead of time. A 404 page can be one of them, but Astro then answers a missing path without running any code, so crawler requests for pages that do not exist are not captured. On Astro 4 with `trailingSlash: 'always'`, keep the 404 page on demand: a prebuilt one also answers the beacons, and every visit is lost. Astro 5 and later have no such limit.
+
+On a Node adapter, set `site` in `astro.config` so Astro's origin check accepts the `/t/e` beacons.
+
+On Cloudflare with `@astrojs/cloudflare` 13 or later (Astro 6), the integration reads `TRAIL_URL`, `TRAIL_SITE` and `TRAIL_CRAWL_TOKEN` from `process.env`. With a recent compatibility date (tested with 2026-12-17) nothing more is needed. With an older one, set the `nodejs_compat` flag, and before 2025-04-01 the `nodejs_compat_populate_process_env` flag too. For local preview, put the three values in `.dev.vars`; with a `cloudflare.config.ts`, also declare the three names there as secrets, or the preview does not get them and analytics are off in it.
 
 A Next.js static export (`output: 'export'`) has no proxy or middleware either, so the same limits apply.
 

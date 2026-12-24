@@ -1,10 +1,11 @@
 import { resolve, warnOnce } from './env';
 import { toLine } from './filter';
+import type { AddrOptions } from './ip';
 import type { TrailCrawlOptions, WaitUntil } from './types';
 
 let warned = false;
 
-export type ReportOptions = TrailCrawlOptions & { status?: number; waitUntil?: WaitUntil; env?: Record<string, unknown> };
+export type ReportOptions = TrailCrawlOptions & AddrOptions & { status?: number; waitUntil?: WaitUntil };
 
 // Lines wait here while a request is on its way, so a burst becomes a few requests and a 429 loses nothing. The
 // report that finds no sender running becomes it and sends whatever other requests add: no request waits for
@@ -87,7 +88,7 @@ export function report(req: Request, opts: ReportOptions = {}): void {
     const key = `${token} ${to}`;
     let q = queues.get(key);
     if (!q) queues.set(key, (q = { lines: [], size: 0, max: MAX_LINES }));
-    const line = JSON.stringify(toLine(req, opts.status ?? 0));
+    const line = JSON.stringify(toLine(req, opts.status ?? 0, opts));
     if (q.size + line.length > MAX_QUEUE) {
       warnOnce('crawl-queue', 'trail-analytics: Trail does not take AI crawler reports fast enough; some are not counted.');
     } else {

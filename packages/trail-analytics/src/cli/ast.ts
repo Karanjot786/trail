@@ -3,7 +3,7 @@ import { parse as babelParse } from '@babel/parser';
 /** A Babel AST node, loosely typed: the CLI only reads a few fields. */
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 export type Node = any;
-export interface Ast { program: Node; tokens: Node[]; [k: string]: unknown }
+export interface Ast { program: Node; tokens: Node[]; comments?: Node[]; [k: string]: unknown }
 export interface Edit { start: number; end: number; text: string }
 
 /** Parses `src`; null on a syntax error. TypeScript for .ts/.tsx/.mts/.cts, JSX except in plain .ts. */
@@ -45,6 +45,16 @@ export function boundNames(ast: Ast): Set<string> {
 
 export const eolOf = (src: string): string => (/\r\n/.test(src) ? '\r\n' : '\n');
 
+/** The offset after the comments that follow `at` on its line: they belong to the statement that ends there. */
+function afterComments(src: string, ast: Ast, at: number): number {
+  for (;;) {
+    const next = at + /^[^\S\r\n]*/.exec(src.slice(at))![0].length;
+    const c = ast.comments?.find((x) => x.start === next);
+    if (!c) return at;
+    at = c.end;
+  }
+}
+
 /** The edit that adds `line` (no trailing semicolon) after the last top-level import, or at the top. Keeps EOL and semicolon style. */
 export function importEdit(src: string, ast: Ast, line: string): Edit {
   const eol = eolOf(src);
@@ -53,14 +63,12 @@ export function importEdit(src: string, ast: Ast, line: string): Edit {
   if (!last) {
     const dirs: Node[] = ast.program.directives ?? [];
     const d = dirs[dirs.length - 1];
-    return d ? { start: d.end, end: d.end, text: `${eol}${line};` } : { start: 0, end: 0, text: `${line};${eol}` };
+    const at = d && afterComments(src, ast, d.end);
+    return d ? { start: at, end: at, text: `${eol}${line};` } : { start: 0, end: 0, text: `${line};${eol}` };
   }
   const semi = src[last.end - 1] === ';' ? ';' : imports.length ? '' : ';';
-  return { start: last.end, end: last.end, text: eol + line + semi };
-}
-
-export function insertImport(src: string, ast: Ast, line: string): string {
-  return applyEdits(src, [importEdit(src, ast, line)]);
+  const at = afterComments(src, ast, last.end);
+  return { start: at, end: at, text: eol + line + semi };
 }
 
 /** Applies non-overlapping edits expressed in offsets of the original text. */
@@ -68,6 +76,12 @@ export function applyEdits(src: string, edits: Edit[]): string {
   let out = src;
   for (const e of [...edits].sort((a, b) => b.start - a.start || b.end - a.end)) out = out.slice(0, e.start) + e.text + out.slice(e.end);
   return out;
+}
+
+/** `src` with spaces for its comments, so every offset and line stays the same. For text matches: a commented-out setting is not one. */
+export function withoutComments(src: string, ast: Ast): string {
+  for (const c of ast.comments ?? []) src = src.slice(0, c.start) + src.slice(c.start, c.end).replace(/[^\r\n]/g, ' ') + src.slice(c.end);
+  return src;
 }
 
 /** Number of identifier tokens spelled `name`. */
