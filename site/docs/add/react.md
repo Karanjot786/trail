@@ -46,9 +46,11 @@ The tracker is private until consent: it stores nothing in the browser until you
 
 React Router, TanStack Router and other client routers change the URL with `history.pushState`, which the tracker already counts. Do not call `pageview()` in a route effect.
 
+A hash router (`HashRouter`, `createHashRouter`) needs `hash` on the component, `<Analytics site="mysite" hash />`, or `data-hash` on the script tag. Without it only the first view is counted. See [hash routers](/add/script-tag#hash-routers).
+
 ## Verify the React install
 
-Load a page. The network panel should show `POST /_t/e` answered with `204`, and the dashboard header should show **1 online**. On `localhost`, add `data-dev` (`dev` in code) and pick **All Environments** in the dashboard. If nothing arrives, see [Troubleshooting](/operations/troubleshooting).
+Load a page. The network panel should show `POST /_t/e` answered with `204`, and the dashboard header should show **1 online**. On `localhost`, add `data-dev` (`dev` in code) and pick **All environments** in the line under the dashboard's header; without it these visits are not shown, also not in the online count. If nothing arrives, see [Troubleshooting](/operations/troubleshooting).
 
 ## Next
 

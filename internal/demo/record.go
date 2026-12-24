@@ -45,13 +45,7 @@ type Plan struct {
 	SeriesExtras  bool                  `json:"seriesExtras"`
 	BreakdownDims []string              `json:"breakdownDims"`
 	RevenueDims   []string              `json:"revenueDims"`
-	Details       struct {
-		Journeys struct {
-			LatestPeople int `json:"latestPeople"`
-			AgentPeople  int `json:"agentPeople"` // journeys of the newest people in /agents' latest
-		} `json:"journeys"`
-	} `json:"details"`
-	Limits struct {
+	Limits        struct {
 		MaxDiskBytes int64 `json:"maxDiskBytes"`
 		MaxGzipBytes int64 `json:"maxGzipBytes"`
 	} `json:"limits"`
@@ -285,11 +279,11 @@ func (r *recorder) run(plan Plan) error {
 
 	// Details, on the 30d/prev combo with no filters.
 	for _, site := range plan.Sites {
-		if err := r.details(plan, base(site, "30d", "prev", nil)); err != nil {
+		if err := r.details(base(site, "30d", "prev", nil)); err != nil {
 			return err
 		}
 	}
-	return nil
+	return r.journeys()
 }
 
 func (r *recorder) perCombo(plan Plan, path string, b url.Values) error {
@@ -297,7 +291,7 @@ func (r *recorder) perCombo(plan Plan, path string, b url.Values) error {
 	case "/series":
 		for _, m := range plan.Metrics {
 			kv := []string{"metric", m}
-			if plan.SeriesExtras {
+			if plan.SeriesExtras && m == "visitors" { // the dashboard asks for the extras once
 				kv = append(kv, "extras", "1")
 			}
 			if _, err := r.get(path, with(b, kv...)); err != nil {
@@ -332,7 +326,7 @@ func (r *recorder) perCombo(plan Plan, path string, b url.Values) error {
 	return nil
 }
 
-func (r *recorder) details(plan Plan, b url.Values) error {
+func (r *recorder) details(b url.Values) error {
 	site := b.Get("site")
 	var goals []query.Goal
 	raw, err := r.get("/goals", url.Values{"site": {site}})
@@ -369,24 +363,6 @@ func (r *recorder) details(plan Plan, b url.Values) error {
 			}
 		}
 	}
-	var people []query.Person
-	if raw, err = r.getN("/visitors", b, defaultRows); err == nil {
-		err = json.Unmarshal(raw, &people)
-	}
-	if err != nil {
-		return err
-	}
-	for i, p := range people {
-		if i == plan.Details.Journeys.LatestPeople {
-			break
-		}
-		if _, err := r.get("/journey", with(b, "person", p.Person)); err != nil {
-			return err
-		}
-	}
-	if err := r.agentJourneys(plan, b); err != nil {
-		return err
-	}
 	var events []query.EventRow
 	if raw, err = r.get("/events", b); err == nil {
 		err = json.Unmarshal(raw, &events)
@@ -402,30 +378,44 @@ func (r *recorder) details(plan Plan, b url.Values) error {
 	return nil
 }
 
-// agentJourneys records the journeys of the newest AI agent people in /agents' latest sessions.
-func (r *recorder) agentJourneys(plan Plan, b url.Values) error {
-	n := plan.Details.Journeys.AgentPeople
-	if n <= 0 {
-		return nil
-	}
-	var ag query.AgentsResult
-	raw, err := r.get("/agents", b)
-	if err == nil {
-		err = json.Unmarshal(raw, &ag)
-	}
-	if err != nil {
-		return err
-	}
-	seen := map[string]bool{}
-	for _, s := range ag.Latest {
-		if len(seen) == n {
-			break
+// journeys records the journey of every person any recorded answer names: the visitor and session tables,
+// Live, the agents tab and the detail sheets all open one (#327). A journey is the person's whole history,
+// so the 30d/prev recording serves every range and filter.
+func (r *recorder) journeys() error {
+	want := map[[2]string]bool{} // site, person
+	var walk func(site string, v any)
+	walk = func(site string, v any) {
+		switch v := v.(type) {
+		case []any:
+			for _, x := range v {
+				walk(site, x)
+			}
+		case map[string]any:
+			for k, x := range v {
+				if p, ok := x.(string); ok && k == "person" && p != "" {
+					want[[2]string{site, p}] = true
+				}
+				walk(site, x)
+			}
 		}
-		if seen[s.Person] {
-			continue
+	}
+	for key, name := range r.man.Keys {
+		_, raw, _ := strings.Cut(key, "?")
+		q, err := url.ParseQuery(raw)
+		if err != nil {
+			return fmt.Errorf("record %s: %w", key, err)
 		}
-		seen[s.Person] = true
-		if _, err := r.get("/journey", with(b, "person", s.Person)); err != nil {
+		if site := q.Get("site"); site != "" && site != "all" {
+			var v any
+			if err := json.Unmarshal(r.files[name+".json"], &v); err != nil {
+				return fmt.Errorf("record %s: %w", key, err)
+			}
+			walk(site, v)
+		}
+	}
+	people := slices.SortedFunc(maps.Keys(want), func(a, b [2]string) int { return slices.Compare(a[:], b[:]) })
+	for _, p := range people {
+		if _, err := r.get("/journey", with(base(p[0], "30d", "prev", nil), "person", p[1])); err != nil {
 			return err
 		}
 	}
@@ -486,6 +476,18 @@ func (r *recorder) write(plan Plan, out string) error {
 	for _, name := range names {
 		if err := os.WriteFile(filepath.Join(out, name), r.files[name], 0o644); err != nil {
 			return fmt.Errorf("record: %w", err)
+		}
+	}
+	// The names follow the content, so an earlier recording leaves files that nothing refers to.
+	old, err := filepath.Glob(filepath.Join(out, strings.Repeat("[0-9a-f]", 16)+".json"))
+	if err != nil {
+		return fmt.Errorf("record: %w", err)
+	}
+	for _, f := range old {
+		if _, ok := r.files[filepath.Base(f)]; !ok {
+			if err := os.Remove(f); err != nil {
+				return fmt.Errorf("record: %w", err)
+			}
 		}
 	}
 	return nil

@@ -49,6 +49,11 @@ export interface DataTableProps<T> {
   /** Server-side sorting: `data` arrives sorted; header clicks call `onSortingChange`. */
   manualSorting?: boolean
   onSortingChange?: (sort: { id: string; desc: boolean } | null) => void
+  /** Server-side search over the whole list: called with the text; `data` and `total` arrive searched.
+   *  Without it the box searches the rows in `data`. */
+  onSearch?: (q: string) => void
+  /** The rows on screen do not answer the text in the box yet. */
+  searching?: boolean
   /** Replaces the toolbar count text ("1,204 people · 50 loaded"). */
   countText?: string
   /** Under the pager: e.g. a Load more button for server-paged lists. */
@@ -66,6 +71,16 @@ function alignCls(c: TableColumn<unknown>) {
   return [c.meta?.align === 'r' ? 'text-right tabular-nums whitespace-nowrap' : '', c.meta?.hideSm ? 'max-sm:hidden' : '']
     .filter(Boolean)
     .join(' ')
+}
+
+/** Marks a table that goes on to the right, so that its edge fades (a phone shows no scroll bar). */
+const markEdge = (el: HTMLElement) => void el.toggleAttribute('data-more', el.scrollLeft + el.clientWidth < el.scrollWidth - 1)
+function watchEdge(el: HTMLDivElement | null) {
+  if (!el || typeof ResizeObserver !== 'function') return
+  const ro = new ResizeObserver(() => markEdge(el))
+  ro.observe(el)
+  ro.observe(el.firstElementChild!) // the table: columns change with its rows
+  return () => ro.disconnect()
 }
 
 export default function DataTable<T>(props: DataTableProps<T>) {
@@ -90,11 +105,13 @@ export default function DataTable<T>(props: DataTableProps<T>) {
     isRowFiltered,
     manualSorting,
     onSortingChange,
+    onSearch,
+    searching = false,
     countText,
     footer,
     getRowLabel,
   } = props
-  const dt = useDataTable({ columns, data, getSearchText, initialSort, pageSize, manualSorting, onSortingChange })
+  const dt = useDataTable({ columns, data, getSearchText, initialSort, pageSize, manualSorting, onSortingChange, onSearch })
   const uid = useId()
   const [announce, setAnnounce] = useState('')
 
@@ -105,20 +122,25 @@ export default function DataTable<T>(props: DataTableProps<T>) {
       </div>
     )
   }
-  if (!loading && data.length === 0) return <div className={FRAME}>{emptyState}</div>
+  const q = dt.query.trim()
+  if (!loading && data.length === 0 && !(onSearch && (q || searching))) return <div className={FRAME}>{emptyState}</div>
 
   const { table } = dt
   const visible = columns.filter((c) => dt.isVisible(c.id))
   const byId = new Map(columns.map((c) => [c.id, c]))
   const rows = table.getRowModel().rows
-  const q = dt.query.trim()
-  const shownCount = q ? dt.filteredCount : (total ?? data.length)
+  const shownCount = q && !onSearch ? dt.filteredCount : (total ?? data.length)
+  // The box can only see the rows that are here.
+  const partial = !onSearch && total != null && total > data.length
   const start = dt.pageIndex * dt.pageSize
+  // The list goes on behind the loaded rows (the caller offers to load more), so their pages are not all pages.
+  const all = q && !onSearch ? dt.filteredCount : Math.max(total ?? 0, dt.filteredCount)
+  const pages = `Page ${dt.pageIndex + 1}${all > dt.filteredCount ? '' : ` of ${dt.pageCount}`}`
   const colSpan = visible.length + (onRowFilter ? 1 : 0)
 
   const goTo = (i: number) => {
     dt.setPageIndex(i)
-    setAnnounce(`Page ${i + 1} of ${dt.pageCount}`)
+    setAnnounce(all > dt.filteredCount ? `Page ${i + 1}` : `Page ${i + 1} of ${dt.pageCount}`)
   }
 
   return (
@@ -140,8 +162,14 @@ export default function DataTable<T>(props: DataTableProps<T>) {
         </label>
         <span className="flex-1" />
         <span data-testid="dt-count" className="text-small text-muted">
-          {countText && !q ? (
+          {loading ? (
+            'Loading…'
+          ) : searching ? (
+            'Searching…'
+          ) : countText && !q ? (
             countText
+          ) : partial && q ? (
+            `${fmtInt(shownCount)} of the ${fmtInt(data.length)} loaded ${noun} match`
           ) : (
             <>
               <b className="font-semibold tabular-nums text-fg">{fmtInt(shownCount)}</b>
@@ -183,7 +211,8 @@ export default function DataTable<T>(props: DataTableProps<T>) {
         )}
       </div>
 
-      <div className="overflow-x-auto">
+      {/* Positioned, so that the screen-reader texts in it scroll with it; else they widen the page. */}
+      <div className="dt-scroll relative overflow-x-auto" ref={watchEdge} onScroll={(e) => markEdge(e.currentTarget)}>
         <table className="w-full border-collapse text-small" aria-busy={loading || undefined}>
           <caption className="sr-only">{caption ?? noun}</caption>
           <thead>
@@ -194,7 +223,8 @@ export default function DataTable<T>(props: DataTableProps<T>) {
                 const sortable = col.getCanSort()
                 const right = c.meta?.align === 'r'
                 const cls = `sticky top-0 bg-surface border-b border-border p-0 text-label text-subtle whitespace-nowrap ${right ? 'text-right' : 'text-left'} ${c.meta?.hideSm ? 'max-sm:hidden' : ''}`
-                const inner = `flex min-h-8 w-full items-center gap-1 px-3 py-2.5 ${right ? 'justify-end' : ''}`
+                // !: index.css sets every button to no padding. A phone keeps only the side that aligns with the cells.
+                const inner = `flex min-h-8 w-full items-center gap-1 px-3 py-2.5! ${right ? 'justify-end pr-3! sm:pl-3!' : 'pl-3! sm:pr-3!'}`
                 return (
                   <th
                     key={col.id}
@@ -232,7 +262,7 @@ export default function DataTable<T>(props: DataTableProps<T>) {
             </tr>
           </thead>
           <tbody>
-            {loading
+            {loading || (searching && rows.length === 0)
               ? Array.from({ length: SKELETON_ROWS }, (_, i) => (
                   <tr key={i} data-skeleton="" aria-hidden="true" className="border-b border-border last:border-b-0">
                     {Array.from({ length: colSpan }, (_, j) => (
@@ -248,7 +278,7 @@ export default function DataTable<T>(props: DataTableProps<T>) {
                       <td colSpan={colSpan}>
                         <EmptyState
                           title={`No ${noun} match “${q}”`}
-                          body="Search looks at the labels in this table. Filters at the top also apply."
+                          body={`${partial ? `Only the ${fmtInt(data.length)} loaded rows were searched.` : 'Search looks at the labels in this table.'} Filters at the top also apply.`}
                           action={
                             <Button size="sm" onClick={() => dt.setQuery('')} className={RING}>
                               Clear search
@@ -265,7 +295,15 @@ export default function DataTable<T>(props: DataTableProps<T>) {
                     return (
                       <tr
                         key={row.id}
-                        onClick={onRowOpen ? () => onRowOpen(r) : undefined}
+                        onClick={
+                          onRowOpen
+                            ? (e) => {
+                                // What opens gives the focus back to where it was: that is this row, also for a mouse.
+                                e.currentTarget.querySelector<HTMLElement>('.row-open')?.focus({ preventScroll: true })
+                                onRowOpen(r)
+                              }
+                            : undefined
+                        }
                         className={`border-b border-border last:border-b-0 ${onRowOpen ? `cursor-pointer transition-colors duration-[120ms] motion-reduce:transition-none ${HOVER}bg-hover focus-within:bg-hover` : ''}`}
                       >
                         {visible.map((c, ci) => {
@@ -324,7 +362,7 @@ export default function DataTable<T>(props: DataTableProps<T>) {
       <div className="flex items-center gap-2 border-t border-border px-3 py-2.5 text-small text-muted">
         <span className="tabular-nums">
           {dt.filteredCount ? `Rows ${fmtInt(start + 1)}–${fmtInt(Math.min(dt.filteredCount, start + dt.pageSize))}` : 'Rows 0'} of{' '}
-          {fmtInt(dt.filteredCount)}
+          {fmtInt(all)}
         </span>
         <span className="flex-1" />
         <Button
@@ -337,7 +375,7 @@ export default function DataTable<T>(props: DataTableProps<T>) {
           <ChevronLeft aria-hidden="true" className="size-4" />
         </Button>
         <span className="tabular-nums">
-          Page {dt.pageIndex + 1} of {dt.pageCount}
+          {pages}
         </span>
         <Button
           size="sm"

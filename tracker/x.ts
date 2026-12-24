@@ -1,4 +1,4 @@
-// Trail opt-in extras, loaded by t.js / t.p.js only when data-vitals, -rage, -forms, -errors or -hash is set.
+// Trail opt-in extras, loaded by t.js / t.p.js only when data-vitals, -rage, -forms, -errors, -hash or -query is set.
 // Reports through the core's window.__trail(type, extra); does nothing without it.
 ((w: any, d: Document) => {
   const D = (d.querySelector('script[data-site]') as HTMLScriptElement).dataset; // the core's tag
@@ -31,22 +31,35 @@
     addEventListener('unhandledrejection', (e) => err('' + (e.reason?.message || e.reason)));
   }
   if (D.hash != null) {
-    // hash routers (#/x, #!/x): a hash change on an unchanged path is a pageview; the core counts path changes
-    let k = location.hash, P = location.pathname + location.search;
-    const c = () => {
-      const h = location.hash, p = location.pathname + location.search;
-      h != k && /^#!?\//.test(h) && p == P && w.trail.pageview();
+    // hash routers (#/x, #!/x): a hash change on an unchanged page is a pageview. The rest is counted
+    // elsewhere, so it is left out here: a new path or query string by the core, and a new query string
+    // by replaceState (r) by data-query. Without data-query nobody counts that one, so it is not left out.
+    let k = location.hash, P = location.pathname, Q = location.search;
+    const c = (r?: any) => {
+      const h = location.hash, p = location.pathname, q = location.search;
+      h != k && /^#!?\//.test(h) && p == P && (q == Q || r) && w.trail.pageview();
       k = h;
       P = p;
+      Q = q;
     };
-    addEventListener('hashchange', c);
+    addEventListener('hashchange', () => c());
     for (const m of ['pushState', 'replaceState'] as const) {
       const o = history[m];
       history[m] = function () {
         o.apply(this, arguments as any);
-        c();
+        c(m > 'q' && D.query == null);
       };
     }
+  }
+  if (D.query != null) {
+    // The core does not count a replaceState that changes only the query string (a search box or a
+    // filter writes one per keystroke). data-query counts them again, as every version up to 0.2.0 did.
+    const o = history.replaceState;
+    history.replaceState = function () {
+      const p = location.pathname, q = location.search;
+      o.apply(this, arguments as any);
+      location.pathname == p && location.search != q && w.trail.pageview();
+    };
   }
   if (D.forms != null)
     d.addEventListener('submit', (e: any) => send('form', { n: e.target.getAttribute('id') || e.target.getAttribute('name') }), true); // never field values; getAttribute because <input name="id"> shadows form.id

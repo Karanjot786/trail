@@ -7,9 +7,11 @@ import { invalidRange, navigate, useUrlState } from '../state/useUrlState'
 import { EmptyState, Skeleton } from '../ui/states'
 import { Toaster } from '../ui/toast'
 import { Button } from '../ui/button'
+import { Boundary } from '../ui/boundary'
 import { ShareDialog } from '../screens/settings/ShareDialog'
 import { AddSiteDialog } from '../screens/settings/AddSiteDialog'
-import { invalidate } from '../api/useQuery'
+import { HttpError } from '../api/client'
+import { invalidate, useOutdated } from '../api/useQuery'
 import { Sidebar } from './Sidebar'
 import { Header, toggleRail } from './Header'
 import { Banners, RangeNote, useGone } from './Banners'
@@ -19,7 +21,7 @@ import { CommandPalette } from './CommandPalette'
 import { ShortcutsSheet } from './ShortcutsSheet'
 import { openSaveView } from './SavedViews'
 import { clearFilters } from './FilterBar'
-import { shellShortcuts, useShortcuts } from './shortcuts'
+import { shellShortcuts, useShortcuts, type ShortcutMap } from './shortcuts'
 import { toggleTheme } from './theme'
 import { getUi, setUi, useUi } from './uiStore'
 import { useShowRevenue, useSite } from './useSite'
@@ -40,22 +42,24 @@ function ScreenFallback() {
 export function Shell() {
   const s = useUrlState()
   const ui = useUi()
-  const { site, sites } = useSite()
+  const { site, sites, unknown: unknownSite } = useSite()
   const showRevenue = useShowRevenue()
   const gone = useGone()
   const online = useOnline()
   const stats = useStats(s.screen !== 'settings')
   const share = s.prefix.startsWith('/share/')
   const Screen = SCREEN_COMPONENTS.get(s.screen) ?? SCREEN_COMPONENTS.get('overview')!
-  const title = SCREENS.find((r) => r.id === s.screen)?.label ?? 'Overview'
+  const route = SCREENS.find((r) => r.id === s.screen)
+  const title = route?.label ?? 'Overview'
+  const tabTitle = route?.tabs?.find((t) => t.value === s.tab)?.label
 
   useEffect(() => {
     document.documentElement.classList.toggle('collapsed', ui.collapsed)
   }, [ui.collapsed])
   useEffect(() => {
     document.documentElement.dataset.screen = s.screen
-    document.title = `${title} · ${s.site === 'all' ? 'All websites' : (site?.domain ?? s.site)} · Trail`
-  }, [s.screen, s.site, site, title])
+    document.title = `${tabTitle ? `${tabTitle} · ` : ''}${title} · ${s.site === 'all' ? 'All websites' : (site?.domain ?? s.site)} · Trail`
+  }, [s.screen, s.site, site, title, tabTitle])
 
   const map = useMemo(
     () =>
@@ -82,10 +86,17 @@ export function Shell() {
   )
   // While a shell overlay (palette, ?, dialogs) is open its own keys win.
   const overlay = ui.palette != null || ui.shortcuts != null || ui.share || ui.addSite || ui.saveView
-  useShortcuts(overlay ? { 'mod+k': () => setUi({ palette: ui.palette ? null : { scope: '', instant: true } }) } : map)
+  const always: ShortcutMap = map['mod+k'] ? { 'mod+k': map['mod+k'] } : {}
+  useShortcuts(overlay || !ui.keys ? always : map)
 
-  const unknownSite = !share && s.site !== 'all' && sites.length > 0 && !site
-  const greyed = stats.error != null && stats.data != null && online
+  // The numbers of the last range stay until the new ones are in; faded, they do not pass for the new range's.
+  const outdated = useOutdated()
+  // Another tab may have deleted the site: then the list of sites is out of date too.
+  const siteGone = stats.error instanceof HttpError && stats.error.status === 400 && /^unknown site\b/.test(stats.error.message)
+  useEffect(() => {
+    if (siteGone && !share) invalidate('sites')
+  }, [siteGone, share, s.site])
+  const greyed = !unknownSite && stats.error != null && stats.data != null && online
 
   return (
     <div className="app">
@@ -96,7 +107,7 @@ export function Shell() {
       <div className="main" id="mainwrap">
         <Header />
         <Banners />
-        <main id="main" tabIndex={-1} className={`page${greyed ? ' stale-wrap' : ''}`}>
+        <main id="main" tabIndex={-1} className={`page${greyed ? ' stale-wrap' : ''}`} aria-busy={outdated || undefined}>
           {gone && share ? (
             <EmptyState title="This link has expired or was revoked" body="Ask the person who shared it for a new link." />
           ) : unknownSite ? (
@@ -113,13 +124,16 @@ export function Shell() {
             <>
               {s.screen !== 'settings' && (
                 <>
-                  <RangeNote invalid={invalidRange()} />
+                  {s.screen !== 'live' && <RangeNote invalid={invalidRange()} />}
                   <Freshness />
                 </>
               )}
-              <Suspense fallback={<ScreenFallback />}>
-                <Screen />
-              </Suspense>
+              <Boundary resetKey={location.pathname + location.search}>
+                <Suspense fallback={<ScreenFallback />}>
+                  {/* A search, a sort or an open row belongs to one site. */}
+                  <Screen key={s.site} />
+                </Suspense>
+              </Boundary>
             </>
           )}
         </main>

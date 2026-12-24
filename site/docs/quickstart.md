@@ -5,7 +5,7 @@ description: Run Trail, add the script to a page and see your first visitor onli
 
 # Quickstart
 
-You need Docker, or Go 1.26+ with Node 22+ and pnpm to build from source. It takes about two minutes. For a server with HTTPS, see [Self-hosting](/install/).
+You need Docker, or Go 1.26+ with Node 22+ and pnpm to build from source. It takes about two minutes. For a server with HTTPS, see [Self-hosting](/install).
 
 <div class="steps">
 
@@ -25,7 +25,7 @@ TRAIL_PASSWORD=change-me TRAIL_SITES=mysite=localhost ./trail
 ```
 :::
 
-The log ends with `trail listening on :8080 (sites: 1, api tokens: 0)`. `TRAIL_SITES` is optional. It adds a site id (`mysite`) with its domain at startup. You can also add sites in the dashboard (step 3). Events for ids that do not exist are rejected.
+The log then says `trail listening on :8080 (sites: 1, api tokens: 0)`. `TRAIL_SITES` is optional. It adds a site id (`mysite`) with its domain at startup. You can also add sites in the dashboard (step 3). Events for ids that do not exist are rejected.
 
 ### Add the script to a page
 
@@ -42,7 +42,7 @@ On a real site you proxy `/_t/*` through your own domain, and the tag shrinks to
 
 ### Open the dashboard
 
-Go to `http://localhost:8080`, sign in with `TRAIL_PASSWORD`, and open your page in another tab. The header shows **1 online** within a few seconds.
+Go to `http://localhost:8080`, sign in with `TRAIL_PASSWORD`, and open your page in another tab. In the line under the header, change **Production** to **All environments**: visits from `localhost` are not production traffic. The header shows **1 online** within a few seconds.
 
 If the server has no sites yet, or your site has not received an event, the dashboard walks you through setup: add your website, install the script, and watch for the first visit. See [First run in the dashboard](/dashboard/first-run).
 
@@ -51,7 +51,7 @@ To track another site, open the site switcher and choose **Add a website**. You 
 </div>
 
 ::: tip
-Events from `localhost` are tagged with the `development` environment. The dashboard shows `production` by default, so pick **All Environments** in the header to see test pageviews in the charts. The online count covers every environment.
+Events from `localhost` are tagged with the `development` environment. The dashboard shows `production` by default, in the charts and in the online count. Pick **All environments** or **Development** in the line under the header to see test visits. See [Environments](/operations/configuration#environments).
 :::
 
 ::: info

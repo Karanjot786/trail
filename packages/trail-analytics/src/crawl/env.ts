@@ -19,7 +19,7 @@ export function resolve(o: TrailCrawlOptions = {}, src?: Env): Resolved {
 const warned = new Set<string>();
 
 /** One console.warn per code per process. */
-export function warnOnce(code: 'no-url' | 'unsigned' | 'ip', msg: string): void {
+export function warnOnce(code: 'no-url' | 'unsigned' | 'ip' | 'crawl-queue', msg: string): void {
   if (warned.has(code)) return;
   warned.add(code);
   try {

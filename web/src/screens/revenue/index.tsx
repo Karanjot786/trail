@@ -4,8 +4,9 @@
 import { api } from '../../api/client'
 import type { Purchase, RevenueRow } from '../../api/types'
 import { BarsChart } from '../../charts/BarsChart'
+import { alignPrev } from '../../charts/geometry'
 import { bucketLabel } from '../../charts/labels'
-import { rowLabel } from '../../data/columns'
+import { OUTSIDE_LINK, rowLabel } from '../../data/columns'
 import { bar } from '../../lib/bar'
 import { fmtInt, fmtMoney } from '../../lib/format'
 import { inWindow } from '../../lib/phrases'
@@ -18,7 +19,7 @@ import { Badge } from '../../ui/small'
 import { Segmented } from '../../ui/tabs'
 import { InfoHint } from '../../ui/tooltip'
 import LazyTable from '../activity/LazyTable'
-import { Lede, Method, Stat, StatStrip, maxOf, useReport } from '../conversions/kit'
+import { Lede, Method, Stat, StatStrip, maxOf, plural, useReport } from '../conversions/kit'
 import { Hidden } from './Hidden'
 
 type RDim = 'source' | 'channel' | 'campaign' | 'entry' | 'country' | 'device'
@@ -46,7 +47,7 @@ function Breakdown({ currency, net }: { currency: string; net: number }) {
   const rows: RevenueRow[] = r.data?.rows ?? []
   const max = maxOf(rows, (x) => x.revenueMinor)
   const sum = rows.reduce((a, x) => a + x.revenueMinor, 0)
-  const label = (k: string) => (dim === 'campaign' && !k ? 'No campaign (untagged)' : rowLabel(rowDim[dim], k))
+  const label = (k: string) => (dim === 'campaign' && (!k || k === '(none)') ? 'No campaign (untagged)' : rowLabel(rowDim[dim], k))
   const head = DIMS.find((d) => d.value === dim)!.label
   return (
     <section className="panel f4-panel" aria-labelledby="rev-by-h">
@@ -89,11 +90,11 @@ function Breakdown({ currency, net }: { currency: string; net: number }) {
                 </span>
                 <span className="c">
                   {fmtInt(x.buyers)}
-                  <span className="sr-only"> buyers</span>
+                  <span className="sr-only"> {x.buyers === 1 ? 'buyer' : 'buyers'}</span>
                 </span>
                 <span className="c">
                   {fmtInt(x.purchases)}
-                  <span className="sr-only"> purchases</span>
+                  <span className="sr-only"> {x.purchases === 1 ? 'purchase' : 'purchases'}</span>
                 </span>
                 <span className="c">{fmtMoney(x.revenueMinor, currency)}</span>
               </li>
@@ -108,6 +109,7 @@ function Breakdown({ currency, net }: { currency: string; net: number }) {
           </li>
         </ul>
       )}
+      {rows.some((x) => x.key === OUTSIDE_LINK) && <p className="panel-def">{OUTSIDE_LINK}: the buyer’s first visit is not part of this link, so its page is not shown.</p>}
       {r.data && rows.length > 0 && sum !== net && (
         <p className="panel-def">Rows add up to {fmtMoney(sum, currency)}; the rest has no recorded first touch.</p>
       )}
@@ -140,13 +142,10 @@ export default function RevenueScreen() {
   const basis = w?.basis
   const cmpOn = s.cmp !== 'none' && !!basis && !basis.none && d.prev != null
   const money = (m: number) => fmtMoney(m, cur)
+  const refunds = d.cur.refunds ?? 0 // listed with the purchases, but not counted as purchases
+  const listed = `${plural(d.cur.purchases, 'purchase')}${refunds ? ` and ${plural(refunds, 'refund')}` : ''}`
   const pill = (c: number, p: number | undefined, kind: 'money' | 'count', n?: number) =>
-    cmpOn && basis && p != null ? <DeltaPill cur={c} prev={p} kind={kind} goodWhen="up" basis={basis} n={n} /> : null
-  const buys = new Map<number, number>()
-  if (w) for (const p of d.purchases) {
-    const i = d.series.findIndex((pt, k) => p.ts >= pt.t && (k === d.series.length - 1 || p.ts < d.series[k + 1].t))
-    if (i >= 0) buys.set(i, (buys.get(i) ?? 0) + 1)
-  }
+    cmpOn && basis && p != null ? <DeltaPill cur={c} prev={p} kind={kind} goodWhen="up" basis={basis} n={n} curN={d.cur.purchases} /> : null
 
   return (
     <div className="f4">
@@ -166,7 +165,7 @@ export default function RevenueScreen() {
           k="Net revenue"
           hint={<InfoHint label="Net revenue is reported by your site">The sum of Purchase amounts your site sent {inWindow(w ?? { key: s.range })}. Not verified with a payment provider.</InfoHint>}
           v={money(d.cur.netMinor)}
-          s={pill(d.cur.netMinor, d.prev?.netMinor, 'money') ?? (d.cur.netMinor === 0 ? 'no purchases' : 'reported by your site')}
+          s={pill(d.cur.netMinor, d.prev?.netMinor, 'money', d.prev?.purchases) ?? (d.cur.purchases === 0 ? 'no purchases' : 'reported by your site')}
         />
         <Stat k="Purchases" v={fmtInt(d.cur.purchases)} s={d.cur.purchases ? pill(d.cur.purchases, d.prev?.purchases, 'count') : 'no purchases'} />
         <Stat k="Buyers" v={fmtInt(d.cur.buyers)} s={d.cur.purchases ? pill(d.cur.buyers, d.prev?.buyers, 'count') : 'no purchases'} />
@@ -179,7 +178,13 @@ export default function RevenueScreen() {
       {d.otherCurrencyPurchases > 0 && (
         <Method>
           {fmtInt(d.otherCurrencyPurchases)} {d.otherCurrencyPurchases === 1 ? 'purchase' : 'purchases'} in other currencies {d.otherCurrencyPurchases === 1 ? 'is' : 'are'} not
-          counted here. Trail adds up one currency per website: the most common one in this range ({cur}).
+          counted here. Trail adds up one currency per website: the one most of its purchases use ({cur}).
+        </Method>
+      )}
+      {(d.privatePurchases ?? 0) > 0 && (
+        <Method>
+          {fmtInt(d.privatePurchases ?? 0)} of {fmtInt(d.cur.purchases)} {d.cur.purchases === 1 ? 'purchase was' : 'purchases were'} made by visitors counted without a cookie. Trail
+          knows such a visitor for one day, so these are credited to the first source of that day (often Direct), not to the source that first brought the buyer.
         </Method>
       )}
       {w && (
@@ -189,7 +194,7 @@ export default function RevenueScreen() {
               <span className="when">Net revenue · {inWindow(w)}</span>
               <span className="v">
                 {money(d.cur.netMinor)}
-                {pill(d.cur.netMinor, d.prev?.netMinor, 'money')}
+                {pill(d.cur.netMinor, d.prev?.netMinor, 'money', d.prev?.purchases)}
                 {cmpOn && basis && <span className="pv">vs {money(d.prev!.netMinor)} · {basis.dates}</span>}
               </span>
             </div>
@@ -209,16 +214,17 @@ export default function RevenueScreen() {
           </div>
           <BarsChart
             points={d.series}
-            prev={cmpOn ? d.prevSeries : undefined}
+            prev={cmpOn ? alignPrev(d.series, d.prevSeries, w) : undefined}
             window={w}
             color="var(--chart-4)"
             height={180}
             money={cur}
             ariaLabel={`Net revenue per ${w.bucket}, as bars. Days without purchases have no bar`}
             describe={(i) => {
-              const v = d.series[i]?.v
-              const n = buys.get(i) ?? 0
-              return `${bucketLabel(d.series[i].t, w)}: ${v ? `${money(v)}, ${n} ${n === 1 ? 'purchase' : 'purchases'}` : 'No purchases'}`
+              const { t, v, n } = d.series[i]
+              // n comes from the server: the list below holds only the newest purchases.
+              const count = n == null ? '' : `, ${plural(n, 'purchase')}`
+              return `${bucketLabel(t, w)}: ${v || n ? `${money(v ?? 0)}${count}` : 'No purchases'}`
             }}
           />
         </div>
@@ -233,6 +239,8 @@ export default function RevenueScreen() {
           nounOne="purchase"
           caption="Purchases, newest first"
           data={d.purchases}
+          total={d.cur.purchases + refunds}
+          countText={d.cur.purchases + refunds > d.purchases.length ? `Latest ${fmtInt(d.purchases.length)} of ${listed}` : refunds ? listed : undefined}
           initialSort={{ id: 'at', desc: true }}
           getSearchText={(p) => `${p.label} ${p.plan}`}
           onRowOpen={(p) => navigate({ sheet: { kind: 'journey', person: p.person, session: p.sessionId } })}

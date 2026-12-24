@@ -9,6 +9,7 @@ import type {
   AIReferral,
   AISetup,
   AIVisibility,
+  Acquisition,
   AgentPage,
   AgentPoint,
   AgentRow,
@@ -105,6 +106,7 @@ export const site = {
   "created": 1,
   "lastEventAt": 1,
   "events24h": 1,
+  "rejected24h": 1,
   "features": {
     "revenue": true,
     "crawlers": true,
@@ -145,7 +147,9 @@ export const totals = {
   "baseVisitors": 1,
   "revenueMinor": 1,
   "purchases": 1,
-  "eventPeople": 1
+  "eventPeople": 1,
+  "otherCurrencyPurchases": 1,
+  "privateVisitors": 1
 } satisfies Totals
 
 export const stats = {
@@ -161,6 +165,8 @@ export const stats = {
   "revenueMinor": 1,
   "purchases": 1,
   "eventPeople": 1,
+  "otherCurrencyPurchases": 1,
+  "privateVisitors": 1,
   "window": {
     "key": "x",
     "label": "x",
@@ -195,7 +201,9 @@ export const stats = {
     "baseVisitors": 1,
     "revenueMinor": 1,
     "purchases": 1,
-    "eventPeople": 1
+    "eventPeople": 1,
+    "otherCurrencyPurchases": 1,
+    "privateVisitors": 1
   },
   "online": 1,
   "botRequests": 1,
@@ -203,12 +211,14 @@ export const stats = {
     "goalId": 1,
     "name": "x"
   },
-  "agentSessions": 1
+  "agentSessions": 1,
+  "currency": "x"
 } satisfies Stats
 
 export const point = {
   "t": 1,
-  "v": 0.5
+  "v": 0.5,
+  "n": 1
 } satisfies Point
 
 export const bucketExtra = {
@@ -251,13 +261,15 @@ export const series = {
   "points": [
     {
       "t": 1,
-      "v": 0.5
+      "v": 0.5,
+      "n": 1
     }
   ],
   "prev": [
     {
       "t": 1,
-      "v": 0.5
+      "v": 0.5,
+      "n": 1
     }
   ],
   "extras": [
@@ -272,7 +284,8 @@ export const series = {
       "conversions": 1,
       "revenueMinor": 1
     }
-  ]
+  ],
+  "currency": "x"
 } satisfies Series
 
 export const row = {
@@ -398,6 +411,8 @@ export const live = {
       "count": 1
     }
   ],
+  "sourcesTotal": 1,
+  "pagesTotal": 1,
   "stream": [
     {
       "ts": 1,
@@ -509,8 +524,16 @@ export const journeySession = {
   ],
   "agent": "x",
   "via": "sig",
-  "verified": true
+  "verified": true,
+  "skipped": 1,
+  "moreSteps": 1
 } satisfies JourneySession
+
+export const acquisition = {
+  "referred": 1,
+  "ai": 1,
+  "tagged": 1
+} satisfies Acquisition
 
 export const campaign = {
   "source": "x",
@@ -570,18 +593,21 @@ export const eventDetail = {
   "series": [
     {
       "t": 1,
-      "v": 0.5
+      "v": 0.5,
+      "n": 1
     }
   ],
   "prevSeries": [
     {
       "t": 1,
-      "v": 0.5
+      "v": 0.5,
+      "n": 1
     }
   ],
   "props": [
     {
       "key": "x",
+      "distinct": 1,
       "rows": [
         {
           "value": "x",
@@ -591,6 +617,7 @@ export const eventDetail = {
       ]
     }
   ],
+  "propsTotal": 1,
   "latest": [
     {
       "ts": 1,
@@ -614,7 +641,8 @@ export const goal = {
 export const goalStats = {
   "conversions": 1,
   "visitors": 1,
-  "rate": 0.5
+  "rate": 0.5,
+  "baseVisitors": 1
 } satisfies GoalStats
 
 export const goalRow = {
@@ -625,10 +653,12 @@ export const goalRow = {
   "conversions": 1,
   "visitors": 1,
   "rate": 0.5,
+  "baseVisitors": 1,
   "prev": {
     "conversions": 1,
     "visitors": 1,
-    "rate": 0.5
+    "rate": 0.5,
+    "baseVisitors": 1
   }
 } satisfies GoalRow
 
@@ -652,23 +682,27 @@ export const goalDetail = {
   "cur": {
     "conversions": 1,
     "visitors": 1,
-    "rate": 0.5
+    "rate": 0.5,
+    "baseVisitors": 1
   },
   "prev": {
     "conversions": 1,
     "visitors": 1,
-    "rate": 0.5
+    "rate": 0.5,
+    "baseVisitors": 1
   },
   "series": [
     {
       "t": 1,
-      "v": 0.5
+      "v": 0.5,
+      "n": 1
     }
   ],
   "prevSeries": [
     {
       "t": 1,
-      "v": 0.5
+      "v": 0.5,
+      "n": 1
     }
   ],
   "sources": [
@@ -693,11 +727,15 @@ export const goalDetail = {
       "revenueMinor": 1
     }
   ],
+  "sourcesTotal": 1,
+  "landingsTotal": 1,
   "byVisit": {
     "first": 1,
     "second": 1,
     "later": 1
-  }
+  },
+  "currency": "x",
+  "privateConverters": 1
 } satisfies GoalDetail
 
 export const pathRow = {
@@ -724,7 +762,8 @@ export const pathsReport = {
       "people": 1,
       "share": 0.5
     }
-  ]
+  ],
+  "rowsTotal": 1
 } satisfies PathsReport
 
 export const funnelStep = {
@@ -806,7 +845,8 @@ export const funnelReport = {
   "biggestDrop": {
     "after": 1,
     "people": 1
-  }
+  },
+  "privateStarted": 1
 } satisfies FunnelReport
 
 export const dropoffPerson = {
@@ -820,6 +860,7 @@ export const dropoffPerson = {
 export const money = {
   "netMinor": 1,
   "purchases": 1,
+  "refunds": 1,
   "buyers": 1,
   "aovMinor": 1
 } satisfies Money
@@ -840,25 +881,29 @@ export const revenue = {
   "cur": {
     "netMinor": 1,
     "purchases": 1,
+    "refunds": 1,
     "buyers": 1,
     "aovMinor": 1
   },
   "prev": {
     "netMinor": 1,
     "purchases": 1,
+    "refunds": 1,
     "buyers": 1,
     "aovMinor": 1
   },
   "series": [
     {
       "t": 1,
-      "v": 0.5
+      "v": 0.5,
+      "n": 1
     }
   ],
   "prevSeries": [
     {
       "t": 1,
-      "v": 0.5
+      "v": 0.5,
+      "n": 1
     }
   ],
   "purchases": [
@@ -871,7 +916,8 @@ export const revenue = {
       "plan": "x",
       "visitsBefore": 1
     }
-  ]
+  ],
+  "privatePurchases": 1
 } satisfies Revenue
 
 export const revenueRow = {
@@ -942,11 +988,16 @@ export const crawlers = {
       "path": "x",
       "provider": "x",
       "crawler": "x",
+      "crawlers": 1,
       "category": "training",
       "requests": 1,
       "lastSeen": 1,
       "share": 0.5
     }
+  ],
+  "pagesTotal": 1,
+  "ignoredFilters": [
+    "x"
   ]
 } satisfies Crawlers
 
@@ -1026,11 +1077,15 @@ export const aiVisibility = {
       "lastCrawled": 1
     }
   ],
+  "pagesTotal": 1,
   "conv": {
     "goalId": 1,
     "name": "x"
   },
-  "verifiedShare": 0.5
+  "verifiedShare": 0.5,
+  "ignoredFilters": [
+    "x"
+  ]
 } satisfies AIVisibility
 
 export const agentRow = {
@@ -1130,6 +1185,7 @@ export const agents = {
       "topAgent": "x"
     }
   ],
+  "pagesTotal": 1,
   "latest": [
     {
       "sessionId": "x",
@@ -1144,6 +1200,9 @@ export const agents = {
       "entry": "x",
       "goals": 1
     }
+  ],
+  "ignoredFilters": [
+    "x"
   ]
 } satisfies Agents
 
@@ -1239,6 +1298,7 @@ export const shareMeta = {
     "created": 1,
     "lastEventAt": 1,
     "events24h": 1,
+    "rejected24h": 1,
     "features": {
       "revenue": true,
       "crawlers": true,

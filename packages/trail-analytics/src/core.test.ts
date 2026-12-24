@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { consent, identify, inject, pageview, reset, track } from './index';
 
 const w = window as any;
@@ -19,6 +19,19 @@ describe('inject', () => {
   ])('derives data-api from src %s', (src, api) => {
     inject({ site: 's', src });
     expect((scripts()[0] as HTMLScriptElement).dataset.api).toBe(api);
+  });
+
+  it('sends the landing page when the app has moved on before the tracker came', () => {
+    history.replaceState(null, '', '/blog/one?utm_source=news');
+    const landing = location.href;
+    inject({ site: 's', route: '/blog/[slug]' });
+    const s = scripts()[0] as HTMLScriptElement;
+    w.__trail = vi.fn();
+    s.onload!(new Event('load'));
+    expect(w.__trail).not.toHaveBeenCalled(); // the tracker counts the page it finds
+    history.pushState(null, '', '/pricing');
+    s.onload!(new Event('load'));
+    expect(w.__trail.mock.calls).toEqual([['pageview', { u: landing, r: '', rt: '/blog/[slug]', c: expect.any(Number) }]]);
   });
 
   it('adds one deferred script with data attributes', () => {
@@ -44,6 +57,19 @@ describe('inject', () => {
     const f = scripts()[0] as HTMLScriptElement;
     expect(f.dataset.forms).toBeUndefined();
     expect(f.dataset.errors).toBeUndefined();
+  });
+
+  it('hash and query set data-hash and data-query only when true', () => {
+    inject({ site: 's', hash: true, query: true });
+    const s = scripts()[0] as HTMLScriptElement;
+    expect(s.dataset.hash).toBe('');
+    expect(s.dataset.query).toBe('');
+    document.head.innerHTML = '';
+    delete w.__trail;
+    inject({ site: 's', hash: false });
+    const f = scripts()[0] as HTMLScriptElement;
+    expect(f.dataset.hash).toBeUndefined();
+    expect(f.dataset.query).toBeUndefined();
   });
 
   it('omits unset options and false flags', () => {
@@ -121,7 +147,15 @@ describe('modes', () => {
 });
 
 describe('queue before load', () => {
-  it('queues calls in the shape t.js flushes', () => {
+  // The tracker has run: its API replaced the stub, and the first pageview is out.
+  const loaded = () => {
+    const calls: unknown[][] = [];
+    w.trail = Object.fromEntries(['track', 'identify', 'reset', 'pageview', 'consent'].map((m) => [m, (...a: unknown[]) => calls.push([m, ...a])]));
+    scripts()[0].dispatchEvent(new Event('load'));
+    return calls;
+  };
+
+  it('queues calls in the shape t.js flushes; from identify() on they wait for the tag to load', () => {
     inject({ site: 's' });
     track('signup', { plan: 'pro', n: 1, ok: true, x: null });
     identify('u1');
@@ -129,13 +163,50 @@ describe('queue before load', () => {
     pageview();
     reset();
     expect(typeof w.trail).toBe('function');
+    expect(Array.from(w.trailq, (c: any) => Array.from(c))).toEqual([['track', 'signup', { plan: 'pro', n: 1, ok: true, x: null }]]);
+    expect(loaded()).toEqual([['identify', 'u1'], ['pageview', { route: '/a/[id]' }], ['pageview', undefined], ['reset']]);
+  });
+
+  it('consent(false) after a waiting consent(true) is queued, and nothing runs after it', () => {
+    inject({ site: 's' });
+    consent(true);
+    track('b');
+    consent(false);
+    track('c');
     expect(Array.from(w.trailq, (c: any) => Array.from(c))).toEqual([
-      ['track', 'signup', { plan: 'pro', n: 1, ok: true, x: null }],
-      ['identify', 'u1'],
-      ['pageview', { route: '/a/[id]' }],
-      ['pageview', undefined],
-      ['reset'],
+      ['consent', false],
+      ['track', 'c', undefined],
     ]);
+    expect(loaded()).toEqual([]);
+  });
+
+  it('identify() before inject(), as from the effect of a child component, waits too', () => {
+    track('early');
+    identify('u1');
+    inject({ site: 's' });
+    expect(Array.from(w.trailq, (c: any) => Array.from(c))).toEqual([['track', 'early', undefined]]);
+    expect(loaded()).toEqual([['identify', 'u1']]);
+  });
+
+  it('the landing page goes in before a waiting identify(), which joins the visit it began', () => {
+    const start = location.href;
+    identify('u1');
+    inject({ site: 's' });
+    history.pushState(null, '', '/moved-on');
+    const calls: unknown[][] = [];
+    w.__trail = (...a: unknown[]) => calls.push(a);
+    w.trail = { identify: (id: string) => calls.push(['identify', id]) };
+    scripts()[0].dispatchEvent(new Event('load'));
+    history.replaceState(null, '', start);
+    expect(calls).toEqual([['pageview', { u: start, r: '', rt: undefined, c: expect.any(Number) }], ['identify', 'u1']]);
+  });
+
+  it('a visitor who said yes on an earlier page: identify() stays in the queue, before the pageview', () => {
+    vi.stubGlobal('localStorage', { _t_c: '1' }); // full mode from the start of the page: another user's id must come first
+    inject({ site: 's' });
+    identify('u2');
+    vi.unstubAllGlobals();
+    expect(Array.from(w.trailq, (c: any) => Array.from(c))).toEqual([['identify', 'u2']]);
   });
 
   it('queues even if inject has not run yet', () => {

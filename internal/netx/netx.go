@@ -8,6 +8,8 @@
 //     value is never taken blindly.
 //   - CF-Connecting-IP is believed only when the hop that delivered it is in
 //     Cloudflare's published ranges (bundled in this package).
+//   - On Fly.io (OnFly) the last X-Forwarded-For entry is the app's own
+//     address. Fly-Client-IP says which entry is the client Fly saw.
 //   - X-Real-IP is ignored: proxies that don't set it pass the client's own
 //     value through.
 package netx
@@ -40,6 +42,7 @@ var privateRanges = []netip.Prefix{
 type Resolver struct {
 	trusted    []netip.Prefix
 	cloudflare bool // trust Cloudflare's ranges and CF-Connecting-IP
+	fly        bool // behind Fly.io's proxy (OnFly)
 }
 
 // Client is the outcome of resolving a request's client address.
@@ -122,6 +125,15 @@ func Default() *Resolver {
 	return r
 }
 
+// OnFly returns r for a server that runs on Fly.io, where the proxy appends
+// the app's own address to X-Forwarded-For after the client's. Use it only
+// there: elsewhere anyone can send Fly-Client-IP.
+func (r *Resolver) OnFly() *Resolver {
+	f := *r
+	f.fly = true
+	return &f
+}
+
 // ClientIP returns the client address of req as a string (see Resolve).
 func (r *Resolver) ClientIP(req *http.Request) string {
 	return r.Resolve(req).Raw
@@ -135,6 +147,9 @@ func (r *Resolver) Resolve(req *http.Request) Client {
 	}
 	c := Client{IP: peer, Peer: peer}
 	hops := forwarded(req.Header)
+	if r.fly {
+		hops = withoutFlyApp(hops, req.Header.Get("Fly-Client-IP"))
+	}
 	hop := peer
 	for range maxHops {
 		if r.isCloudflare(hop) {
@@ -189,6 +204,24 @@ func forwarded(h http.Header) []string {
 		}
 	}
 	return out
+}
+
+// withoutFlyApp drops the app's own address, which Fly's proxy puts last. The
+// client that Fly reports must be the entry before it: that place is filled by
+// the proxy, so a value that a visitor made up does not match and changes nothing.
+func withoutFlyApp(hops []string, client string) []string {
+	n := len(hops)
+	ip, ok := parseHop(client)
+	if !ok || n < 2 {
+		return hops
+	}
+	if last, ok := parseHop(hops[n-1]); ok && last == ip {
+		return hops
+	}
+	if prev, ok := parseHop(hops[n-2]); ok && prev == ip {
+		return hops[:n-1]
+	}
+	return hops
 }
 
 // parsePeer parses a RemoteAddr ("ip:port", "[ipv6]:port" or a bare IP).

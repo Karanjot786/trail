@@ -14,6 +14,8 @@ Four tabs, each a paged table:
 | **Events** | event name. A row opens a sheet for that event |
 | **Paths** | way people reached a goal, ranked |
 
+The search box on **Visitors** and **Sessions** looks through every row in the range, not only the loaded ones, for text the row shows: the visitor's name, city, country code and source, plus device, browser and system for visitors or the entry and exit page for sessions. A share link searches only the rows it has loaded.
+
 ## Journeys
 
 Click a visitor to open their journey.
@@ -24,7 +26,7 @@ Each visit is one row, grouped by day, read left to right:
 
 - **Source**: the referrer or campaign that started the visit.
 - **Pages**, in order, each with time on page and how far down the visitor scrolled.
-- **Events**: custom events, named clicks, outbound links and form submits.
+- **Events**: custom events, named clicks, outbound links and form submits. An event sent without a name, such as `trail.track('')`, is stored but is not listed or counted as an event on any screen: give every event a name. Outbound clicks are one built-in row called **Outbound link**. Do not give an event of your own that exact name: it gets its own row with its own count and properties, but opening that row, or filtering by it, shows the outbound clicks, and the Overview's Events panel adds the two together.
 - **identified**: the moment `trail.identify()` linked this anonymous visitor to your user id.
 - **left**: the end of the visit.
 

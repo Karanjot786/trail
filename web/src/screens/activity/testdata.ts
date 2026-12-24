@@ -52,7 +52,7 @@ export const paths: PathsReport = {
 }
 export function goalDetail(): GoalDetail {
   return {
-    goal: goals[0], cur: { conversions: 54, visitors: 525, rate: 0.1 }, prev: null, series: [], prevSeries: [], sources: [], landings: [],
+    goal: goals[0], cur: { conversions: 54, visitors: 525, rate: 0.1, baseVisitors: 5250 }, prev: null, series: [], prevSeries: [], sources: [], landings: [],
     byVisit: { first: 30, second: 14, later: 10 },
   }
 }
@@ -62,6 +62,7 @@ export function live(extra: Partial<Live> = {}): Live {
     countries: [{ key: 'IN', count: 3 }, { key: 'US', count: 3 }, { key: 'DE', count: 1 }],
     sources: [{ key: 'Google', count: 4 }, { key: '', count: 2 }],
     pages: [{ key: '/', count: 2 }],
+    sourcesTotal: 2, pagesTotal: 1,
     stream: [{ ts: IST(21, 10, 4), person: 'p1', label: 'Visitor 1', sessionId: 's1', type: 'pageview', path: '/e2e-test-visit', name: '', country: 'IN', city: 'Pune', source: 'Google' }],
     streamTotal: 1,
     ...extra,

@@ -58,7 +58,7 @@ describe('BarList', () => {
     const cells = container.querySelectorAll('.bl-row .c')
     expect(cells[0].firstChild!.textContent).toBe('0')
     expect(cells[1].firstChild!.textContent).toBe('n/a')
-    expect(cells[1].textContent).toContain('too few visitors to say')
+    expect(cells[1].textContent).toContain('no visitor’s first visit came from this row')
   })
 
   it('names the open button after the row and the filter button "Filter by {key}"', () => {

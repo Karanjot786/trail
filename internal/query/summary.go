@@ -10,8 +10,8 @@ import (
 const sparkDays = 7
 
 // SitesSummary returns one All websites row per site: visitors in the window and the
-// comparison window, people online now, and a 7-point spark of daily visitors ending today.
-func SitesSummary(db *sql.DB, p Params, sites []string) ([]SiteSummary, error) {
+// comparison window (nil when the site has no data for it, as on its own Overview), people online now, and a 7-point spark of daily visitors ending today.
+func SitesSummary(db DB, p Params, sites []string) ([]SiteSummary, error) {
 	loc := p.TZ
 	if loc == nil {
 		loc = time.UTC
@@ -28,7 +28,12 @@ func SitesSummary(db *sql.DB, p Params, sites []string) ([]SiteSummary, error) {
 		if row.Visitors, err = allVisitors(db, sp); err != nil {
 			return nil, err
 		}
-		if pp, ok := prevParams(sp); ok {
+		start, err := DataStart(db, id)
+		if err != nil {
+			return nil, err
+		}
+		pp, ok := prevParams(sp)
+		if _, none := noEarlier(pp.From, pp.To, start, sp.Win.Basis.Custom, loc); ok && !none {
 			n, err := allVisitors(db, pp)
 			if err != nil {
 				return nil, err
@@ -42,7 +47,7 @@ func SitesSummary(db *sql.DB, p Params, sites []string) ([]SiteSummary, error) {
 		sk := sp
 		sk.From, sk.To = dayAt(now, -(sparkDays-1)).UnixMilli(), now.UnixMilli()
 		b := buckets{starts: bucketStarts(sk.From, sk.To, "day", loc), last: sparkDays - 1}
-		pts, err := seriesPoints(db, sk, "visitors", b, nil)
+		pts, err := seriesPoints(db, sk, "visitors", b, nil, "")
 		if err != nil {
 			return nil, err
 		}

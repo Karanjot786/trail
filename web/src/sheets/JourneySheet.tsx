@@ -6,7 +6,8 @@ import { ArrowDownUp, ArrowUpRight, Flag, LogOut, UserCheck, Zap } from 'lucide-
 import { api } from '../api/client'
 import type { JourneySession, SessionRow, Step } from '../api/types'
 import { useQuery } from '../api/useQuery'
-import { fmtDur, fmtInt, fmtShortDay } from '../lib/format'
+import { serverNow } from '../lib/clock'
+import { countryName, fmtDur, fmtInt, fmtShortDay } from '../lib/format'
 import { foldSteps, gapText, goalBadge, goalMatches, hitsAt, sessionEnd, spanDays, stripLayout, visitNo, visitsPhrase } from '../lib/journey'
 import { CountryCode, dayTime, hm, sourceText, useAq } from '../screens/activity/shared'
 import { navigate } from '../state/useUrlState'
@@ -40,7 +41,11 @@ function shortId(id: string): string {
 export function Journey({ person, session, row, label }: { person: string; session?: string; row?: SessionRow; label: string }) {
   const { q, key, tz, share } = useAq()
   const j = useQuery<JourneySession[]>(`journey|${key}|${person}`, async (sig) => api.journey(q, person, sig), { keepPrevious: false })
-  const sessions = useMemo(() => [...(j.data ?? [])].sort((a, b) => a.start - b.start), [j.data])
+  // A long journey lists the first visit and the latest ones. A link to one in between asks for it by name.
+  const absent = !!session && !!j.data?.some((x) => x.skipped) && !j.data.some((x) => x.sessionId === session)
+  const one = useQuery<JourneySession[]>(`journey|${key}|${person}|${session}`, async (sig) => api.journey(q, person, sig, session), { enabled: absent, keepPrevious: false })
+  const data = (absent && one.data) || j.data
+  const sessions = useMemo(() => [...(data ?? [])].sort((a, b) => a.start - b.start), [data])
   const body = useRef<HTMLDivElement>(null)
   const [newestFirst, setNewestFirst] = useState(false)
   // The journey lists every visit; the ones outside the selected range are greyed and labelled, so the
@@ -100,7 +105,7 @@ export function Journey({ person, session, row, label }: { person: string; sessi
     return (
       <EmptyState
         title="No journey for this visitor"
-        body="This person no longer exists or has no visits in the last 180 days. The link may be from a deleted site or an old export."
+        body="This person no longer exists or has no visits. The link may be from a deleted site or an old export."
       />
     )
   }
@@ -108,13 +113,15 @@ export function Journey({ person, session, row, label }: { person: string; sessi
   const first = sessions[0]
   const last = sessions[sessions.length - 1]
   const firstPage = first.steps.find((x) => x.type === 'pageview')?.path ?? ''
-  const lastPage = [...last.steps].reverse().find((x) => x.type === 'pageview')?.path ?? ''
+  const total = sessions.reduce((a, x) => a + 1 + (x.skipped ?? 0), 0)
+  const cut = total > sessions.length || sessions.some((x) => x.moreSteps)
+  const lastPage = last.moreSteps ? '' : [...last.steps].reverse().find((x) => x.type === 'pageview')?.path ?? ''
   const pages = sessions.reduce((a, x) => a + x.steps.filter((st) => st.type === 'pageview').length, 0)
   const time = sessions.reduce((a, x) => a + (x.durationMs || 0), 0)
   const days = spanDays(sessions, tz)
   const matches = goalMatches(sessions)
   const badge = goalBadge(sessions)
-  const now = Date.now()
+  const now = serverNow()
   const outside = sessions.filter((x) => !inRange(x)).length
   const shown = newestFirst ? [...sessions].reverse() : sessions
   const strip = stripLayout(
@@ -151,7 +158,7 @@ export function Journey({ person, session, row, label }: { person: string; sessi
           )}
           {(last.city || last.country) && (
             <span className="inl">
-              <CountryCode code={last.country} /> <b>{last.city || last.country}</b>
+              <CountryCode code={last.country} /> <b>{last.city || countryName(last.country)}</b>
               {last.city && <span className="muted"> (rough estimate)</span>}
             </span>
           )}
@@ -176,18 +183,24 @@ export function Journey({ person, session, row, label }: { person: string; sessi
           <div>
             <span className="k">Visits</span>
             <span className="v" data-span-days={days}>
-              {fmtInt(sessions.length)}
-              <small>{visitsPhrase(sessions.length, days).replace(/^\S+ visits? ?/, '')}</small>
-              {outside > 0 && <small data-testid="visits-in-range">{fmtInt(sessions.length - outside)} in range</small>}
+              {fmtInt(total)}
+              <small>{visitsPhrase(total, days).replace(/^\S+ visits? ?/, '')}</small>
+              {outside > 0 && !cut && <small data-testid="visits-in-range">{fmtInt(sessions.length - outside)} in range</small>}
             </span>
           </div>
           <div>
             <span className="k">Pages</span>
-            <span className="v">{fmtInt(pages)}</span>
+            <span className="v">
+              {fmtInt(pages)}
+              {cut && <small>listed below</small>}
+            </span>
           </div>
           <div>
             <span className="k">Time on site</span>
-            <span className="v">{fmtDur(time)}</span>
+            <span className="v">
+              {fmtDur(time)}
+              {cut && <small>in the visits below</small>}
+            </span>
           </div>
           <div>
             <span className="k">{matches.length > 1 ? 'Goals' : 'Goal'}</span>
@@ -251,8 +264,9 @@ export function Journey({ person, session, row, label }: { person: string; sessi
 
       <div className="jtools">
         <b>Timeline</b>
-        <span className="muted">
-          {fmtInt(sessions.length)} {sessions.length === 1 ? 'visit' : 'visits'}, {fmtInt(pages)} {pages === 1 ? 'page' : 'pages'}
+        <span className="muted" data-testid="journey-count">
+          {total > sessions.length && `the first and the latest, ${fmtInt(sessions.length)} of `}
+          {fmtInt(total)} {total === 1 ? 'visit' : 'visits'}, {fmtInt(pages)} {pages === 1 ? 'page' : 'pages'}
         </span>
         <span className="spacer" />
         <span className="muted kbds" aria-hidden="true">
@@ -268,21 +282,22 @@ export function Journey({ person, session, row, label }: { person: string; sessi
         const i = sessions.indexOf(x)
         const before = k > 0 ? shown[k - 1] : null
         const gap = before == null ? null : newestFirst ? gapText(Math.max(0, before.start - sessionEnd(x)), 'earlier') : gapText(Math.max(0, x.start - sessionEnd(before)))
-        return <Visit key={x.sessionId} s={x} i={i} gap={gap} out={!inRange(x)} tz={tz} current={x.sessionId === session} />
+        const skipped = (newestFirst ? before?.skipped : x.skipped) ?? 0
+        return <Visit key={x.sessionId} s={x} skipped={skipped} i={i} gap={gap} out={!inRange(x)} tz={tz} current={x.sessionId === session} />
       })}
       <p className="jnote">
-        Everything this person did in the last 180 days, {tz.split('/').pop()?.replace(/_/g, ' ')} time. Time on a page is the gap until the next step; the last page of a visit counts until the
-        tab was hidden. Filters do not hide steps here.
+        {share ? 'What this person did inside the range and filters of this link' : 'Everything this person did, from their first visit on'}, {tz.split('/').pop()?.replace(/_/g, ' ')} time. Time on a page is how long the page was visible, so it can be
+        shorter than the gap until the next step.{!share && ' Filters do not hide steps here.'}
       </p>
     </div>
   )
 }
 
-function Visit({ s, i, gap, out, tz, current }: { s: JourneySession; i: number; gap: string | null; out: boolean; tz: string; current: boolean }) {
+function Visit({ s, i, skipped, gap, out, tz, current }: { s: JourneySession; i: number; skipped: number; gap: string | null; out: boolean; tz: string; current: boolean }) {
   const steps = foldSteps(s.steps)
   const firstPv = steps.findIndex((x) => x.type === 'pageview')
   const pv = steps.filter((x) => x.type === 'pageview').length
-  const exit = [...steps].reverse().find((x) => x.type === 'pageview')?.path ?? ''
+  const exit = s.moreSteps ? '' : [...steps].reverse().find((x) => x.type === 'pageview')?.path ?? ''
   const n = visitNo(s, i)
   return (
     <>
@@ -294,6 +309,7 @@ function Visit({ s, i, gap, out, tz, current }: { s: JourneySession; i: number; 
             <i />
           </span>
           {gap}
+          {skipped > 0 && ` · ${fmtInt(skipped)} ${skipped === 1 ? 'visit' : 'visits'} not listed`}
         </div>
       )}
       <section className={`visit${out ? ' out' : ''}`} aria-labelledby={`visit-${s.sessionId}`}>
@@ -317,6 +333,13 @@ function Visit({ s, i, gap, out, tz, current }: { s: JourneySession; i: number; 
           {steps.map((st, k) => (
             <StepRow key={`${st.ts}-${k}`} s={s} st={st} landed={k === firstPv} tz={tz} />
           ))}
+          {!!s.moreSteps && (
+            <li className="step">
+              <div className="p">
+                {fmtInt(s.moreSteps)} more {s.moreSteps === 1 ? 'step' : 'steps'} not listed
+              </div>
+            </li>
+          )}
           {exit && (
             <li className="step left">
               <div className="p">
@@ -341,6 +364,12 @@ function PropChips({ props, max = 3 }: { props: Step['props']; max?: number }) {
         ))}
     </>
   )
+}
+
+/** Where an outbound click went, without the scheme and the query string. Demo data of older versions has it as the name. */
+function outTarget(st: Step): string {
+  const url = st.name || (typeof st.props?.url === 'string' ? st.props.url : '')
+  return url.replace(/^https?:\/\//, '').replace(/[?#].*$/, '') || 'another website'
 }
 
 function StepRow({ s, st, landed, tz }: { s: JourneySession; st: Step; landed: boolean; tz: string }) {
@@ -371,7 +400,8 @@ function StepRow({ s, st, landed, tz }: { s: JourneySession; st: Step; landed: b
       </li>
     )
   }
-  if (st.type === 'event' && hits.length) {
+  const form = st.type === 'form' // a submit, named by the form's id or name
+  if ((st.type === 'event' || (form && st.name)) && hits.length) {
     return (
       <li className="step goal">
         <div className="p">
@@ -380,16 +410,16 @@ function StepRow({ s, st, landed, tz }: { s: JourneySession; st: Step; landed: b
           <PropChips props={st.props} max={6} />
         </div>
         <span className="t">{hm(st.ts, tz)}</span>
-        <div className="sub">Event “{st.name}” · this is the moment the visit counted as a conversion</div>
+        <div className="sub">{form ? 'Form' : 'Event'} “{st.name}” · this is the moment the visit counted as a conversion</div>
       </li>
     )
   }
-  if (st.type === 'event') {
+  if (st.type === 'event' || form) {
     return (
       <li className="step ev">
         <div className="p">
           <Zap aria-hidden="true" size={14} />
-          <span>{st.name}</span>
+          <span>{form ? `Submitted ${st.name ? `the form ${st.name}` : 'a form'}` : st.name}</span>
           <PropChips props={st.props} />
           {hits.map((g) => (
             <span key={g.id} className="goal-chip">
@@ -407,7 +437,7 @@ function StepRow({ s, st, landed, tz }: { s: JourneySession; st: Step; landed: b
         <div className="p">
           <ArrowUpRight aria-hidden="true" size={14} />
           <span>
-            Clicked out to <span className="mono">{st.name || st.path}</span>
+            Clicked out to <span className="mono">{outTarget(st)}</span>
           </span>
         </div>
         <span className="t">{hm(st.ts, tz)}</span>
@@ -420,7 +450,7 @@ function StepRow({ s, st, landed, tz }: { s: JourneySession; st: Step; landed: b
         <div className="p">
           <UserCheck aria-hidden="true" size={14} />
           <span>
-            Identified as <b>{st.name}</b>
+            {st.name ? <>Identified as <b>{st.name}</b></> : 'Identified by the website'}
           </span>
         </div>
         <span className="t">{hm(st.ts, tz)}</span>

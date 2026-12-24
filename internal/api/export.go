@@ -16,6 +16,48 @@ import (
 
 var errNoRows = errors.New("this report has no rows to export")
 
+// writeStall is how long one piece of an export may take to send. The HTTP server's write
+// timeout (30 s in cmd/trail) covers a whole response from the moment the request arrived,
+// which cuts a large export, or any export on a slow connection, in the middle and leaves a
+// broken file. An export gives each piece its own limit instead: it finishes however long it
+// takes while the client keeps reading, and a client that has stopped reading is still dropped.
+const writeStall = 30 * time.Second
+
+// exportPiece is the most an export sends under one limit, so that one large write on a slow
+// connection is not held to the time of a small one.
+const exportPiece = 16 << 10
+
+// steady is the response of an export: every piece written gets writeStall of its own.
+type steady struct {
+	http.ResponseWriter
+	rc    *http.ResponseController
+	stall time.Duration
+}
+
+// steady wraps w for an export.
+func (s *server) steady(w http.ResponseWriter) *steady {
+	return &steady{w, http.NewResponseController(w), s.stall}
+}
+
+// extend moves the connection's write deadline to stall from now. A writer without a deadline
+// (a test recorder, a wrapper that hides it) keeps the server's own limit, as before.
+func (s *steady) extend() { _ = s.rc.SetWriteDeadline(time.Now().Add(s.stall)) }
+
+func (s *steady) Write(p []byte) (n int, err error) {
+	for len(p) > 0 && err == nil {
+		piece := p[:min(len(p), exportPiece)]
+		s.extend()
+		var m int
+		m, err = s.ResponseWriter.Write(piece)
+		n += m
+		p = p[len(piece):]
+	}
+	return n, err
+}
+
+// Unwrap lets http.ResponseController reach the connection through this wrapper.
+func (s *steady) Unwrap() http.ResponseWriter { return s.ResponseWriter }
+
 // exportFormat returns "csv" or "json" for ?format=, "" when absent.
 func exportFormat(r *http.Request) (string, error) {
 	switch f := r.URL.Query().Get("format"); f {
@@ -28,7 +70,7 @@ func exportFormat(r *http.Request) (string, error) {
 
 // writeExport sends rows as an attachment named
 // trail-{site}-{report}-{fromDay}-{toDay}.{csv|json}. CSV cells that a
-// spreadsheet would run as a formula are prefixed with a quote.
+// spreadsheet would run as a formula are prefixed with a quote (cell).
 func writeExport(w http.ResponseWriter, format, report string, p query.Params, v any) error {
 	cols, rows, ok := table(v)
 	if !ok {
@@ -59,9 +101,6 @@ func writeExport(w http.ResponseWriter, format, report string, p query.Params, v
 		return err
 	}
 	for _, row := range rows {
-		for i, c := range row {
-			row[i] = neutralise(c)
-		}
 		if err := cw.Write(row); err != nil {
 			return err
 		}
@@ -79,7 +118,7 @@ func neutralise(c string) string {
 }
 
 // table flattens a slice of structs into a header (json names, in field
-// order, embedded structs inlined) and string rows. Nested values become JSON.
+// order, embedded structs inlined) and rows of CSV cells. Nested values become JSON.
 func table(v any) ([]string, [][]string, bool) {
 	rv := reflect.ValueOf(v)
 	if rv.Kind() != reflect.Slice {
@@ -126,6 +165,7 @@ func table(v any) ([]string, [][]string, bool) {
 	return cols, rows, true
 }
 
+// cell is v as a CSV cell. Numbers stay numbers, so that a sum counts a negative one.
 func cell(v reflect.Value) string {
 	for v.Kind() == reflect.Pointer || v.Kind() == reflect.Interface {
 		if v.IsNil() {
@@ -135,7 +175,7 @@ func cell(v reflect.Value) string {
 	}
 	switch v.Kind() {
 	case reflect.String:
-		return v.String()
+		return neutralise(v.String())
 	case reflect.Bool:
 		return strconv.FormatBool(v.Bool())
 	case reflect.Int, reflect.Int8, reflect.Int16, reflect.Int32, reflect.Int64:
@@ -146,5 +186,5 @@ func cell(v reflect.Value) string {
 		return strconv.FormatFloat(v.Float(), 'f', -1, 64)
 	}
 	b, _ := json.Marshal(v.Interface())
-	return string(b)
+	return neutralise(string(b))
 }

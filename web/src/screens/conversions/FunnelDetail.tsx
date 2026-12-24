@@ -102,6 +102,9 @@ export function FunnelDetail({ id }: { id: number }) {
         <p className="panel-def" style={{ paddingBottom: 14 }}>
           Steps must happen in order, by the same person, within {windowLabel(rep.funnel.windowMs)} of step 1. Other pages in between are allowed. “Left after step N” always
           means: reached step N, never reached step N+1.
+          {(rep.privateStarted ?? 0) > 0 &&
+            rep.funnel.windowMs > 86_400_000 &&
+            ` ${fmtInt(rep.privateStarted ?? 0)} of the ${fmtInt(rep.started)} who started were counted without a cookie. Trail knows them for one day, so a later step they took on another day is not counted for them.`}
         </p>
       </section>
     </>

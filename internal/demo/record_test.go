@@ -7,6 +7,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -33,11 +34,23 @@ func smallPlan(t *testing.T) Plan {
 func TestRecordDeterministic(t *testing.T) {
 	p := smallPlan(t)
 	a, b := t.TempDir(), t.TempDir()
+	// Left by an earlier recording into the same directory, and a file that is not ours.
+	for _, name := range []string{"0123456789abcdef.json", "package.json"} {
+		if err := os.WriteFile(filepath.Join(a, name), []byte("{}"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
 	if _, err := record(context.Background(), sharedDemo(t), p, a, recNow, ist); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := record(context.Background(), sharedDemo(t), p, b, recNow, ist); err != nil {
 		t.Fatal(err)
+	}
+	if _, err := os.Stat(filepath.Join(a, "0123456789abcdef.json")); err == nil {
+		t.Error("a file of the earlier recording is still there")
+	}
+	if err := os.Remove(filepath.Join(a, "package.json")); err != nil {
+		t.Error(err)
 	}
 	files, _ := os.ReadDir(a)
 	if len(files) < 10 {
@@ -94,6 +107,39 @@ func TestRecordCoversPlan(t *testing.T) {
 	}
 }
 
+// Every range and filter the demo records has its notes too: one route that falls back to 30 days puts
+// "showing the last 30 days" over an exact report (#328).
+func TestRecordNotesForEveryCombo(t *testing.T) {
+	p := smallPlan(t)
+	full, err := LoadPlan("../../testdata/fixtures/plan.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Contains(full.Routes.PerCombo, "/notes") {
+		t.Fatal("/notes is not recorded per combo")
+	}
+	p.Combos, p.Ranges = full.Combos, []string{"7d", "30d"}
+	p.Routes.PerCombo = []string{"/stats", "/notes"}
+	man, err := record(context.Background(), sharedDemo(t), p, t.TempDir(), recNow, ist)
+	if err != nil {
+		t.Fatal(err)
+	}
+	n := 0
+	for key := range man.Keys {
+		q, ok := strings.CutPrefix(key, "/stats?")
+		if !ok {
+			continue
+		}
+		n++
+		if man.Keys["/notes?"+q] == "" {
+			t.Errorf("no notes for %s", q)
+		}
+	}
+	if n < 9 {
+		t.Fatalf("only %d combos", n)
+	}
+}
+
 func TestRecordKeysMatchTS(t *testing.T) {
 	raw, err := os.ReadFile("../../testdata/fixtures/keys.json")
 	if err != nil {
@@ -134,5 +180,58 @@ func TestRecordSizeCap(t *testing.T) {
 	}
 	if files, _ := os.ReadDir(out); len(files) != 0 {
 		t.Fatal("wrote files past the cap")
+	}
+}
+
+// The demo lists people in tables, sheets and Live. Each of them opens a journey, so the recording needs one
+// for every person any recorded answer names (#327).
+func TestRecordJourneyForEveryListedPerson(t *testing.T) {
+	p := smallPlan(t)
+	p.Sites = []string{"demo", "docs"}
+	p.Ranges = []string{"30d", "90d"}
+	p.Routes.PerCombo = []string{"/visitors", "/sessions", "/agents"}
+	out := t.TempDir()
+	man, err := record(context.Background(), sharedDemo(t), p, out, recNow, ist)
+	if err != nil {
+		t.Fatal(err)
+	}
+	body := func(file string) []byte {
+		var env envelope
+		raw, err := os.ReadFile(filepath.Join(out, file+".json"))
+		if err == nil {
+			err = json.Unmarshal(raw, &env)
+		}
+		if err != nil {
+			t.Fatal(err)
+		}
+		return env.Body
+	}
+	listed, missing := map[string]bool{}, 0
+	for key, file := range man.Keys {
+		path, raw, _ := strings.Cut(key, "?")
+		if path != "/visitors" && path != "/sessions" {
+			continue
+		}
+		q, err := url.ParseQuery(raw)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var rows []struct{ Person string }
+		if err := json.Unmarshal(body(file), &rows); err != nil {
+			t.Fatal(err)
+		}
+		for _, r := range rows {
+			jk := query.FixtureKey("/journey", url.Values{"site": q["site"], "range": {"30d"}, "cmp": {"prev"}, "env": {"production"}, "person": {r.Person}})
+			if listed[jk] {
+				continue
+			}
+			listed[jk] = true
+			if f := man.Keys[jk]; f == "" || string(body(f)) == "[]" {
+				missing++
+			}
+		}
+	}
+	if len(listed) < 100 || missing != 0 {
+		t.Fatalf("%d of %d listed people have no journey", missing, len(listed))
 	}
 }

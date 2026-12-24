@@ -29,10 +29,19 @@ export function RangePicker() {
     setTo(to0)
     setCustom(true)
   }
+  // The menu item that opened the form is gone, so the focus goes to the button of the menu.
+  const buttonRef = useRef<HTMLButtonElement>(null)
+  const toButton = (e: Event) => {
+    e.preventDefault()
+    buttonRef.current?.focus()
+  }
   useLayer(custom, () => setCustom(false))
   const isCustom = s.range.startsWith('c:')
   const w = stats.data?.window
-  const [long, short] = w && w.key === s.range && w.label ? [w.label, rangeLabel(s.range)[1]] : rangeLabel(s.range)
+  const shown = (w?.invalid === s.range ? w.key : s.range) as RangeKey // a day in the future is refused by the server only
+  const own = rangeLabel(shown)
+  // The server names the weekday of a day, but not the year of one in the past.
+  const [long, short] = w && w.key === shown && w.label && !/, \d{4}$/.test(own[0]) ? [w.label, own[1]] : own
   const today = todayIso(tz)
   const [from0, to0] = isCustom ? s.range.slice(2).split('~') : [dayIso(Date.now() - 29 * 86_400_000, tz), today]
   const [from, setFrom] = useState(from0)
@@ -47,7 +56,7 @@ export function RangePicker() {
   }
 
   const button = (
-    <button type="button" className="btn range-btn">
+    <button ref={buttonRef} type="button" className="btn range-btn" data-dates={/^[cd]:/.test(s.range) ? '' : undefined}>
       <Calendar size={14} aria-hidden="true" />
       <span className="rl">{long}</span>
       <span className="rs">{short}</span>
@@ -59,7 +68,7 @@ export function RangePicker() {
   // A share link's range is part of the link: show it, offer no menu.
   if (s.prefix.startsWith('/share/'))
     return (
-      <span className="btn range-btn" data-static="" role="group" aria-label={`Date range: ${long}`}>
+      <span className="btn range-btn" data-static="" data-dates={/^[cd]:/.test(s.range) ? '' : undefined} role="group" aria-label={`Date range: ${long}`}>
         <Calendar size={14} aria-hidden="true" />
         <span className="rl" aria-hidden="true">{long}</span>
         <span className="rs" aria-hidden="true">{short}</span>
@@ -94,7 +103,7 @@ export function RangePicker() {
         </span>
       </PP.Anchor>
       <PP.Portal>
-        <PP.Content className="pop" role="dialog" aria-label="Custom range" align="end" sideOffset={6} collisionPadding={8}>
+        <PP.Content className="pop" role="dialog" aria-label="Custom range" align="end" sideOffset={6} collisionPadding={8} onCloseAutoFocus={toButton}>
           <form className="pop-form" onSubmit={submit}>
             <div className="row2">
               <label>

@@ -37,6 +37,14 @@ for (const theme of ['dark', 'light'] as const) {
       })
     }
 
+    test(`axe: the question before a website is removed (${theme})`, async ({ app }) => {
+      await app.goto('/settings/sites')
+      await app.page.locator('.srow button', { hasText: 'Remove' }).first().click()
+      await expect(app.page.locator('.dialog .btn-danger')).toBeVisible()
+      const r = await new AxeBuilder({ page: app.page }).include('.dialog').analyze()
+      expect(r.violations.map((v) => `${v.impact} ${v.id} ${v.nodes[0]?.target.join(' ')}`)).toEqual([])
+    })
+
     for (const tab of ['funnel', 'crawlers', 'agents']) {
       test(`axe: /ai/${tab} (${theme})`, async ({ app }) => {
         await app.goto(`/ai/${tab}`)
@@ -45,42 +53,48 @@ for (const theme of ['dark', 'light'] as const) {
       })
     }
 
-    test(`axe: agent journey and the unlock card with its command (${theme})`, async ({ app }, info) => {
-      const { page } = app
-      // Tests share one server and the card names tokens per minute: tag the name so parallel runs never collide.
-      await page.route('**/api/tokens', (route) => {
-        const req = route.request()
-        if (req.method() !== 'POST') return route.continue()
-        const body = req.postDataJSON()
-        return route.continue({ postData: JSON.stringify({ ...body, name: `${body.name} ${info.project.name} ${theme} a11y` }) })
+    test.describe('agent journey', () => {
+      // Playwright's Firefox still crashes the page now and then while axe reads this sheet ("Page crashed"), twice in
+      // a row in 6 of 25 nightly runs. A real violation fails every attempt; a crash gets a few more.
+      if (process.env.CI) test.describe.configure({ retries: 4 })
+
+      test(`axe: agent journey and the unlock card with its command (${theme})`, async ({ app }, info) => {
+        const { page } = app
+        // Tests share one server and the card names tokens per minute: tag the name so parallel runs never collide. Short: a name has 60 characters at most.
+        await page.route('**/api/tokens', (route) => {
+          const req = route.request()
+          if (req.method() !== 'POST') return route.continue()
+          const body = req.postDataJSON()
+          return route.continue({ postData: JSON.stringify({ ...body, name: `${body.name} ${info.project.name[0]}${theme[0]}${info.retry}` }) })
+        })
+        await app.goto('/ai/agents')
+        // CSS locators only before axe, not getByRole with a name: see the Firefox note on the command palette test.
+        const table = page.locator('table', { has: page.locator('caption', { hasText: 'Latest agent sessions' }) })
+        await table.locator('tbody tr:not([data-skeleton])').first().click()
+        await expect(page.locator('[role=dialog] h3', { hasText: 'AI agent' }).first()).toBeVisible()
+        // Firefox (Playwright's build) crashes the page in axe's aria-dialog-name rule, i.e. while computing this sheet's
+        // accessible name (seen in CI on both themes, about 4 runs in 10 locally; every other rule is fine). There the
+        // rule is replaced by the same check done by hand: the dialog is labelled by a heading with text.
+        const axe = new AxeBuilder({ page })
+        if (info.project.name === 'firefox') {
+          axe.disableRules(['aria-dialog-name'])
+          const by = await page.locator('[role=dialog]').getAttribute('aria-labelledby')
+          expect(by).toBeTruthy()
+          await expect(page.locator(`[id="${by}"]`)).toHaveText(/\S/)
+        }
+        expect((await axe.analyze()).violations).toEqual([])
+        await page.keyboard.press('Escape')
+        const made = page.waitForResponse((r) => r.url().includes('/api/tokens') && r.request().method() === 'POST' && r.status() === 201)
+        await app.goto('/ai/funnel?site=docs')
+        await page.getByRole('button', { name: 'Create token and copy command' }).click()
+        const id = (await (await made).json()).id
+        try {
+          await expect(page.getByText(/^npx trail-analytics@latest init /)).toBeVisible()
+          expect((await new AxeBuilder({ page }).analyze()).violations).toEqual([])
+        } finally {
+          await page.request.delete(`/api/tokens/${id}`)
+        }
       })
-      await app.goto('/ai/agents')
-      // CSS locators only before axe, not getByRole with a name: see the Firefox note on the command palette test.
-      const table = page.locator('table', { has: page.locator('caption', { hasText: 'Latest agent sessions' }) })
-      await table.locator('tbody tr:not([data-skeleton])').first().click()
-      await expect(page.locator('[role=dialog] h3', { hasText: 'AI agent' }).first()).toBeVisible()
-      // Firefox (Playwright's build) crashes the page in axe's aria-dialog-name rule, i.e. while computing this sheet's
-      // accessible name (seen in CI on both themes, about 4 runs in 10 locally; every other rule is fine). There the
-      // rule is replaced by the same check done by hand: the dialog is labelled by a heading with text.
-      const axe = new AxeBuilder({ page })
-      if (info.project.name === 'firefox') {
-        axe.disableRules(['aria-dialog-name'])
-        const by = await page.locator('[role=dialog]').getAttribute('aria-labelledby')
-        expect(by).toBeTruthy()
-        await expect(page.locator(`[id="${by}"]`)).toHaveText(/\S/)
-      }
-      expect((await axe.analyze()).violations).toEqual([])
-      await page.keyboard.press('Escape')
-      const made = page.waitForResponse((r) => r.url().includes('/api/tokens') && r.request().method() === 'POST' && r.status() === 201)
-      await app.goto('/ai/funnel?site=docs')
-      await page.getByRole('button', { name: 'Create token and copy command' }).click()
-      const id = (await (await made).json()).id
-      try {
-        await expect(page.getByText(/^npx trail-analytics@latest init /)).toBeVisible()
-        expect((await new AxeBuilder({ page }).analyze()).violations).toEqual([])
-      } finally {
-        await page.request.delete(`/api/tokens/${id}`)
-      }
     })
 
     test(`axe: command palette and ? sheet (${theme})`, async ({ app }) => {

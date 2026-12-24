@@ -447,6 +447,39 @@ func TestSeriesMetrics(t *testing.T) {
 	check("pageviews", 4)
 }
 
+// Rates, averages and money say how much is behind each bucket, so an empty day is not a 0% day (#472).
+func TestSeriesBase(t *testing.T) {
+	d := at(2026, 11, 18, 9, 0)
+	db := fixture(t,
+		pv("A", "s1", "/", d), pv("A", "s2", "/", d+3*hour), pv("B", "s3", "/", d), purchase("B", "s3", d+1000, 19, ""),
+	)
+	goalOf(t, db, "Signup", "event", "Signup")
+	for metric, want := range map[string]int{"bounce": 3, "duration": 3, "conversion": 2, "revenue": 1} {
+		s := mustSeries(t, db, winParams(t, "7d", "prev"), metric, false)
+		for i, pt := range s.Points {
+			w := 0
+			if i == 4 {
+				w = want
+			}
+			if pt.N == nil || *pt.N != w || pt.V == nil {
+				t.Errorf("%s point %d = %+v, want n %d", metric, i, pt, w)
+			}
+		}
+		if s.Prev[0].N == nil || *s.Prev[0].N != 0 {
+			t.Errorf("%s prev = %+v", metric, s.Prev[0])
+		}
+	}
+	for _, metric := range []string{"visitors", "pageviews", "sessions"} {
+		if s := mustSeries(t, db, winParams(t, "7d", "prev"), metric, false); s.Points[4].N != nil {
+			t.Errorf("%s carries a base", metric)
+		}
+	}
+	// A bucket that has not happened has no base either.
+	if s := mustSeries(t, db, winParams(t, "today", "prev"), "bounce", false); s.Points[23].V != nil || s.Points[23].N != nil {
+		t.Errorf("future bucket = %+v", s.Points[23])
+	}
+}
+
 func TestSeriesRevenueBuckets(t *testing.T) {
 	db := fixture(t,
 		purchase("A", "s1", at(2026, 11, 18, 9, 0), 19, ""),
@@ -596,6 +629,23 @@ func TestOnlineHonoursFilters(t *testing.T) {
 	p.Filters = map[string]string{"path": "/pricing"}
 	if s := mustStats(t, db, p); s.Online != 1 {
 		t.Fatalf("online = %d, want 1", s.Online)
+	}
+}
+
+// Visitors leaves out somebody of whom only time on page arrived, so Live and online do too (#r2-16).
+func TestOnlineNeedsAPageview(t *testing.T) {
+	now := time.Now().UnixMilli()
+	kept := engage("A", "sa", now-minute, 1000)
+	kept.Path = "/other" // no pageview to fold into, but one in its session
+	db := fixture(t, pv("A", "sa", "/", now-20*minute), kept, engage("B", "sb", now-minute, 1000))
+	p := params(now-day, now)
+	p.Now = time.UnixMilli(now)
+	live, err := Live(db, p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if s := mustStats(t, db, p); s.Online != 1 || live.Active != 1 || len(live.Sources) != 1 || live.Sources[0].Count != 1 {
+		t.Fatalf("online %d, live %+v, want only A", s.Online, live)
 	}
 }
 

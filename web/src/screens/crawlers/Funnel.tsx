@@ -13,9 +13,8 @@ import { InfoHint } from '../../ui/tooltip'
 import LazyTable from '../activity/LazyTable'
 import { BarCell, Lede, Method, maxOf, useReport } from '../conversions/kit'
 import { SetupStatus, UnlockCard } from './UnlockCard'
-import { ago, monogram, perVisit } from './util'
+import { ago, ignoredNote, monogram, perVisit, widenedDay } from './util'
 
-const SINGLE_DAY = /^(today|yesterday|d:)/
 
 export const STEP_LABEL: Record<AIStepKey, string> = {
   crawled: 'Crawled',
@@ -56,7 +55,7 @@ export function FunnelTab({ domain, setup }: { domain: string; setup: AISetup | 
   const d = r.data
   const w = d.window
   const cmpOn = s.cmp !== 'none' && !w.basis.none
-  const widened = SINGLE_DAY.test(s.range)
+  const widened = widenedDay(s.range, w.key)
   const showCard = setup?.crawls.state === 'none'
 
   return (
@@ -64,7 +63,8 @@ export function FunnelTab({ domain, setup }: { domain: string; setup: AISetup | 
       <Lede>
         How AI systems reach {domain} {inWindow(w)}: crawlers read your pages, assistants fetch them to answer someone, and some of those people click through.
         Each step keeps its own unit.
-        {widened && ' Showing the last 7 days: crawler data is daily.'}
+        {widened && ` Showing the ${w.key.startsWith('c:') ? '7 days up to that day' : 'last 7 days'}: crawler data is daily.`}
+        {ignoredNote(d.ignoredFilters, 'the Crawled and Fetched steps: Trail knows only which page those requests asked for')}
       </Lede>
       {showCard ? <UnlockCard site={s.site} domain={domain} setup={setup} /> : setup && <ServerHookLine setup={setup} />}
       <FunnelSteps d={d} cmpOn={cmpOn} />
@@ -73,9 +73,10 @@ export function FunnelTab({ domain, setup }: { domain: string; setup: AISetup | 
       <Method>
         Crawled counts requests from training, indexing and general AI crawlers; fetched for an answer counts live fetches by assistants (both from the server
         hook or your logs). Cited has no public source yet. Visited counts sessions referred by an AI assistant, and converted counts people whose first touch
-        was an assistant and who reached {d.conv ? `“${d.conv.name}”` : 'the goal'}; both come from your script and match Acquisition → AI referrals.
-        {widened ? ' A single day is widened to the last 7 days for every step.' : ''}
-        {d.verifiedShare != null ? ` ${fmtPct(d.verifiedShare)} of requests among crawlers that publish IPs came from their listed addresses.` : ''}
+        was an assistant and who reached {d.conv ? `“${d.conv.name}”` : 'the goal'}; both come from your script. Visited matches Acquisition → AI referrals; converted
+        also counts people whose visit from the assistant was before this range, so it can be higher than there.
+        {widened ? ' A single day is widened to the 7 days that end on it for every step.' : ''}
+        {d.verifiedShare != null ? ` ${fmtPct(d.verifiedShare)} of the requests Trail could check came from the operators’ listed addresses.` : ''}
       </Method>
     </div>
   )

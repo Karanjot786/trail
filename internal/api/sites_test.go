@@ -2,11 +2,20 @@ package api
 
 import (
 	"encoding/json"
+	"fmt"
 	"net/http"
+	"net/http/httptest"
+	"os"
+	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
+	"time"
 
+	"trail/internal/auth"
 	"trail/internal/query"
+	"trail/internal/sites"
+	"trail/internal/store"
 )
 
 type siteRow struct {
@@ -108,6 +117,50 @@ func TestAPISitePatch(t *testing.T) {
 	}
 }
 
+// A site that only bots visited has no visits yet, in the list as in its install check.
+func TestSiteActivityLeavesBotsOut(t *testing.T) {
+	f := newShareFixtureWith(t, store.Event{SiteID: "bots", Type: "pageview", AnonID: "b", SessionID: "b", Path: "/", IsBot: true})
+	reg, err := sites.Open(f.db)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := reg.Add(sites.Site{ID: "bots", Domain: "bots.example.com"}); err != nil {
+		t.Fatal(err)
+	}
+	w := get(New(f.db, reg, time.UTC), "/api/sites/bots/status")
+	if !strings.Contains(w.Body.String(), `"lastEventAt":null,"events24h":0`) {
+		t.Errorf("only bots: %s", w.Body)
+	}
+}
+
+// The id of a website whose data is still being deleted is free again soon. A taken one never is, so a client must be able
+// to tell the two apart.
+func TestAPISiteAddDuringPurge(t *testing.T) {
+	st, err := store.Open(filepath.Join(t.TempDir(), "a.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer st.Close()
+	if _, err := st.DB().Exec(`INSERT INTO settings(key, value) VALUES('purge:gone', '1')`); err != nil {
+		t.Fatal(err)
+	}
+	reg, err := sites.Open(st.DB())
+	if err != nil {
+		t.Fatal(err)
+	}
+	h := New(st.DB(), reg, time.UTC)
+	add := func(id string) *httptest.ResponseRecorder {
+		return send(h, http.MethodPost, "/api/sites", `{"id":"`+id+`","domain":"example.com"}`)
+	}
+	if w := add("gone"); w.Code != http.StatusConflict || w.Header().Get("Retry-After") == "" {
+		t.Errorf("during the purge: %d, Retry-After %q", w.Code, w.Header().Get("Retry-After"))
+	}
+	add("s")
+	if w := add("s"); w.Code != http.StatusConflict || w.Header().Get("Retry-After") != "" {
+		t.Errorf("a taken id: %d, Retry-After %q", w.Code, w.Header().Get("Retry-After"))
+	}
+}
+
 func TestAPISiteDelete(t *testing.T) {
 	h := setup(t)
 	if w := send(h, http.MethodDelete, "/api/sites/s", ""); w.Code != http.StatusNoContent {
@@ -157,5 +210,89 @@ func TestAPISiteStatus(t *testing.T) {
 	}
 	if w := get(h, "/api/sites/nope/status"); w.Code != http.StatusNotFound {
 		t.Errorf("missing: %d", w.Code)
+	}
+}
+
+// A token for one site gets the same answer for a site that exists and one that does not, so it
+// cannot find out which other sites there are (#75).
+func TestSiteTokenCannotFindOtherSites(t *testing.T) {
+	h, reg := setupReg(t)
+	if _, err := reg.Add(sites.Site{ID: "other", Domain: "other.com"}); err != nil {
+		t.Fatal(err)
+	}
+	ask := func(url string) string {
+		r := httptest.NewRequest(http.MethodGet, url, nil)
+		w := httptest.NewRecorder()
+		h.ServeHTTP(w, r.WithContext(auth.WithToken(r.Context(), auth.Token{ID: "t", Scope: "read", Site: "s"})))
+		return fmt.Sprint(w.Code, " ", w.Body)
+	}
+	for _, url := range []string{"/api/stats?site=%s", "/api/goals?site=%s", "/api/funnels?site=%s", "/api/sites/%s/status", "/api/sites/%s/check"} {
+		there, not := ask(fmt.Sprintf(url, "other")), ask(fmt.Sprintf(url, "nope"))
+		if there != not || !strings.HasPrefix(there, "403") {
+			t.Errorf("%s: %q for a site that exists, %q for one that does not", url, there, not)
+		}
+	}
+}
+
+// An upgrade backup that cannot be cleaned keeps the website, and the answer says what to do (#373).
+func TestAPISitePurgeNamesABackupItCannotClean(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "a.db")
+	st, err := store.Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer st.Close()
+	reg, err := sites.Open(st.DB())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := reg.Add(sites.Site{ID: "s", Domain: "example.com"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(path+".pre-fold", []byte(strings.Repeat("damaged ", 200)), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	h := New(st.DB(), reg, time.UTC)
+	if w := send(h, http.MethodDelete, "/api/sites/s?purge=1", ""); w.Code != http.StatusInternalServerError || !strings.Contains(w.Body.String(), ".pre-fold") {
+		t.Errorf("purge: %d %s", w.Code, w.Body)
+	}
+	if _, ok := reg.Get("s"); !ok {
+		t.Error("the website is gone, its data in the backup is not")
+	}
+	if os.Geteuid() == 0 {
+		return // root may write every file
+	}
+	if err := os.Remove(path + ".pre-fold"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := st.DB().Exec(`VACUUM INTO ?`, path+".pre-fold"); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chmod(path+".pre-fold", 0o400); err != nil {
+		t.Fatal(err)
+	}
+	if w := send(h, http.MethodDelete, "/api/sites/s?purge=1", ""); w.Code != http.StatusInternalServerError || !strings.Contains(w.Body.String(), ".pre-fold") {
+		t.Errorf("purge with a backup that may not be written: %d %s", w.Code, w.Body)
+	}
+}
+
+// Two people edit one site at the same moment, one its domain and one its origins. Both got 200, but the later
+// write put back the other column from an old copy.
+func TestAPIParallelSiteEditsKeepBoth(t *testing.T) {
+	h, reg := setupReg(t)
+	for round := range 100 {
+		send(h, http.MethodPatch, "/api/sites/s", `{"domain":"example.com","origins":[]}`)
+		var wg sync.WaitGroup
+		for _, body := range []string{`{"domain":"new.com"}`, `{"origins":["*.vercel.app"]}`} {
+			wg.Go(func() {
+				if w := send(h, http.MethodPatch, "/api/sites/s", body); w.Code != http.StatusOK {
+					t.Errorf("%s: %d %s", body, w.Code, w.Body)
+				}
+			})
+		}
+		wg.Wait()
+		if s, _ := reg.Get("s"); s.Domain != "new.com" || len(s.Origins) != 1 {
+			t.Fatalf("round %d: %+v", round, s)
+		}
 	}
 }

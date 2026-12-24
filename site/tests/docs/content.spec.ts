@@ -36,6 +36,8 @@ test('every page has h1 equal to its frontmatter title', async ({ page }) => {
 test('changelog ids match changelog.ts', async ({ page }) => {
   await page.goto('/docs/changelog')
   const ids = await page.locator('.vp-doc h2').evaluateAll((els) => els.map((e) => e.id))
+  // The page may open with what is not released yet; the RSS feed (changelog.ts) lists releases only.
+  if (ids[0] === 'unreleased') ids.shift()
   expect(ids).toEqual(changes.map((c) => c.id))
 })
 

@@ -1,13 +1,21 @@
 // Small helpers shared by the AI visibility tabs.
+import type { Dim } from '../../api/types'
+import { DIM_LABEL } from '../../shell/labels'
 
-/** "just now", "4 min ago", "3 h ago", "2 days ago". */
-export function ago(ms: number, now = Date.now()): string {
-  const s = Math.max(0, Math.floor((now - ms) / 1000))
-  if (s < 60) return 'just now'
-  if (s < 3600) return `${Math.floor(s / 60)} min ago`
-  if (s < 48 * 3600) return `${Math.floor(s / 3600)} h ago`
-  return `${Math.floor(s / 86400)} days ago`
+const ONE_DAY = /^(yesterday$|d:|c:(\d{4}-\d{2}-\d{2})~\2$)/
+/** The server widens one day to the seven that end on it: today, a day as d:… or as a custom range, and a week or month
+ *  that began today. It names them in the key of its window: 7d, or the dates when the day is over. */
+export const widenedDay = (range: string, shown: string): boolean => shown !== range && (shown === '7d' || (shown.startsWith('c:') && ONE_DAY.test(range)))
+
+/** " The Country filter does not apply to crawler requests…", or nothing when every filter applied. */
+export function ignoredNote(dims: string[] | undefined, what: string): string {
+  if (!dims?.length) return ''
+  const names = dims.map((d) => DIM_LABEL[d as Dim] ?? d)
+  const list = names.length > 1 ? `${names.slice(0, -1).join(', ')} and ${names[names.length - 1]}` : names[0]
+  return ` The ${list} ${names.length > 1 ? 'filters do' : 'filter does'} not apply to ${what}.`
 }
+
+export { rel as ago } from '../../lib/journey'
 
 /** "37 answer fetches per visit": a ratio between two steps of different units, never a percentage. */
 export function perVisit(fetched: number | null, visited: number | null): string {

@@ -65,8 +65,9 @@ func aead(key []byte) (cipher.AEAD, error) {
 
 // Pseudonym deterministically encrypts person under the share's key (AES-GCM
 // with a synthetic IV, HMAC-SHA256(key, person)[:12]). The same person gets
-// the same opaque id and label within one share, and unlinkable ones across
-// shares. label is "Visitor " plus 4 base32 characters of the HMAC.
+// the same opaque id and label within one share, and different ones in another.
+// The ids do not lead from one share to the next, but the reports around them can:
+// two links to one site show the same visits at the same times. label is "Visitor " plus 4 base32 characters of the HMAC.
 func Pseudonym(key []byte, person string) (opaque, label string) {
 	mac := synthIV(key, person)
 	g, err := aead(key)

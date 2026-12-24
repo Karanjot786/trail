@@ -15,13 +15,19 @@ var ErrBadRequest = errors.New("bad request")
 // funnelRun is how far one person got: the time each reached step was matched.
 type funnelRun struct {
 	person string
+	ident  bool   // the person is identified (a user id)
+	path   string // the page of the last matched step
 	at     []int64
 }
+
+// sourceUnknown is the source of a drop-off row for a person with no pageview in the range: the
+// range does not hold the page they arrived on. An empty source would read "Came directly".
+const sourceUnknown = "(not known)"
 
 // stepMatches reports whether a pageview or event row satisfies step s.
 func stepMatches(s FunnelStep, typ, path, name string) bool {
 	if s.Kind == "event" {
-		return typ == "event" && name == s.Match
+		return isEvent(typ, name, s.Match)
 	}
 	if typ != "pageview" {
 		return false
@@ -34,7 +40,7 @@ func stepMatches(s FunnelStep, typ, path, name string) bool {
 
 // funnelRuns walks every person's matching rows in time order. A person enters at their first step-1
 // match in the window; each later step must follow in order within WindowMs of that entry.
-func funnelRuns(db *sql.DB, p Params, f Funnel) ([]funnelRun, error) {
+func funnelRuns(db DB, p Params, f Funnel) ([]funnelRun, error) {
 	runs := []funnelRun{}
 	if len(f.Steps) == 0 {
 		return runs, nil
@@ -51,15 +57,16 @@ func funnelRuns(db *sql.DB, p Params, f Funnel) ([]funnelRun, error) {
 	}
 	var cur *funnelRun
 	done := false
-	err = forRows(db, cte+`SELECT person, ts, type, path, name FROM ev WHERE `+strings.Join(conds, " OR ")+
+	err = forRows(db, cte+`SELECT person, ts, type, path, name, ident FROM ev WHERE `+strings.Join(conds, " OR ")+
 		` ORDER BY person, ts, id`, args, func(r *sql.Rows) error {
 		var person, typ, path, name string
 		var ts int64
-		if err := r.Scan(&person, &ts, &typ, &path, &name); err != nil {
+		var ident bool
+		if err := r.Scan(&person, &ts, &typ, &path, &name, &ident); err != nil {
 			return err
 		}
 		if cur == nil || cur.person != person {
-			runs = append(runs, funnelRun{person: person})
+			runs = append(runs, funnelRun{person: person, ident: ident})
 			cur, done = &runs[len(runs)-1], false
 		}
 		next := len(cur.at)
@@ -70,7 +77,7 @@ func funnelRuns(db *sql.DB, p Params, f Funnel) ([]funnelRun, error) {
 			done = true // the window closed before this step
 			return nil
 		}
-		cur.at = append(cur.at, ts)
+		cur.at, cur.path = append(cur.at, ts), path
 		return nil
 	})
 	if err != nil {
@@ -88,7 +95,7 @@ func funnelRuns(db *sql.DB, p Params, f Funnel) ([]funnelRun, error) {
 // FunnelReport runs funnel id over the window: people reaching each step, people who left after it,
 // conversion from the start and from the previous step, the median time from the previous step and
 // the biggest drop (ties go to the earlier step).
-func FunnelReport(db *sql.DB, p Params, id int64) (FunnelReportResult, error) {
+func FunnelReport(db DB, p Params, id int64) (FunnelReportResult, error) {
 	res := FunnelReportResult{Window: p.Win, Steps: []FunnelStepResult{}}
 	if err := needSite(p); err != nil {
 		return res, err
@@ -106,6 +113,9 @@ func FunnelReport(db *sql.DB, p Params, id int64) (FunnelReportResult, error) {
 	reached := make([]int, n)
 	gaps := make([][]int64, n)
 	for _, r := range runs {
+		if privateID(r.person, r.ident) {
+			res.PrivateStarted++
+		}
 		for i := range r.at {
 			reached[i]++
 			if i > 0 {
@@ -149,7 +159,8 @@ func FunnelReport(db *sql.DB, p Params, id int64) (FunnelReportResult, error) {
 
 // FunnelDropoff lists the people who reached step (1-based) and never the next one, newest last
 // visit first, paged by p.Limit and p.Offset, with the total count. A step outside 1…len wraps ErrBadRequest.
-func FunnelDropoff(db *sql.DB, p Params, id int64, step int) ([]DropoffPerson, int, error) {
+// LastVisit, Source and ExitPage are those of the visit the person was last active in.
+func FunnelDropoff(db DB, p Params, id int64, step int) ([]DropoffPerson, int, error) {
 	out := []DropoffPerson{}
 	if err := needSite(p); err != nil {
 		return out, 0, err
@@ -166,9 +177,11 @@ func FunnelDropoff(db *sql.DB, p Params, id int64, step int) ([]DropoffPerson, i
 		return out, 0, err
 	}
 	persons := []string{}
+	left := map[string]funnelRun{}
 	for _, r := range runs {
 		if len(r.at) == step && step < len(f.Steps) {
 			persons = append(persons, r.person)
+			left[r.person] = r
 		}
 	}
 	if len(persons) == 0 {
@@ -182,9 +195,18 @@ func FunnelDropoff(db *sql.DB, p Params, id int64, step int) ([]DropoffPerson, i
 	if err != nil {
 		return out, 0, err
 	}
+	// A person's row describes one visit: the one they were last active in. Its start and source
+	// come from that session's own first pageview in the range and its exit from its last one. Two
+	// visits can be open at once (a laptop and a phone), so the rows of one person do not come
+	// session by session: each session is kept apart, and the last row decides which one it is.
+	type visit struct {
+		start        int64
+		source, exit string
+	}
 	type last struct {
 		DropoffPerson
-		session string
+		visits map[string]*visit
+		active *visit // the session of the newest pageview so far
 	}
 	byPerson := map[string]*last{}
 	err = forRows(db, cte+`SELECT person, ident, session_id, ts, type, path, `+sourceNameExpr+` FROM ev
@@ -198,13 +220,15 @@ WHERE person IN (SELECT value FROM json_each(?)) AND type='pageview' ORDER BY pe
 			}
 			l := byPerson[person]
 			if l == nil {
-				l = &last{DropoffPerson: DropoffPerson{Person: person, Label: personLabel(person, ident)}}
+				l = &last{DropoffPerson: DropoffPerson{Person: person, Label: personLabel(person, ident)}, visits: map[string]*visit{}}
 				byPerson[person] = l
 			}
-			if l.session != sid { // a newer visit starts
-				l.session, l.LastVisit, l.Source = sid, ts, src
+			v := l.visits[sid]
+			if v == nil { // the session's first pageview: when the visit began and where it came from
+				v = &visit{start: ts, source: src}
+				l.visits[sid] = v
 			}
-			l.ExitPage = path
+			v.exit, l.active = path, v
 			return nil
 		})
 	if err != nil {
@@ -212,9 +236,15 @@ WHERE person IN (SELECT value FROM json_each(?)) AND type='pageview' ORDER BY pe
 	}
 	for _, person := range persons {
 		if l := byPerson[person]; l != nil {
+			l.LastVisit, l.Source, l.ExitPage = l.active.start, l.active.source, l.active.exit
 			out = append(out, l.DropoffPerson)
-		} else { // reached the step only through events; no pageview to show
-			out = append(out, DropoffPerson{Person: person, Label: personLabel(person, false)})
+		} else {
+			// Reached the step only through events, with no pageview in the range (a tab opened
+			// before it began, or a private visitor after midnight). What is known is who it is,
+			// when the last step happened and on which page; the source is not.
+			r := left[person]
+			out = append(out, DropoffPerson{Person: person, Label: personLabel(person, r.ident), LastVisit: r.at[len(r.at)-1],
+				ExitPage: r.path, Source: sourceUnknown})
 		}
 	}
 	sort.Slice(out, func(i, j int) bool {

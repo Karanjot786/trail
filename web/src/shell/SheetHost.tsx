@@ -2,7 +2,9 @@
 // once loaded it stays mounted so its close animation can play.
 import { lazy, Suspense, useState, type ComponentType, type LazyExoticComponent } from 'react'
 import type { Sheet } from '../state/url'
-import { useUrlState } from '../state/useUrlState'
+import { navigate, useUrlState } from '../state/useUrlState'
+import { Boundary } from '../ui/boundary'
+import { Sheet as SheetFrame } from '../ui/dialog'
 
 const SHEETS: Record<Sheet['kind'], LazyExoticComponent<ComponentType>> = {
   journey: lazy(() => import('../sheets/JourneySheet').then((m) => ({ default: m.JourneySheet }))),
@@ -20,7 +22,19 @@ export function SheetHost() {
     <Suspense fallback={null}>
       {loaded.map((k) => {
         const C = SHEETS[k]
-        return <C key={k} />
+        return (
+          <Boundary
+            key={k}
+            resetKey={JSON.stringify(sheet)}
+            frame={(m) => (
+              <SheetFrame open={sheet?.kind === k} onOpenChange={(o) => !o && navigate({ sheet: null })} title="Could not open this">
+                {m}
+              </SheetFrame>
+            )}
+          >
+            <C />
+          </Boundary>
+        )
       })}
     </Suspense>
   )

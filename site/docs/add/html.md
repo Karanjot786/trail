@@ -26,7 +26,8 @@ If you cannot add a rewrite, point both URLs at the Trail host instead. Ad block
 <button data-trail="Signup">Sign up</button>
 <script>
   // or from code, once the tracker has loaded
-  document.querySelector('#newsletter').addEventListener('submit', () => trail.track('Newsletter'));
+  // ?. keeps the handler working when a content blocker has stopped the tracker
+  document.querySelector('#newsletter').addEventListener('submit', () => window.trail?.track('Newsletter'));
 </script>
 ```
 
@@ -40,7 +41,7 @@ Each page load is one pageview. If your site swaps pages with JavaScript and the
 
 ## Verify the plain HTML install
 
-Load a page. The network panel should show `POST /_t/e` answered with `204`, and the dashboard header should show **1 online**. On `localhost`, add `data-dev` (`dev` in code) and pick **All Environments** in the dashboard. If nothing arrives, see [Troubleshooting](/operations/troubleshooting).
+Load a page. The network panel should show `POST /_t/e` answered with `204`, and the dashboard header should show **1 online**. On `localhost`, add `data-dev` (`dev` in code) and pick **All environments** in the line under the dashboard's header; without it these visits are not shown, also not in the online count. If nothing arrives, see [Troubleshooting](/operations/troubleshooting).
 
 ## Next
 

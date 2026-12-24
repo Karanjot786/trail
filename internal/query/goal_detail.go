@@ -13,7 +13,7 @@ const (
 )
 
 // getGoal loads goal id of site, or ErrNotFound.
-func getGoal(db *sql.DB, site string, id int64) (Goal, error) {
+func getGoal(db DB, site string, id int64) (Goal, error) {
 	var g Goal
 	err := db.QueryRow(`SELECT id, name, kind, match FROM goals WHERE site_id=? AND id=?`, site, id).
 		Scan(&g.ID, &g.Name, &g.Kind, &g.Match)
@@ -27,21 +27,20 @@ func getGoal(db *sql.DB, site string, id int64) (Goal, error) {
 }
 
 // goalStats counts hits, converters and the converter rate over every visitor in q's window.
-func goalStats(db *sql.DB, q Params, g Goal) (GoalStats, error) {
+func goalStats(db DB, q Params, g Goal) (GoalStats, error) {
 	var s GoalStats
 	cte, args, err := base(q)
 	if err != nil {
 		return s, err
 	}
 	where, wargs := goalWhere(g)
-	var total int
 	if err := db.QueryRow(cte+`SELECT count(DISTINCT CASE WHEN type='pageview' THEN person END), coalesce(sum(`+where+`),0),
   count(DISTINCT CASE WHEN (`+where+`) AND `+pvPeople+` THEN person END) FROM ev`, append(append(args, wargs...), wargs...)...).
-		Scan(&total, &s.Conversions, &s.Visitors); err != nil {
+		Scan(&s.Base, &s.Conversions, &s.Visitors); err != nil {
 		return s, fmt.Errorf("goal stats: %w", err)
 	}
-	if total > 0 {
-		s.Rate = float64(s.Visitors) / float64(total)
+	if s.Base > 0 {
+		s.Rate = float64(s.Visitors) / float64(s.Base)
 	}
 	return s, nil
 }
@@ -50,25 +49,33 @@ func goalStats(db *sql.DB, q Params, g Goal) (GoalStats, error) {
 type convHit struct {
 	person, session string
 	ts              int64
+	ident           bool // the person is identified (a user id)
 }
 
-// firstHits returns each converter's first hit in p's window, in hit order, and the number of hits.
-func firstHits(db *sql.DB, p Params, g Goal) ([]convHit, int, error) {
+// firstHits returns each converter's first hit in p's window, in hit order, and the number of
+// hits. The hits are every hit (conversions); the converters are the people with a pageview in
+// the window (see pvPeople).
+func firstHits(db DB, p Params, g Goal) ([]convHit, int, error) {
 	cte, args, err := base(p)
 	if err != nil {
 		return nil, 0, err
 	}
 	where, wargs := goalWhere(g)
+	order := "ts, "
+	if g.Kind == "event" {
+		order = "+ts, +" // an event by name comes from events_site_name_ts, not from the whole range in order of time
+	}
 	out := []convHit{}
 	seen := map[string]bool{}
 	n := 0
-	err = forRows(db, cte+`SELECT person, session_id, ts FROM ev WHERE (`+where+`) AND `+pvPeople+` ORDER BY ts, id`, append(args, wargs...), func(r *sql.Rows) error {
+	err = forRows(db, cte+`SELECT person, session_id, ts, ident, `+pvPeople+` FROM ev WHERE (`+where+`) ORDER BY `+order+`id`, append(args, wargs...), func(r *sql.Rows) error {
 		var h convHit
-		if err := r.Scan(&h.person, &h.session, &h.ts); err != nil {
+		var visitor bool
+		if err := r.Scan(&h.person, &h.session, &h.ts, &h.ident, &visitor); err != nil {
 			return err
 		}
 		n++
-		if !seen[h.person] {
+		if visitor && !seen[h.person] {
 			seen[h.person] = true
 			out = append(out, h)
 		}
@@ -82,7 +89,7 @@ func firstHits(db *sql.DB, p Params, g Goal) ([]convHit, int, error) {
 
 // GoalDetail returns one goal's numbers for the window and the comparison window, its converter
 // series, first-touch sources and landing pages, and which visit converted. Unknown ids wrap ErrNotFound.
-func GoalDetail(db *sql.DB, p Params, id int64) (GoalDetailResult, error) {
+func GoalDetail(db DB, p Params, id int64) (GoalDetailResult, error) {
 	res := GoalDetailResult{Series: []Point{}, PrevSeries: []Point{}, Sources: []FirstTouchRow{}, Landings: []FirstTouchRow{}}
 	if err := needSite(p); err != nil {
 		return res, err
@@ -115,7 +122,7 @@ func GoalDetail(db *sql.DB, p Params, id int64) (GoalDetailResult, error) {
 				if err != nil {
 					return nil, err
 				}
-				return bucketValues(db, q, cte+`SELECT ts, person, 0 FROM ev WHERE `+where, append(args, wargs...), true)
+				return bucketValues(db, q, cte+`SELECT ts, person, 0 FROM ev WHERE (`+where+`) AND `+pvPeople, append(args, wargs...), true)
 			})
 			if err != nil {
 				return fmt.Errorf("goal series: %w", err)
@@ -136,7 +143,7 @@ func GoalDetail(db *sql.DB, p Params, id int64) (GoalDetailResult, error) {
 
 // goalCredit fills the current numbers, first-touch sources and landings, and the visit split.
 // It leaves Prev, Series and PrevSeries alone (GoalDetail fills them concurrently).
-func goalCredit(db *sql.DB, p Params, g Goal, res GoalDetailResult) (GoalDetailResult, error) {
+func goalCredit(db DB, p Params, g Goal, res GoalDetailResult) (GoalDetailResult, error) {
 	var (
 		hits     []convHit
 		nHits    int
@@ -173,7 +180,7 @@ func goalCredit(db *sql.DB, p Params, g Goal, res GoalDetailResult) (GoalDetailR
 			if list, err = loadPurchases(db, p); err != nil {
 				return err
 			}
-			currency, err = siteCurrency(db, p, list)
+			currency, err = SiteCurrency(db, p.Site)
 			return err
 		},
 	)
@@ -183,8 +190,12 @@ func goalCredit(db *sql.DB, p Params, g Goal, res GoalDetailResult) (GoalDetailR
 	converters := make(map[string]bool, len(hits))
 	for _, h := range hits {
 		converters[h.person] = true
+		if privateID(h.person, h.ident) {
+			res.PrivateConverters++
+		}
 	}
-	res.Cur = GoalStats{Conversions: nHits, Visitors: len(hits)}
+	res.Currency = currency
+	res.Cur = GoalStats{Conversions: nHits, Visitors: len(hits), Base: len(persons)}
 	if len(persons) > 0 {
 		res.Cur.Rate = float64(len(hits)) / float64(len(persons))
 	}
@@ -195,8 +206,8 @@ func goalCredit(db *sql.DB, p Params, g Goal, res GoalDetailResult) (GoalDetailR
 	}
 
 	first := func(person string) touch { return firstTouch(touches[person]) }
-	res.Sources = firstTouchRows(persons, converters, first, "source", credit["source"], res.Cur.Visitors)
-	res.Landings = firstTouchRows(persons, converters, first, "entry", credit["entry"], res.Cur.Visitors)
+	res.Sources, res.SourcesTotal = firstTouchRows(persons, converters, first, "source", credit["source"], res.Cur.Visitors)
+	res.Landings, res.LandingsTotal = firstTouchRows(persons, converters, first, "entry", credit["entry"], res.Cur.Visitors)
 
 	for _, h := range hits {
 		switch visitNumber(touches[h.person], h.session, h.ts) {
@@ -217,9 +228,10 @@ func visitNumber(sessions []touch, session string, ts int64) int {
 }
 
 // firstTouchRows credits converters to their first-touch key for dim. visitors per key counts every
-// visitor of the window with that first touch, so rate = converted / visitors of that key.
+// visitor of the window with that first touch, so rate = converted / visitors of that key. It
+// returns the top 50 rows and how many there are.
 func firstTouchRows(persons []string, converters map[string]bool, first func(string) touch, dim string,
-	credit map[string]*credited, totalConverted int) []FirstTouchRow {
+	credit map[string]*credited, totalConverted int) ([]FirstTouchRow, int) {
 	byKey := map[string]*FirstTouchRow{}
 	for _, person := range persons {
 		k := first(person).key(dim)
@@ -254,10 +266,7 @@ func firstTouchRows(persons []string, converters map[string]bool, first func(str
 		}
 		return out[i].Key < out[j].Key
 	})
-	if len(out) > maxFirstTouch {
-		out = out[:maxFirstTouch]
-	}
-	return out
+	return out[:min(len(out), maxFirstTouch)], len(out)
 }
 
 // parallel runs fns concurrently (each on its own pooled connection) and returns the first error.

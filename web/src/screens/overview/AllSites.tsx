@@ -1,5 +1,6 @@
 // All websites (site=all, Task F2-5): the terrain band (visitors per day across every site, drawn as dots)
-// and a calm grid of site cards, each with its sparkline. A card opens that site's Overview.
+// and a calm grid of site cards, each with its sparkline. Both lines are always the last 7 days, whatever the
+// range (sparkDays in internal/query/summary.go), so they say so. A card opens that site's Overview.
 import { ChevronRight, Globe } from 'lucide-react'
 import { useEffect, useRef } from 'react'
 import { api } from '../../api/client'
@@ -7,6 +8,7 @@ import type { SiteSummary } from '../../api/types'
 import { useQuery } from '../../api/useQuery'
 import { Sparkline } from '../../charts/Sparkline'
 import { fmtInt, fmtPct } from '../../lib/format'
+import { siteName } from '../../lib/siteName'
 import { useStats } from '../../shell/useStats'
 import { navigate } from '../../state/useUrlState'
 import { DeltaPill } from '../../ui/delta-pill'
@@ -71,13 +73,13 @@ function Terrain({ values }: { values: (number | null)[] }) {
     ro?.observe(c)
     return () => ro?.disconnect()
   }, [values])
-  return <canvas ref={ref} className="terrain" role="img" aria-label="Visitors per day across all websites" />
+  return <canvas ref={ref} className="terrain" role="img" aria-label="Visitors per day across all websites, over the last 7 days" />
 }
 
 export function AllSites() {
   const { q, key } = useApiQuery()
   const stats = useStats()
-  const r = useQuery<SiteSummary[]>(`sites-summary|${key}`, async (sig) => api.sitesSummary(q, sig))
+  const r = useQuery<SiteSummary[]>(`sites-summary|${key}`, async (sig) => api.sitesSummary(q, sig), { pollMs: 60_000 })
   const basis = stats.data?.window.basis
   if (r.error && !r.data) return <ErrorState onRetry={r.refetch} />
   if (!r.data)
@@ -90,9 +92,10 @@ export function AllSites() {
   const sites = r.data
   if (!sites.length) return <EmptyState title="No websites yet" body="Add a website in Settings to start counting visits." />
   const total = sites.reduce((a, s) => a + s.visitors, 0)
-  const prevAll = sites.every((s) => s.prevVisitors == null) ? null : sites.reduce((a, s) => a + (s.prevVisitors ?? 0), 0)
+  // Only websites that have an earlier period are compared; a new one would count as growth of all.
+  const old = sites.filter((s) => s.prevVisitors != null)
   const online = sites.reduce((a, s) => a + s.online, 0)
-  const cmp = basis && !basis.none
+  const cmp = basis && !basis.none && old.length > 0
   return (
     <div className="all-sites">
       <div className="terrain-band">
@@ -102,7 +105,7 @@ export function AllSites() {
             <div className="v">{fmtInt(total)}</div>
             {cmp && basis && (
               <span className="band-d">
-                <DeltaPill cur={total} prev={prevAll} kind="count" goodWhen="up" basis={basis} />
+                <DeltaPill cur={old.reduce((a, s) => a + s.visitors, 0)} prev={old.reduce((a, s) => a + (s.prevVisitors ?? 0), 0)} kind="count" goodWhen="up" basis={basis} />
               </span>
             )}
           </div>
@@ -115,14 +118,16 @@ export function AllSites() {
             <div className="v">{fmtInt(sites.length)}</div>
           </div>
         </div>
-        <p className="cap">Visitors per day across all sites. Each column of dots is one day of footsteps.</p>
+        <p className="cap">Visitors per day across all websites, over the last 7 days.</p>
         <Terrain values={sumSparks(sites)} />
       </div>
       <div className="sec-h">
         <h2>
           Websites <span className="muted num">{sites.length}</span>
         </h2>
-        {cmp && basis && <p className="muted">Changes are {basis.text}. Open one to see its overview.</p>}
+        <p className="muted">
+          Lines show the last 7 days.{cmp && basis ? ` Changes are ${basis.text}${old.length < sites.length ? ', for websites that have data for it' : ''}.` : ''} Open one to see its overview.
+        </p>
       </div>
       <ul className="site-cards">
         {sites.map((s) => (
@@ -133,7 +138,7 @@ export function AllSites() {
                   <Globe size={16} aria-hidden="true" />
                 </span>
                 <span className="who">
-                  <b>{s.domain}</b>
+                  <b>{siteName(s.id, sites)}</b>
                   <span>{fmtInt(s.online)} online</span>
                 </span>
                 <ChevronRight className="chev" size={16} aria-hidden="true" />

@@ -55,10 +55,12 @@ export function Globe({ points, frozen }: { points: GlobePoint[]; frozen: boolea
       const w = c.width
       const h = c.height
       if (!w || !h) return
-      const narrow = w / dpr < 520
-      const R = narrow ? Math.min(w * 0.36, h * 0.38) : Math.min(w * 0.42, h * 0.44)
-      const cx = w * (narrow ? 0.62 : 0.6)
-      const cy = h * (narrow ? 0.58 : 0.54)
+      // The globe keeps clear of the caption at the top left: below it when narrow, to its right when wide.
+      const narrow = w / dpr < 640
+      const caption = 148 * dpr
+      const R = narrow ? Math.min(w * 0.36, (h - caption - 12 * dpr) / 2) : Math.min(w * 0.33, h * 0.44)
+      const cx = w * (narrow ? 0.62 : 0.66)
+      const cy = narrow ? caption + R : h * 0.54
       ctx.clearRect(0, 0, w, h)
       const g = ctx.createRadialGradient(cx - R * 0.3, cy - R * 0.35, R * 0.1, cx, cy, R)
       g.addColorStop(0, col('--raised') || col('--surface'))

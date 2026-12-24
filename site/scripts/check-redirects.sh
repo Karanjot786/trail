@@ -24,3 +24,5 @@ check /sitemap.xml 200
 check /docs/nope 404
 check /demo 200 '^content-type: text/html'
 check /demo/activity/visitors 200 '^content-type: text/html'
+check /demo/assets/nope.js 404
+check /demo/demo-data/nope.json 404

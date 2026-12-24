@@ -23,7 +23,7 @@ const (
 //   - rate: bounce rate and conversion rate when they moved by at least 1 point.
 //
 // Items are ranked by visitors added, then by the size of the change, and capped at 4.
-func Changes(db *sql.DB, p Params) (ChangesResult, error) {
+func Changes(db DB, p Params) (ChangesResult, error) {
 	res := ChangesResult{Items: []ChangeItem{}}
 	type ranked struct {
 		item         ChangeItem
@@ -70,11 +70,11 @@ func Changes(db *sql.DB, p Params) (ChangesResult, error) {
 		if err != nil {
 			return res, err
 		}
-		ct, err := totals(db, p, goal)
+		ct, err := totals(db, p, goal, "") // only the rates are read: no currency, no money
 		if err != nil {
 			return res, err
 		}
-		pt, err := totals(db, pp, goal)
+		pt, err := totals(db, pp, goal, "")
 		if err != nil {
 			return res, err
 		}
@@ -123,13 +123,13 @@ func unionKeys(a, b map[string]int) []string {
 }
 
 // sourceVisitors counts distinct people per landing source.
-func sourceVisitors(db *sql.DB, p Params) (map[string]int, error) {
+func sourceVisitors(db DB, p Params) (map[string]int, error) {
 	cte, args, err := base(p)
 	if err != nil {
 		return nil, err
 	}
 	out := map[string]int{}
-	err = forRows(db, cte+`SELECT source, count(DISTINCT person) FROM (`+sessSrc+`) GROUP BY 1`, args, func(r *sql.Rows) error {
+	err = forRows(db, groupFor(db, p, cte+`SELECT source, count(DISTINCT person) FROM (`+sessSrc+`) GROUP BY 1`), args, func(r *sql.Rows) error {
 		var k string
 		var n int
 		if err := r.Scan(&k, &n); err != nil {
@@ -145,7 +145,7 @@ func sourceVisitors(db *sql.DB, p Params) (map[string]int, error) {
 }
 
 // dayChange finds the completed day of the window that added the most visitors over the day before.
-func dayChange(db *sql.DB, p Params, loc *time.Location) (ChangeItem, bool, error) {
+func dayChange(db DB, p Params, loc *time.Location) (ChangeItem, bool, error) {
 	dp := p
 	dp.From = dayAt(time.UnixMilli(p.From).In(loc), -1).UnixMilli()
 	cte, args, err := base(dp)
@@ -154,7 +154,8 @@ func dayChange(db *sql.DB, p Params, loc *time.Location) (ChangeItem, bool, erro
 	}
 	dayKey := func(ms int64) string { return time.UnixMilli(ms).In(loc).Format("2006-01-02") }
 	people := map[string]map[string]bool{}
-	err = forRows(db, cte+`SELECT ts, person FROM ev WHERE type<>'engage'`, args, func(r *sql.Rows) error {
+	// Visitors as the chart counts them for the same day: people with a pageview.
+	err = forRows(db, cte+`SELECT ts, person FROM ev WHERE type='pageview'`, args, func(r *sql.Rows) error {
 		var ts int64
 		var person string
 		if err := r.Scan(&ts, &person); err != nil {
@@ -171,7 +172,7 @@ func dayChange(db *sql.DB, p Params, loc *time.Location) (ChangeItem, bool, erro
 		return ChangeItem{}, false, fmt.Errorf("day visitors: %w", err)
 	}
 	bySource := map[string]map[string]map[string]bool{} // day → source → people
-	err = forRows(db, cte+`SELECT start, source, person FROM (`+sessSrc+`)`, args, func(r *sql.Rows) error {
+	err = forRows(db, groupFor(db, dp, cte+`SELECT start, source, person FROM (`+sessSrc+`)`), args, func(r *sql.Rows) error {
 		var ts int64
 		var src, person string
 		if err := r.Scan(&ts, &src, &person); err != nil {

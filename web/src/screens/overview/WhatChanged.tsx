@@ -21,12 +21,12 @@ export function isoDay(iso: string): string {
   const [, m, d] = iso.split('-').map(Number)
   return m && d ? `${MON[m - 1]} ${d}` : iso
 }
-/** The visible basis, short like the prototype: "prev. 30 days"; the accessible name keeps the full one. */
+/** The visible basis, short like the prototype: "vs prev. 30 days"; the accessible name keeps the full one. */
 export function shortBasis(b: string): string {
   const m = /\(the previous (\d+) days\)$/.exec(b)
-  if (m) return `prev. ${m[1]} days`
+  if (m) return `vs prev. ${m[1]} days`
   const p = /\((the [^)]+)\)$/.exec(b)
-  return p ? p[1] : b.replace(/^vs /, '')
+  return p ? `vs ${p[1]}` : b
 }
 const RATE_LABEL = { bounce: 'Bounce rate', conversion: 'Goal rate' } as const
 
@@ -41,8 +41,8 @@ export function describeItem(it: ChangeItem, goalName?: string | null): { name: 
   if (it.kind === 'day') {
     const d = compare(it.cur, it.prev, 'count', 'up')
     const add = `${it.added >= 0 ? '+' : '−'}${fmtInt(Math.abs(it.added))} visitors`
-    const src = it.source ? valueLabel('source', it.source) : null
-    const name = `Biggest jump, ${isoDay(it.day)}: ${add} (${d.sign}${d.text}), ${it.cur} vs ${it.prev} the day before${src ? `, from ${src}` : ''}. Zoom into ${it.day}`
+    const src = it.source == null ? null : valueLabel('source', it.source).replace('Came directly', 'direct traffic')
+    const name = `Biggest jump, ${isoDay(it.day)}: ${add} (${d.sign}${d.text}), ${fmtInt(it.cur)} vs ${fmtInt(it.prev)} the day before${src ? `, from ${src}` : ''}. Zoom into ${it.day}`
     return {
       name,
       node: (
@@ -54,7 +54,7 @@ export function describeItem(it: ChangeItem, goalName?: string | null): { name: 
             {add} <span className="wc-pc">({d.sign}{d.text})</span>
           </span>
           <span className="wc-s">
-            {it.cur} vs {it.prev} the day before{src ? `, from ${src}` : ''}
+            {fmtInt(it.cur)} vs {fmtInt(it.prev)} the day before{src ? `, from ${src}` : ''}
           </span>
         </>
       ),
@@ -111,9 +111,24 @@ export function dayToIso(day: string, w: Pick<Window, 'from' | 'to' | 'tz'> | un
 export function WhatChanged({ goalName, window: w }: { goalName?: string | null; window?: Window }) {
   const s = useUrlState()
   const { q, key } = useApiQuery()
-  const r = useQuery<Changes>(`changes|${key}`, async (sig) => api.changes(q, sig), { enabled: !!s.site && s.site !== 'all' })
+  const r = useQuery<Changes>(`changes|${key}`, async (sig) => api.changes(q, sig), { enabled: !!s.site && s.site !== 'all', report: true })
   const [method, setMethod] = useState(false)
   const items = (r.data?.items ?? []).slice(0, 4)
+  if (r.error && !r.data)
+    return (
+      <section className="wc" aria-labelledby="wc-h">
+        <h2 id="wc-h">
+          <Sparkles size={14} aria-hidden="true" />
+          What changed
+        </h2>
+        <span className="wc-s" role="alert">
+          Could not load this. Trail tries again by itself.
+        </span>
+        <button type="button" className="wc-m" onClick={r.refetch}>
+          Try again
+        </button>
+      </section>
+    )
   if (!items.length) return null
   const act = (it: ChangeItem) => {
     if (it.kind === 'day') {

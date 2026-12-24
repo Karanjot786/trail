@@ -91,6 +91,8 @@ func (p *probe) record(origin string, r *http.Request, body []byte) {
 			SignatureAgent: r.Header.Get("Signature-Agent"),
 			SignatureInput: r.Header.Get("Signature-Input"),
 			Signature:      r.Header.Get("Signature"),
+			Method:         r.Method,
+			Path:           r.URL.EscapedPath(),
 		}
 		a, err := agents.Verify(s, r.Host, p.dir, time.Now())
 		if errors.Is(err, agents.ErrUnknownKey) { // keys still loading: wait once

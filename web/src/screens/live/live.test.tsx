@@ -50,6 +50,14 @@ describe('Live', () => {
     expect(liveFn).not.toHaveBeenCalled()
   })
 
+  it('lists people without a known country, and does not say that nobody is there', async () => {
+    state.live = { ...live(), active: 3, countries: [] }
+    visit('/live?site=demo')
+    render(<LiveScreen />)
+    expect(await screen.findByText('Unknown')).toBeTruthy()
+    expect(screen.queryByText('No one on the site right now')).toBeNull()
+  })
+
   it('polls every 5 s and stops while the tab is hidden', async () => {
     vi.useFakeTimers()
     visit('/live?site=demo')
@@ -64,6 +72,17 @@ describe('Live', () => {
     await act(async () => void (await vi.advanceTimersByTimeAsync(POLL_MS * 3)))
     expect(liveFn).toHaveBeenCalledTimes(3)
     expect(screen.getByTestId('live-active').textContent).toBe('6')
+  })
+
+  it('counts every open page although only the top ones are listed', async () => {
+    state.live = live({ pagesTotal: 1234 })
+    visit('/live?site=demo')
+    render(<LiveScreen />)
+    await flush()
+    expect(screen.getByText('Pages open now').nextElementSibling?.textContent).toBe('1,234')
+    expect(screen.queryByText(/with the most visitors/)).toBeNull() // countries are complete
+    fireEvent.click(screen.getByRole('radio', { name: 'Page' }))
+    expect(screen.getByText('The 1 pages with the most visitors, of 1,234.')).toBeTruthy()
   })
 
   it('Pause stops polling', async () => {
@@ -109,6 +128,40 @@ describe('Live', () => {
     await act(async () => void (await vi.advanceTimersByTimeAsync(POLL_MS + 10)))
     expect(screen.getByTestId('live-updated').textContent).toMatch(/update failed, as of \d\d:\d\d/)
     expect(screen.getByTestId('live-updated').textContent).not.toContain('updated just now')
+  })
+
+  it('a refresh that never answers is not "updated just now" (#179)', async () => {
+    vi.useFakeTimers()
+    visit('/live?site=demo')
+    render(<LiveScreen />)
+    await act(async () => void (await vi.advanceTimersByTimeAsync(10)))
+    liveFn.mockImplementation(() => new Promise(() => {}))
+    await act(async () => void (await vi.advanceTimersByTimeAsync(POLL_MS)))
+    expect(screen.getByTestId('live-updated').textContent).toContain('updated just now')
+    await act(async () => void (await vi.advanceTimersByTimeAsync(POLL_MS * 4)))
+    expect(screen.getByTestId('live-updated').textContent).toMatch(/as of 10:05, not updating/)
+    expect(screen.getByText(/not updating, as of 10:05/)).toBeTruthy()
+    document.querySelectorAll('.sdot').forEach((d) => expect(d.getAttribute('data-tone')).toBe('off'))
+    // It comes back by itself, without a click or a reload.
+    liveFn.mockImplementation(async () => state.live)
+    await act(async () => void (await vi.advanceTimersByTimeAsync(60_000)))
+    expect(screen.getByTestId('live-updated').textContent).toContain('updated just now')
+  })
+
+  it('the tile and the list count the same events (#485)', async () => {
+    state.live = live({ events5m: 8, streamTotal: 4 })
+    visit('/live?site=demo')
+    render(<LiveScreen />)
+    await screen.findByTestId('live-active')
+    expect(screen.getByText('Events, last 5 min').parentElement!.textContent).toBe('Events, last 5 min4')
+  })
+
+  it('an empty list has nothing to select (#232)', async () => {
+    state.live = live({ stream: [], streamTotal: 0, events5m: 0 })
+    visit('/live?site=demo')
+    render(<LiveScreen />)
+    expect(await screen.findByText('Nothing in the last 5 minutes')).toBeTruthy()
+    expect(screen.queryByText(/Select one to open/)).toBeNull()
   })
 
   it('offline: "as of", "paused while offline", Pause disabled, grey dots', async () => {

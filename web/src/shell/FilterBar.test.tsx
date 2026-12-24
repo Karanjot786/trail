@@ -9,9 +9,12 @@ vi.mock('../api/client', async (orig) => {
   return { ...real, api: { ...real.api, ...apiMock(), stats: vi.fn(async () => ({ ...stats(), agentSessions: m.agentSessions })) } }
 })
 
+import { api } from '../api/client'
+import { Banners } from './Banners'
 import { FilterBar, clearFilters } from './FilterBar'
-import { AgentNote } from '../screens/overview/KpiStrip'
+import { AgentNote, PrivateNote } from '../screens/overview/KpiStrip'
 import { current, startRouter } from './router'
+import { win } from './testkit'
 import { invalidate } from '../api/useQuery'
 
 function visit(url: string) {
@@ -80,6 +83,59 @@ describe('Count AI agents as visitors', () => {
   })
 })
 
+// A page filter applies to crawler requests and other filters do not (#272). The server says which it left out, and
+// each tab of AI visibility names them (crawlers/ai.test.tsx), so the bar must not say something else beside it.
+describe('filters on AI visibility (#194)', () => {
+  it.each(['/ai/funnel?site=demo&f=path:/docs', '/ai/crawlers?site=demo&f=country:IN', '/ai/agents?site=demo&f=country:IN'])('the bar leaves it to the tab to say what a filter does not change: %s', (url) => {
+    visit(url)
+    render(<FilterBar />)
+    expect(screen.getByRole('region', { name: 'Filters' })).toBeTruthy()
+    expect(screen.queryByText(/not (apply )?to (crawler requests|agent sessions)/)).toBeNull()
+  })
+})
+
+describe('a filter by a goal that is gone', () => {
+  const goals = [{ id: 7, name: 'Signup2', kind: 'event', match: 'Signup' }]
+  const open = async (url: string) => {
+    const spy = vi.spyOn(api, 'goals').mockResolvedValue(goals as never)
+    visit(url)
+    render(<Banners />)
+    await flush()
+    return spy
+  }
+  const notice = () => screen.queryByText(/This site has no goal/)?.closest('.notice')
+
+  it('says so, and removes the filter on request', async () => {
+    await open('/?site=demo&f=country:IN&f=goal:Signup')
+    expect(notice()!.textContent).toMatch(/no goal named “Signup”.*renamed or deleted/)
+    fireEvent.click(screen.getByRole('button', { name: 'Remove filter' }))
+    expect(current().filters).toEqual([{ dim: 'country', value: 'IN' }])
+    expect(notice()).toBeFalsy()
+  })
+
+  it('says so on a share link, where the filter is part of the link', async () => {
+    await open('/share/shr_abc/?site=demo&f=goal:Signup')
+    expect(notice()).toBeTruthy()
+    expect(screen.queryByRole('button', { name: 'Remove filter' })).toBeNull()
+  })
+
+  it.each(['Signup2', '7'])('is silent for a goal that exists, by name or id: %s', async (v) => {
+    await open(`/?site=demo&f=goal:${v}`)
+    expect(notice()).toBeFalsy()
+  })
+
+  it('is silent when the goals cannot be read, and asks for them only when a goal filter is on', async () => {
+    const spy = await open('/?site=demo&f=country:IN')
+    expect(spy).not.toHaveBeenCalled()
+    cleanup()
+    spy.mockRejectedValue(new Error('500'))
+    visit('/?site=demo&f=goal:Signup')
+    render(<Banners />)
+    await flush()
+    expect(notice()).toBeFalsy()
+  })
+})
+
 describe('KPI note', () => {
   it('people only: "{n} AI agent sessions left out" with a link that sets actor=all', () => {
     visit('/?site=demo')
@@ -95,6 +151,17 @@ describe('KPI note', () => {
     expect(screen.getByText('Includes 1 AI agent session')).toBeTruthy()
     fireEvent.click(screen.getByRole('button', { name: 'Leave them out' }))
     expect(current().actor).toBe('human')
+  })
+
+  it('says how many visitors were counted without a cookie when the range adds up days', () => {
+    const { container, rerender } = render(<PrivateNote stats={{ visitors: 1200, privateVisitors: 900, window: win }} />)
+    expect(container.textContent).toMatch(/^900 of 1,200 visitors were counted without a cookie\. Each is one person on one day/)
+    rerender(<PrivateNote stats={{ visitors: 1200, privateVisitors: 900, window: { ...win, bucket: 'hour' } }} />)
+    expect(container.textContent).toBe('') // one day: nothing is added up
+    rerender(<PrivateNote stats={{ visitors: 1200, privateVisitors: 0, window: win }} />)
+    expect(container.textContent).toBe('')
+    rerender(<PrivateNote stats={{ visitors: 1200, window: win }} />)
+    expect(container.textContent).toBe('') // a server from before the field
   })
 
   it('nothing when there are no agent sessions', () => {

@@ -22,7 +22,7 @@ var funnelWindows = map[int64]bool{
 }
 
 // ListFunnels returns site's funnels, oldest first. Never nil.
-func ListFunnels(db *sql.DB, site string) ([]Funnel, error) {
+func ListFunnels(db DB, site string) ([]Funnel, error) {
 	out := []Funnel{}
 	err := forRows(db, `SELECT id, name, window_ms, steps, created FROM funnels WHERE site_id=? ORDER BY id`, []any{site},
 		func(r *sql.Rows) error {
@@ -39,7 +39,7 @@ func ListFunnels(db *sql.DB, site string) ([]Funnel, error) {
 }
 
 // GetFunnel returns one of site's funnels, or ErrNotFound.
-func GetFunnel(db *sql.DB, site string, id int64) (Funnel, error) {
+func GetFunnel(db DB, site string, id int64) (Funnel, error) {
 	f, err := scanFunnel(db.QueryRow(`SELECT id, name, window_ms, steps, created FROM funnels WHERE site_id=? AND id=?`, site, id))
 	if errors.Is(err, sql.ErrNoRows) {
 		return f, ErrNotFound
@@ -79,7 +79,7 @@ func validFunnel(f Funnel) (Funnel, error) {
 		return f, fmt.Errorf("%w: a funnel has 2-8 steps", ErrBadFunnel)
 	}
 	for i, s := range f.Steps {
-		s.Match, s.Label = strings.TrimSpace(s.Match), strings.TrimSpace(s.Label)
+		s.Match, s.Label = pageMatch(s.Kind, strings.TrimSpace(s.Match)), strings.TrimSpace(s.Label)
 		if s.Kind != "page" && s.Kind != "event" {
 			return f, fmt.Errorf("%w: step %d kind must be page or event", ErrBadFunnel, i+1)
 		}
@@ -98,24 +98,21 @@ func validFunnel(f Funnel) (Funnel, error) {
 }
 
 // CreateFunnel validates and stores f for site.
-func CreateFunnel(db *sql.DB, site string, f Funnel) (Funnel, error) {
+func CreateFunnel(db DB, site string, f Funnel) (Funnel, error) {
 	f, err := validFunnel(f)
 	if err != nil {
 		return f, err
 	}
-	var n int
-	if err := db.QueryRow(`SELECT count(*) FROM funnels WHERE site_id=?`, site).Scan(&n); err != nil {
-		return f, fmt.Errorf("create funnel: %w", err)
-	}
-	if n >= maxFunnelsPerSite {
-		return f, fmt.Errorf("%w: at most %d funnels per site", ErrBadFunnel, maxFunnelsPerSite)
-	}
 	steps, _ := json.Marshal(f.Steps)
 	f.Created = time.Now().UnixMilli()
-	res, err := db.Exec(`INSERT INTO funnels(site_id, name, window_ms, steps, created) VALUES(?,?,?,?,?)`,
-		site, f.Name, f.WindowMs, string(steps), f.Created)
+	// One statement, so that requests sent together cannot all count before one of them inserts.
+	res, err := db.Exec(`INSERT INTO funnels(site_id, name, window_ms, steps, created) SELECT ?,?,?,?,?
+WHERE (SELECT count(*) FROM funnels WHERE site_id=?)<?`, site, f.Name, f.WindowMs, string(steps), f.Created, site, maxFunnelsPerSite)
 	if err != nil {
 		return f, uniqueErr(err, ErrBadFunnel, f.Name, "create funnel")
+	}
+	if n, _ := res.RowsAffected(); n == 0 {
+		return f, fmt.Errorf("%w: at most %d funnels per site", ErrBadFunnel, maxFunnelsPerSite)
 	}
 	if f.ID, err = res.LastInsertId(); err != nil {
 		return f, fmt.Errorf("create funnel: %w", err)
@@ -124,7 +121,7 @@ func CreateFunnel(db *sql.DB, site string, f Funnel) (Funnel, error) {
 }
 
 // UpdateFunnel replaces the name, window and steps of site's funnel f.ID.
-func UpdateFunnel(db *sql.DB, site string, f Funnel) (Funnel, error) {
+func UpdateFunnel(db DB, site string, f Funnel) (Funnel, error) {
 	f, err := validFunnel(f)
 	if err != nil {
 		return f, err
@@ -142,7 +139,7 @@ func UpdateFunnel(db *sql.DB, site string, f Funnel) (Funnel, error) {
 }
 
 // DeleteFunnel removes one of site's funnels.
-func DeleteFunnel(db *sql.DB, site string, id int64) error {
+func DeleteFunnel(db DB, site string, id int64) error {
 	res, err := db.Exec(`DELETE FROM funnels WHERE id=? AND site_id=?`, id, site)
 	if err != nil {
 		return fmt.Errorf("delete funnel: %w", err)

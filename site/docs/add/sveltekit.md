@@ -1,6 +1,6 @@
 ---
 title: SvelteKit
-description: Add Trail to a SvelteKit app with inject() in the root layout, and proxy /_t/* from a server hook.
+description: Add Trail to a SvelteKit app with inject() in the root layout, and serve it from your own domain with a server hook.
 ---
 
 # SvelteKit
@@ -27,28 +27,33 @@ Inject it from the root layout, in the browser only:
 ```
 :::
 
-Serve `/_t/*` from your domain with your host's rewrite (see [Rewrites](/install/rewrites)). On a Node adapter without a proxy in front, you can forward it in a server hook:
+The script then loads from `/_t/t.js`. Serve `/_t/*` from your domain with your host's rewrite (see [Rewrites](/install/rewrites)), or let a server hook do it.
+
+## Serve Trail from a server hook
+
+With `trail-analytics/crawl`, a hook serves the script at `/t/t.js` and the beacons at `/t/e`. It sends Trail the visitor's IP, signed with a crawl token, so Trail does not have to trust your server's address. Your site's cookies and `Authorization` header are not sent on.
+
+1. In Trail, open **AI visibility**, create a crawl token and set `TRAIL_URL`, `TRAIL_SITE` and `TRAIL_CRAWL_TOKEN` in your server's environment.
+2. Add the hook:
 
 ::: code-group
 ```ts [src/hooks.server.ts]
 import type { Handle } from '@sveltejs/kit';
-
-const TRAIL = 'https://stats.example.com';
+import { env } from '$env/dynamic/private';
+import { forward } from 'trail-analytics/crawl';
 
 export const handle: Handle = async ({ event, resolve }) => {
-  if (event.url.pathname.startsWith('/_t/')) {
-    const headers = new Headers(event.request.headers);
-    headers.set('x-forwarded-for', event.getClientAddress());
-    return fetch(TRAIL + event.url.pathname, {
-      method: event.request.method,
-      headers,
-      body: event.request.method === 'POST' ? await event.request.text() : undefined,
-    });
+  if (/^\/t\/(t(\.[px])?\.js|e)$/.test(event.url.pathname)) {
+    return forward(event.request, { env, peer: event.getClientAddress() });
   }
   return resolve(event);
 };
 ```
 :::
+
+3. Point the layout at it: `inject({ site: 'mysite', src: '/t/t.js' })`.
+
+This needs `trail-analytics` 0.3.1 or later. Behind a reverse proxy or load balancer, the visitor's address comes from its headers; see [Client IP](https://github.com/karanjot786/trail/tree/main/packages/trail-analytics#client-ip).
 
 ## Track an event in SvelteKit
 
@@ -70,7 +75,7 @@ SvelteKit navigates with `history.pushState`, which the tracker counts. Do not c
 
 ## Verify the SvelteKit install
 
-Load a page. The network panel should show `POST /_t/e` answered with `204`, and the dashboard header should show **1 online**. On `localhost`, add `data-dev` (`dev` in code) and pick **All Environments** in the dashboard. If nothing arrives, see [Troubleshooting](/operations/troubleshooting).
+Load a page. The network panel should show `POST /_t/e` (`/t/e` with the server hook) answered with `204`, and the dashboard header should show **1 online**. On `localhost`, add `data-dev` (`dev` in code) and pick **All environments** in the line under the dashboard's header; without it these visits are not shown, also not in the online count. If nothing arrives, see [Troubleshooting](/operations/troubleshooting).
 
 ## Next
 
@@ -78,4 +83,4 @@ Load a page. The network panel should show `POST /_t/e` answered with `204`, and
 - Pick a [privacy mode](/tracking/privacy).
 - Read your numbers in the [dashboard](/dashboard/overview).
 
-<small>Reviewed on 2026-11-20 against `trail-analytics` 0.2.0.</small>
+<small>Reviewed on 2026-12-23 against `trail-analytics` 0.3.1.</small>

@@ -1,12 +1,13 @@
-import { readFileSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
-import { gitIgnored as gitIgnoredIn, gitTracked as gitTrackedIn, globalPmVersion, spawn as nodeSpawn, spawnOptions, writeChanges } from './apply';
+import { gitIgnored as gitIgnoredIn, gitTracked as gitTrackedIn, globalPmVersion, spawn as nodeSpawn, spawnOptions, writeChange } from './apply';
 import { HELP, parseArgs } from './args';
 import { detect } from './detect';
 import { checkTrail, detectHost, envSteps } from './host';
 import { mask, renderDiff } from './diff';
 import { verify } from './verify';
 import { envFileFor, nodeFs, plan, readEnvValue } from './plan';
+import { readJson } from './workspace';
 import { ask as askTTY, askSecret as askSecretTTY, readStdin as readStdinNode } from './prompt';
 
 export interface Io {
@@ -18,7 +19,7 @@ export interface Io {
   /** The globally installed version of a package manager (tests inject it). */
   pmVersion?(pm: string): string | undefined;
   /** Overrides `git check-ignore` (tests). */
-  gitIgnored?(rel: string): boolean;
+  gitIgnored?(rel: string): boolean | undefined;
   /** Overrides `git ls-files --error-unmatch` (tests). */
   gitTracked?(rel: string): boolean;
   env: Record<string, string | undefined>;
@@ -40,12 +41,8 @@ const LOCALHOST_NOTE = 'Testing: Trail ignores localhost and automated browsers.
 const CLOUDFLARE_NOTE = 'If Cloudflare sits in front of your site: Security → Bots → "Block AI bots" and the managed robots.txt can stop real AI crawlers; a curl with a fake GPTBot user agent getting 403 is expected.';
 
 const readDeps = (cwd: string): Record<string, string> => {
-  try {
-    const pkg = JSON.parse(readFileSync(join(cwd, 'package.json'), 'utf8'));
-    return { ...pkg.devDependencies, ...pkg.dependencies };
-  } catch {
-    return {};
-  }
+  const pkg = readJson(join(cwd, 'package.json'));
+  return { ...pkg?.devDependencies, ...pkg?.dependencies };
 };
 
 const DONE = 'Done. Deploy, then open Trail → AI visibility: the card turns green when the first crawler request arrives.';
@@ -75,7 +72,7 @@ export async function main(argv: string[], io: Io): Promise<number> {
       io.stderr('trail-analytics: --url must be an http(s) URL\n');
       return 1;
     }
-    const checks = await verify({ url: target.href, site: a.site, api: a.api }, io.fetch ?? globalThis.fetch);
+    const checks = await verify({ url: target.href, site: a.site, api: a.api, userAgent: a.userAgent }, io.fetch ?? globalThis.fetch);
     if (a.json) io.stdout(JSON.stringify(checks, null, 2) + '\n');
     else for (const c of checks) io.stdout(`${c.ok === true ? 'ok  ' : c.ok === 'warn' ? 'warn' : 'FAIL'}  ${c.name.padEnd(8)} ${c.detail}\n`);
     return checks.some((c) => c.ok === false) ? 1 : 0;
@@ -128,12 +125,16 @@ export async function main(argv: string[], io: Io): Promise<number> {
   const p = plan(project, { url: url.origin + url.pathname.replace(/\/+$/, ''), site: a.site!, token: token! }, nodeFs(cwd, io.gitIgnored ?? gitIgnoredIn(cwd), io.gitTracked ?? gitTrackedIn(cwd)));
 
   if (project.framework === 'unknown') {
+    if (existsSync(join(cwd, 'package.json')) && !readJson(join(cwd, 'package.json'))) {
+      io.stderr(`trail-analytics: ${join(cwd, 'package.json')} is not valid JSON, so init cannot tell the framework\n`);
+      return 1;
+    }
     say(`No Next.js or Astro project found in ${cwd}.\n\n${p.manual.join('\n\n')}\n`);
     return 2;
   }
   const dry = a.dryRun || (!a.yes && !io.isTTY);
   say(dry ? `${DRY_BANNER}\n\n` : 'trail-analytics init\n\n');
-  const kind = project.framework === 'next' ? `Next.js ${project.nextMajor ?? '?'} (${project.router ?? 'no'} router, ${project.ext})` : `Astro (${project.astroOutput} output)`;
+  const kind = project.framework === 'next' ? `Next.js ${project.nextMajor ?? '?'} (${project.router ?? 'no'} router, ${project.ext})` : `Astro (${project.astroOutput ?? 'unknown'} output)`;
   say(`Detected: ${kind}\n\n`);
   if (!a.offline) {
     const c = await checkTrail(url.origin + url.pathname.replace(/\/+$/, ''), a.site!, token!, io.fetch ?? globalThis.fetch);
@@ -152,14 +153,15 @@ export async function main(argv: string[], io: Io): Promise<number> {
   for (const m of p.manual) say(`Manual step: ${m}\n\n`);
   const exit = p.manual.length ? 2 : 0;
   const host = detectHost(cwd, project.ws, readDeps(cwd));
-  say(`Environment (set before you deploy):\n${envSteps(host, { url: url.origin + url.pathname.replace(/\/+$/, ''), site: a.site!, envFile })}\n\n${LOCALHOST_NOTE}\n\n${CLOUDFLARE_NOTE}\n\n`);
+  say(`Environment (set before you deploy):\n${envSteps(host, { url: url.origin + url.pathname.replace(/\/+$/, ''), site: a.site!, envFile: p.envFile })}\n\n${LOCALHOST_NOTE}\n\n${CLOUDFLARE_NOTE}\n\n`);
   const finish = (code: number) => {
     if (dry) say(`${DRY_BANNER}\n`);
     return code;
   };
 
+  const open = p.manual.length ? `Not finished: do the manual step${p.manual.length > 1 ? 's' : ''} above, then deploy.` : '';
   if (!p.changes.length && !install) {
-    say('Nothing to change: Trail is already set up here.\n');
+    say(open ? `Nothing for init to change. ${open}\n` : 'Nothing to change: Trail is already set up here.\n');
     return finish(exit);
   }
   if (a.dryRun) return finish(exit);
@@ -174,8 +176,16 @@ export async function main(argv: string[], io: Io): Promise<number> {
     }
   }
   if (literal) say('Tip: the token is now in your shell history. Next time pipe it: printf %s "$TOKEN" | npx trail-analytics init … --token -\n\n');
-  writeChanges(cwd, p.changes);
-  for (const c of p.changes) say(`${c.before == null ? 'created' : 'updated'} ${c.path}\n`);
+  for (const [i, c] of p.changes.entries()) {
+    try {
+      writeChange(cwd, c);
+    } catch (e) {
+      const rest = p.changes.slice(i).map((x) => x.path).join(', ');
+      io.stderr(`Error: cannot write ${c.path} (${(e as NodeJS.ErrnoException).code ?? (e as Error).message}).\nNot written: ${rest}. ${i ? 'The setup is incomplete, so do not deploy it yet' : 'Nothing was changed'}. Make the file writable and run init again: it does the rest.\n`);
+      return 1;
+    }
+    say(`${c.before == null ? 'created' : 'updated'} ${c.path}\n`);
+  }
   if (install) {
     const pinned = project.ws.pmVersion;
     const have = pinned ? (io.pmVersion ?? globalPmVersion)(install.cmd) : undefined;
@@ -186,7 +196,7 @@ export async function main(argv: string[], io: Io): Promise<number> {
       return 1;
     }
   }
-  say(`\n${envFile} is only for local runs: set TRAIL_URL, TRAIL_SITE and TRAIL_CRAWL_TOKEN on your host before you deploy (commands above).\n${DONE}\n`);
+  say(`\n${p.envFile ? `${envFile} is only for local runs: set` : 'Set'} TRAIL_URL, TRAIL_SITE and TRAIL_CRAWL_TOKEN on your host before you deploy (commands above).\n${open || DONE}\n`);
   return exit;
 }
 

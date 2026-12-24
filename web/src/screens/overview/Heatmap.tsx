@@ -1,4 +1,4 @@
-// The activity heatmap (Task F2-4): visitors by weekday and hour over the last 4 full weeks. It ignores its own
+// The activity heatmap (Task F2-4): visitors by weekday and hour over the 28 days that end with the range. It ignores its own
 // weekday/hour filters (they would collapse it to one cell) and outlines the chosen cell instead. Enter or a
 // click adds both filters. Sparse data shows "Not enough data yet" with the count so far. A single hour is
 // named only when it clearly wins (`clear`); otherwise the busiest part of the week is named.
@@ -7,7 +7,7 @@ import { api } from '../../api/client'
 import type { Heatmap as HeatmapData } from '../../api/types'
 import { useQuery } from '../../api/useQuery'
 import { HeatmapGrid, HeatmapLegend, WEEKDAYS } from '../../charts/HeatmapGrid'
-import { fmtInt } from '../../lib/format'
+import { fmtInt, fmtRange } from '../../lib/format'
 import { tzCity } from '../../shell/labels'
 import { navigate, useUrlState } from '../../state/useUrlState'
 import { ErrorState, Skeleton } from '../../ui/states'
@@ -34,11 +34,14 @@ export function Heatmap() {
     navigate({ filters: [...rest, { dim: 'dow', value: String(d) }, { dim: 'hour', value: String(h) }] })
   }
   const hm = r.data
+  // The API counts over all the weeks; everything shown here is the average of one.
+  const perWeek = (v: number) => v / (hm?.weeks || 1)
   return (
     <section className="panel heat-panel" aria-labelledby="heat-h">
       <div className="panel-h">
         <h2 id="heat-h">When people visit</h2>
-        <span className="muted heat-sub">Last 4 full weeks · {tzCity(tz)} time</span>
+        <span className="muted heat-sub">{hm ? `${fmtRange(hm.from, hm.to, tz)} · ` : ''}
+          {tzCity(tz)} time</span>
       </div>
       <div className="heat">
         {r.error && !hm ? (
@@ -78,9 +81,9 @@ export function Heatmap() {
                 </div>
               )
             )}
-            <HeatmapGrid cells={hm.cells} max={hm.max} peak={hm.peak} clear={hm.clear} selected={selected} onPick={pick} />
+            <HeatmapGrid cells={hm.cells.map((row) => row.map(perWeek))} max={perWeek(hm.max)} peak={hm.peak} clear={hm.clear} selected={selected} onPick={pick} />
             <div className="heat-foot">
-              <HeatmapLegend max={hm.max} />
+              <HeatmapLegend max={perWeek(hm.max)} />
               <span className="subtle">average visitors per hour, linear from 0; an outlined cell is 0</span>
             </div>
             <p className="method">

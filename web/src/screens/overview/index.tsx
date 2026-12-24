@@ -5,6 +5,7 @@ import { clearFilters } from '../../shell/FilterBar'
 import { useShowRevenue, useSite } from '../../shell/useSite'
 import { useStats } from '../../shell/useStats'
 import { useUrlState } from '../../state/useUrlState'
+import { Boundary, inPanel } from '../../ui/boundary'
 import { Button } from '../../ui/button'
 import { EmptyState, ErrorState, Skeleton } from '../../ui/states'
 import { AllSites } from './AllSites'
@@ -41,13 +42,17 @@ export default function OverviewScreen() {
   const st = stats.data
   const metrics = visibleMetrics(showRevenue)
   const metric = metrics.includes(s.metric) ? s.metric : 'visitors'
-  const currency = site?.features.currency || 'USD'
+  const currency = st.currency || site?.features.currency || 'USD' // the report names the currency of its own amounts
   const compareOn = !st.window.basis.none
   const empty = st.visitors === 0 && st.pageviews === 0
+  // A report that could not be drawn gets another chance with every range or filter.
+  const here = location.pathname + location.search
   return (
     <div className="ov">
       <h2 className="sr-only">Key numbers, {st.window.label}</h2>
-      <WhatChanged goalName={st.conv?.name} window={st.window} />
+      <Boundary frame={inPanel} resetKey={here}>
+        <WhatChanged goalName={st.conv?.name} window={st.window} />
+      </Boundary>
       <KpiStrip stats={st} metrics={metrics} active={metric} currency={currency} compareOn={compareOn} />
       {empty ? (
         <div className="panel ov-empty">
@@ -68,11 +73,17 @@ export default function OverviewScreen() {
       ) : (
         <>
           <div className="ov-top">
-            <MainChart stats={st} metric={metric} metrics={metrics} currency={currency} />
-            <RecentJourneys totalVisitors={st.visitors} />
+            <Boundary frame={inPanel} resetKey={here}>
+              <MainChart stats={st} metric={metric} metrics={metrics} currency={currency} />
+            </Boundary>
+            <Boundary frame={inPanel} resetKey={here}>
+              <RecentJourneys totalVisitors={st.visitors} />
+            </Boundary>
           </div>
-          <OverviewPanels ctx={{ goalName: st.conv?.name ?? null, currency }} />
-          <Heatmap />
+          <OverviewPanels ctx={{ goalName: st.conv?.name ?? null, currency }} resetKey={here} />
+          <Boundary frame={inPanel} resetKey={here}>
+            <Heatmap />
+          </Boundary>
         </>
       )}
     </div>

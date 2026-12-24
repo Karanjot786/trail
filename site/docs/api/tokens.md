@@ -41,10 +41,18 @@ The server refuses to start if an entry is malformed, so a typo never leaves you
 |---|---|---|---|---|
 | `read` | Read stats only | yes | yes | nothing else |
 | `notes` | Stats and chart notes | yes | yes | add and delete chart notes at `/api/v1/notes` |
-| `write` | Everything in the API | yes | yes | every `POST`, `PATCH` and `DELETE` on `/api/v1/*`: goals, funnels, sites and more |
+| `write` | Everything in the API | yes | yes | `POST`, `PATCH` and `DELETE` on `/api/v1/*`: goals, funnels, sites and more |
 | `crawl` | Crawler logs only | no | no | `POST /api/v1/crawls`, for [`trail crawlers import`](/add/ai-crawlers) |
 
 Anything else gets `403`.
+
+### Dashboard only
+
+A token can never widen itself or take the raw data, so these need a signed-in dashboard. Every token, whatever its scope, gets `403` on them, for `GET` too:
+
+- `/api/v1/tokens`: list, create and revoke API tokens.
+- `/api/v1/shares`: list, create and revoke share links.
+- `/api/v1/sites/{id}/export`: download every raw event of a site.
 
 ### Per site
 
@@ -56,7 +64,7 @@ Send the token as a header:
 curl -H "Authorization: Bearer $TOKEN" https://stats.example.com/api/v1/sites
 ```
 
-A missing or unknown token gets `401`. Each token may make 300 requests a minute; past that the answer is `429` until the bucket refills.
+A missing or unknown token gets `401`. Each token may make 300 requests a minute; past that the answer is `429` until the bucket refills. Crawler reports (`POST /api/v1/crawls`) have their own limit of 6,000 a minute, because a busy crawl sends one for almost every page. A large body counts as more than one report: up to 20 for 1 MiB. Neither limit uses up the other.
 
 API tokens cannot sign in to the dashboard, and the dashboard password does not work as a bearer token.
 

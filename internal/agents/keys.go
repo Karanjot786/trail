@@ -84,15 +84,15 @@ func thumbprint(k map[string]string) string {
 }
 
 // Key implements KeySource from the cached key directories. It never fetches
-// inline: a miss for an allowlisted origin schedules a background refresh, at
-// most once per 10 minutes per origin, and returns false at once.
+// inline: a miss for an allowlisted origin asks for a background refresh, which
+// comes at most once a minute, and returns false at once.
 func (d *Directory) Key(origin, keyid string) (ed25519.PublicKey, bool) {
 	l := d.keyList(origin)
 	if l == nil || keyid == "" {
 		return nil, false
 	}
 	now := d.o.Now().Unix()
-	if st := l.good.Load(); st != nil {
+	if st := d.current(l); st != nil {
 		for _, k := range st.keys {
 			idMatch := subtle.ConstantTimeCompare([]byte(k.kid), []byte(keyid)) == 1 ||
 				subtle.ConstantTimeCompare([]byte(k.thumb), []byte(keyid)) == 1
@@ -102,7 +102,12 @@ func (d *Directory) Key(origin, keyid string) (ed25519.PublicKey, bool) {
 			}
 		}
 	}
-	d.kickKeys(origin)
+	if !d.o.Disabled {
+		select {
+		case l.kick <- struct{}{}: // the loop spaces the fetches, so none of these is lost
+		default:
+		}
+	}
 	return nil, false
 }
 
@@ -113,25 +118,4 @@ func (d *Directory) keyList(origin string) *list {
 		}
 	}
 	return nil
-}
-
-// kickKeys asks the origin's key directory loop for a refresh, rate limited.
-func (d *Directory) kickKeys(origin string) {
-	l := d.keyList(origin)
-	if l == nil || d.o.Disabled {
-		return
-	}
-	now := d.o.Now()
-	d.kickMu.Lock()
-	last, seen := d.lastKick[origin]
-	if seen && now.Sub(last) < keyKickEvery {
-		d.kickMu.Unlock()
-		return
-	}
-	d.lastKick[origin] = now
-	d.kickMu.Unlock()
-	select {
-	case l.kick <- struct{}{}:
-	default:
-	}
 }

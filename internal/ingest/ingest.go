@@ -15,9 +15,12 @@ import (
 	"net/http"
 	"net/url"
 	"regexp"
+	"sort"
 	"strconv"
 	"strings"
 	"time"
+	"unicode"
+	"unicode/utf8"
 
 	"trail/internal/agents"
 	"trail/internal/edgegeo"
@@ -70,6 +73,40 @@ const (
 	maxAge   = 7 * 24 * 60 * 60 * 1000 // oldest event the tracker may report (ms)
 )
 
+const tooOld = "event too old"
+
+// Limits on what one event may store, in bytes. Free text that is too long is
+// shortened, so the visit still counts. What cannot be shortened without
+// changing its meaning is refused: a user id (two people could become one), and
+// a property key or number.
+// An event stores about 17 KB at most.
+const (
+	maxURL       = 2048 // path, route and referrer, each
+	maxHost      = 255
+	maxName      = 800 // room for the 200 characters a goal or funnel step can match
+	maxUTM       = 256
+	maxUID       = 256
+	maxLabel     = 64 // environment, and browser and system names from the user agent
+	maxPropKey   = 128
+	maxPropValue = 1024
+	minPropValue = 64      // text up to this long is never shortened to make room for the rest
+	maxPropsSize = 8 << 10 // all properties of an event, as stored JSON
+)
+
+// clip returns the first n bytes of s, or a little less so as not to cut a
+// character. The result is a copy: a slice would keep all of a long value in
+// memory for as long as the event is queued.
+func clip(s string, n int) string {
+	if len(s) > n {
+		// At most 3 bytes back: more continuation bytes are not UTF-8 at all.
+		for i := 0; i < utf8.UTFMax-1 && n > 0 && !utf8.RuneStart(s[n]); i++ {
+			n--
+		}
+		s = s[:n]
+	}
+	return strings.Clone(s)
+}
+
 var (
 	validTypes = map[string]bool{
 		"pageview": true, "engage": true, "event": true, "identify": true,
@@ -78,6 +115,8 @@ var (
 	// Anon ids are stored and shown in reports, so keep them to a plain charset.
 	reToken = regexp.MustCompile(`^[A-Za-z0-9_-]+$`)
 	reID    = regexp.MustCompile(`^[A-Za-z0-9_-]{1,64}$`)
+	// An escape, or a % that starts none.
+	rePercent = regexp.MustCompile(`%([0-9A-Fa-f]{2})?`)
 )
 
 // payload is the wire format sent by the tracker.
@@ -98,6 +137,7 @@ type payload struct {
 	W   int                        `json:"w"`
 	RC  float64                    `json:"rc"`
 	C   float64                    `json:"c"` // age of the event in ms at send time
+	I   json.RawMessage            `json:"i"` // random id, the same in every copy of the event; raw, so that no value is an error
 	M   string                     `json:"m"` // "f" full (default), "p" private
 	K   string                     `json:"k"` // visit token echoed from X-Trail-K (private mode)
 }
@@ -114,6 +154,7 @@ type handler struct {
 	cls   Classifier        // nil: no AI agent classification
 	log   *sampler          // rate-limited refusal log
 	key   []byte            // seals visit tokens
+	sent  *copies           // events that came lately, to leave out their copies
 }
 
 // Classifier recognises AI browsing agents (agents.Directory).
@@ -164,13 +205,19 @@ func New(st *store.Store, geo *enrich.Geo, reg *sites.Registry, opts ...Option) 
 	for _, o := range opts {
 		o(h)
 	}
+	h.sent = newCopies(h.now)
 	if h.log == nil {
 		h.log = newSampler(time.Minute, time.Now, log.Printf)
 	}
 	if h.priv == nil {
 		h.priv = NewPrivate(time.UTC, time.Now)
 	}
-	h.key = st.EngageKey()
+	st.KnownSitesOnly()
+	var err error
+	if h.key, err = st.EngageKey(); err != nil {
+		// cmd/trail does not start without the key, so this is for other callers.
+		h.log.Log("key", "ingest: no visit tokens, private visitors are matched by address only: %v", err)
+	}
 	if h.ips == nil {
 		h.ips = netx.Default()
 	}
@@ -180,8 +227,9 @@ func New(st *store.Store, geo *enrich.Geo, reg *sites.Registry, opts ...Option) 
 	return h
 }
 
-// refuse answers an error and logs it once a minute per reason. The line has
-// the reason and the site id, never an IP, a user agent or a signature.
+// refuse answers an error and logs it once a minute per reason, and per site when the site exists: a line names one
+// site, and must not hide that another one is refused too. An unknown id is the client's own text, and no key. The
+// line has the reason and the site id, never an IP, a user agent or a signature.
 func (h *handler) refuse(w http.ResponseWriter, code int, msg, site string) {
 	if code == http.StatusForbidden {
 		w.WriteHeader(code) // no detail: don't help probe the list
@@ -193,15 +241,23 @@ func (h *handler) refuse(w http.ResponseWriter, code int, msg, site string) {
 		if site == "" {
 			h.log.Log("400:"+msg, "ingest: 400 %s", msg)
 		} else {
-			h.log.Log("400:"+msg, "ingest: 400 %s site=%q", msg, short(site))
+			h.log.Log(h.logKey("400:"+msg, site), "ingest: 400 %s site=%q", msg, short(site))
 		}
 	case http.StatusForbidden:
-		h.log.Log("403", "ingest: 403 origin not allowed for site=%q", short(site))
+		h.log.Log(h.logKey("403", site), "ingest: 403 origin not allowed for site=%q", short(site))
 	case http.StatusTooManyRequests:
 		h.log.Log("429", "ingest: 429 rate limited")
 	case http.StatusServiceUnavailable:
 		h.log.Log("503", "ingest: 503 queue full, events refused")
 	}
+}
+
+// logKey is reason, with the site when there is one with that id.
+func (h *handler) logKey(reason, site string) string {
+	if s, ok := h.sites.Get(site); ok {
+		return reason + " " + s.ID
+	}
+	return reason
 }
 
 func (h *handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
@@ -251,8 +307,13 @@ func (h *handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	if res.Proxied {
 		w.Header().Set("X-Trail-Proxy-Status", "ok")
 	} else if r.Header.Get("X-Trail-Proxy") != "" {
-		w.Header().Set("X-Trail-Proxy-Status", "invalid")
-		h.log.Log("proxy", "ingest: proxy signature not verified site=%q (check TRAIL_CRAWL_TOKEN and clock)", short(claimed))
+		if edgegeo.NoClientIP(r) {
+			w.Header().Set("X-Trail-Proxy-Status", "no-ip")
+			h.log.Log(h.logKey("proxy", claimed), "ingest: the site's proxy sent no visitor IP site=%q (set TRAIL_IP_HEADER on the site)", short(claimed))
+		} else {
+			w.Header().Set("X-Trail-Proxy-Status", "invalid")
+			h.log.Log(h.logKey("proxy", claimed), "ingest: proxy signature not verified site=%q (check TRAIL_CRAWL_TOKEN and clock)", short(claimed))
+		}
 	}
 	// Per visitor: behind a verified proxy that is the forwarded IP, or every
 	// proxied visitor would share the site server's bucket.
@@ -292,13 +353,23 @@ func (h *handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	var firstErr string
 	for i := range ps {
 		p := &ps[i]
+		p.UID = strings.TrimSpace(p.UID)
 		msg := validate(p, true)
 		var props string
 		if msg == "" {
+			if !realUID(p.UID) {
+				p.UID = "" // an old tracker after identify(undefined): keep the event, drop the name
+			}
+			if p.T == "outbound" {
+				trimOutbound(p.D)
+			}
 			var err error
 			if props, err = flatProps(p.D); err != nil {
 				msg = err.Error()
 			}
+		}
+		if msg == tooOld && p.RC > 0 {
+			continue // the copy that the visitor's last page left for a next one, which came a week later: no error
 		}
 		if msg != "" {
 			if firstErr == "" {
@@ -310,6 +381,10 @@ func (h *handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		evs = append(evs, h.event(r, p, domain, props, res))
 	}
 	if len(evs) == 0 {
+		if firstErr == "" {
+			w.WriteHeader(http.StatusNoContent)
+			return
+		}
 		h.refuse(w, http.StatusBadRequest, firstErr, site.ID)
 		return
 	}
@@ -319,23 +394,120 @@ func (h *handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	// Private events get a server-side identity. One request has one IP and
 	// UA, so Identify runs once; the IP is used only for this hash.
 	var tok string
+	join := -1 // the event that joins a private visit to its ids, if any
+	// One request comes from one page. A full-mode event in it says that this page's visitor
+	// has said yes, or was identified, by now: private events beside it are the same person's.
+	full, fullVisit := -1, visit{}
+	var joined visit // the visit that join joins
 	for i := range evs {
+		if ps[i].M != "p" && evs[i].SessionID != "" {
+			full = i
+			fullVisit, _ = h.visit(site.ID, ps[i].K)
+			break
+		}
+	}
+	for i := range evs {
+		v, hasVisit := h.visit(site.ID, ps[i].K)
+		made := time.UnixMilli(evs[i].TS)
 		if ps[i].M != "p" {
+			// A full-mode event that still carries a visit token comes from a page that began
+			// in private mode: the visitor has just said yes, or was identified. Join that
+			// visit to the new ids, or the same person is two visitors and the second has no
+			// landing page and no source. A visit is joined once (see Private.Link).
+			if hasVisit && join < 0 && evs[i].SessionID != "" && h.priv.Joinable(site.ID, v) {
+				join, joined = i, v
+				evs[i].LinkAnon, evs[i].LinkSession = v.Anon, v.Session
+				// With the sessions of the same visit that a new source ended before this one:
+				// the landing page of a visitor who signed in at an outside provider is there.
+				evs[i].LinkBefore = h.priv.Before(site.ID, v)
+			} else if hasVisit && ps[i].T == "engage" {
+				// Time on a page whose pageview was private: the pageview is where this visitor's
+				// join took the visit, and the engage can name another session. The tracker
+				// begins one at the yes and sends nothing then, so after a long read the next
+				// event begins, and joins to, a later one; a tab that follows a yes given in
+				// another tab can have a session of its own, or none. The writer tries the
+				// joined session when the engage's own holds no pageview for it. Only for the
+				// visitor who was joined: someone else behind the address has no page there.
+				if l, ok := h.priv.Linked(site.ID, v); ok && l.anon == evs[i].AnonID {
+					evs[i].FoldSession = l.session
+				} else if join >= 0 && v.Session == joined.Session && evs[i].AnonID == evs[join].AnonID {
+					evs[i].FoldSession = evs[join].SessionID // joined by this batch: Link runs once it is stored
+				}
+			}
 			continue
 		}
-		var a, ss string
-		if v, ok := h.visit(site.ID, ps[i].K); ok {
-			a, ss = h.priv.Resume(v)
-		} else {
-			a, ss = h.priv.Identify(ps[i].S, res.IP, r.UserAgent())
+		timed := hasVisit && ps[i].T == "engage" // belongs to the pageview of its token, below
+		if full >= 0 && !timed && (!hasVisit || v.Session == fullVisit.Session) {
+			// A track() call from just before the yes, or from before the first pageview.
+			evs[i].AnonID, evs[i].SessionID, evs[i].UserID = evs[full].AnonID, evs[full].SessionID, ""
+			continue
 		}
-		if tok == "" {
-			tok, _ = sealVisit(h.key, site.ID, visit{Anon: a, Session: ss, Issued: h.priv.now()})
+		if hasVisit {
+			// Made before the visit was joined, sent after: it goes where the visit went. The
+			// same page proves it (full); without that the times decide. Both are arrival minus
+			// age, so a request slower than the joining one dates its events too late. No
+			// allowance for a pageview: that can be somebody else behind the same address.
+			if l, ok := h.priv.Linked(site.ID, v); ok {
+				before := !made.After(l.at)
+				if full >= 0 {
+					before = before || evs[full].AnonID == l.anon
+				} else if ps[i].T != "pageview" {
+					before = !made.After(l.at.Add(joinSlack))
+				}
+				if before {
+					evs[i].AnonID, evs[i].SessionID, evs[i].UserID = l.anon, l.session, ""
+					continue
+				}
+				if timed && !v.Issued.After(l.at) {
+					// Time on a page that was open during the join, perhaps somebody else's
+					// behind the same address: its pageview has moved. The writer folds the
+					// time into it there when the visit itself no longer holds the pageview.
+					// Not for a page opened after the join: nothing of it is the joiner's.
+					evs[i].FoldSession = l.session
+				}
+			}
+		}
+		// The landing source of a pageview: utm_source, else an outside referrer (event has
+		// dropped the site's own hosts).
+		var src string
+		if ps[i].T == "pageview" {
+			if src = evs[i].UTMSource; src == "" {
+				src = evs[i].RefHost
+			}
+		}
+		var a, ss string
+		// A token for an id of yesterday's salt, whenever it was issued, is not resumed: that would
+		// keep one private id across the boundary for a tab that stays open. Identify issues
+		// today's id instead (and keeps a still-live yesterday visit by its own rule).
+		if hasVisit && !v.Old && !v.Issued.Before(startOfDay(h.priv.now().In(h.priv.tz))) {
+			a, ss = h.priv.ResumeFrom(site.ID, v, src, made)
+		} else {
+			a, ss = h.priv.IdentifyFrom(ps[i].S, res.IP, r.UserAgent(), src, made)
+		}
+		if ps[i].T == "pageview" {
+			// Only a pageview hands out a token (the last one of a batch: the page the browser is
+			// on). The answer to anything else would name the session that is live now, which after
+			// a long read or with two tabs open is not the one this page belongs to.
+			tok, _ = sealVisit(h.key, site.ID, visit{Anon: a, Session: ss, Issued: h.priv.now(),
+				Old: h.priv.Yesterdays(a, site.ID, res.IP, r.UserAgent())})
+		} else if hasVisit && (ps[i].T == "engage" || made.Sub(v.Issued) <= sessIdle) {
+			// Time on page belongs to the pageview that handed out this token, however late
+			// it arrives: after 30 idle minutes, or after midnight. Stored anywhere else it
+			// cannot fold into that pageview and shows up as a visit of its own. Other events
+			// wait for the leave batch too: one made within the session's 30 minutes stays in it.
+			a, ss = v.Anon, v.Session
 		}
 		evs[i].AnonID, evs[i].SessionID, evs[i].UserID = a, ss, ""
 	}
 	if tok != "" {
 		w.Header().Set("X-Trail-K", tok)
+	}
+	for i := range evs {
+		if evs[i].SessionID == "" {
+			// A sender of its own, not the tracker: without a session id everybody it reports
+			// would be in one session. "|" keeps the key apart from the ids of private visitors.
+			_, evs[i].SessionID = h.priv.Resume(site.ID, visit{Anon: site.ID + "|" + evs[i].AnonID})
+		}
 	}
 
 	if ag := h.classify(r, site.ID, res); ag.ID != "" {
@@ -343,10 +515,34 @@ func (h *handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			evs[i].Agent, evs[i].AgentVia, evs[i].IsBot = ag.ID, string(ag.Via), true
 		}
 	}
-	if !h.st.EnqueueBatch(evs) {
+	// Only here: the answer and the ids of the other events are the same with a copy in the batch as without.
+	fresh := make([]store.Event, 0, len(evs))
+	var keys []string
+	for i := range evs {
+		if k := copyKey(&ps[i]); k != "" {
+			if !h.sent.add(k) {
+				continue
+			}
+			keys = append(keys, k)
+			evs[i].First = h.sent.covers(evs[i].TS)
+		}
+		fresh = append(fresh, evs[i])
+	}
+	if len(fresh) > 0 && !h.st.EnqueueBatch(fresh) {
+		for _, k := range keys {
+			h.sent.forget(k)
+		}
 		w.Header().Set("Retry-After", "5")
 		h.refuse(w, http.StatusServiceUnavailable, "busy", "")
 		return
+	}
+	if join >= 0 {
+		// Only now: a refused batch comes again, and must still join the visit then.
+		e := evs[join]
+		h.priv.Link(site.ID, visit{Session: e.LinkSession}, e.AnonID, e.SessionID, time.UnixMilli(e.TS))
+		for _, id := range e.LinkBefore {
+			h.priv.Link(site.ID, visit{Session: id}, e.AnonID, id, time.UnixMilli(e.TS)) // it keeps its session id
+		}
 	}
 	w.Header().Set("X-Trail-Accepted", strconv.Itoa(len(evs)))
 	w.Header().Set("X-Trail-Rejected", strconv.Itoa(rejected))
@@ -358,15 +554,7 @@ func (h *handler) visit(site, k string) (visit, bool) {
 	if k == "" || len(k) > maxTokenLen || !reToken.MatchString(k) {
 		return visit{}, false
 	}
-	now := h.priv.now()
-	v, ok := openVisit(h.key, site, k, now)
-	// A token from before today's salt belongs to yesterday's rotation: resuming it would
-	// keep one private id across the boundary for a tab that stays open. Identify issues
-	// today's id instead (and keeps a still-live yesterday visit by its own rule).
-	if ok && v.Issued.Before(startOfDay(now.In(h.priv.tz))) {
-		return visit{}, false
-	}
-	return v, ok
+	return openVisit(h.key, site, k, h.priv.now())
 }
 
 func startOfDay(t time.Time) time.Time {
@@ -432,7 +620,7 @@ func validate(p *payload, knownSite bool) string {
 	case !validTypes[p.T]:
 		return "unknown type"
 	case p.C > maxAge:
-		return "event too old"
+		return tooOld
 	case p.M == "p":
 		// Private mode: the server derives a and ss, so the client's are ignored.
 		if p.T == "identify" {
@@ -445,13 +633,63 @@ func validate(p *payload, knownSite bool) string {
 		return "bad anon id"
 	case p.SS != "" && !reID.MatchString(p.SS):
 		return "bad session id"
-	case p.T == "identify" && p.UID == "":
+	case p.T == "identify" && !realUID(p.UID):
 		return "identify needs uid"
+	case p.T == "identify" && len(p.UID) > maxUID:
+		return "uid too long"
+	case p.T == "identify" && strings.ContainsFunc(p.UID, unicode.IsControl):
+		return "uid has control characters"
 	}
 	return ""
 }
 
-// flatProps re-encodes d, rejecting more than 20 keys or non-scalar values.
+// realUID is false for a blank user id and for the text JavaScript makes of a missing one:
+// identify(user?.id) before the user has loaded sends "undefined", identify(loggedIn && user.id)
+// for a signed-out visitor sends "false", and every such visitor would become one person of
+// that name.
+func realUID(uid string) bool {
+	switch strings.TrimSpace(uid) {
+	case "", "undefined", "null", "NaN", "[object Object]", "false", "true":
+		return false
+	}
+	return true
+}
+
+// cleanURL keeps scheme, host and path of an absolute URL and drops the rest: a query string
+// or a fragment can hold a reset token, an OAuth code or an email address, and no report
+// reads them. The path is masked as a page's own. A % that starts no escape is written as %25: browsers leave it as it is in the
+// addresses they send, and url.Parse refuses it. Anything that still does not parse as such a URL
+// is not stored at all.
+func cleanURL(raw string) string {
+	if i := strings.IndexAny(raw, "?#"); i >= 0 {
+		raw = raw[:i]
+	}
+	u, err := url.Parse(rePercent.ReplaceAllStringFunc(raw, func(m string) string {
+		if len(m) == 3 {
+			return m
+		}
+		return "%25"
+	}))
+	if err != nil || u.Host == "" {
+		return ""
+	}
+	return enrich.Mask((&url.URL{Scheme: u.Scheme, Host: u.Host, Path: u.Path, RawPath: u.RawPath}).String())
+}
+
+// trimOutbound reduces the url prop of an outbound click to cleanURL. The tracker sends the
+// link's whole href; payment, booking and unsubscribe links carry tokens there.
+func trimOutbound(d map[string]json.RawMessage) {
+	var href string
+	if json.Unmarshal(d["url"], &href) != nil {
+		return // not a string: flatProps judges it
+	}
+	if b, err := json.Marshal(cleanURL(href)); err == nil {
+		d["url"] = b
+	}
+}
+
+// flatProps re-encodes d with long strings shortened. It rejects more than 20
+// keys, non-scalar values, and what is over the limits and cannot be shortened.
 func flatProps(d map[string]json.RawMessage) (string, error) {
 	if len(d) == 0 {
 		return "", nil
@@ -459,17 +697,69 @@ func flatProps(d map[string]json.RawMessage) (string, error) {
 	if len(d) > maxProps {
 		return "", errors.New("too many props")
 	}
-	for _, v := range d {
+	for k, v := range d {
 		v = bytes.TrimSpace(v)
 		if len(v) > 0 && (v[0] == '{' || v[0] == '[') {
 			return "", errors.New("props must be flat")
+		}
+		if len(k) > maxPropKey {
+			return "", errors.New("prop key too long")
+		}
+		if len(v) <= maxPropValue {
+			continue
+		}
+		var s string
+		if json.Unmarshal(v, &s) != nil {
+			return "", errors.New("prop value too long") // a number
+		}
+		if len(s) > maxPropValue {
+			cut, err := json.Marshal(clip(s, maxPropValue))
+			if err != nil {
+				return "", errors.New("bad props")
+			}
+			d[k] = cut
 		}
 	}
 	b, err := json.Marshal(d)
 	if err != nil {
 		return "", errors.New("bad props")
 	}
+	if len(b) > maxPropsSize {
+		return fitProps(d)
+	}
 	return string(b), nil
+}
+
+// fitProps encodes d in at most maxPropsSize bytes. It writes text as plainly
+// as JSON allows, then shortens the longest texts to one common length, the
+// largest that fits. Numbers and texts up to minPropValue stay whole, so a
+// purchase keeps its amount and currency.
+func fitProps(d map[string]json.RawMessage) (string, error) {
+	texts := map[string]string{}
+	out := make(map[string]any, len(d))
+	for k, v := range d {
+		out[k] = v
+		var s *string // nil after null
+		if json.Unmarshal(v, &s) == nil && s != nil {
+			texts[k] = *s
+		}
+	}
+	var buf bytes.Buffer
+	enc := json.NewEncoder(&buf)
+	enc.SetEscapeHTML(false) // or '<', '>' and '&' take six bytes each
+	fits := func(n int) bool {
+		for k, s := range texts {
+			out[k] = clip(s, n)
+		}
+		buf.Reset()
+		return enc.Encode(out) == nil && buf.Len()-1 <= maxPropsSize // less the newline
+	}
+	cut := sort.Search(maxPropValue-minPropValue, func(i int) bool { return fits(maxPropValue - i) })
+	// Encode once more: the search need not end on its answer.
+	if !fits(maxPropValue - cut) {
+		return "", errors.New("props too large")
+	}
+	return strings.TrimSuffix(buf.String(), "\n"), nil
 }
 
 // resolve returns the client IP and any trusted edge location for r. With no
@@ -480,6 +770,10 @@ func (h *handler) resolve(r *http.Request, site string, body []byte) edgegeo.Res
 	}
 	return h.rv.Resolve(r, site, body)
 }
+
+// proxyPath is where the trail-analytics proxy takes beacons on the site's own host, so it is the path a browser
+// signed for a forwarded one.
+const proxyPath = "/t/e"
 
 // classify runs the agent classifier once for the request. The signature's
 // @authority is tried as the verified proxy's X-Trail-Host first, then as the
@@ -492,10 +786,12 @@ func (h *handler) classify(r *http.Request, site string, res edgegeo.Result) age
 		SignatureAgent: r.Header.Get("Signature-Agent"),
 		SignatureInput: r.Header.Get("Signature-Input"),
 		Signature:      r.Header.Get("Signature"),
+		Method:         r.Method,
 	}
 	// A signature is good only for one of the site's hosts (through the
-	// proxy) or for Trail's own host (a beacon sent straight to Trail), so a
-	// signature captured elsewhere cannot be replayed here.
+	// proxy) or for the host this beacon was sent to (straight to Trail). The
+	// sender chooses that host, unless the proxy in front of Trail passes on
+	// only Trail's own; Classify limits what a captured signature can do.
 	own := r.Host
 	if hn, _, err := net.SplitHostPort(own); err == nil {
 		own = hn
@@ -504,14 +800,14 @@ func (h *handler) classify(r *http.Request, site string, res edgegeo.Result) age
 		HostOK: func(host string) bool {
 			return (own != "" && strings.EqualFold(host, own)) || h.sites.Allowed(site, host)
 		}}
-	in.Signed.Authority = r.Host
+	in.Signed.Authority, in.Signed.Path = r.Host, r.URL.EscapedPath()
 	if res.Host != "" {
-		in.Signed.Authority = res.Host
+		in.Signed.Authority, in.Signed.Path = res.Host, proxyPath
 	}
 	out := h.cls.Classify(in)
 	signed := sig.SignatureAgent != "" || sig.SignatureInput != "" || sig.Signature != ""
 	if out.Via != agents.ViaSig && signed && res.Host != "" && res.Host != r.Host {
-		in.Signed.Authority = r.Host
+		in.Signed.Authority, in.Signed.Path = r.Host, r.URL.EscapedPath()
 		if again := h.cls.Classify(in); again.Via == agents.ViaSig || out.ID == "" {
 			out = again
 		}
@@ -546,26 +842,39 @@ func (h *handler) geoFor(res edgegeo.Result) (country, region, city, src string)
 }
 
 func (h *handler) event(r *http.Request, p *payload, domain, props string, res edgegeo.Result) store.Event {
+	// Campaign tags and the referrer's host are read from the whole URLs;
+	// only what is stored is cut.
 	host, path, utm := enrich.ParseURL(p.U)
+	ref := cleanURL(p.R)
+	refHost := enrich.RefHost(ref, host)
+	if h.sites.Own(p.S, refHost) || h.sites.Own(p.S, "www."+refHost) {
+		refHost = "" // another host of the same site (RefHost cuts a leading "www.")
+	}
+	path = clip(enrich.Mask(path), maxURL)
+	uid := p.UID
+	if len(uid) > maxUID || strings.ContainsFunc(uid, unicode.IsControl) {
+		uid = "" // count the visit, but as nobody known
+	}
 	device, browser, os, bot := enrich.ParseUA(r.UserAgent())
 	country, region, city, geoSrc := h.geoFor(res)
 	if p.M == "p" {
 		// Private and consent-denied visitors: country only.
 		region, city = "", ""
 	}
-	route := p.RT
+	route := enrich.Mask(enrich.DecodePath(p.RT)) // the router's, encoded as in the address bar
 	if route == "" && path != "" {
 		route = enrich.DeriveRoute(path)
 	}
 	return store.Event{
-		SiteID: p.S, Type: p.T, AnonID: p.A, SessionID: p.SS, UserID: p.UID,
-		Host: host, Path: path, Route: route,
-		UTMSource: utm[0], UTMMedium: utm[1], UTMCampaign: utm[2], UTMTerm: utm[3], UTMContent: utm[4],
-		RefHost: enrich.RefHost(p.R, host), RefURL: p.R,
-		Name: p.N, Props: props,
+		SiteID: p.S, Type: p.T, AnonID: p.A, SessionID: p.SS, UserID: uid,
+		Host: clip(host, maxHost), Path: path, Route: clip(route, maxURL),
+		UTMSource: clip(utm[0], maxUTM), UTMMedium: clip(utm[1], maxUTM), UTMCampaign: clip(utm[2], maxUTM),
+		UTMTerm: clip(utm[3], maxUTM), UTMContent: clip(utm[4], maxUTM),
+		RefHost: clip(refHost, maxHost), RefURL: clip(ref, maxURL),
+		Name: clip(p.N, maxName), Props: props,
 		Country: country, Region: region, City: city, GeoSrc: geoSrc,
-		Device: device, Browser: browser, OS: os,
-		Env:       enrich.DeriveEnv(host, domain, p.Env),
+		Device: device, Browser: clip(browser, maxLabel), OS: clip(os, maxLabel),
+		Env:       clip(enrich.DeriveEnv(host, domain, p.Env), maxLabel),
 		TS:        h.now().UnixMilli() - int64(clamp(p.C, maxAge)),
 		EngagedMs: clamp(p.E, maxEngMs),
 		ScrollPct: clamp(p.SC, 100),
@@ -611,7 +920,7 @@ func TrackerHandler(js []byte) http.Handler {
 			return
 		}
 		body := js
-		if acceptsGzip(r.Header.Get("Accept-Encoding")) {
+		if AcceptsGzip(r.Header.Get("Accept-Encoding")) {
 			h.Set("Content-Encoding", "gzip")
 			body = gz.Bytes()
 		}
@@ -622,8 +931,8 @@ func TrackerHandler(js []byte) http.Handler {
 	})
 }
 
-// acceptsGzip reports whether an Accept-Encoding header lists gzip without q=0.
-func acceptsGzip(ae string) bool {
+// AcceptsGzip reports whether an Accept-Encoding header lists gzip without q=0.
+func AcceptsGzip(ae string) bool {
 	for _, part := range strings.Split(ae, ",") {
 		name, params, _ := strings.Cut(part, ";")
 		if strings.EqualFold(strings.TrimSpace(name), "gzip") {

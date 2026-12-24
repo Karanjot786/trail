@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { cleanup, render, screen, within } from '@testing-library/react'
+import { cleanup, fireEvent, render, screen, within } from '@testing-library/react'
 import type { Revenue, RevenueRow } from '../../api/types'
 import { basis, site, stats, win } from '../../shell/testkit'
 
@@ -36,6 +36,7 @@ vi.mock('../../api/client', async (orig) => {
 import RevenueScreen from './index'
 import { PURCHASE_SNIPPET } from './Hidden'
 import { startRouter } from '../../shell/router'
+import { api } from '../../api/client'
 import { invalidate } from '../../api/useQuery'
 
 function visit(url: string) {
@@ -60,6 +61,53 @@ describe('Revenue', () => {
     expect(screen.getByText(/2 purchases in other currencies are not/)).toBeTruthy()
   })
 
+  it('says how many purchases came from visitors counted without a cookie, and what that does to their source', async () => {
+    m.rev = { ...full(), privatePurchases: 4 }
+    visit('/revenue?site=demo')
+    render(<RevenueScreen />)
+    await screen.findByTestId('revenue-caption')
+    expect(screen.getByText(/4 of 10 purchases were made by visitors counted without a cookie/).textContent).toMatch(/first source of that day/)
+    cleanup()
+    m.rev = full()
+    invalidate()
+    render(<RevenueScreen />)
+    await screen.findByTestId('revenue-caption')
+    expect(screen.queryByText(/counted without a cookie/)).toBeNull()
+  })
+
+  it('compares net revenue only when at least 5 purchases came before (#473)', async () => {
+    m.rev = { ...full(), cur: { netMinor: 130_000, purchases: 130, buyers: 130, aovMinor: 1000 }, prev: { netMinor: 1000, purchases: 1, buyers: 1, aovMinor: 1000 } }
+    visit('/revenue?site=demo')
+    render(<RevenueScreen />)
+    await screen.findByTestId('revenue-caption')
+    const pills = [...document.querySelectorAll('.stat-strip > :first-child .delta, .readout .delta')]
+    expect(pills).toHaveLength(2)
+    for (const p of pills) expect(p.textContent).toContain('too little data')
+    expect(document.body.textContent).not.toContain('12,900%')
+  })
+
+  it('refunds that cancel the sales are not "no purchases" (#481)', async () => {
+    m.rev = { ...full(), cur: { netMinor: 0, purchases: 3, buyers: 3, aovMinor: 0 } }
+    visit('/revenue?site=demo')
+    render(<RevenueScreen />)
+    await screen.findByTestId('revenue-caption')
+    expect(document.querySelector('.stat-strip > :first-child')!.textContent).toMatch(/100%/)
+    expect(screen.queryByText('no purchases')).toBeNull()
+    cleanup()
+    visit('/revenue?site=demo&cmp=none')
+    render(<RevenueScreen />)
+    await screen.findByTestId('revenue-caption')
+    expect(document.querySelector('.stat-strip > :first-child')!.textContent).toContain('reported by your site')
+  })
+
+  it('names the row of buyers without a campaign (#505)', async () => {
+    vi.mocked(api.revenueBreakdown).mockResolvedValueOnce({ rows: [{ key: '(none)', revenueMinor: 28700, purchases: 1, buyers: 1, share: 1 }], total: 1 })
+    visit('/revenue?site=demo&p.rev=campaign')
+    render(<RevenueScreen />)
+    const row = (await screen.findByText('No campaign (untagged)')).closest('li')!
+    expect(row.textContent).toContain('1 buyer1 purchase$287')
+  })
+
   it('zero revenue reads "no purchases", with no red pill', async () => {
     m.rev = { ...full(), cur: { netMinor: 0, purchases: 0, buyers: 0, aovMinor: 0 }, purchases: [], series: [{ t: 0, v: 0 }] }
     visit('/revenue?site=demo')
@@ -81,6 +129,24 @@ describe('Revenue', () => {
     expect(within(list).getByTestId('rev-total').textContent).toContain('$287')
     expect(list.querySelector<HTMLElement>('[data-bar]')!.style.transform).toBe('scaleX(1)')
     expect(within(list).getByText('Came directly')).toBeTruthy()
+  })
+
+  it('counts the purchases of a day that are not in the list, and says the list is only the latest (#474)', async () => {
+    m.rev = {
+      ...full(),
+      cur: { netMinor: 130_000, purchases: 130, buyers: 130, aovMinor: 1000 },
+      series: [{ t: 0, v: 5000, n: 5 }, { t: 1, v: 0, n: 0 }, { t: 2, v: 125_000, n: 125 }],
+      purchases: Array.from({ length: 100 }, (_, i) => ({ ts: 2, person: `p${i}`, label: `Visitor ${i}`, sessionId: `s${i}`, amountMinor: 1000, plan: '', visitsBefore: 0 })),
+    }
+    visit('/revenue?site=demo')
+    render(<RevenueScreen />)
+    const fig = await screen.findByRole('figure', { name: /Net revenue per/ })
+    const said = () => fig.querySelector('[aria-live]')!.textContent
+    fireEvent.keyDown(fig, { key: 'Home' })
+    expect(said()).toMatch(/: \$50, 5 purchases$/)
+    fireEvent.keyDown(fig, { key: 'ArrowRight' })
+    expect(said()).toMatch(/: No purchases$/)
+    expect((await screen.findByTestId('dt-count')).textContent).toBe('Latest 100 of 130 purchases')
   })
 
   it('hidden without a Purchase: explains, with the one-line snippet', async () => {

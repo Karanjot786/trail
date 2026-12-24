@@ -8,16 +8,19 @@ on:
 permissions:
   contents: write
   pull-requests: write
+  issues: write
 
 jobs:
   update:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - uses: actions/setup-go@v5
+      - uses: actions/setup-go@v6
         with: { go-version-file: go.mod }
       - id: geo
-        run: echo "build=$(./scripts/update-geo.sh | tail -n1)" >> "$GITHUB_OUTPUT"
+        run: |
+          out=$(./scripts/update-geo.sh) # on its own line: inside echo "$(...)" a failure goes unnoticed
+          echo "build=${out##*$'\n'}" >> "$GITHUB_OUTPUT"
       - run: go test ./internal/enrich/ ./scripts/...
       - uses: peter-evans/create-pull-request@v7
         with:
@@ -29,5 +32,26 @@ jobs:
             The file passed `scripts/geocheck` (database type, build date, known answers) and the enrich tests.
 
             Data: DB-IP Lite Country, CC BY 4.0, https://db-ip.com
+
+            GitHub does not start CI for a pull request that a workflow opened. Close and reopen this one to run it.
           add-paths: internal/enrich/geodata/dbip-country-lite.mmdb
           delete-branch: true
+      # Nobody reads the log of a monthly run, so a failure becomes an issue. The step above
+      # fails when the repository setting named below is off; the branch is pushed by then.
+      - name: Open an issue when this failed
+        if: failure()
+        env:
+          GH_TOKEN: ${{ github.token }}
+          BUILD: ${{ steps.geo.outputs.build }}
+        run: |
+          repo="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY"
+          body="The monthly update of the geo database failed: $repo/actions/runs/$GITHUB_RUN_ID"
+          branch="geo/dbip-country-$BUILD"
+          if [ -n "$BUILD" ] && git ls-remote --exit-code origin "refs/heads/$branch"; then
+            body="$body
+
+          The new file is on branch \`$branch\`, only the pull request is missing. Open it here: $repo/compare/main...$branch?expand=1
+
+          To let the workflow open it next time, turn on Settings > Actions > General > Allow GitHub Actions to create and approve pull requests."
+          fi
+          gh issue create --title "The monthly geo database update failed" --body "$body"

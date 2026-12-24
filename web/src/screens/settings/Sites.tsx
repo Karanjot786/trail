@@ -4,7 +4,8 @@ import { Check, Clock, Globe, Plus, Shield } from 'lucide-react'
 import { api } from '../../api/client'
 import type { Site } from '../../api/types'
 import { invalidate } from '../../api/useQuery'
-import { parseOrigins } from '../../lib/install'
+import { fmtInt } from '../../lib/format'
+import { parseOrigins, silence } from '../../lib/install'
 import { useSitesQuery } from '../../shell/useSite'
 import { setUi } from '../../shell/uiStore'
 import { writeFailed } from '../../shell/writes'
@@ -15,7 +16,9 @@ import { Dialog } from '../../ui/dialog'
 import { Badge } from '../../ui/small'
 import { EmptyState, ErrorState, Skeleton } from '../../ui/states'
 import { toast } from '../../ui/toast'
-import { Card, fmtDate } from './parts'
+import { ago, Card, fmtDate } from './parts'
+
+const plural = (n: number, w: string) => `${fmtInt(n)} ${w}${n === 1 ? '' : 's'}`
 
 export default function Sites() {
   const { site: selected } = useUrlState()
@@ -73,7 +76,7 @@ export default function Sites() {
 }
 
 function SiteRow({ site, selected, editing, onEdit, onDone, onRemove }: { site: Site; selected: boolean; editing: boolean; onEdit: () => void; onDone: () => void; onRemove: () => void }) {
-  const waiting = site.lastEventAt == null
+  const waiting = site.lastEventAt == null ? 'Waiting' : silence(site.lastEventAt, Date.now())
   return (
     <>
       <div className="srow" data-selected={selected ? '' : undefined}>
@@ -85,13 +88,14 @@ function SiteRow({ site, selected, editing, onEdit, onDone, onRemove }: { site: 
           <span>
             <span className="mono">{site.id}</span> · added {fmtDate(site.created)}
             {site.origins.length > 0 && ` · ${site.origins.length} more ${site.origins.length === 1 ? 'origin' : 'origins'}`}
+            {site.lastEventAt != null && ` · ${plural(site.events24h, 'event')} in 24 hours, last ${ago(site.lastEventAt)}`}
           </span>
         </span>
         <span className="spacer" />
         {waiting ? (
           <Badge tone="warn">
             <Clock size={12} aria-hidden="true" />
-            Waiting
+            {waiting}
           </Badge>
         ) : (
           <span data-testid="status-receiving" className="badge" data-tone="good">
@@ -109,6 +113,12 @@ function SiteRow({ site, selected, editing, onEdit, onDone, onRemove }: { site: 
           Remove
         </Button>
       </div>
+      {!!site.rejected24h && (
+        <p className="srow-warn">
+          {plural(site.rejected24h, 'event')} refused in about the last 24 hours: they came from an address this website does not allow. If it is yours, add it under Origins.{' '}
+          <b>Install and check</b> names it.
+        </p>
+      )}
       {editing && <OriginsEditor site={site} onDone={onDone} />}
     </>
   )
@@ -220,6 +230,11 @@ function RemoveDialog({ site, onClose }: { site: Site | null; onClose: () => voi
             <input type="checkbox" checked={purge} onChange={(e) => setPurge(e.target.checked)} />
             Also delete its events, funnels, notes, share links and tokens
           </label>
+          {purge && (
+            <p className="muted">
+              Traces of deleted rows can stay in the database file. If the data has to be erased from the disk, run <span className="mono">trail compact</span> on the server afterwards.
+            </p>
+          )}
           <div className="set-acts end">
             <Button variant="ghost" onClick={close}>
               Cancel

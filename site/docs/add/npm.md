@@ -19,7 +19,9 @@ import { inject } from 'trail-analytics';
 inject({ site: 'mysite' }); // adds <script defer src="/_t/t.js" data-site="mysite">, once
 ```
 
-`inject` options map to the script attributes: `site` (required), `src` (default `/_t/t.js`), `api`, `env`, `dev`, `route`, `vitals`, `rage`, `forms`, `errors`, `mode` (`'full'` or `'private'`) and `dnt` (`false` sends `data-dnt="off"`). Calling it twice does nothing the second time.
+`inject` options map to the script attributes: `site` (required), `src` (default `/_t/t.js`), `api`, `env`, `dev`, `route`, `vitals`, `rage`, `forms`, `errors`, `hash`, `query`, `mode` (`'full'` or `'private'`) and `dnt` (`false` sends `data-dnt="off"`). Calling it twice does nothing the second time.
+
+Pass `hash` if your app uses a [hash router](/add/script-tag#hash-routers) (`#/page`), with `inject` or with `<Analytics site="mysite" hash />`. Without it only the first view is counted. The Astro integration takes it too: `trail({ site: 'mysite', hash: true })`.
 
 ## Track events and identify users
 
@@ -59,6 +61,10 @@ npx trail-analytics verify --url https://your-site.example.com
 
 It finds the script on the page, fetches it, posts one `trail_verify` event (stored as a bot with env `verify`, so it stays out of your reports) and reads `/robots.txt`. It reports a missing `TRAIL_URL`, a blocked origin, a rejected token, a wrong client IP header or a robots.txt that disallows AI crawlers. `--site` and `--api` override what it finds, `--json` prints JSON, and it exits 1 when a check fails.
 
+The React component, and `<Analytics>` in the Pages Router's `pages/_app`, add the script in the browser, where `verify` cannot see it. When the page's JavaScript contains the package, that line is a warning. Pass `--site <id>` to test the event too, and `--api <event URL>` when events do not go to `/t/e` or `/_t/e`.
+
+If bot protection stops the check, `--site <id>` still tests everything but the page, and `--user-agent "<your browser's>"` gets past rules that stop old browsers.
+
 ## Wire a consent banner
 
 By default the tracker is private until consent: nothing is stored in the browser until you call `consent(true)` or `identify()`. Wire your banner to `consent`:
@@ -74,11 +80,11 @@ To skip consent, pass `mode: 'full'` (a site that needs no banner) or `mode: 'pr
 
 ## Avoid double pageviews with the package
 
-The tracker records a pageview on load and on every history change, so single-page apps need nothing extra. Call `pageview()` only for a view that does not change the URL.
+The tracker records a pageview on load and when the router changes the path or pushes a new query string, so single-page apps need nothing extra. A `history.replaceState` that changes only the query string, as a search box or a filter does, is not a pageview unless you pass `query: true`; see [What counts as a pageview](/add/script-tag#avoid-double-pageviews-with-the-script-tag). Call `pageview()` only for a view that does not change the URL.
 
 ## Verify the npm install
 
-Load a page. The network panel should show `POST /_t/e` answered with `204`, and the dashboard header should show **1 online**. On `localhost`, add `data-dev` (`dev` in code) and pick **All Environments** in the dashboard. If nothing arrives, see [Troubleshooting](/operations/troubleshooting).
+Load a page. The network panel should show `POST /_t/e` answered with `204`, and the dashboard header should show **1 online**. On `localhost`, add `data-dev` (`dev` in code) and pick **All environments** in the line under the dashboard's header; without it these visits are not shown, also not in the online count. If nothing arrives, see [Troubleshooting](/operations/troubleshooting).
 
 ## Next
 
@@ -86,4 +92,4 @@ Load a page. The network panel should show `POST /_t/e` answered with `204`, and
 - Pick a [privacy mode](/tracking/privacy).
 - Read your numbers in the [dashboard](/dashboard/overview).
 
-<small>Reviewed on 2026-11-24 against `trail-analytics` 0.3.0.</small>
+<small>Reviewed on 2026-12-23 against `trail-analytics` 0.3.1.</small>

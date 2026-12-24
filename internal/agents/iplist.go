@@ -67,9 +67,24 @@ func parsePrefix(s string) (netip.Prefix, bool) {
 	return netip.PrefixFrom(a, a.BitLen()), true
 }
 
+// The widest ranges a list may hold. The widest today is a /16, and an address in an agent list makes its visitor an
+// agent whatever the browser, so a range like 0.0.0.0/0 is a mistake in the file, not an agent.
+const (
+	minBits4 = 12
+	minBits6 = 28
+)
+
+func checkWidth(p netip.Prefix) error {
+	if p.Addr().Is4() && p.Bits() < minBits4 || p.Addr().Is6() && p.Bits() < minBits6 {
+		return fmt.Errorf("the range %s is too wide to be right", p)
+	}
+	return nil
+}
+
 // ParsePrefixJSON parses the {"prefixes":[{"ipv4Prefix"|"ipv6Prefix": …}]}
 // format that OpenAI, Google and Perplexity publish. Malformed prefixes are
-// skipped and counted; a document with no valid prefix is an error.
+// skipped and counted; a document with no valid prefix, or with one that is
+// too wide, is an error.
 func ParsePrefixJSON(r io.Reader) (PrefixSet, error) {
 	var doc struct {
 		Prefixes []struct {
@@ -91,6 +106,9 @@ func ParsePrefixJSON(r io.Reader) (PrefixSet, error) {
 		if !ok {
 			skipped++
 			continue
+		}
+		if err := checkWidth(p); err != nil {
+			return PrefixSet{}, fmt.Errorf("prefix list: %w", err)
 		}
 		ps = append(ps, p)
 	}
@@ -176,9 +194,14 @@ func ParseSAIL(r io.Reader) (map[string]PrefixSet, error) {
 		for _, k := range []string{"ipv4_prefixes", "ipv6_prefixes"} {
 			list, _ := s[k].([]string)
 			for _, e := range list {
-				if p, ok := parsePrefix(e); ok {
-					ps = append(ps, p)
+				p, ok := parsePrefix(e)
+				if !ok {
+					continue
 				}
+				if err := checkWidth(p); err != nil {
+					return nil, fmt.Errorf("sail: %w", err)
+				}
+				ps = append(ps, p)
 			}
 		}
 		byName[name] = append(byName[name], ps...)

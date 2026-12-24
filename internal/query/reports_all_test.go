@@ -35,7 +35,7 @@ func foldSQL(t testing.TB, db *sql.DB) {
 }
 
 // allReports runs every exported report for p and returns each result as JSON text.
-func allReports(t testing.TB, db *sql.DB, p Params) map[string]string {
+func allReports(t testing.TB, db DB, p Params) map[string]string {
 	t.Helper()
 	out := map[string]string{}
 	put := func(name string, v any, err error) {

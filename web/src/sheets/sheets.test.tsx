@@ -9,6 +9,7 @@ vi.mock('../api/client', async (orig) => {
 
 import { invalidate } from '../api/useQuery'
 import { api } from '../api/client'
+import type { StepType } from '../api/types'
 import { current, navigate, startRouter } from '../shell/router'
 import { IST, journey, state } from '../screens/activity/testdata'
 import { JourneySheet } from './JourneySheet'
@@ -39,6 +40,22 @@ describe('JourneySheet', () => {
     expect(marks).toHaveLength(3)
     fireEvent.click(marks[1])
     expect(document.activeElement).toBe(within(dlg).getByRole('heading', { name: /^Visit 2/ }))
+  })
+
+  it('describes the times and the reach as they are (#492, #493)', async () => {
+    visit('/activity/visitors?site=demo&v=p9')
+    render(<JourneySheet />)
+    await flush()
+    const note = document.querySelector('.jnote')!.textContent!
+    expect(note).toContain('how long the page was visible')
+    expect(note).toContain('from their first visit on')
+    cleanup()
+    invalidate()
+    state.journey = []
+    visit('/activity/visitors?site=demo&v=p9')
+    render(<JourneySheet />)
+    expect(await screen.findByText('No journey for this visitor')).toBeTruthy()
+    expect(document.body.textContent).not.toContain('180 days')
   })
 
   it('`]` moves focus to the next visit, `[` back', async () => {
@@ -99,6 +116,38 @@ describe('JourneySheet', () => {
     act(() => navigate({ sheet: { kind: 'journey', person: 'p_2' } }))
     await flush()
     expect(within(screen.getByRole('dialog')).queryAllByRole('button', { name: /^Visit \d/ })).toHaveLength(0)
+  })
+
+  it('names a submitted form, the site an outbound link went to, and the user id, as the tracker and the server send them (#147, #148)', async () => {
+    const step = (type: StepType, name: string, props = {}) => ({ ts: IST(20, 9), type, path: '/contact', name, engagedMs: 0, scrollPct: 0, props })
+    state.journey = [{ ...journey()[0], goals: [], steps: [step('form', 'contact-form'), step('outbound', '', { url: 'https://partner.example/deal?id=1' }), step('identify', 'user-42')] }]
+    visit('/activity/visitors?site=demo&v=p9')
+    render(<JourneySheet />)
+    await flush()
+    const text = screen.getByRole('dialog').textContent
+    expect(text).toContain('Submitted the form contact-form')
+    expect(text).toContain('Clicked out to partner.example/deal')
+    expect(text).toContain('Identified as user-42')
+  })
+
+  // The server cuts a journey of hundreds of visits: the first one and the latest.
+  it('a long journey says what it does not list, and still opens the visit of a link', async () => {
+    const [a, b, c] = journey()
+    state.journey = [a, { ...c, visit: 390, skipped: 388, moreSteps: 12 }]
+    vi.mocked(api.journey).mockImplementation((async (_q: URLSearchParams, _p: string, _s?: AbortSignal, session?: string) =>
+      session ? [a, { ...b, visit: 20, skipped: 18 }, { ...c, visit: 390, skipped: 369 }] : state.journey) as typeof api.journey)
+    visit('/activity/visitors?site=demo&v=p9')
+    render(<JourneySheet />)
+    await flush()
+    const dlg = screen.getByRole('dialog')
+    expect(within(dlg).getByTestId('journey-count').textContent).toMatch(/^the first and the latest, 2 of 390 visits/)
+    expect(dlg.textContent).toContain('388 visits not listed')
+    expect(dlg.textContent).toContain('12 more steps not listed')
+    act(() => navigate({ sheet: { kind: 'journey', person: 'p9', session: b.sessionId } }))
+    await flush()
+    await flush()
+    expect(within(screen.getByRole('dialog')).getByRole('heading', { name: /^Visit 20/ }).getAttribute('aria-current')).toBe('true')
+    vi.mocked(api.journey).mockImplementation(async () => state.journey)
   })
 
   it('an unknown person gets a calm state', async () => {

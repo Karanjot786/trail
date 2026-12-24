@@ -1,17 +1,19 @@
 // Settings → Install (plan F5-2): one install state for the status line, the test visit and the checklist,
 // all read from GET /api/sites/{id}/check. A test visit opens the site and polls the check every 2 s for 60 s.
+// Until events arrive the check is also read every 30 s, as long as the server caches it.
 import { useEffect, useState } from 'react'
 import { Activity, Copy, Terminal } from 'lucide-react'
 import { api } from '../../api/client'
 import { useQuery } from '../../api/useQuery'
-import { FRAMEWORKS, installStatus, snippet, testVisitArrived, type FrameworkKey } from '../../lib/install'
+import { FRAMEWORKS, installStatus, silence, snippet, testVisitArrived, type FrameworkKey } from '../../lib/install'
 import { useSite } from '../../shell/useSite'
-import { useDataMode } from '../../shell/useDataMode'
+import { useDemo } from '../../shell/useDataMode'
 import { RouteLink } from '../../shell/RouteLink'
 import { announce } from '../../shell/announce'
 import { useUrlState } from '../../state/useUrlState'
 import { Button } from '../../ui/button'
 import { CodeBlock, CopyButton } from '../../ui/code'
+import { copyText } from '../../ui/copy'
 import { EmptyState, ErrorState } from '../../ui/states'
 import { Tabs } from '../../ui/tabs'
 import { toast } from '../../ui/toast'
@@ -20,18 +22,22 @@ import { Card } from './parts'
 
 const POLL_MS = 2_000
 const TEST_MS = 60_000
+const WAIT_MS = 30_000
 type Test = { before: number | null; until: number } | { result: 'ok' | 'timeout' } | null
 
 export default function Install() {
   const s = useUrlState()
   const { site } = useSite()
-  const { mode } = useDataMode()
+  const demo = useDemo()
   const [fw, setFw] = useState<FrameworkKey>('html')
   const [test, setTest] = useState<Test>(null)
   const id = site?.id ?? ''
-  const live = mode === 'http'
+  const live = !demo
   const testing = !!test && 'until' in test
-  const check = useQuery(`install-check|${id}`, (sig) => api.siteCheck(id, sig), { enabled: !!id && live, staleMs: 0, pollMs: testing ? POLL_MS : undefined })
+  const [receiving, setReceiving] = useState(false)
+  const pollMs = testing ? POLL_MS : receiving ? undefined : WAIT_MS
+  const check = useQuery(`install-check|${id}`, (sig) => api.siteCheck(id, sig), { enabled: !!id && live, staleMs: 0, pollMs })
+  useEffect(() => setReceiving(check.data?.state === 'receiving'), [check.data])
 
   useEffect(() => setTest(null), [id])
   useEffect(() => {
@@ -74,6 +80,8 @@ export default function Install() {
           ? 'No visit arrived in 60 seconds. The checks below say why.'
           : st.tone === 'ok'
             ? 'Everything looks healthy.'
+            : check.data?.state === 'receiving' && silence(check.data.lastEventAt, check.data.checkedAt)
+              ? `Events arrived before. That can be right for a quiet site; if not, load a page of ${site.domain} and see the checklist below.`
             : st.tone === 'warn'
               ? `Events arrive. The checklist below has ${warnCount === 1 ? 'one thing' : `${warnCount} things`} to look at.`
             : st.tone === 'bad'
@@ -85,17 +93,16 @@ export default function Install() {
       <Card
         icon={Terminal}
         title={`Install on ${site.domain}`}
-        sub="One script, about 2 KB, no cookies. Your host and site ID are filled in."
+        sub="One script, about 2 KB, no cookies by default. Your host and site ID are filled in."
         actions={
           <Button
             size="sm"
-            onClick={() => {
-              void navigator.clipboard
-                ?.writeText(
-                  `Add Trail analytics to this project. Load ${host}/_t/t.js with defer, data-site="${site.id}" and data-api="${host}/_t/e" on every page (in the root layout for frameworks). Do not add cookies or a consent banner; Trail needs neither.`,
-                )
-                .catch(() => undefined)
-              toast('Prompt copied. Paste it into your AI assistant.', { tone: 'good' })
+            onClick={async () => {
+              const ok = await copyText(
+                `Add Trail analytics to this project. Load ${host}/_t/t.js with defer, data-site="${site.id}" and data-api="${host}/_t/e" on every page (in the root layout for frameworks). By default Trail stores nothing in the browser until trail.consent(true) or trail.identify() is called. Do not call either without the visitor's agreement, and do not set data-mode="full" on your own. Whether the site needs a consent banner is for its owner to decide.`,
+              )
+              if (ok) toast('Prompt copied. Paste it into your AI assistant.', { tone: 'good' })
+              else toast('Could not copy the prompt. Your browser blocked the clipboard.', { tone: 'bad' })
             }}
           >
             <Copy size={14} aria-hidden="true" />

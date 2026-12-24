@@ -28,7 +28,7 @@
     "visitors": 1,
     "sessions": 1,
     "topEntry": "/",
-    "convRate": 0,
+    "convRate": null,
     "revenueMinor": 0
   }
 ]

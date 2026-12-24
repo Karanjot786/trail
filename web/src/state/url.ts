@@ -94,7 +94,15 @@ export function defaultState(): UrlState {
 
 const isDim = (d: string): d is Dim => (DIMS as readonly string[]).includes(d)
 const isScreen = (s: string): s is ScreenId => s in SCREEN_PATH
-const isRange = (r: string): r is RangeKey => RANGES.includes(r) || DAY_RE.test(r) || CUSTOM_RE.test(r)
+/** Every date in a key such as c:2026-11-01~2026-11-30 is in the calendar: 2026-13-45 only looks like one. */
+const realDates = (key: string): boolean =>
+  key.slice(2).split('~').every((d) => {
+    const t = Date.parse(d)
+    return Number.isFinite(t) && new Date(t).toISOString().slice(0, 10) === d
+  })
+const isRange = (r: string): r is RangeKey => RANGES.includes(r) || ((DAY_RE.test(r) || CUSTOM_RE.test(r)) && realDates(r))
+/** Keys come from the address, so an inherited name such as `constructor` must not count as one. */
+const own = <T>(map: Record<string, T>, key: string): T | undefined => (Object.hasOwn(map, key) ? map[key] : undefined)
 const toInt = (s: string | undefined): number | null => (s != null && /^\d{1,15}$/.test(s) ? Number(s) : null)
 const splitOnce = (s: string, sep: string): [string, string] | null => {
   const i = s.indexOf(sep)
@@ -112,7 +120,7 @@ function parseSheet(q: URLSearchParams): Sheet | null {
   const dr = splitOnce(q.get('dr') ?? '', '|')
   if (dr && isDim(dr[0]) && dr[1]) return { kind: 'row', dim: dr[0], key: dr[1] }
   const rep = splitOnce(q.get('rep') ?? '', ':')
-  if (rep && PANELS[rep[0]]?.includes(rep[1])) return { kind: 'report', panel: rep[0], tab: rep[1] }
+  if (rep && own(PANELS, rep[0])?.includes(rep[1])) return { kind: 'report', panel: rep[0], tab: rep[1] }
   const evn = q.get('evn')
   if (evn) return { kind: 'event', name: evn }
   const fd = splitOnce(q.get('fd') ?? '', ':')
@@ -181,14 +189,15 @@ export function parseUrl(pathname: string, search: string): { state: UrlState; r
   let invalidRange: string | null = null
   const range = q.get('range')
   if (range != null) {
-    if (LEGACY_RANGE[range]) {
-      s.range = LEGACY_RANGE[range]
+    const renamed = own(LEGACY_RANGE, range)
+    if (renamed) {
+      s.range = renamed
       legacy = true
     } else if (isRange(range)) s.range = range
     else invalidRange = range
   }
   const cmp = q.get('cmp')
-  if (cmp === 'none' || cmp === 'prev' || (cmp != null && CMP_RE.test(cmp))) s.cmp = cmp as CmpKey
+  if (cmp === 'none' || cmp === 'prev' || (cmp != null && CMP_RE.test(cmp) && realDates(cmp))) s.cmp = cmp as CmpKey
   const env = q.get('env')
   if (env && (ENVS as readonly string[]).includes(env)) s.env = env as Env
   const metric = q.get('metric')
@@ -205,7 +214,7 @@ export function parseUrl(pathname: string, search: string): { state: UrlState; r
   for (const [k, v] of q) {
     if (!k.startsWith('p.')) continue
     const panel = k.slice(2)
-    if ((PANELS[panel] ?? SUBTABS[panel])?.includes(v)) s.panels[panel] = v
+    if ((own(PANELS, panel) ?? own(SUBTABS, panel))?.includes(v)) s.panels[panel] = v
   }
 
   const person = q.get('person')
@@ -228,6 +237,9 @@ function pathOf(s: UrlState): string {
   if (s.screen === 'conversions' && s.id != null) parts.push(String(s.id))
   return `${s.prefix}/${parts.filter(Boolean).join('/')}`
 }
+
+/** The path of the current screen without the prefix, for a share link that opens on it. */
+export const screenPath = (s: UrlState): string => pathOf({ ...s, prefix: '' })
 
 function viewParams(s: UrlState): URLSearchParams {
   const q = new URLSearchParams()
@@ -296,11 +308,15 @@ export function apiQuery(s: UrlState): URLSearchParams {
 /**
  * The patch that puts a share link's URL on the view the link was saved with (site, range, comparison, env,
  * actor and filters), or null when it already is there. `state` is the link's saved `viewState` query string.
- * What the viewer may still choose (metric, panels, tabs, sheets) is left alone.
+ * What the viewer may still choose (metric, panels, tabs, sheets) is left alone, except that a link just opened,
+ * which names no site yet, starts on the saved metric and panel tabs.
  */
 export function shareView(cur: UrlState, siteId: string, state: string): Partial<UrlState> | null {
   const v = parseUrl('/', `?${state}`).state
   const key = (fs: Filter[]) => fs.map((f) => `${f.dim}:${f.value}`).join('\n')
   if (cur.site === siteId && cur.range === v.range && cur.cmp === v.cmp && cur.env === v.env && cur.actor === v.actor && key(cur.filters) === key(v.filters)) return null
-  return { site: siteId, range: v.range, cmp: v.cmp, env: v.env, actor: v.actor, filters: v.filters }
+  const patch: Partial<UrlState> = { site: siteId, range: v.range, cmp: v.cmp, env: v.env, actor: v.actor, filters: v.filters }
+  if (!cur.site && cur.metric === DEFAULTS.metric && v.metric !== DEFAULTS.metric) patch.metric = v.metric
+  if (!cur.site && Object.keys(v.panels).length) patch.panels = { ...v.panels, ...cur.panels }
+  return patch
 }

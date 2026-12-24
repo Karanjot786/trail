@@ -6,10 +6,14 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log"
 	"math/rand/v2"
 	"net/http"
 	"net/netip"
 	"net/url"
+	"reflect"
+	"regexp"
+	"strconv"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -23,8 +27,12 @@ const (
 	maxListBody    = 2 << 20
 	maxRedirects   = 3
 	defaultRefresh = 24 * time.Hour
+	keyRefresh     = 6 * time.Hour // operators replace keys every few days
+	minRefresh     = time.Hour     // however soon a list says it expires
 	retryAfterFail = 15 * time.Minute
-	keyKickEvery   = 10 * time.Minute
+	keyKickEvery   = time.Minute // most often an unknown key id may cause a fetch
+	// listMaxAge is how old a copy may get when it cannot be refreshed. Addresses and keys change hands.
+	listMaxAge = 7 * 24 * time.Hour
 )
 
 // List formats.
@@ -79,7 +87,7 @@ type DirOptions struct {
 	// rest are prefix JSON. Tests point these at httptest servers.
 	URLs     map[string]string
 	Disabled bool          // never fetch (TRAIL_AGENT_LISTS=off): UA-only detection
-	Refresh  time.Duration // default 24 h, ±1/24 jitter
+	Refresh  time.Duration // default 24 h, ±1/24 jitter; keys and lists that expire sooner are fetched more often
 }
 
 // listState is one good copy of a list, swapped in whole.
@@ -88,12 +96,16 @@ type listState struct {
 	keys      []jwk
 	fetchedAt int64
 	entries   int
+	expires   time.Duration // how long the document says it holds, 0 = it does not say
 }
 
 type list struct {
 	spec listSpec
 	good atomic.Pointer[listState]
 	kick chan struct{} // an on-demand refresh (unknown keyid)
+	// For refresh and refreshLogged only, which run one at a time per list.
+	shrunk  *listState // the last download, when it was refused for having lost most entries
+	failing bool
 }
 
 // Directory holds the published agent and crawler IP lists and the Web Bot
@@ -105,10 +117,13 @@ type Directory struct {
 	byName  map[string]*list
 	started atomic.Bool
 
-	kickMu   sync.Mutex
-	lastKick map[string]time.Time
+	kickEvery time.Duration
+	logf      func(string, ...any)
 
-	relay *relayCache
+	relay   *relayCache
+	uses    uses
+	waitMu  sync.Mutex
+	waiting []waitingPage
 }
 
 // NewDirectory returns a Directory. Nothing is fetched until Start.
@@ -128,8 +143,9 @@ func NewDirectory(o DirOptions) *Directory {
 		c.Timeout = fetchTimeout
 	}
 	c.CheckRedirect = sameHostRedirect
-	d := &Directory{o: o, client: &c, byName: map[string]*list{}, lastKick: map[string]time.Time{}}
+	d := &Directory{o: o, client: &c, byName: map[string]*list{}, kickEvery: keyKickEvery, logf: log.Printf}
 	d.relay = newRelayCache(o.Now)
+	d.uses.m = map[sigBytes]use{}
 	specs := defaultLists
 	if o.URLs != nil {
 		specs = specsFor(o.URLs)
@@ -179,7 +195,7 @@ func sameHostRedirect(req *http.Request, via []*http.Request) error {
 	return nil
 }
 
-// Start fetches every list in the background: at once, then every Refresh
+// Start fetches every list in the background: at once, then at its interval
 // (±1/24 jitter), retrying 15 minutes after a failure. It returns at once and
 // does nothing when the directory is disabled. Cancel ctx to stop.
 func (d *Directory) Start(ctx context.Context) {
@@ -193,11 +209,13 @@ func (d *Directory) Start(ctx context.Context) {
 
 func (d *Directory) loop(ctx context.Context, l *list) {
 	for {
-		wait := d.o.Refresh
-		if jitter := int64(d.o.Refresh / 24); jitter > 0 {
+		ok := d.refreshLogged(ctx, l)
+		soonest := time.After(d.kickEvery)
+		wait := d.interval(l)
+		if jitter := int64(wait / 24); jitter > 0 {
 			wait += time.Duration(rand.Int64N(2*jitter+1) - jitter)
 		}
-		if err := d.refresh(ctx, l); err != nil {
+		if !ok {
 			wait = min(retryAfterFail, d.o.Refresh)
 		}
 		t := time.NewTimer(wait)
@@ -208,8 +226,52 @@ func (d *Directory) loop(ctx context.Context, l *list) {
 		case <-t.C:
 		case <-l.kick:
 			t.Stop()
+			select {
+			case <-ctx.Done():
+				return
+			case <-soonest:
+			}
 		}
 	}
+}
+
+// interval is how often l is fetched while that works.
+func (d *Directory) interval(l *list) time.Duration {
+	if l.spec.format == fmtJWKS {
+		return min(d.o.Refresh, keyRefresh)
+	}
+	if st := l.good.Load(); st != nil && st.expires > 0 {
+		return min(d.o.Refresh, max(st.expires, minRefresh))
+	}
+	return d.o.Refresh
+}
+
+// refreshLogged is refresh with one log line when a list starts to fail and one when it works again.
+func (d *Directory) refreshLogged(ctx context.Context, l *list) bool {
+	err := d.refresh(ctx, l)
+	switch {
+	case ctx.Err() != nil: // the server stops
+	case err != nil && !l.failing:
+		l.failing = true
+		old := "no copy is loaded"
+		if st := d.current(l); st != nil {
+			old = "the copy from " + time.UnixMilli(st.fetchedAt).UTC().Format(time.RFC3339) + " stays in use for up to 7 days"
+		}
+		d.logf("agents: %v; %s; trying again every 15 minutes", err, old)
+	case err == nil && l.failing:
+		l.failing = false
+		d.logf("agents: list %s is downloaded again", l.spec.name)
+	}
+	return err == nil
+}
+
+// current is l's copy, or nil when there is none young enough to trust.
+func (d *Directory) current(l *list) *listState {
+	st := l.good.Load()
+	if st == nil || d.o.Now().Sub(time.UnixMilli(st.fetchedAt)) > listMaxAge {
+		return nil
+	}
+	return st
 }
 
 // refresh fetches one list and swaps it in. On any error the last good copy stays.
@@ -247,10 +309,22 @@ func (d *Directory) refresh(ctx context.Context, l *list) error {
 	if err != nil {
 		return fmt.Errorf("list %s: %w", l.spec.name, err)
 	}
+	if old := d.current(l); old != nil && l.spec.format != fmtJWKS && st.entries*2 < old.entries &&
+		(l.shrunk == nil || !reflect.DeepEqual(l.shrunk.sets, st.sets)) {
+		l.shrunk = st
+		return fmt.Errorf("list %s: went from %d entries to %d, waiting for a second download that says the same", l.spec.name, old.entries, st.entries)
+	}
+	l.shrunk = nil
 	st.fetchedAt = d.o.Now().UnixMilli()
 	l.good.Store(st)
+	if l.spec.format == fmtJWKS {
+		d.checkWaiting()
+	}
 	return nil
 }
+
+// reSailExpires finds a SAIL document's expires_after, in seconds.
+var reSailExpires = regexp.MustCompile(`(?m)^expires_after\s*=\s*(\d{1,18})\b`)
 
 func parseList(s listSpec, body []byte) (*listState, error) {
 	switch s.format {
@@ -263,7 +337,12 @@ func parseList(s listSpec, body []byte) (*listState, error) {
 		for _, set := range sets {
 			n += set.Len()
 		}
-		return &listState{sets: sets, entries: n}, nil
+		st := &listState{sets: sets, entries: n}
+		if m := reSailExpires.FindSubmatch(body); m != nil {
+			secs, _ := strconv.ParseInt(string(m[1]), 10, 64)
+			st.expires = time.Duration(min(secs, 30*24*3600)) * time.Second
+		}
+		return st, nil
 	case fmtJWKS:
 		keys, err := parseJWKS(body)
 		if err != nil {
@@ -288,7 +367,7 @@ func (d *Directory) Status() []ListStatus {
 			s.Kind = "keys"
 		}
 		if st := l.good.Load(); st != nil && !d.o.Disabled {
-			s.FetchedAt, s.Entries, s.OK = st.fetchedAt, st.entries, true
+			s.FetchedAt, s.Entries, s.OK = st.fetchedAt, st.entries, d.current(l) != nil
 		}
 		out = append(out, s)
 	}
@@ -306,7 +385,7 @@ func (d *Directory) inSet(name, service string, all bool, ip string) bool {
 	if l == nil {
 		return false
 	}
-	st := l.good.Load()
+	st := d.current(l)
 	if st == nil {
 		return false
 	}
@@ -335,17 +414,25 @@ func (d *Directory) inAgentList(a Agent, ip string) bool {
 	return d.InList(a.IPList, ip)
 }
 
-// VerifyCrawler reports whether ip is in the published list of crawler bot
-// (a crawler catalogue name). It is false when the bot publishes no list.
-// A SAIL service with the bot's name (for example ClaudeBot) also counts.
-func (d *Directory) VerifyCrawler(bot, ip string) bool {
-	if name, ok := crawlerLists[bot]; ok {
-		return d.InList(name, ip)
+// VerifyCrawler compares ip with the published list of crawler bot (a crawler
+// catalogue name): its own list, or the service with its name in a SAIL list
+// (for example ClaudeBot). checked is false when no such list is loaded.
+func (d *Directory) VerifyCrawler(bot, ip string) (verified, checked bool) {
+	a, err := netip.ParseAddr(ip)
+	if err != nil {
+		return false, false
 	}
+	name, listed := crawlerLists[bot]
 	for _, l := range d.lists {
-		if l.spec.format == fmtSAIL && d.inSet(l.spec.name, bot, false, ip) {
-			return true
+		st := d.current(l)
+		if st == nil {
+			continue
+		}
+		for service, set := range st.sets {
+			if (listed && l.spec.name == name) || (!listed && l.spec.format == fmtSAIL && strings.EqualFold(service, bot)) {
+				return set.Contains(a), true
+			}
 		}
 	}
-	return false
+	return false, false
 }

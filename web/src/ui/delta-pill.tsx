@@ -11,10 +11,12 @@ export interface DeltaPillProps {
   goodWhen: 'up' | 'down' | 'flat'
   basis: Basis
   n?: number
+  /** Purchases of this period behind an amount: 0 with purchases is a sum, not "no purchases". */
+  curN?: number
 }
 
-export function DeltaPill({ cur, prev, kind, goodWhen, basis, n }: DeltaPillProps) {
-  const d = compare(cur, prev, kind, goodWhen, n)
+export function DeltaPill({ cur, prev, kind, goodWhen, basis, n, curN }: DeltaPillProps) {
+  const d = compare(cur, prev, kind, goodWhen, n, curN)
   const l = deltaLabel(d, basis)
   const Arrow = d.up == null ? null : d.up ? ArrowUp : ArrowDown
   const pill = (

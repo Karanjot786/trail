@@ -7,6 +7,7 @@ import (
 	"net/url"
 	"regexp"
 	"strings"
+	"unicode/utf8"
 
 	"github.com/mileusna/useragent"
 )
@@ -33,7 +34,35 @@ func ParseUA(ua string) (device, browser, os string, bot bool) {
 	case useragent.Linux:
 		os = "GNU/Linux"
 	}
-	return device, p.Name, os, bot
+	browser = p.Name
+	// For a user agent it knows nothing about, the parser returns all of it. An app can put a
+	// name or an id there, so only what looks like a product name is kept.
+	if browser != "" && (browser == ua || strings.Contains(browser, "@")) {
+		browser = "Other"
+	}
+	return device, browser, os, bot
+}
+
+var (
+	// Not after an "@": "/@jane@mastodon.social" is a profile page.
+	reEmail   = regexp.MustCompile(`(^|[/;:=,?&#])[^/;:=,?&#@\s]+?(?:@|%40)([A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)*\.[A-Za-z]{2,})`)
+	reFile    = regexp.MustCompile(`^[vV]?\d+\.\d+[.-]|^\d+(?:\.\d+)?x\.(?i:png|jpe?g|webp|avif|gif)$`) // jquery@3.6.0.min.js and logo@2x.png are files, jane@163.com a person
+	reJWT     = regexp.MustCompile(`eyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]+(?:\.[A-Za-z0-9_-]+)?`)
+	reJavaSID = regexp.MustCompile(`(?i);jsessionid=[^/;?#]*`)
+)
+
+// Mask replaces what identifies a person in the path of an address by its form alone: email
+// addresses and signed tokens (JWT), and it drops Java session ids.
+func Mask(path string) string {
+	path = reJavaSID.ReplaceAllString(path, "")
+	path = reJWT.ReplaceAllString(path, "[token]")
+	return reEmail.ReplaceAllStringFunc(path, func(m string) string {
+		g := reEmail.FindStringSubmatch(m)
+		if reFile.MatchString(g[2]) {
+			return m
+		}
+		return g[1] + "[email]"
+	})
 }
 
 var (
@@ -126,6 +155,18 @@ func ParseURL(u string) (host, path string, utm [5]string) {
 		utm[i] = q.Get(k)
 	}
 	return host, path, utm
+}
+
+// DecodePath writes a path from a server log the way ParseURL gives a page's: without percent-encoding,
+// so /@ann and /%40ann are one page. What is not valid encoding stays as it is.
+func DecodePath(p string) string {
+	if !strings.Contains(p, "%") {
+		return p
+	}
+	if d, err := url.PathUnescape(p); err == nil && utf8.ValidString(d) {
+		return d
+	}
+	return p
 }
 
 // RefHost returns the referrer's host without "www.", or "" when empty,

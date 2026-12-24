@@ -15,6 +15,9 @@ func TestParseUA(t *testing.T) {
 		{name: "mac chrome", ua: "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36",
 			device: "desktop", browser: "Chrome", os: "Mac"},
 		{name: "googlebot", ua: "Mozilla/5.0 (compatible; Googlebot/2.1; +http://www.google.com/bot.html)", bot: true},
+		{name: "app", ua: "MyShop/3.2 CFNetwork/1408 Darwin/22.5", device: "desktop", browser: "MyShop"},
+		{name: "an email", ua: "jane@example.com", device: "desktop", browser: "Other"},
+		{name: "words", ua: "customer 81723 jane doe", device: "desktop", browser: "Other"},
 		{name: "headless", ua: "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/120.0.0.0 Safari/537.36", bot: true},
 	}
 	for _, tt := range tests {

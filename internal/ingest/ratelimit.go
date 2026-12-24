@@ -5,6 +5,7 @@ import (
 	"crypto/rand"
 	"crypto/sha256"
 	"encoding/hex"
+	"net/http"
 	"sync"
 	"time"
 
@@ -35,6 +36,20 @@ func newLimiter(rps float64, burst int, now func() time.Time) *limiter {
 	l := &limiter{rps: rate.Limit(rps), burst: burst, now: now, m: map[string]*rate.Limiter{}, max: maxLimiters}
 	_, _ = rand.Read(l.key[:]) // never returns an error
 	return l
+}
+
+// LimitByIP serves h to each client IP at most rps times a second, with the given burst, and
+// answers 429 past that.
+func LimitByIP(h http.Handler, rps float64, burst int, ips *netx.Resolver) http.Handler {
+	l := newLimiter(rps, burst, time.Now)
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if !l.allow(ips.ClientIP(r)) {
+			w.Header().Set("Retry-After", "1")
+			http.Error(w, "too many requests", http.StatusTooManyRequests)
+			return
+		}
+		h.ServeHTTP(w, r)
+	})
 }
 
 // allow takes one token from ip's bucket.

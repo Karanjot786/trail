@@ -59,54 +59,73 @@ func cspCheck(policies []string, t trackerTag, site sites.Site, trailHost string
 
 	trail := cspTarget{host: strings.ToLower(trailHost)}
 	page := cspTarget{}
-	var scriptT, connectT []cspTarget // any one allowed is enough
+	if t.Via == "" {
+		return cspUnknownInstall(parsed, trail, page, site)
+	}
+	src := resolveTarget(t.Src)
+	connect := page
 	switch {
-	case t.Via == "":
-		scriptT, connectT = []cspTarget{trail, page}, []cspTarget{trail, page}
-	default:
-		src := resolveTarget(t.Src)
-		scriptT = []cspTarget{src}
-		switch {
-		case t.API != "":
-			connectT = []cspTarget{resolveTarget(t.API)}
-		case src.host != "" && sameHost(src.host, trailHost):
-			connectT = []cspTarget{trail}
-		default:
-			connectT = []cspTarget{page}
-		}
+	case t.API != "":
+		connect = resolveTarget(t.API)
+	case src.host != "" && sameHost(src.host, trailHost):
+		connect = trail
 	}
 	dynamicOK := t.Via != "tag" || t.Nonce != ""
 
-	var blocked, fixes []string
-	add := func(name string, targets []cspTarget) {
-		if !slices.Contains(blocked, name) {
-			blocked = append(blocked, name)
-		}
-		for _, tg := range targets {
-			if f := tg.String(); !slices.Contains(fixes, f) {
-				fixes = append(fixes, f)
-			}
-			if t.Via == "" {
-				break // unknown install: suggest the first-party-neutral Trail host only
-			}
-		}
-	}
-	for _, dirs := range parsed {
-		name, srcs, ok := pick(dirs, "script-src-elem", "script-src", "default-src")
-		if ok && !cspAllowsAny(srcs, scriptT, site.Domain, true, dynamicOK) {
-			add(name, scriptT)
-		}
-		name, srcs, ok = pick(dirs, "connect-src", "default-src")
-		if ok && !cspAllowsAny(srcs, connectT, site.Domain, false, true) {
-			add(name, connectT)
-		}
-	}
+	blocked, fixes := cspBlocks(parsed, src, connect, site, dynamicOK)
 	if len(blocked) > 0 {
 		return item("csp", cspLabel, "fail", CodeCSPBlocked,
 			"Your Content-Security-Policy "+strings.Join(blocked, " and ")+" does not allow Trail ("+strings.Join(fixes, " or ")+").",
 			"Add "+strings.Join(fixes, " or ")+" to "+strings.Join(blocked, " and ")+".")
 	}
 	return item("csp", cspLabel, "pass", CodeOK, "The Content-Security-Policy allows Trail.", "")
+}
+
+// cspBlocks lists the directives that stop a tracker loaded from script and
+// posting to connect, and the sources to add.
+func cspBlocks(policies []map[string][]string, script, connect cspTarget, site sites.Site, dynamicOK bool) (blocked, fixes []string) {
+	add := func(name string, tg cspTarget) {
+		if !slices.Contains(blocked, name) {
+			blocked = append(blocked, name)
+		}
+		if f := tg.String(); !slices.Contains(fixes, f) {
+			fixes = append(fixes, f)
+		}
+	}
+	for _, dirs := range policies {
+		if name, srcs, ok := pick(dirs, "script-src-elem", "script-src", "default-src"); ok && !cspAllowsScript(srcs, script, site.Domain, dynamicOK) {
+			add(name, script)
+		}
+		if name, srcs, ok := pick(dirs, "connect-src", "default-src"); ok && !cspAllows(srcs, connect, site.Domain) {
+			add(name, connect)
+		}
+	}
+	return blocked, fixes
+}
+
+// cspUnknownInstall judges a page whose tracker the scan could not see (a
+// component or inject() adds it in the browser). It may load from this Trail
+// or from the site's own domain, and script and events go the same way. Only
+// a policy that allows both ways is a pass, and only one that allows neither
+// is a failure.
+func cspUnknownInstall(policies []map[string][]string, trail, page cspTarget, site sites.Site) CheckItem {
+	direct, fixes := cspBlocks(policies, trail, trail, site, true)
+	first, _ := cspBlocks(policies, page, page, site, true)
+	switch {
+	case len(direct) == 0 && len(first) == 0:
+		return item("csp", cspLabel, "pass", CodeOK, "The Content-Security-Policy allows Trail.", "")
+	case len(direct) > 0 && len(first) > 0:
+		return item("csp", cspLabel, "fail", CodeCSPBlocked,
+			"Your Content-Security-Policy "+strings.Join(direct, " and ")+" does not allow Trail ("+strings.Join(fixes, " or ")+").",
+			"Add "+strings.Join(fixes, " or ")+" to "+strings.Join(direct, " and ")+".")
+	case len(direct) > 0:
+		return item("csp", cspLabel, "warn", CodeCSPBlocked,
+			"Could not tell how this page loads Trail. Your Content-Security-Policy allows a script on your own domain (/t/ or /_t/), but "+strings.Join(direct, " and ")+" blocks one that loads from "+trail.String()+".",
+			"If the script loads from "+trail.String()+", add it to "+strings.Join(direct, " and ")+". Otherwise nothing is needed: send a test visit to confirm.")
+	}
+	return item("csp", cspLabel, "warn", CodeCSPBlocked,
+		"Could not tell how this page loads Trail. Your Content-Security-Policy allows a script from "+trail.String()+", but "+strings.Join(first, " and ")+" blocks one on your own domain (/t/ or /_t/), which is the components' default.",
+		"If the script or its events use your own domain, add 'self' to "+strings.Join(first, " and ")+". Otherwise nothing is needed: send a test visit to confirm.")
 }
 
 func pick(dirs map[string][]string, names ...string) (string, []string, bool) {
@@ -118,19 +137,14 @@ func pick(dirs map[string][]string, names ...string) (string, []string, bool) {
 	return "", nil, false
 }
 
-// cspAllowsAny reports whether the source list allows at least one target.
-// With 'strict-dynamic' (script lists only) host sources are ignored and a
-// script is allowed only when a trusted script injects it (dynamicOK).
-func cspAllowsAny(srcs []string, targets []cspTarget, siteHost string, script, dynamicOK bool) bool {
-	if script && slices.ContainsFunc(srcs, func(s string) bool { return strings.EqualFold(s, "'strict-dynamic'") }) {
+// cspAllowsScript is cspAllows for a script list. With 'strict-dynamic' host
+// sources are ignored and a script is allowed only when a trusted script
+// injects it (dynamicOK).
+func cspAllowsScript(srcs []string, tg cspTarget, siteHost string, dynamicOK bool) bool {
+	if slices.ContainsFunc(srcs, func(s string) bool { return strings.EqualFold(s, "'strict-dynamic'") }) {
 		return dynamicOK
 	}
-	for _, tg := range targets {
-		if cspAllows(srcs, tg, siteHost) {
-			return true
-		}
-	}
-	return false
+	return cspAllows(srcs, tg, siteHost)
 }
 
 func cspAllows(srcs []string, tg cspTarget, siteHost string) bool {

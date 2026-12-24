@@ -6,6 +6,7 @@ import (
 	"encoding/hex"
 	"net/http"
 	"net/netip"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -139,14 +140,23 @@ func VerifyProxy(r *http.Request, site string, body []byte, keys Keys, now time.
 	if err != nil {
 		return Result{}, false
 	}
-	msg := message(site, p.ts, ipHdr, geo, src, host, body)
-	verified := false
-	for _, k := range keys(site, p.prefix) {
-		m := hmac.New(sha256.New, k)
-		m.Write(msg)
-		if hmac.Equal(m.Sum(nil), p.sig) {
-			verified = true
-			break
+	secrets := keys(site, p.prefix)
+	signed := func(geo string) bool {
+		msg := message(site, p.ts, ipHdr, geo, src, host, body)
+		return slices.ContainsFunc(secrets, func(k []byte) bool {
+			m := hmac.New(sha256.New, k)
+			m.Write(msg)
+			return hmac.Equal(m.Sum(nil), p.sig)
+		})
+	}
+	verified := signed(geo)
+	if latin1 := fromLatin1(geo); !verified && latin1 != geo && signed(latin1) {
+		// trail-analytics up to 0.3.0 sent the location it signed as Latin-1
+		// bytes. On Netlify that text was itself misread UTF-8, so there the
+		// bytes already are the right name.
+		verified = true
+		if !utf8.ValidString(geo) {
+			geo = latin1
 		}
 	}
 	if !verified {
@@ -164,6 +174,26 @@ func VerifyProxy(r *http.Request, site string, body []byte, keys Keys, now time.
 		}
 	}
 	return res, true
+}
+
+// NoClientIP reports whether a refused forward carries a well-formed signature
+// but no address Trail can read: the site's host does not pass the visitor's
+// IP on. The token is not the problem, so the sender is told apart.
+func NoClientIP(r *http.Request) bool {
+	if _, ok := parseProxyHeader(r.Header.Get("X-Trail-Proxy")); !ok {
+		return false
+	}
+	_, err := netip.ParseAddr(r.Header.Get("X-Trail-IP"))
+	return err != nil
+}
+
+// fromLatin1 reads each byte of s as one ISO 8859-1 character.
+func fromLatin1(s string) string {
+	rs := make([]rune, len(s))
+	for i := range len(s) {
+		rs[i] = rune(s[i])
+	}
+	return string(rs)
 }
 
 // validGeo keeps only well-formed edge values. Without a valid country the

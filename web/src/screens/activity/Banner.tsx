@@ -14,13 +14,14 @@ export function bannerText(count: number, all: number | null, noun: string): str
   return `${fmtInt(count)} · ${fmtPct(count / all)} of ${fmtInt(all)} ${noun}`
 }
 
-export function Banner({ count, filtered, loading, noun, of = 'visitors' }: { count: number; filtered: boolean; loading?: boolean; noun: string; of?: 'visitors' | 'sessions' }) {
+export function Banner({ count, filtered, loading, noun, of = 'visitors' }: { count: number | null; filtered: boolean; loading?: boolean; noun: string; of?: 'visitors' | 'sessions' }) {
   const { s } = useAq()
   const stats = useStats()
   const q = apiQuery({ ...s, filters: [] })
-  const all = useQuery<Stats>(`stats|${q.toString()}|${s.prefix}`, async (sig) => api.stats(q, sig), { enabled: filtered && reportSite(s) })
+  const all = useQuery<Stats>(`stats|${q.toString()}|${s.prefix}`, async (sig) => api.stats(q, sig), { enabled: filtered && reportSite(s), pollMs: 60_000 })
   const w = stats.data?.window
   if (loading) return <p className="act-callout" aria-hidden="true">&nbsp;</p>
+  if (count == null) return null // the list failed and says so itself; "0 people" would be a claim
   return (
     <p className="act-callout" data-testid="activity-banner">
       {filtered ? (

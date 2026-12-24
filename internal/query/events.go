@@ -54,7 +54,7 @@ func nowMs(p Params) int64 {
 
 // bucketValues runs q, whose rows are (ts, key, v), and returns one point per bucket of p's window.
 // It sums v, or counts distinct keys when distinct is set. Buckets that start after now are nil.
-func bucketValues(db *sql.DB, p Params, q string, args []any, distinct bool) ([]Point, error) {
+func bucketValues(db DB, p Params, q string, args []any, distinct bool) ([]Point, error) {
 	starts := bucketStarts(p.From, p.To, bucketKind(p), p.TZ)
 	vals := make([]float64, len(starts))
 	seen := make([]map[string]bool, len(starts))
@@ -131,14 +131,22 @@ func outboundHost(target string) string {
 
 // ---- Event catalogue ----
 
+// The catalogue's property totals are kept per row, and a row is a kind and a name: a site may
+// name its own event "Outbound link", like the built-in row. customKey prefixes a custom event's
+// name; the outbound row has the one key outboundKind, which no custom key can equal.
+const (
+	customKey    = "custom\x00"
+	outboundKind = "outbound"
+)
+
 type propAgg struct {
 	total  int
 	values map[string]int
 }
 
-// EventCatalogue lists the custom events in range plus one "Outbound link" row, by count.
+// EventCatalogue lists the custom events in range (those with a name; a submitted form is one, named by its id) plus one "Outbound link" row, by count.
 // Each row carries up to 20 property keys with their distinct count and 3 most common values.
-func EventCatalogue(db *sql.DB, p Params) ([]EventRow, error) {
+func EventCatalogue(db DB, p Params) ([]EventRow, error) {
 	if err := needSite(p); err != nil {
 		return nil, err
 	}
@@ -149,10 +157,17 @@ func EventCatalogue(db *sql.DB, p Params) ([]EventRow, error) {
 	rows := []EventRow{}
 	byName := map[string]int{}
 	err = forRows(db, cte+`SELECT name, count(*), count(DISTINCT person), max(ts) FROM ev
-WHERE type<>'pageview' AND type='event' GROUP BY name ORDER BY 2 DESC, 1 LIMIT ?`, append(args, maxCatalogue), func(r *sql.Rows) error {
+WHERE type<>'pageview' AND type IN ('event','form') GROUP BY name ORDER BY 2 DESC, 1 LIMIT ?`, append(args, maxCatalogue), func(r *sql.Rows) error {
 		e := EventRow{Kind: "custom", Props: []EventProp{}}
 		if err := r.Scan(&e.Name, &e.Count, &e.People, &e.LastSeen); err != nil {
 			return err
+		}
+		if e.Name == "" {
+			// An event sent without a name is no event on any screen: the event breakdown, the event
+			// filter, goals and EventDetail all need a name, so a row here could not be opened or
+			// filtered. It is dropped here and not in SQL: a name<>'' term would move this statement
+			// off events_site_type_ts (TestPlanGuard). Its properties go with it (byName below).
+			return nil
 		}
 		byName[e.Name] = len(rows)
 		rows = append(rows, e)
@@ -164,7 +179,7 @@ WHERE type<>'pageview' AND type='event' GROUP BY name ORDER BY 2 DESC, 1 LIMIT ?
 
 	aggs := map[string]map[string]*propAgg{}
 	err = forRows(db, cte+`SELECT ev.name, j.key, `+propValueSQ+`, count(*) FROM ev, `+propsEachSQ+`
-WHERE ev.type<>'pageview' AND ev.type='event' GROUP BY 1, 2, 3`, args, func(r *sql.Rows) error {
+WHERE ev.type<>'pageview' AND ev.type IN ('event','form') GROUP BY 1, 2, 3`, args, func(r *sql.Rows) error {
 		var name, key, val string
 		var n int
 		if err := r.Scan(&name, &key, &val, &n); err != nil {
@@ -173,7 +188,7 @@ WHERE ev.type<>'pageview' AND ev.type='event' GROUP BY 1, 2, 3`, args, func(r *s
 		if _, ok := byName[name]; !ok {
 			return nil
 		}
-		addProp(aggs, name, key, val, n)
+		addProp(aggs, customKey+name, key, val, n)
 		return nil
 	})
 	if err != nil {
@@ -194,18 +209,21 @@ WHERE ev.type<>'pageview' AND ev.type='event' GROUP BY 1, 2, 3`, args, func(r *s
 			if err := r.Scan(&target, &n); err != nil {
 				return err
 			}
-			addProp(aggs, outboundName, "host", outboundHost(target), n)
+			addProp(aggs, outboundKind, "host", outboundHost(target), n)
 			return nil
 		})
 		if err != nil {
 			return nil, fmt.Errorf("outbound hosts: %w", err)
 		}
-		byName[outboundName] = len(rows)
 		rows = append(rows, out)
 	}
 
 	for i := range rows {
-		rows[i].Props = catalogueProps(aggs[rows[i].Name])
+		if rows[i].Kind == "outbound" {
+			rows[i].Props = catalogueProps(aggs[outboundKind])
+		} else {
+			rows[i].Props = catalogueProps(aggs[customKey+rows[i].Name])
+		}
 	}
 	sort.SliceStable(rows, func(i, j int) bool {
 		if rows[i].Count != rows[j].Count {
@@ -270,17 +288,38 @@ func catalogueProps(keys map[string]*propAgg) []EventProp {
 
 // ---- Event detail ----
 
-// eventWhere selects one catalogue row's events: a custom event by name, or every outbound click.
+// eventWhere selects one catalogue row's events: a custom event or a form by name, or every outbound click.
 func eventWhere(name string) (string, []any) {
 	if name == outboundName {
 		return "type='outbound'", nil
 	}
-	return "type='event' AND name<>'' AND name=?", []any{name}
+	return "type IN ('event','form') AND name<>'' AND name=?", []any{name}
+}
+
+// isEvent is eventWhere for a row that was read.
+func isEvent(typ, rowName, name string) bool {
+	if name == outboundName {
+		return typ == "outbound"
+	}
+	return (typ == "event" || typ == "form") && rowName == name
+}
+
+// CheckEvent is ErrNotFound when the site has never sent an event of that name.
+func CheckEvent(db DB, site, name string) error {
+	where, args := eventWhere(name)
+	var ok bool
+	if err := db.QueryRow(`SELECT EXISTS(SELECT 1 FROM events WHERE site_id=? AND `+where+`)`, append([]any{site}, args...)...).Scan(&ok); err != nil {
+		return fmt.Errorf("event: %w", err)
+	}
+	if !ok && name != outboundName {
+		return fmt.Errorf("event %q: %w", name, ErrNotFound)
+	}
+	return nil
 }
 
 // EventDetail returns one event's counts (and the comparison period's), its series, a breakdown of
 // every property (up to 50 values per key) and its 15 latest occurrences. An unknown name gives zeros.
-func EventDetail(db *sql.DB, p Params, name string) (EventDetailResult, error) {
+func EventDetail(db DB, p Params, name string) (EventDetailResult, error) {
 	res := EventDetailResult{Name: name, Series: []Point{}, PrevSeries: []Point{}, Props: []EventPropRows{}, Latest: []EventLatest{}}
 	if err := needSite(p); err != nil {
 		return res, err
@@ -323,11 +362,12 @@ func EventDetail(db *sql.DB, p Params, name string) (EventDetailResult, error) {
 	if err != nil {
 		return res, err
 	}
-	if res.Props, err = eventPropRows(db, cte, args, name, where, wargs); err != nil {
+	if res.Props, res.PropsTotal, err = eventPropRows(db, cte, args, name, where, wargs); err != nil {
 		return res, fmt.Errorf("event props: %w", err)
 	}
+	// +ts, +id: the event comes from events_site_name_ts, not from the whole range in order of time.
 	err = forRows(db, cte+`SELECT ts, person, ident, session_id, props, `+outboundTargetSQ+` FROM ev WHERE `+where+
-		` ORDER BY ts DESC, id DESC LIMIT ?`, append(append(args, wargs...), maxEventLatest), func(r *sql.Rows) error {
+		` ORDER BY +ts DESC, +id DESC LIMIT ?`, append(append(args, wargs...), maxEventLatest), func(r *sql.Rows) error {
 		var l EventLatest
 		var ident bool
 		var props, target string
@@ -348,8 +388,9 @@ func EventDetail(db *sql.DB, p Params, name string) (EventDetailResult, error) {
 	return res, nil
 }
 
-// eventPropRows breaks the event down by every property value: count and distinct people.
-func eventPropRows(db *sql.DB, cte string, args []any, name, where string, wargs []any) ([]EventPropRows, error) {
+// eventPropRows breaks the event down by property value, count and distinct people: the 20 most
+// used properties, and how many there are.
+func eventPropRows(db DB, cte string, args []any, name, where string, wargs []any) ([]EventPropRows, int, error) {
 	type val struct {
 		v             string
 		count, people int
@@ -377,7 +418,7 @@ func eventPropRows(db *sql.DB, cte string, args []any, name, where string, wargs
 			return nil
 		})
 		if err != nil {
-			return nil, err
+			return nil, 0, err
 		}
 		for h, v := range hosts {
 			v.people = len(people[h])
@@ -385,7 +426,7 @@ func eventPropRows(db *sql.DB, cte string, args []any, name, where string, wargs
 		}
 	} else {
 		err := forRows(db, cte+`SELECT j.key, `+propValueSQ+`, count(*), count(DISTINCT ev.person) FROM ev, `+propsEachSQ+
-			` WHERE `+strings.ReplaceAll(where, "type=", "ev.type=")+` GROUP BY 1, 2`, append(args, wargs...), func(r *sql.Rows) error {
+			` WHERE `+strings.Replace(where, "type", "ev.type", 1)+` GROUP BY 1, 2`, append(args, wargs...), func(r *sql.Rows) error {
 			var key string
 			var v val
 			if err := r.Scan(&key, &v.v, &v.count, &v.people); err != nil {
@@ -395,7 +436,7 @@ func eventPropRows(db *sql.DB, cte string, args []any, name, where string, wargs
 			return nil
 		})
 		if err != nil {
-			return nil, err
+			return nil, 0, err
 		}
 	}
 	keys := make([]string, 0, len(byKey))
@@ -420,6 +461,7 @@ func eventPropRows(db *sql.DB, cte string, args []any, name, where string, wargs
 			}
 			return vs[i].v < vs[j].v
 		})
+		distinct := len(vs)
 		if len(vs) > maxPropValues {
 			vs = vs[:maxPropValues]
 		}
@@ -427,9 +469,9 @@ func eventPropRows(db *sql.DB, cte string, args []any, name, where string, wargs
 		for i, v := range vs {
 			rows[i] = EventPropValue{Value: v.v, Count: v.count, People: v.people}
 		}
-		out = append(out, EventPropRows{Key: k, Rows: rows})
+		out = append(out, EventPropRows{Key: k, Distinct: distinct, Rows: rows})
 	}
-	return out, nil
+	return out, len(byKey), nil
 }
 
 // needSite rejects site=all (and a missing site) for per-site reports.

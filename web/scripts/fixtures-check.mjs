@@ -52,7 +52,7 @@ const ROUTES = [
   [/^\/sites\/summary$/, 'SiteSummary', true], [/^\/sites\/[^/]+\/status$/, 'SiteStatus', false], [/^\/sites$/, 'Site', true],
   [/^\/stats$/, 'Stats', false], [/^\/series$/, 'Series', false], [/^\/breakdown$/, 'Row', true], [/^\/changes$/, 'Changes', false],
   [/^\/heatmap$/, 'Heatmap', false], [/^\/live$/, 'Live', false], [/^\/visitors$/, 'Person', true], [/^\/sessions$/, 'SessionRow', true],
-  [/^\/journey$/, 'JourneySession', true], [/^\/campaigns$/, 'Campaign', true], [/^\/ai-referrals$/, 'AIReferral', true],
+  [/^\/journey$/, 'JourneySession', true], [/^\/acquisition$/, 'Acquisition', false], [/^\/campaigns$/, 'Campaign', true], [/^\/ai-referrals$/, 'AIReferral', true],
   [/^\/events$/, 'EventRow', true], [/^\/events\/detail$/, 'EventDetail', false], [/^\/goals$/, 'Goal', true],
   [/^\/goals\/report$/, 'GoalRow', true], [/^\/goals\/[^/]+\/detail$/, 'GoalDetail', false], [/^\/paths$/, 'PathsReport', false],
   [/^\/funnels$/, 'Funnel', true], [/^\/funnels\/[^/]+\/report$/, 'FunnelReport', false], [/^\/funnels\/[^/]+\/dropoff$/, 'DropoffPerson', true],

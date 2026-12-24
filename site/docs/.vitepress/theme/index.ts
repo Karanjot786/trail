@@ -21,9 +21,13 @@ export default {
     if (!inBrowser) return
     // The VitePress router takes every same-origin HTML link, including the
     // landing page and the demo. Send anything outside /docs/ to the browser.
+    // Never the page already on screen: the host serves this app as the 404 page
+    // for any unknown URL, and loading that URL again would loop forever.
     const prev = router.onBeforeRouteChange
     router.onBeforeRouteChange = (to) => {
-      if (!isDocsPath(new URL(to, location.href).pathname)) {
+      // `to` is a path. Appending it to the origin keeps "//host" a path.
+      const { pathname } = new URL(location.origin + to)
+      if (!isDocsPath(pathname) && pathname !== location.pathname) {
         location.assign(to)
         return false
       }

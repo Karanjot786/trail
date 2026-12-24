@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"trail/internal/api"
+	"trail/internal/query"
 	"trail/internal/seed"
 	"trail/internal/sites"
 	"trail/internal/store"
@@ -45,7 +46,7 @@ var idRoutes = regexp.MustCompile(`^(goals/[0-9]+/detail|funnels/[0-9]+/(report|
 
 func init() {
 	for _, r := range strings.Fields(`sites sites/summary stats series breakdown changes heatmap live visitors sessions
-		journey campaigns ai-referrals events events/detail goals goals/report paths funnels revenue revenue/breakdown
+		journey acquisition campaigns ai-referrals events events/detail goals goals/report paths funnels revenue revenue/breakdown
 		crawlers notes views delivery ai-visibility agents ai-setup`) {
 		routes[r] = true
 	}
@@ -121,6 +122,9 @@ func (d *demo) reseed() error {
 		_ = st.Close()
 		return fmt.Errorf("demo site: %w", err)
 	}
+	// The demo does not take part in the gate the real sites share. Its one connection runs one
+	// report at a time whatever comes in, so it needs no other bound, and its visitors, who need
+	// no login, would otherwise hold turns of the real sites while they wait for that connection.
 	next := &snapshot{st: st, h: api.New(st.DB(), reg, d.tz, api.WithClock(d.now))}
 	if old := d.snap.Swap(next); old != nil {
 		time.AfterFunc(grace, func() { _ = old.st.Close() })
@@ -145,18 +149,24 @@ func fill(st *store.Store, tz *time.Location, now time.Time) error {
 
 // schedule rebuilds the data at the next 00:05 in the demo's zone, then repeats.
 func (d *demo) schedule() {
-	t := d.now().In(d.tz)
-	at := time.Date(t.Year(), t.Month(), t.Day(), 0, 0, 0, 0, d.tz).Add(reseedAt)
-	if !at.After(t) {
-		at = time.Date(t.Year(), t.Month(), t.Day()+1, 0, 0, 0, 0, d.tz).Add(reseedAt)
-	}
+	t := d.now()
 	// ponytail: the timer chain lives for the process; add a Close if embedding needs it.
-	time.AfterFunc(at.Sub(t), func() {
+	time.AfterFunc(nextReseed(t.In(d.tz)).Sub(t), func() {
 		if err := d.reseed(); err != nil {
 			log.Printf("demo: reseed: %v", err) // keep serving the previous data
 		}
 		d.schedule()
 	})
+}
+
+// nextReseed is the first moment after t that is reseedAt into a day of t's zone: 00:05, or
+// 01:05 on a day that starts at 01:00.
+func nextReseed(t time.Time) time.Time {
+	at := query.DayAt(t, 0).Add(reseedAt)
+	if !at.After(t) {
+		at = query.DayAt(t, 1).Add(reseedAt)
+	}
+	return at
 }
 
 // ServeHTTP refuses anything but GET, allows only the listed routes, and

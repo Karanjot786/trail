@@ -138,8 +138,11 @@ chk(13, 'row legibility: bars at least 5 px, numbers next to the bar, 0 not a da
 chk(14, 'panels pair without holes (equal heights per row)', async ({ page, goto }) => {
   await goto('/')
   const tops = new Map<number, number[]>()
-  for (const n of ['Pages', 'Sources', 'Location', 'Devices']) {
-    const b = (await panel(page, n).boundingBox())!
+  // All four in one reading. Read one after the other, a row that grew while its report arrived gave two heights
+  // for one row, and the check failed about once in eight runs with nothing wrong on the page.
+  const els = await Promise.all(['Pages', 'Sources', 'Location', 'Devices'].map(async (n) => (await panel(page, n).elementHandle())!))
+  const boxes = await page.evaluate((list) => list.map((e) => e.getBoundingClientRect()).map((b) => ({ y: b.y, height: b.height })), els)
+  for (const b of boxes) {
     const k = Math.round(b.y)
     tops.set(k, [...(tops.get(k) ?? []), b.height])
   }
@@ -179,7 +182,7 @@ chk(17, 'what changed: a rate item switches the chart metric', async ({ page, go
 chk(18, 'freshness line names the zone, "Every visit counted" and links to AI visibility', async ({ page, goto }) => {
   await goto('/')
   const f = page.getByTestId('freshness')
-  await expect(f).toContainText(/Updated \d+s ago/)
+  await expect(f).toContainText(/Updated (just now|\d+s ago)/)
   await expect(f).toContainText('Every visit counted')
   await expect(f).toContainText(/Bot requests left out/i)
   await f.getByRole('link').click()

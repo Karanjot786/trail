@@ -1,6 +1,6 @@
 name: Release
-# On a v* tag: test, build the binaries for every OS/CPU with the dashboard and
-# tracker embedded, and attach them plus checksums.txt to a GitHub release.
+# On a v* tag: run the whole CI workflow on the tagged commit. When it passes,
+# build the binaries for every OS/CPU with the dashboard and tracker embedded, and attach them plus checksums.txt to a GitHub release.
 # install.sh downloads from here.
 on:
   push:
@@ -10,17 +10,21 @@ permissions:
   contents: write
 
 jobs:
+  ci:
+    uses: ./.github/workflows/ci.yml
+    permissions: { contents: read }
+
   release:
+    needs: ci
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - uses: actions/setup-go@v5
+      - uses: actions/setup-go@v6
         with: { go-version-file: go.mod }
       - uses: pnpm/action-setup@v4
         with: { version: 9 }
       - uses: actions/setup-node@v4
         with: { node-version: 22 }
-      - run: go test ./...
       - name: Build the tracker and the dashboard
         run: |
           (cd tracker && npm ci && node build.mjs)
@@ -33,6 +37,7 @@ jobs:
           TRAIL_DB=/tmp/smoke/t.db /tmp/smoke/trail serve > /tmp/smoke/log 2>&1 &
           for i in $(seq 1 20); do /tmp/smoke/trail health && break; sleep 0.5; done
           grep -q 'Log in with:' /tmp/smoke/log
+          /tmp/smoke/trail health # the loop above also ends when it never answered
       - name: Publish
         env:
           GH_TOKEN: ${{ github.token }}

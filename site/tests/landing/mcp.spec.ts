@@ -6,7 +6,8 @@ test('honest answer', async ({ page }) => {
   await expect(a2).toContainText('counts each goal on its own')
   await expect(a2).toContainText('get_journey')
   await expect(a2).not.toContainText('rose by a third')
-  await expect(page.locator('.t7')).toHaveText('7 tools')
+  // The count is every tool on /mcp; the list under it is a selection.
+  await expect(page.locator('.t7')).toHaveText('25 tools, including')
   await expect(page.locator('.tools7 li')).toHaveCount(7)
 })
 

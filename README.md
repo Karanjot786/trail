@@ -12,7 +12,7 @@
 
 Self-hosted web analytics for your own sites: the smallest tracker that still shows the whole visitor journey, private by default until your visitor says yes, on one self-hosted binary. It also shows how AI crawlers, assistants and browsing agents reach your site. Go, SQLite, an embedded React dashboard, and tracker files under 2 KB gzipped.
 
-**[Docs](https://trail.karanjot.co.in/docs/quickstart/)** · [Quickstart](https://trail.karanjot.co.in/docs/quickstart/) · [Live demo](https://trail.karanjot.co.in/demo)
+**[Docs](https://trail.karanjot.co.in/docs/quickstart)** · [Quickstart](https://trail.karanjot.co.in/docs/quickstart) · [Live demo](https://trail.karanjot.co.in/demo)
 
 ![Trail dashboard](docs/overview.png)
 
@@ -68,7 +68,7 @@ No password or secret to set up: the first start prints a generated dashboard pa
 
 | Variable | Default | Notes |
 |---|---|---|
-| `TRAIL_PASSWORD` | generated | Dashboard login password. Unset: generated on first start and printed once in the log; `trail reset-password` makes a new one |
+| `TRAIL_PASSWORD` | generated | Dashboard login password, 12 characters or more. Unset: generated on first start and printed once in the log; `trail reset-password` makes a new one |
 | `TRAIL_DB` | `trail.db` (`/data/trail.db` in Docker) | SQLite file path |
 | `TRAIL_ADDR` | `:8080` | Listen address |
 | `TRAIL_SITES` | empty | Optional `id=domain,id2=domain2`, added at startup if missing. Sites edited in the dashboard keep their edits. You can also add sites in **Settings** |
@@ -83,7 +83,7 @@ No password or secret to set up: the first start prints a generated dashboard pa
 
 ## Add a site
 
-Open **Settings** in the dashboard and click **Add site**. Paste the domain the site runs on; the site id is suggested from it (it goes in `data-site` and can't be changed later). The site's **Install** panel has copy-ready code for a script tag, npm, Next.js, React and a Vercel rewrite, filled in with the site id and your Trail host. It then polls the server every 3 seconds and shows "Waiting for the first event…" until the first event lands. If it stays **Blocked**, its checks say why; bot protection that challenges the check shows a warning rather than a failure, and a robots.txt that disallows AI crawlers is a warning only.
+Open **Settings → Websites** in the dashboard and click **Add website**. Paste the domain the site runs on; the site id is suggested from it (it goes in `data-site` and can't be changed later). **Settings → Install** then has copy-ready code for HTML, Next.js, React / Vite, Astro, Vue / Nuxt, SvelteKit, WordPress and Hugo / Jekyll, filled in with the site id and your Trail host (the Next.js and React code uses the npm package; for a proxy rewrite see below). It shows "Waiting for first event" and checks again by itself until the first event lands, and **Send a test visit** opens your site and watches for it. If it shows **Blocked**, the checks under it say why; bot protection that challenges the check shows a warning rather than a failure, and a robots.txt that disallows AI crawlers is a warning only.
 
 Deleting a site stops ingest at once and keeps its data, so adding the same id again brings it back. Tick "also delete data" to remove its events, goals and identities in one go. The same routes are on the API: `GET/POST /api/v1/sites`, `PATCH/DELETE /api/v1/sites/{id}` (`?purge=1` deletes data) and `GET /api/v1/sites/{id}/status`; changes need a `write` token.
 
@@ -159,9 +159,11 @@ trail.consent(true);                             // visitor said yes: upgrade to
 trail.consent(false);                            // visitor said no: wipe ids, stop sending
 ```
 
-Calls made before the script loads are queued if you define `window.trail` as a function and collect arguments in `window.trailq`.
+Calls made before the script loads are queued if you define `window.trail` as a function that pushes its arguments, as one array per call, to `window.trailq`: `window.trail = window.trail || function (...args) { (window.trailq = window.trailq || []).push(args); };`. Before the script has loaded, call it as `trail('track', 'signup_clicked')`.
 
-`identify` with a different user on the same device rotates the anonymous id first, so users are never merged by accident.
+For visitors who send Do Not Track or Global Privacy Control, and on `localhost` without `data-dev`, `window.trail` exists and its methods do nothing. `identify()` with `null`, `undefined` or `''` does nothing either.
+
+`identify` with a different user on the same device rotates the anonymous id first, so two users of one browser are not merged. Every open tab follows the id the browser holds now.
 
 Script attributes:
 
@@ -179,30 +181,31 @@ Script attributes:
 | `data-forms` | Opt in to form-submit events; records the form id or name, never field values. Loaded via `t.x.js` |
 | `data-errors` | Opt in to JS error events, at most 5 per page. Loaded via `t.x.js` |
 | `data-hash` | Count hash-router navigation (`#/x`, `#!/x`) as pageviews. Loaded via `t.x.js` |
+| `data-query` | Count a `history.replaceState` that changes only the query string as a pageview (off by default: search boxes and filters do this per keystroke). Loaded via `t.x.js` |
 | `data-cfasync` | Set to `false` on Cloudflare so Rocket Loader leaves the tag alone (it can delay or interfere with the tracker) |
 
 Any element with `data-trail="Name"` records a named click event (full mode). `/_t/t.p.js` is a smaller private-only build.
 
 ## What is tracked
 
-- **Pageviews**, with referrer, UTM and country/device/browser/OS derived server-side from the request
+- **Pageviews**, with referrer, UTM and country/device/browser/OS derived server-side from the request. A `history.pushState` that changes the path or the query string, a `history.replaceState` that changes the path, back and forward navigation and a page restored from the back/forward cache count; a `replaceState` that changes only the query string does not, unless the tag has `data-query`
 - **Engagement**: visible time on page and scroll depth
 - **Events**: custom events, named clicks, identify, outbound link clicks; form submits and JS errors (max 5 per page) when opted in
 - Bots are stored with a flag and excluded from every dashboard number.
 
 Definitions:
 
-- **Session**: ends after 30 minutes of inactivity, 24-hour hard cap. A new external referrer or new UTM starts a new session. Sessions do not split at midnight.
-- **Visitors**: distinct people with at least one non-bot event in the range. A person is the user id from `identify` if there is one, otherwise the anonymous id. Visitors are not reset daily.
+- **Session**: ends after 30 minutes of inactivity, 24-hour hard cap. A pageview from a new external referrer or with a new `utm_source` starts a new session, in every privacy mode. Sessions do not split at midnight. A report counts the part of a session that is in its range, so one that runs past midnight is in the report of both days, each with its own pages.
+- **Visitors**: distinct people with at least one non-bot pageview in the range. Someone whose only activity in the range is an event, for example from a tab opened before it began, is not a visitor of that range. A person is the user id from `identify` if there is one, otherwise the anonymous id. In full mode, after consent and after `identify` a person is counted once however many days they come. A private visitor (no cookie: private mode, and the default mode before consent) is a new visitor each day, so over a range of several days that part of Visitors adds up the daily visitors. The Overview says how many of the visitors that is. See [what private counting cannot do](https://trail.karanjot.co.in/docs/tracking/privacy#limits).
 - **Engaged session**: 10 s or more of visible time, or 2+ pageviews, or any custom event or identify.
 - **Bounce rate**: `1 - engaged sessions / sessions`.
-- **Online**: distinct anonymous ids with any event in the last 5 minutes.
+- **Online**: distinct people (counted as above) with any event in the last 5 minutes.
 
 ## Geo
 
 Countries work out of the box. The binary embeds the DB-IP Lite Country database (about 8.5 MB), so there is nothing to download or configure. The lookup happens in memory; the IP is never stored or sent anywhere.
 
-For region and city, download `dbip-city-lite-YYYY-MM.mmdb` from <https://db-ip.com/db/lite.php>, put it on the server (for example in `/data`) and set `TRAIL_GEO_DB` to its path. It replaces the built-in database. Private and consent-denied visitors keep country only, whichever database is in use.
+For region and city, download `dbip-city-lite-YYYY-MM.mmdb` from <https://db-ip.com/db/lite.php>, put it on the server (for example in `/data`) and set `TRAIL_GEO_DB` to its path. It replaces the built-in database. Private visitors, which includes everyone in the default mode before consent, keep country only, whichever database is in use.
 
 Settings → Config shows which database is in use and its month. The built-in file is refreshed monthly with `make geo` (`scripts/update-geo.sh`); a scheduled workflow opens a PR with each new edition.
 
@@ -210,28 +213,31 @@ Settings → Config shows which database is in use and its month. The built-in f
 
 ## Backups
 
-The database is a single SQLite file. Take consistent snapshots with a cron job on the host:
+The database is a single SQLite file. With the install script it is `/var/lib/trail/trail.db`. Install the `sqlite3` package, create the folder once with `sudo mkdir -p /backups`, and take a consistent snapshot every night from root's crontab (`%` must be escaped as `\%` there):
 
 ```sh
-0 3 * * * sqlite3 /data/trail.db ".backup /backups/trail-$(date +\%F).db"
+0 3 * * * test -s /var/lib/trail/trail.db && sqlite3 /var/lib/trail/trail.db ".backup /backups/trail-$(date +\%F).db"
 ```
 
-(`%` must be escaped as `\%` inside crontab.) On Fly, use `fly ssh console` or volume snapshots.
+With Docker or Compose the file is in a volume, so the command is different. That one, and how to restore, are in [SELF_HOSTING.md](SELF_HOSTING.md#backups). On Fly, use volume snapshots.
 
 ## Privacy modes
 
 | Mode | Set with | Browser storage | Journeys |
 |---|---|---|---|
-| Private until consent (default) | no `data-mode` | none until `trail.consent(true)` or `identify()` | from consent onwards |
+| Private until consent (default) | no `data-mode` | none until `trail.consent(true)` or `identify()` | within one day; as Full from the visit in which consent is given |
 | Private | `data-mode="private"` or `/_t/t.p.js` | none, ever | within one day |
 | Full | `data-mode="full"` | first-party `_t_id` cookie and localStorage | across visits and devices |
 
 - Private visitors are counted on the server as `HMAC-SHA256(daily key, site|IP|UA)`. The key is random, held only in memory and replaced at midnight in `TRAIL_TZ`.
+- That is a deliberate limit, and the numbers follow from it. A private visitor is one person on one day: someone who comes on three days counts as three visitors in a range that holds them, and rates that divide by visitors (goal rate, a source's conversion rate) are lower by the same factor. Revenue, goals and funnels cannot link a private visitor to an earlier day: a purchase is credited to the first source of the same day (often Direct), every converter looks like a first-visit converter, and funnel steps taken on different days are not joined, whatever the funnel's window. People who share an address and a browser version (an office, a school, a mobile carrier) are one visitor. A private id also changes when the visitor's address or browser changes during a visit, and for everyone when the server restarts (an update is a restart), so those people are counted again. The dashboard says how many visitors, purchases, converters and funnel starters this applies to; the API and MCP carry the same counts (`privateVisitors`, `privatePurchases`, `privateConverters`, `privateStarted`).
 - The server never sets `_t_id`; the script writes it. Safari clears script-written storage after 7 days without a visit, so a Safari visitor who returns after more than a week can count as new, including on same-site installs.
 - IPv6 visitors are keyed by their /64 network in the private-mode hash and the rate limit.
-- `trail.consent(false)` deletes `_t_id`, `_t_s`, `_t_u` and the queue, stops sending, and remembers the choice in `localStorage._t_c`.
+- `trail.consent(false)` deletes `_t_id`, `_t_s`, `_t_u` and the queue, stops sending, and remembers the choice in `localStorage._t_c`. Other open tabs and pages restored by the Back button stop too. With `data-mode="private"` or `t.p.js` nothing is stored, so the refusal lasts for the current page only and the site has to repeat it on each page.
+- `trail.consent(true)` moves the pages of the current visit, with its landing page and source, to the new id, so the visitor counts once. People behind one address with the same browser version share a private visit, so pages the others opened in it move too.
+- Referrers and outbound link URLs are stored without their query string and `#fragment`.
 - Do Not Track and Global Privacy Control mean nothing is sent, unless the tag has `data-dnt="off"`.
-- The tracker stamps each event with its age (`c`, in ms) when it sends, so retried and delayed events keep their real time. The server accepts ages up to 7 days and rejects older events with `400`. The raw IP address is never written to disk. It is used in memory for geo, bot checks and the private-mode hash only. No third parties are involved.
+- The tracker stamps each event with its age (`c`, in ms) when it sends, so retried and delayed events keep their real time. The server accepts ages up to 7 days and rejects older events with `400`. Trail never writes the raw IP address to disk (a proxy in front of it may, in its own log). It is used in memory for geo, bot checks and the private-mode hash only. No third parties are involved.
 
 ## Tracker cost
 
@@ -239,12 +245,12 @@ Measured, not promised. Sizes are gzip level 9; timings are the median of 15 run
 
 | File | Gzipped | Script at load | Heap added | Requests per pageview |
 |---|---|---|---|---|
-| `t.p.js`, private only | 1,532 B | 1.33 ms | 117 KB | 2 |
-| `t.js`, all modes, default private until consent | 2,034 B | 1.61 ms | 120 KB | 2 |
+| `t.p.js`, private only | 1,573 B | 1.33 ms | 117 KB | 2 |
+| `t.js`, all modes, default private until consent | 2,038 B | 1.61 ms | 120 KB | 2 |
 | `t.js` with `data-mode="full"` | same file | 2.15 ms | 126 KB | 2 |
-| `t.x.js`, extras loaded on demand | 888 B | — | — | — |
+| `t.x.js`, extras loaded on demand | 955 B | — | — | — |
 
-Every tracker file must stay at or under 2,048 B gzipped; CI fails otherwise. Rerun with `cd tracker && npm run bench`. Method: [Tracker cost](https://trail.karanjot.co.in/docs/tracking/cost/).
+Every tracker file must stay at or under 2,048 B gzipped; CI fails otherwise. Rerun with `cd tracker && npm run bench`. Method: [Tracker cost](https://trail.karanjot.co.in/docs/tracking/cost).
 
 ## API and MCP
 
@@ -270,7 +276,7 @@ claude mcp add --transport http trail https://stats.example.com/mcp \
   --header "Authorization: Bearer <read-token>"
 ```
 
-Details: [Read API](https://trail.karanjot.co.in/docs/api/read-api/), [MCP](https://trail.karanjot.co.in/docs/api/mcp/).
+Details: [Read API](https://trail.karanjot.co.in/docs/api/read-api), [MCP](https://trail.karanjot.co.in/docs/api/mcp).
 
 ## Development
 

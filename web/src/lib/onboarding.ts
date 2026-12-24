@@ -1,14 +1,11 @@
 // First-run onboarding: which step to show, the domain rules of step 1, and the "I'll do this later" memory.
 // Pure, apart from the skip memory, which lives in localStorage (a per-browser convenience, never required).
 import type { Site } from '../api/types'
-import { normalizeDomain, suggestId } from './install'
+import { isHost, normalizeDomain, suggestId } from './install'
 
 export const STEPS = ['site', 'install', 'verify', 'done'] as const
 export type Step = (typeof STEPS)[number]
 export const STEP_LABEL: Record<Step, string> = { site: 'Add your website', install: 'Install', verify: 'Verify', done: 'Done' }
-
-// The server's own host rule (internal/sites reHost), plus at least one dot so "localhost" or "example" is caught here.
-const HOST = /^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?(\.[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?)+$/
 
 export type DomainCheck = { ok: true; domain: string; wildcard: boolean } | { ok: false; domain: string; error: string }
 
@@ -18,8 +15,7 @@ export function checkDomain(input: string): DomainCheck {
   const wildcard = d.startsWith('*.')
   if (wildcard) d = d.slice(2)
   if (!d) return { ok: false, domain: d, error: 'Enter your website’s domain, like example.com.' }
-  if (d.length > 253 || !HOST.test(d)) return { ok: false, domain: d, error: 'Enter a domain like example.com or blog.example.com, without spaces.' }
-  if (!/[a-z]/.test(d.slice(d.lastIndexOf('.') + 1))) return { ok: false, domain: d, error: 'Enter a domain name, not an IP address.' }
+  if (!isHost(d)) return { ok: false, domain: d, error: 'Enter a domain like example.com or blog.example.com, without spaces.' }
   return { ok: true, domain: d, wildcard }
 }
 

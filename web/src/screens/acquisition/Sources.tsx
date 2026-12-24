@@ -18,7 +18,7 @@ const GROUPS: { value: Group; label: string }[] = [
 ]
 const LEDE: Record<Group, string> = {
   source: 'The referring site or UTM source of each visit, cleaned up: google.com, www.google.com and the Google app are one row. Select a row for its report. Goal rates and revenue are first touch, the same as the Revenue screen.',
-  referrer: 'The exact referring URL, as the browser sent it. Many sites only send their origin, so a bare domain is normal.',
+  referrer: 'The exact referring URL, as the browser sent it. Many sites only send their origin, so a bare domain is normal. Goal rates and revenue are credited to the Source, not to a single URL.',
   channel: 'Sources grouped by kind. Direct means no referrer and no UTM tags.',
 }
 
@@ -26,7 +26,9 @@ export function Sources({ ctx, share }: { ctx: Omit<MetricCtx, 'max'>; share: bo
   const [group, setGroup] = useSubTab<Group>('acq')
   const r = useReport(`breakdown:${group}`, (q, sig) => api.breakdown(q, group as Dim, { limit: 1000 }, sig))
   const rows = (r.data?.rows ?? []).filter((x) => x.visitors > 0)
-  const cols = metricColumns<Row & { views?: number }>({ ...ctx, max: maxOf(rows, (x) => x.visitors) })
+  // The server credits first touch by source and by channel (ftCols in internal/query/sources.go), not by URL.
+  const firstTouch = group !== 'referrer'
+  const cols = metricColumns<Row & { views?: number }>({ ...ctx, max: maxOf(rows, (x) => x.visitors) }, { firstTouch })
   const head = group === 'referrer' ? 'Referrer' : group === 'channel' ? 'Channel' : 'Source'
   return (
     <>
@@ -38,7 +40,7 @@ export function Sources({ ctx, share }: { ctx: Omit<MetricCtx, 'max'>; share: bo
         key={group}
         noun={group === 'channel' ? 'channels' : 'sources'}
         nounOne={group === 'channel' ? 'channel' : 'source'}
-        caption={`${head}s, with goal rates and revenue by first touch`}
+        caption={`${head}s${firstTouch ? ', with goal rates and revenue by first touch' : ''}`}
         data={rows.map((x) => ({ ...x, views: x.views ?? x.pageviews }))}
         total={r.data?.total}
         loading={r.loading && !r.data}

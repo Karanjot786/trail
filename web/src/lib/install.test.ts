@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { CheckItem, InstallCheck } from '../api/types'
-import { FRAMEWORKS, REASON, installStatus, normalizeDomain, parseOrigins, snippet, suggestId, testVisitArrived } from './install'
+import { FRAMEWORKS, REASON, installStatus, isHost, normalizeDomain, parseOrigins, snippet, suggestId, testVisitArrived } from './install'
 
 const HOST = 'https://stats.example.com'
 
@@ -48,6 +48,12 @@ describe('installStatus', () => {
     expect(two.code).toBe('origin_not_allowed')
     expect(installStatus(chk('receiving', [item('page', 'pass')], 5)).tone).toBe('ok')
   })
+  it('a site that went silent is not receiving', () => {
+    const at = (hours: number) => installStatus({ ...chk('receiving', [item('page', 'pass')], 1e12), checkedAt: 1e12 + hours * 3_600_000 })
+    expect(at(23)).toEqual({ tone: 'ok', title: 'Receiving data', code: null })
+    expect(at(25)).toEqual({ tone: 'warn', title: 'No events for a day', code: null })
+    expect(at(24 * 7 + 1).title).toBe('No events for 7 days')
+  })
   it('waiting with warnings keeps the waiting line and no code', () => {
     expect(installStatus(chk('waiting', [item('script', 'warn', 'script_missing')]))).toEqual({ tone: 'wait', title: 'Waiting for first event', code: null })
   })
@@ -75,6 +81,16 @@ describe('domain helpers', () => {
     expect(normalizeDomain('example.com:3000')).toBe('example.com')
     expect(normalizeDomain('example.com.')).toBe('example.com')
   })
+  it('writes international names as browsers send them (#197)', () => {
+    expect(normalizeDomain('https://München.de/')).toBe('xn--mnchen-3ya.de')
+    expect(normalizeDomain('пример.рф')).toBe('xn--e1afmkfd.xn--p1ai')
+    expect(parseOrigins('*.münchen.de\n*-team.münchen.de')).toEqual(['*.xn--mnchen-3ya.de', '*-team.xn--mnchen-3ya.de'])
+    // An xn-- name depends on the whole label, so no pattern can match the end of one: the server refuses it as typed.
+    expect(parseOrigins('*-münchen.example.app')).toEqual(['*-münchen.example.app'])
+    expect(normalizeDomain('10.0.0.1')).toBe('10.0.0.1')
+    expect(normalizeDomain('mün chen.de')).toBe('mün chen.de') // refused by isHost
+    expect(isHost('mün chen.de')).toBe(false)
+  })
   it('suggests an id from a name or a domain', () => {
     expect(suggestId('www.example.com')).toBe('example')
     expect(suggestId('docs.my_site.co.uk')).toBe('docs-my-site')
@@ -82,6 +98,7 @@ describe('domain helpers', () => {
     expect(suggestId('Shop')).toBe('shop')
     expect(suggestId('Marketing site')).toBe('marketing-site')
     expect(suggestId('')).toBe('')
+    expect(suggestId('all.com')).toBe('all-site') // "all" is every site (#275)
     expect(suggestId('a'.repeat(60) + '.com')).toHaveLength(40)
   })
   it('parses origins from commas, spaces or lines', () => {

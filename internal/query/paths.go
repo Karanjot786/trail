@@ -15,7 +15,9 @@ const (
 
 // PathsToGoal returns the most common paths converters took inside their converting visit:
 // [source, up to 4 pages before the hit (repeats collapsed), goal name], ranked by people.
-func PathsToGoal(db *sql.DB, p Params, goal int64) (PathsReport, error) {
+// The converting visit is the session of the hit, or, when that session has no pageview, the
+// person's last visit that began before the hit.
+func PathsToGoal(db DB, p Params, goal int64) (PathsReport, error) {
 	res := PathsReport{Rows: []PathRow{}}
 	if err := needSite(p); err != nil {
 		return res, err
@@ -44,6 +46,7 @@ func PathsToGoal(db *sql.DB, p Params, goal int64) (PathsReport, error) {
 	}
 	type visit struct {
 		source string
+		start  int64
 		pages  []pageAt
 	}
 	visits := map[string]*visit{}
@@ -61,7 +64,7 @@ WHERE type='pageview' AND session_id IN (SELECT value FROM json_each(?)) ORDER B
 			}
 			v := visits[sid]
 			if v == nil {
-				v = &visit{source: src} // the visit's landing pageview carries its source
+				v = &visit{source: src, start: ts} // the visit's landing pageview carries its source
 				visits[sid] = v
 			}
 			v.pages = append(v.pages, pageAt{ts, path})
@@ -71,9 +74,54 @@ WHERE type='pageview' AND session_id IN (SELECT value FROM json_each(?)) ORDER B
 		return res, fmt.Errorf("paths: %w", err)
 	}
 
+	// A hit whose session has no pageview was sent from a page left open past the idle limit: it
+	// belongs to the person's last visit that began before it (see visitsBefore). Read those
+	// people's visits; the others have theirs already.
+	orphans := []string{}
+	for _, h := range hits {
+		if visits[h.session] == nil {
+			orphans = append(orphans, h.person)
+		}
+	}
+	earlier := map[string][]*visit{} // person -> visits in the range, oldest first
+	if len(orphans) > 0 {
+		who, err := json.Marshal(orphans)
+		if err != nil {
+			return res, err
+		}
+		bySession := map[string]*visit{}
+		err = forRows(db, cte+`SELECT person, session_id, ts, path, `+sourceNameExpr+` FROM ev
+WHERE type='pageview' AND person IN (SELECT value FROM json_each(?)) ORDER BY ts, id`,
+			append(args, string(who)), func(r *sql.Rows) error {
+				var person, sid, path, src string
+				var ts int64
+				if err := r.Scan(&person, &sid, &ts, &path, &src); err != nil {
+					return err
+				}
+				v := bySession[sid]
+				if v == nil {
+					v = &visit{source: src, start: ts}
+					bySession[sid] = v
+					earlier[person] = append(earlier[person], v)
+				}
+				v.pages = append(v.pages, pageAt{ts, path})
+				return nil
+			})
+		if err != nil {
+			return res, fmt.Errorf("paths: %w", err)
+		}
+	}
+
 	byKey := map[string]*PathRow{}
 	for _, h := range hits {
 		v := visits[h.session]
+		if v == nil {
+			for _, e := range earlier[h.person] { // oldest first: the newest that began before the hit stays
+				if e.start < h.ts {
+					v = e
+				}
+			}
+		}
 		if v == nil {
 			v = &visit{source: "Direct"}
 		}
@@ -98,6 +146,7 @@ WHERE type='pageview' AND session_id IN (SELECT value FROM json_each(?)) ORDER B
 		}
 		return strings.Join(a.Steps, "\x00") < strings.Join(b.Steps, "\x00")
 	})
+	res.RowsTotal = len(res.Rows)
 	if len(res.Rows) > maxPathRows {
 		res.Rows = res.Rows[:maxPathRows]
 	}

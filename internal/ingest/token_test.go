@@ -18,7 +18,7 @@ func TestVisitTokenRoundTrip(t *testing.T) {
 	now := time.Unix(1_800_000_000, 0)
 	a, ok := sealVisit(tkey, "s1", tvisit(now))
 	b, _ := sealVisit(tkey, "s1", tvisit(now))
-	if !ok || len(a) != 68 || a == b {
+	if !ok || len(a) != 70 || a == b {
 		t.Fatalf("seal ok=%v len=%d same=%v", ok, len(a), a == b)
 	}
 	v, ok := openVisit(tkey, "s1", a, now)
@@ -56,12 +56,12 @@ func TestResumeAfterRestart(t *testing.T) {
 	c := newClock(time.UTC, 9, 0)
 	p := NewPrivate(time.UTC, c.now)
 	v := tvisit(c.now().Add(-10 * time.Minute))
-	if _, s := p.Resume(v); s != v.Session {
+	if _, s := p.Resume("s1", v); s != v.Session {
 		t.Errorf("10 min old token: session %s, want %s", s, v.Session)
 	}
 	p = NewPrivate(time.UTC, c.now)
 	v = tvisit(c.now().Add(-40 * time.Minute))
-	a, s := p.Resume(v)
+	a, s := p.Resume("s1", v)
 	if a != v.Anon || s == v.Session || s == "" {
 		t.Errorf("40 min old token: (%s,%s), want same anon and new session", a, s)
 	}
@@ -71,6 +71,10 @@ const privPV = `{"s":"s1","t":"pageview","m":"p","u":"https://example.com/a"}`
 
 func privEngage(k string) string {
 	return `{"s":"s1","t":"engage","m":"p","e":4000,"u":"https://example.com/a","k":"` + k + `"}`
+}
+
+func privNext(k string) string {
+	return `{"s":"s1","t":"pageview","m":"p","u":"https://example.com/b","k":"` + k + `"}`
 }
 
 func hdrIP(ip string) map[string]string {
@@ -139,17 +143,20 @@ func TestBadTokenNotRejected(t *testing.T) {
 	}
 }
 
-// A token resealed on every request must not carry one private id across the
+// A token resealed on every pageview must not carry one private id across the
 // daily salt rotation.
 func TestTokenFromBeforeRotationIsNotResumed(t *testing.T) {
 	c := newClock(time.UTC, 23, 50)
 	st, h := newHandler(t, map[string]string{"s1": "example.com"}, WithPrivate(NewPrivate(time.UTC, c.now)))
 	k1 := postFrom(h, privPV, hdrIP("203.0.113.1")).Header().Get("X-Trail-K")
 	c.add(5 * time.Minute) // still the same day: resealed, same anon
-	k2 := postFrom(h, privEngage(k1), hdrIP("198.51.100.9")).Header().Get("X-Trail-K")
+	k2 := postFrom(h, privNext(k1), hdrIP("198.51.100.9")).Header().Get("X-Trail-K")
 	c.add(10 * time.Minute) // past midnight
-	k3 := postFrom(h, privEngage(k2), hdrIP("198.51.100.9")).Header().Get("X-Trail-K")
-	key := st.EngageKey()
+	k3 := postFrom(h, privNext(k2), hdrIP("198.51.100.9")).Header().Get("X-Trail-K")
+	key, err := st.EngageKey()
+	if err != nil {
+		t.Fatal(err)
+	}
 	v1, ok1 := openVisit(key, "s1", k1, c.now())
 	v2, ok2 := openVisit(key, "s1", k2, c.now())
 	v3, ok3 := openVisit(key, "s1", k3, c.now())

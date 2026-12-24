@@ -1,6 +1,6 @@
 {
   "name": "trail-analytics",
-  "version": "0.3.0",
+  "version": "0.3.1",
   "description": "Client SDK for Trail, self-hosted web analytics. Typed track/identify/reset/pageview plus React and Next.js components.",
   "keywords": [
     "analytics",
@@ -83,6 +83,10 @@
         "default": "./dist/astro/middleware.js"
       }
     },
+    "./astro/route": {
+      "types": "./dist/astro/route.d.ts",
+      "default": "./dist/astro/route.js"
+    },
     "./crawl": {
       "import": {
         "types": "./dist/crawl/index.d.ts",
@@ -94,6 +98,17 @@
       }
     },
     "./package.json": "./package.json"
+  },
+  "typesVersions": {
+    "*": {
+      "react": ["./dist/react/index.d.ts"],
+      "next": ["./dist/next/index.d.ts"],
+      "next/proxy": ["./dist/next/proxy/index.d.ts"],
+      "astro": ["./dist/astro/index.d.ts"],
+      "astro/middleware": ["./dist/astro/middleware.d.ts"],
+      "astro/route": ["./dist/astro/route.d.ts"],
+      "crawl": ["./dist/crawl/index.d.ts"]
+    }
   },
   "bin": {
     "trail-analytics": "dist/cli.js"
@@ -125,11 +140,11 @@
     "@types/node": "^20.19.43",
     "@types/react": "^18.3.0",
     "@types/react-dom": "^18.3.0",
-    "jsdom": "^25.0.0",
+    "jsdom": "^29.1.1",
     "react": "^18.3.1",
     "react-dom": "^18.3.1",
     "tsup": "^8.3.0",
     "typescript": "^5.6.0",
-    "vitest": "^2.1.0"
+    "vitest": "^4.1.12"
   }
 }

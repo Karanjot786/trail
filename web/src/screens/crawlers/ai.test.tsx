@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react'
 import type { AISetup, AIVisibility, Agents, Crawlers } from '../../api/types'
-import { site, stats } from '../../shell/testkit'
+import { site, stats, win } from '../../shell/testkit'
 import * as td from './testdata'
 
 const m = vi.hoisted(() => ({
@@ -40,7 +40,8 @@ import { api } from '../../api/client'
 import { current, startRouter } from '../../shell/router'
 import { invalidate } from '../../api/useQuery'
 import { AgentBadge } from './AgentBadge'
-import { SETUP_POLL_MS } from './UnlockCard'
+import { listsLine } from './Agents'
+import { SETUP_POLL_MS, tokenName } from './UnlockCard'
 
 function visit(url: string) {
   history.replaceState(null, '', url)
@@ -118,19 +119,70 @@ describe('Crawlers tab', () => {
     expect(screen.getByText(/By user agent; not verified by IP/)).toBeTruthy()
   })
 
-  it('with a verified share, the method says how many requests came from listed IPs', async () => {
-    visit('/ai/crawlers?site=demo')
-    render(<AIScreen />)
-    await screen.findByRole('table')
-    await flush()
-    expect(screen.getByText(/82% of requests among crawlers that publish IPs/)).toBeTruthy()
+  // The share leaves out what Trail could not check, such as a log imported without --url, so the text must too.
+  it('with a verified share, the method notes speak only of the requests that were checked', async () => {
+    for (const url of ['/ai/crawlers?site=demo', '/ai?site=demo']) {
+      visit(url)
+      render(<AIScreen />)
+      await flush()
+      expect(screen.getByText(/82% of the requests Trail could check came from the operators’ listed addresses/)).toBeTruthy()
+      cleanup()
+    }
   })
 
-  it('a single day widens to the last 7 days, and says so', async () => {
-    visit('/ai/crawlers?site=demo&range=today')
+  it('the list of agent sessions says that it holds only the latest (#500)', async () => {
+    m.ag = { ...td.agents(), sessions: 131 }
+    visit('/ai/agents?site=demo')
+    render(<AIScreen />)
+    const n = td.agents().latest.length
+    expect((await screen.findAllByTestId('dt-count')).map((x) => x.textContent)).toContain(`Latest ${n} of 131 sessions`)
+  })
+
+  // The server names the window it used, so a day written as a custom range counts too (#499).
+  it.each([['crawlers', 'today'], ['crawlers', 'c:2026-12-10~2026-12-10'], ['funnel', 'c:2026-12-10~2026-12-10']])('%s: a single day (%s) widens to the last 7 days, and says so', async (tab, range) => {
+    const week = { ...win, key: '7d' as const, label: 'Last 7 days' }
+    m.cr = { ...td.crawlers(), window: week }
+    m.vis = { ...td.visibility(), window: week }
+    visit(`/ai/${tab}?site=demo&range=${range}`)
     render(<AIScreen />)
     expect(await screen.findByText(/Showing the last 7 days: crawler data is daily/)).toBeTruthy()
   })
+
+  it('counts every requested page, not only the 50 the table lists (#293)', async () => {
+    m.cr = { ...m.cr, prevTotal: null, pagesTotal: 1234 }
+    visit('/ai/crawlers?site=demo')
+    render(<AIScreen />)
+    expect(await screen.findByText('1,234 pages requested')).toBeTruthy()
+  })
+
+  it('a single day that is over names the days it shows, not the last 7 days (#280)', async () => {
+    const window = { ...m.cr.window, key: 'c:2026-11-25~2026-12-01', label: 'Nov 25 – Dec 1' }
+    m.cr = { ...m.cr, window }
+    m.vis = { ...m.vis, window }
+    for (const url of ['/ai/crawlers?site=demo&range=d:2026-12-01', '/ai?site=demo&range=d:2026-12-01']) {
+      visit(url)
+      render(<AIScreen />)
+      expect(await screen.findByText(/from Nov 25 to Dec 1.*Showing the 7 days up to that day/)).toBeTruthy()
+      expect(document.body.textContent).not.toMatch(/last 7 days/)
+      cleanup()
+    }
+  })
+})
+
+it('says which filters the AI reports do not apply (#272)', async () => {
+  m.cr = { ...m.cr, ignoredFilters: ['country'] }
+  m.vis = { ...m.vis, ignoredFilters: ['country', 'device'] }
+  m.ag = { ...m.ag, ignoredFilters: ['country', 'device', 'path'] }
+  for (const [url, text] of [
+    ['/ai/crawlers?site=demo&f=country:IN', /The Country filter does not apply to crawler requests/],
+    ['/ai?site=demo&f=country:IN&f=device:mobile', /The Country and Device filters do not apply to the Crawled and Fetched steps/],
+    ['/ai/agents?site=demo&f=country:IN&f=device:mobile&f=path:%2F', /The Country, Device and Page filters do not apply to this report/],
+  ] as const) {
+    visit(url)
+    render(<AIScreen />)
+    expect(await screen.findByText(text)).toBeTruthy()
+    cleanup()
+  }
 })
 
 describe('Funnel tab', () => {
@@ -233,11 +285,19 @@ describe('Unlock AI crawlers card', () => {
     await flush()
     expect(api.createToken).toHaveBeenCalledTimes(1)
     expect(vi.mocked(api.createToken).mock.calls[0][0]).toMatchObject({ scope: 'crawl', site: 'docs' })
-    expect(vi.mocked(api.createToken).mock.calls[0][0].name).toMatch(/^crawl docs\.trail\.dev \d{4}-\d\d-\d\d \d\d:\d\d$/)
+    expect(vi.mocked(api.createToken).mock.calls[0][0].name).toMatch(/^crawl docs\.trail\.dev \d{4}-\d\d-\d\d \d\d:\d\d:\d\d$/)
     const cmd = `npx trail-analytics@latest init --url ${location.origin} --site docs --token trl_abcdef123456`
     expect(card.querySelector('pre code')!.textContent).toBe(cmd)
     expect(write).toHaveBeenCalledWith(cmd)
     expect(within(card).getByText('The token is shown once. Revoke it in Settings → API tokens.')).toBeTruthy()
+  })
+
+  it('a token name fits the server’s 60 characters, however long the domain (#190)', () => {
+    const at = new Date(2026, 11, 23, 9, 5, 7)
+    expect(tokenName('docs.trail.dev', at)).toBe('crawl docs.trail.dev 2026-12-23 09:05:07')
+    const long = tokenName(`${'preview-of-a-branch.'.repeat(4)}example.com`, at)
+    expect(long).toMatch(/^crawl preview-of-a-branch\..*\.\.\. 2026-12-23 09:05:07$/)
+    expect(`${long} (2)`.length).toBeLessThanOrEqual(60)
   })
 
   it('a 409 retries once with a (2) suffix', async () => {
@@ -314,6 +374,24 @@ describe('Agents tab', () => {
     render(<AIScreen />)
     await flush()
     expect(screen.getByText(/They are counted as visitors right now/)).toBeTruthy()
+  })
+
+  it('the lists line is about the lists that recognise agents, and names the missing ones', () => {
+    const at = Date.now() - 1000
+    const list = (name: string, ok: boolean, fetchedAt: number | null = ok ? at : null) => ({ name, kind: name.endsWith('-keys') ? 'keys' : 'ip', fetchedAt, entries: ok ? 9 : 0, ok }) as const
+    const line = (...lists: ReturnType<typeof list>[]) => listsLine({ ...td.setup('receiving'), lists })
+    const crawlers = [list('openai-gptbot', true), list('perplexity-bot', true)]
+    const all = ['anthropic-sail', 'google-agents', 'openai-keys', 'google-keys']
+    // A firewall that lets openai.com and perplexity.ai through, but none of the agents' operators.
+    expect(line(...crawlers, ...all.map((n) => list(n, false)))).toBe('Lists unavailable: agents are identified by user agent only.')
+    expect(line(...crawlers, list('google-agents', true), list('anthropic-sail', false), list('openai-keys', false), list('google-keys', true))).toBe(
+      'Lists updated just now. Not available: Claude agent’s IP list, ChatGPT agent’s signing keys.',
+    )
+    // A copy too old to use carries its date but is not ok.
+    expect(line(list('google-agents', true), list('anthropic-sail', false, at - 9 * 86_400_000))).toBe('Lists updated just now. Not available: Claude agent’s IP list.')
+    // The crawler lists do not matter here.
+    expect(line(list('openai-gptbot', false), ...all.map((n) => list(n, true)))).toBe('Lists updated just now.')
+    expect(line(...all.map((n) => list(n, true)), list('google-agents', true, at - 3 * 86_400_000))).toBe('Lists updated 3 days ago.')
   })
 
   it('lists unavailable: identified by user agent only', async () => {

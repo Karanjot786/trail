@@ -10,6 +10,17 @@ const free = await new Promise((res) => {
 const server = free ? spawn('npx', ['serve@14.2.8', 'dist', '-l', `tcp://127.0.0.1:${PORT}`], { stdio: 'ignore' }) : null
 if (server) await new Promise((r) => setTimeout(r, 4000))
 
+/** Runs Lighthouse, and once more when it fails to run at all: now and then Chrome does not start on a CI runner. */
+function lighthouse(args) {
+  const run = () => JSON.parse(execFileSync('npx', args, { maxBuffer: 64 << 20 }).toString())
+  try {
+    return run()
+  } catch (e) {
+    console.log(`Lighthouse did not run, trying once more: ${e.message}`)
+    return run()
+  }
+}
+
 let failed = false
 try {
   for (const path of ['/', '/docs/quickstart', '/docs/tracking/privacy']) {
@@ -18,8 +29,7 @@ try {
         '--only-categories=performance,accessibility,best-practices,seo', '--output=json', '--quiet',
         '--chrome-flags=--headless=new']
       if (preset === 'desktop') args.push('--preset=desktop')
-      const out = execFileSync('npx', args, { maxBuffer: 64 << 20 }).toString()
-      const c = JSON.parse(out).categories
+      const c = lighthouse(args).categories
       const s = { perf: c.performance.score, a11y: c.accessibility.score, bp: c['best-practices'].score, seo: c.seo.score }
       const home = path === '/'
       const perfMin = home ? (preset === 'desktop' ? 1 : 0.95) : preset === 'desktop' ? 0.95 : 0.9

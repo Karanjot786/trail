@@ -10,8 +10,9 @@ import (
 
 // metaRoutes wires notes, saved views, funnel definitions and goal edits.
 func (s *server) metaRoutes(mux *http.ServeMux) {
-	mux.HandleFunc("GET /api/notes", s.handle(func(p query.Params, _ *http.Request) (any, error) {
-		return meta.ListNotes(s.db, p.Site, p.From, p.To)
+	mux.HandleFunc("GET /api/notes", s.handleLookup(func(p query.Params, _ *http.Request) (any, error) {
+		rows, total, err := meta.ListNotes(s.db, p.Site, p.From, p.To)
+		return list{rows, total}, err
 	}))
 	mux.HandleFunc("POST /api/notes", s.addNote)
 	mux.HandleFunc("DELETE /api/notes/{id}", s.deleteNote)
@@ -28,15 +29,15 @@ func (s *server) metaRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("PATCH /api/goals/{id}", s.updateGoal)
 }
 
-// siteOK writes 400 for an unknown site or 403 for a token bound to another
-// site, and reports whether the request may go on.
+// siteOK writes 403 for a token bound to another site or 400 for an unknown
+// one, and reports whether the request may go on.
 func (s *server) siteOK(w http.ResponseWriter, r *http.Request, site string) bool {
-	if !s.known(site) {
-		http.Error(w, "unknown site", http.StatusBadRequest)
-		return false
-	}
 	if err := checkTokenSite(r, site); err != nil {
 		http.Error(w, err.Error(), http.StatusForbidden)
+		return false
+	}
+	if !s.known(site) {
+		http.Error(w, "unknown site", http.StatusBadRequest)
 		return false
 	}
 	return true
@@ -51,14 +52,18 @@ func writeCreated(w http.ResponseWriter, v any) {
 func (s *server) addNote(w http.ResponseWriter, r *http.Request) {
 	var in struct {
 		Site  string `json:"site"`
-		TS    int64  `json:"ts"`
+		TS    *int64 `json:"ts"` // now when absent, as in MCP
 		Label string `json:"label"`
 		Kind  string `json:"kind"`
 	}
 	if !readJSON(w, r, &in) || !s.siteOK(w, r, in.Site) {
 		return
 	}
-	n, err := meta.AddNote(s.db, meta.Note{Site: in.Site, TS: in.TS, Label: in.Label, Kind: in.Kind})
+	if in.TS == nil {
+		now := s.now().UnixMilli()
+		in.TS = &now
+	}
+	n, err := meta.AddNote(s.db, meta.Note{Site: in.Site, TS: *in.TS, Label: in.Label, Kind: in.Kind})
 	if err != nil {
 		s.fail(w, r, err)
 		return
@@ -85,6 +90,9 @@ func (s *server) deleteNote(w http.ResponseWriter, r *http.Request) {
 
 // listViews lists saved views; a site-bound token sees only its site's views.
 func (s *server) listViews(w http.ResponseWriter, r *http.Request) {
+	if !jsonOnly(w, r) {
+		return
+	}
 	views, err := meta.ListViews(s.db)
 	if err != nil {
 		s.fail(w, r, err)
@@ -143,6 +151,9 @@ func (s *server) deleteView(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *server) listFunnels(w http.ResponseWriter, r *http.Request) {
+	if !jsonOnly(w, r) {
+		return
+	}
 	site := r.URL.Query().Get("site")
 	if !s.siteOK(w, r, site) {
 		return

@@ -16,6 +16,10 @@ describe('url state', () => {
     expect(parseUrl('/', '?range=3mo').state.range).toBe('90d')
   })
   it('keeps an unknown range visible', () => expect(parseUrl('/', '?range=bogus').invalidRange).toBe('bogus'))
+  it('knows a date that is not in the calendar', () => {
+    for (const r of ['d:2026-13-45', 'd:2026-02-30', 'c:2026-01-01~2026-00-10']) expect(parseUrl('/', `?range=${r}`)).toMatchObject({ invalidRange: r, state: { range: '30d' } })
+    expect(parseUrl('/', '?cmp=c:2026-13-45').state.cmp).toBe('prev')
+  })
   it('viewState drops the sheet and prefix', () => expect(viewState(parseUrl('/share/x/revenue', '?site=demo&evn=Signup&f=source:X').state)).toBe('site=demo&f=source%3AX'))
   it('hr=1 only counts under /share/', () => {
     expect(parseUrl('/revenue', '?hr=1').state.hideRevenue).toBe(false)
@@ -75,6 +79,15 @@ describe('url state', () => {
     expect(invalidRange).toBeNull()
     expect(state).toMatchObject({ range: 'c:2026-11-01~2026-11-05', cmp: 'c:2026-07-01' })
     expect(parseUrl('/', '?range=d:2026-11-12').state.range).toBe('d:2026-11-12')
+  })
+})
+
+describe('keys that every object has (#181)', () => {
+  it.each(['constructor', 'toString', 'valueOf', '__proto__', 'hasOwnProperty'])('%s is no panel, tab, report or range', (k) => {
+    const { state, redirect, invalidRange } = parseUrl('/', `?site=demo&rep=${k}:x&p.${k}=x&range=${k}`)
+    expect(state).toEqual({ ...defaultState(), site: 'demo' })
+    expect(redirect).toBeNull()
+    expect(invalidRange).toBe(k)
   })
 })
 

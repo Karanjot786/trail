@@ -11,6 +11,8 @@ export interface CrawlLine {
   sa?: string;
   si?: string;
   sig?: string;
+  /** Sent only when the signature covers `@method`. A Trail without this field refuses such a signature anyway. */
+  method?: string;
 }
 
 /** Defaults: env TRAIL_URL, TRAIL_SITE, TRAIL_CRAWL_TOKEN. */

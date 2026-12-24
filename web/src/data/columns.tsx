@@ -1,15 +1,21 @@
 // Panel columns, panel tabs and the row helpers behind BarList (Task F2-2).
 // The one bar rule lives in lib/bar.ts; this file only picks which value the bar follows.
 import type { Dim, Row } from '../api/types'
-import { fmtInt, fmtMoney, fmtPct } from '../lib/format'
+import { countryName, fmtInt, fmtMoney, fmtPct } from '../lib/format'
 import type { BarRowModel, ColumnDef } from './BarList'
 import type { PanelTab } from './Panel'
 
 export const EXIT_SMALL = 100 // an exit rate on fewer views than this carries an asterisk
 export const EXIT_MIN = 20 // "Loses people most" ranks pages with at least this many views first
 
+/** Why a row has no goal rate. With a goal, that is only when nobody in the range has the row as first touch (firstTouchColumns in internal/query/sources.go). */
+export function noGoalRate(goal: string | null | undefined): string {
+  if (goal === null) return 'no goal on this site yet; add one in Conversions'
+  return goal === undefined ? 'the goal is not known yet' : 'no visitor’s first visit came from this row'
+}
+
 export interface ColumnCtx {
-  goalName?: string | null // the conversion goal; null when the site has none
+  goalName?: string | null // the conversion goal; null when the site has none, undefined while that is not known
   currency?: string
 }
 
@@ -17,7 +23,7 @@ export interface ColumnCtx {
 export function columnCatalog(ctx: ColumnCtx = {}): Record<string, ColumnDef> {
   const goal = ctx.goalName
   return {
-    visitors: { id: 'visitors', header: 'Visitors', value: (r) => r.row.visitors, kind: 'count', definition: 'People who visited at least once in this range.' },
+    visitors: { id: 'visitors', header: 'Visitors', value: (r) => r.row.visitors, kind: 'count', definition: 'People who visited at least once in this range. A visitor counted without a cookie counts once for each day they came.' },
     views: { id: 'views', header: 'Views', value: (r) => r.row.pageviews, kind: 'count', definition: 'Page views in this range, every visit counted.' },
     count: { id: 'count', header: 'Count', value: (r) => r.row.total, kind: 'count', definition: 'How many times the event was sent.' },
     share: {
@@ -32,17 +38,18 @@ export function columnCatalog(ctx: ColumnCtx = {}): Record<string, ColumnDef> {
     conv: {
       id: 'conv',
       header: goal ? `${goal} rate` : 'Goal rate',
-      value: (r) => (goal ? (r.row.convRate ?? null) : null),
+      value: (r) => (goal === null ? null : (r.row.convRate ?? null)),
       kind: 'rate',
       muted: true,
-      naReason: goal ? 'too few visitors to say' : 'no goal on this site yet; add one in Conversions',
-      definition: 'Visitors who reached the goal, of the visitors in this row (first touch).',
+      naReason: noGoalRate(goal),
+      definition: 'Visitors who reached the goal, of those whose first visit ever came from this source or started on this page (first touch).',
     },
     revenue: {
       id: 'revenue',
       header: 'Revenue (first touch)',
-      value: (r) => r.row.revenueMinor ?? 0,
+      value: (r) => r.row.revenueMinor ?? null,
       kind: 'money',
+      naReason: 'not credited by first touch',
       format: (v) => fmtMoney(v, ctx.currency ?? 'USD'),
       definition: 'Purchases reported by your site, credited to where the buyer first came from.',
     },
@@ -110,25 +117,13 @@ export function panelTabs(panel: string, ctx: ColumnCtx = {}): PanelTab[] {
   return (TABS[panel] ?? []).map((t) => ({ value: t.value, label: t.label, dim: t.dim, columns: t.cols.map((c) => cat[c]), definition: t.definition }))
 }
 
-const regionNames = (() => {
-  try {
-    return new Intl.DisplayNames(['en'], { type: 'region' })
-  } catch {
-    return null
-  }
-})()
+/** outsideLink in internal/query/revenue.go: in a share link, the landing page of a first visit that the link does not show. */
+export const OUTSIDE_LINK = '(outside this link)'
 
 /** The visible label of a row key. */
 export function rowLabel(dim: Dim, key: string): string {
   if (!key) return dim === 'source' || dim === 'referrer' || dim === 'channel' ? 'Came directly' : '(none)'
-  if (dim === 'country' && /^[A-Z]{2}$/.test(key)) {
-    try {
-      return regionNames?.of(key) ?? key
-    } catch {
-      return key
-    }
-  }
-  return key
+  return dim === 'country' ? countryName(key) : key
 }
 
 /** Paths, URLs and tags read in Geist Mono. */

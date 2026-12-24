@@ -119,10 +119,18 @@ export const REASON: Record<ReasonCode, string> = {
   proxy_bad_signature: 'your proxy token is wrong or revoked',
 }
 
+/** "No events for 7 days" when a site that has sent events has been silent for a day or more, else null. */
+export function silence(lastEventAt: number | null, now: number): string | null {
+  const days = lastEventAt == null ? 0 : Math.floor((now - lastEventAt) / 86_400_000)
+  return !(days >= 1) ? null : `No events for ${days === 1 ? 'a day' : `${days} days`}`
+}
+
 /** The one-line install state, read from the same response as the checklist. */
 export function installStatus(c: InstallCheck | undefined): InstallStatus {
   if (!c) return { tone: 'wait', title: 'Checking the install', code: null }
   if (c.state === 'receiving') {
+    const silent = silence(c.lastEventAt, c.checkedAt)
+    if (silent) return { tone: 'warn', title: silent, code: null }
     const warns = c.checks.filter((x) => x.status === 'warn' || x.status === 'fail')
     if (warns.length === 0) return { tone: 'ok', title: 'Receiving data', code: null }
     const code = warns[0].code
@@ -141,6 +149,22 @@ export function testVisitArrived(before: number | null, c: InstallCheck | undefi
   return at != null && (before == null || at > before)
 }
 
+/** A label outside ASCII in the form that browsers send and the server stores: münchen → xn--mnchen-3ya. A pattern
+ *  such as *-münchen stays, and the server refuses it: an xn-- name depends on the whole label, so nothing matches its end. */
+function toAscii(label: string): string {
+  if (/^[\x00-\x7f]*$/.test(label) || label.includes('*')) return label
+  try {
+    return new URL(`http://${label}`).hostname
+  } catch {
+    return label // the check that follows refuses it
+  }
+}
+
+// The server's own host rule (internal/sites reHost): dotted labels, IPv4 addresses, or localhost.
+const RE_HOST = /^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?(\.[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?)*$/
+/** The one check behind both forms that add a website. A single word such as "shop" is a typo unless it is localhost. */
+export const isHost = (d: string) => d.length <= 253 && RE_HOST.test(d) && (d === 'localhost' || d.includes('.'))
+
 /** A pasted URL or host → bare lowercase hostname (no scheme, path, port or trailing dot). */
 export function normalizeDomain(input: string): string {
   return input
@@ -150,6 +174,9 @@ export function normalizeDomain(input: string): string {
     .replace(/[/?#].*$/, '')
     .replace(/:\d*$/, '')
     .replace(/\.$/, '')
+    .split('.')
+    .map(toAscii)
+    .join('.')
 }
 
 // Second-level labels and hosting platforms that say nothing about the site.
@@ -163,6 +190,7 @@ export function suggestId(input: string): string {
     .filter(Boolean)
   if (labels.length > 1) labels.pop() // TLD
   if (labels.length > 1 && GENERIC.has(labels[labels.length - 1])) labels.pop()
+  if (labels.join('-') === 'all') return 'all-site' // "all" means every site; the server refuses it as an id
   return labels
     .join('-')
     .replace(/[^a-z0-9-]+/g, '-')

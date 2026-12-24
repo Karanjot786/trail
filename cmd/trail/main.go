@@ -9,6 +9,7 @@
 package main
 
 import (
+	"bytes"
 	"context"
 	"crypto/rand"
 	"database/sql"
@@ -31,6 +32,7 @@ import (
 	"syscall"
 	"time"
 	_ "time/tzdata" // zone names work on hosts and images without a zoneinfo database
+	"unicode/utf8"
 
 	"trail/internal/agents"
 	"trail/internal/api"
@@ -53,23 +55,61 @@ import (
 func init() {
 	// The crawler report names each bot's provider and category from the ingest catalogue.
 	query.CrawlerInfo = crawlers.Info
+	store.RegionName = enrich.RegionName
+}
+
+const usage = `usage: trail [command]
+
+  serve             run the server (default); settings are TRAIL_ environment variables
+  health            exit 0 if the local server answers /healthz
+  reset-password    replace the generated dashboard password in TRAIL_DB and print it
+  compact           shrink the TRAIL_DB file and clear what deleted rows left in it; needs free disk space
+  unfold            before going back to a version older than v0.2.0; stop the server first
+  seed              fill TRAIL_DB with fake data (trail seed --help)
+  crawlers import   import AI crawler requests from an access log (trail crawlers import --help)
+  demo record       record the static demo (trail demo record --help)
+  version           print the version
+`
+
+// noArgs are the commands that take no arguments. They refuse any: reset-password --help must not
+// reset a password, and serve --addr must not look as if it had worked.
+var noArgs = []string{"serve", "health", "reset-password", "compact", "unfold", "version", "--version", "-v"}
+
+// command splits the command line. help means that the usage was asked for.
+func command(args []string) (cmd string, rest []string, help bool, err error) {
+	if len(args) == 0 {
+		return "serve", nil, false, nil
+	}
+	isHelp := func(s string) bool { return s == "help" || s == "-h" || s == "-help" || s == "--help" }
+	cmd, rest = args[0], args[1:]
+	switch {
+	case isHelp(cmd) || len(rest) > 0 && isHelp(rest[0]) && cmd != "seed": // seed lists its own flags
+		return cmd, rest, true, nil
+	case len(rest) > 0 && slices.Contains(noArgs, cmd):
+		return cmd, rest, false, fmt.Errorf("trail %s takes no arguments, got %q", cmd, rest)
+	}
+	return cmd, rest, false, nil
 }
 
 func main() {
-	cmd := "serve"
-	if len(os.Args) > 1 {
-		cmd = os.Args[1]
+	cmd, args, help, err := command(os.Args[1:])
+	if help {
+		fmt.Print(usage)
+		return
 	}
-	var err error
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "%v\n\n%s", err, usage)
+		os.Exit(2)
+	}
 	switch cmd {
 	case "serve":
 		err = runServe()
 	case "seed":
-		err = runSeed(os.Args[2:])
+		err = runSeed(args)
 	case "demo":
-		err = runDemo(os.Args[2:], os.Stdout)
+		err = runDemo(args, os.Stdout)
 	case "crawlers":
-		err = runCrawlers(os.Args[2:], os.Stdin, os.Stdout)
+		err = runCrawlers(args, os.Stdin, os.Stdout)
 	case "health":
 		err = runHealth(env("TRAIL_ADDR", ":8080"), 3*time.Second)
 	case "reset-password":
@@ -81,8 +121,11 @@ func main() {
 	case "version", "--version", "-v":
 		fmt.Println("trail", version)
 	default:
-		fmt.Fprintln(os.Stderr, "usage: trail [serve|seed|crawlers import|health|reset-password|compact|unfold|version]")
+		fmt.Fprintf(os.Stderr, "unknown command %q\n\n%s", cmd, usage)
 		os.Exit(2)
+	}
+	if errors.Is(err, flag.ErrHelp) { // the flags are printed
+		return
 	}
 	if err != nil {
 		log.Fatalf("trail %s: %v", cmd, err)
@@ -129,9 +172,9 @@ func runDemo(args []string, out io.Writer) error {
 	if *dir == "" {
 		return errors.New("demo record: --out is required")
 	}
-	tz, err := time.LoadLocation(env("TRAIL_TZ", "Asia/Kolkata"))
+	tz, err := serverTZ() // as the live demo
 	if err != nil {
-		return fmt.Errorf("TRAIL_TZ: %w", err)
+		return err
 	}
 	now := time.Now().Truncate(time.Minute)
 	if *nowFlag != "" {
@@ -237,6 +280,10 @@ func seedDB(path string, o seedOpts, now time.Time) error {
 	return errors.Join(err, st.Close())
 }
 
+// shutdownWait is how long open requests get to finish after a stop signal. The
+// last events are written after it, and the shortest common kill timeout is 5 s (Fly.io).
+const shutdownWait = 3 * time.Second
+
 func runServe() error {
 	envSites, err := parseSites(os.Getenv("TRAIL_SITES"))
 	if err != nil {
@@ -246,9 +293,9 @@ func runServe() error {
 	if err != nil {
 		return err
 	}
-	ips, err := netx.ParseTrusted(os.Getenv("TRAIL_TRUSTED_PROXIES"))
+	ips, err := trustedProxies()
 	if err != nil {
-		return fmt.Errorf("TRAIL_TRUSTED_PROXIES: %w", err)
+		return err
 	}
 	listsOff, err := parseAgentLists(os.Getenv("TRAIL_AGENT_LISTS"))
 	if err != nil {
@@ -276,17 +323,37 @@ func runServe() error {
 	if err != nil {
 		return err
 	}
-	st, err := store.Open(env("TRAIL_DB", "trail.db"))
+	dbPath := env("TRAIL_DB", "trail.db")
+	st, err := store.Open(dbPath)
 	if err != nil {
 		return err
 	}
+	release, other := store.Serve(dbPath)
+	defer release()
+	if other {
+		// Not an error: during a rolling update the old server is still there for a moment.
+		log.Printf("another Trail server uses %s. Run one server per database: two of them count private visitors twice and have separate rate limits", dbPath)
+	}
 	reg, err := sites.Open(st.DB())
 	if err == nil {
-		err = addEnvSites(reg, envSites)
+		var late map[string]string
+		late, err = addEnvSites(reg, envSites, log.Printf)
+		if err == nil {
+			err = reg.ResumePurges(func() {
+				if _, err := addEnvSites(reg, late, log.Printf); err != nil {
+					log.Print(err)
+				}
+			})
+		}
 	}
 	var a *auth.Auth
 	if err == nil {
 		a, err = serverAuth(st.DB(), os.Getenv("TRAIL_PASSWORD"), os.Getenv("TRAIL_SECRET"), log.Printf)
+	}
+	if err == nil {
+		// Made here because the ingest handler cannot refuse to start. Without it private visitors would be matched by
+		// address and browser alone until the next restart.
+		_, err = st.EngageKey()
 	}
 	if err != nil {
 		return errors.Join(err, st.Close())
@@ -297,7 +364,9 @@ func runServe() error {
 
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
-	st.Start(ctx)
+	// Not on ctx: the writer runs until st.Close, so events are still stored every
+	// second while the server shuts down, whenever the process gets killed.
+	st.Start(context.Background())
 	// AI agent lists and key directories: fetched in the background and
 	// refreshed daily; ingest never waits on them.
 	dir := agents.NewDirectory(agents.DirOptions{Disabled: listsOff})
@@ -324,7 +393,7 @@ func runServe() error {
 	}
 	slices.Sort(ids)
 	cfg := appConfig{Version: version, TZ: tz.String(), Demo: demoH != nil,
-		IngestRPS: rps, EnvSites: ids, EnvTokens: len(tokens), DBFile: env("TRAIL_DB", "trail.db")}
+		IngestRPS: rps, EnvSites: ids, EnvTokens: len(tokens), DBFile: dbPath}
 	mux := routes(st, geo, reg, tz, a, dist, demoH, rps, ips, dir, cfg)
 
 	srv := &http.Server{
@@ -332,35 +401,88 @@ func runServe() error {
 		Handler:           mux,
 		ReadHeaderTimeout: 5 * time.Second,
 		ReadTimeout:       10 * time.Second,
-		WriteTimeout:      30 * time.Second,
+		WriteTimeout:      writeTimeout,
 		IdleTimeout:       60 * time.Second,
 	}
+	ln, err := net.Listen("tcp", srv.Addr)
+	if err != nil {
+		reg.Close()
+		return errors.Join(err, st.Close())
+	}
 	errc := make(chan error, 1)
-	go func() { errc <- srv.ListenAndServe() }()
+	go func() { errc <- srv.Serve(ln) }()
 	log.Printf("trail listening on %s (sites: %d, api tokens: %d)", srv.Addr, len(reg.List()), len(tokens))
 
 	select {
 	case err = <-errc:
 	case <-ctx.Done():
-		shutCtx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+		shutCtx, cancel := context.WithTimeout(context.Background(), shutdownWait)
 		defer cancel()
 		err = srv.Shutdown(shutCtx)
+		if errors.Is(err, context.DeadlineExceeded) {
+			log.Printf("shutdown: closing connections that are still open after %s", shutdownWait)
+			err = srv.Close()
+		}
 	}
 	if errors.Is(err, http.ErrServerClosed) {
 		err = nil
 	}
+	reg.Close() // the rest of a site's data is deleted after the next start
 	return errors.Join(err, st.Close())
 }
 
+const (
+	// writeTimeout is the HTTP server's limit on one response, from the end of the request
+	// headers. Past it the connection is closed without a status line.
+	writeTimeout = 30 * time.Second
+	// reportTimeout is how long a report (dashboard, API, share link or MCP tool) may run once its
+	// turn has come. It is shorter than writeTimeout so that a slow report can still answer 503
+	// with the reason.
+	reportTimeout = writeTimeout - 5*time.Second
+)
+
+// What one client IP may ask of the public demo.
+const (
+	demoRPS   = 10
+	demoBurst = 100
+)
+
+// newReportGate makes the gate that bounds how many reports the process runs at once (tests
+// replace it to hold the gate shut).
+var newReportGate = func() *query.Gate { return query.NewGate(query.DefaultSlots(), query.DefaultWait) }
+
+// trustedProxies reads TRAIL_TRUSTED_PROXIES. Fly.io sets FLY_APP_NAME in
+// every machine; there the proxy's headers need their own reading (netx.OnFly).
+func trustedProxies() (*netx.Resolver, error) {
+	ips, err := netx.ParseTrusted(os.Getenv("TRAIL_TRUSTED_PROXIES"))
+	if err != nil {
+		return nil, fmt.Errorf("TRAIL_TRUSTED_PROXIES: %w", err)
+	}
+	if os.Getenv("FLY_APP_NAME") != "" {
+		ips = ips.OnFly()
+	}
+	return ips, nil
+}
+
 // addEnvSites registers TRAIL_SITES entries that the database lacks. Sites
-// already there keep any edits made in the dashboard.
-func addEnvSites(reg *sites.Registry, env map[string]string) error {
+// already there keep any edits made in the dashboard. An entry that only older
+// versions accepted is left out with a line in the log: the other sites run on.
+// late are the entries that have to wait until the data of a deleted site with
+// the same id is gone.
+func addEnvSites(reg *sites.Registry, env map[string]string, logf func(string, ...any)) (late map[string]string, err error) {
+	late = map[string]string{}
 	for id, domain := range env {
-		if _, err := reg.Add(sites.Site{ID: id, Domain: domain}); err != nil && !errors.Is(err, sites.ErrExists) {
-			return fmt.Errorf("TRAIL_SITES %s: %w", id, err)
+		_, err := reg.Add(sites.Site{ID: id, Domain: domain})
+		switch {
+		case errors.Is(err, sites.ErrNotNew):
+			logf("TRAIL_SITES %s=%s is left out, the other sites are not affected: %v", id, domain, err)
+		case errors.Is(err, sites.ErrPurging):
+			late[id] = domain
+		case err != nil && !errors.Is(err, sites.ErrExists):
+			return nil, fmt.Errorf("TRAIL_SITES %s: %w", id, err)
 		}
 	}
-	return nil
+	return late, nil
 }
 
 // parseAgentLists reads TRAIL_AGENT_LISTS: empty (the default) fetches the
@@ -416,15 +538,24 @@ type appConfig struct {
 	DBFile    string         `json:"dbFile"`
 }
 
-func routes(st *store.Store, geo *enrich.Geo, reg *sites.Registry, tz *time.Location, a *auth.Auth, dist fs.FS, demoH http.Handler, rps float64, ips *netx.Resolver, dir agentDirectory, cfg appConfig) *http.ServeMux {
+// writeFailLimit is how long event writes must keep failing before /healthz
+// reports it. It has to outlast an ordinary lock (a backup, a big transaction):
+// something may restart the server on a red check, and the waiting events are
+// only in memory. A variable for the tests.
+var writeFailLimit = time.Minute
+
+func routes(st *store.Store, geo *enrich.Geo, reg *sites.Registry, tz *time.Location, a *auth.Auth, dist fs.FS, demoH http.Handler, rps float64, ips *netx.Resolver, dir agentDirectory, cfg appConfig) http.Handler {
 	a.SetLookup(func(plain string) (auth.Token, bool) { return meta.LookupToken(st.DB(), plain) })
-	// Failed logins are counted per visitor, not per proxy.
+	// Failed logins, and requests to the demo, are counted per visitor, not per proxy.
 	loginIPs := ips
 	if loginIPs == nil {
 		loginIPs = netx.Default()
 	}
 	a.SetClientIP(loginIPs.ClientIP)
-	apiOpts := []api.Option{api.WithEnvTokens(a.EnvTokens())}
+	// What every way into the reports shares: the dashboard and API, share links and MCP run
+	// their reports through one gate, a few at a time, each with the same time limit.
+	gate := newReportGate()
+	apiOpts := []api.Option{api.WithReportTimeout(reportTimeout), api.WithReportGate(gate), api.WithClientIP(loginIPs.ClientIP)}
 	// Client IP and location: signed first-party proxy forwards (keyed by the
 	// site's crawl tokens) and Cloudflare edges, else netx and the database.
 	rv := edgegeo.Resolver{Now: time.Now, Net: ips, Keys: func(site, prefix string) [][]byte {
@@ -439,7 +570,8 @@ func routes(st *store.Store, geo *enrich.Geo, reg *sites.Registry, tz *time.Loca
 		ingestOpts = append(ingestOpts, ingest.WithAgents(dir))
 		apiOpts = append(apiOpts, api.WithAgents(dir))
 	}
-	apiH := api.New(st.DB(), reg, tz, apiOpts...)
+	shareH := api.ShareHandler(st.DB(), reg, tz, apiOpts...)
+	apiH := api.New(st.DB(), reg, tz, append(apiOpts, api.WithEnvTokens(a.EnvTokens()))...)
 	if rps > 0 {
 		ingestOpts = append(ingestOpts, ingest.WithRateLimit(rps, int(max(1, 2*rps))))
 	}
@@ -454,12 +586,17 @@ func routes(st *store.Store, geo *enrich.Geo, reg *sites.Registry, tz *time.Loca
 			http.Error(w, "database unavailable", http.StatusServiceUnavailable)
 			return
 		}
+		if st.FailingFor() >= writeFailLimit {
+			http.Error(w, "events cannot be written to the database, see the server log", http.StatusServiceUnavailable)
+			return
+		}
 		_, _ = io.WriteString(w, "ok\n")
 	})
 	mux.Handle("/_t/e", ingest.New(st, geo, reg, ingestOpts...))
 	mux.Handle("/_t/", ingest.TrackerFiles())
 	mux.HandleFunc("POST /api/login", a.Login)
-	mux.Handle("/api/", a.Require(apiH))
+	mux.Handle("POST /api/logout", a.Require(http.HandlerFunc(a.Logout)))
+	mux.Handle("/api/", gzipJSON(a.Require(apiH)))
 	cfg.Geo = geo.Info()
 	if cfg.EnvSites == nil {
 		cfg.EnvSites = []string{}
@@ -469,15 +606,29 @@ func routes(st *store.Store, geo *enrich.Geo, reg *sites.Registry, tz *time.Loca
 		w.Header().Set("Cache-Control", "no-store")
 		_ = json.NewEncoder(w).Encode(cfg)
 	})))
-	mux.Handle("/api/v1/", v1)                                    // scope matrix of plan §0.12
-	mux.Handle("/api/share/", api.ShareHandler(st.DB(), reg, tz)) // read-only links; the token is the credential
-	mux.Handle("/mcp", a.API(mcp.New(st.DB(), reg, tz)))
+	mux.Handle("/api/v1/", gzipJSON(v1))        // scope matrix of plan §0.12
+	mux.Handle("/api/share/", gzipJSON(shareH)) // read-only links; the token is the credential
+	mcpH := a.API(mcp.New(st.DB(), reg, tz, mcp.WithReportTimeout(reportTimeout), mcp.WithReportGate(gate)))
+	mux.Handle("/mcp", mcpH)
+	mux.Handle("/mcp/{$}", mcpH) // typed with a slash at the end
+	mux.Handle("/mcp/", http.NotFoundHandler())
 	if demoH != nil {
-		mux.Handle("/api/demo/", demoH) // unauthenticated; rewrites to /api/ itself
+		// Unauthenticated; rewrites to /api/ itself. It runs one report at a time, so one visitor
+		// must not queue hundreds. A page of the dashboard asks for about twenty.
+		mux.Handle("/api/demo/", ingest.LimitByIP(demoH, demoRPS, demoBurst, loginIPs))
 	}
 	mux.Handle("/", spaHandler(dist))
-	return mux
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("X-Content-Type-Options", "nosniff")
+		mux.ServeHTTP(w, r)
+	})
 }
+
+// dashboardCSP lets the dashboard load only its own files and talk only to this server: a second
+// barrier, should text that a visitor sent ever be shown as HTML. Styles may be inline (the theme
+// and the dialogs write them), and one font is inside the stylesheet.
+const dashboardCSP = "default-src 'self'; style-src 'self' 'unsafe-inline'; font-src 'self' data:; img-src 'self' data:; " +
+	"object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'"
 
 // rewrite serves h with the path prefix from replaced by to.
 func rewrite(from, to string, h http.Handler) http.Handler {
@@ -488,6 +639,9 @@ func rewrite(from, to string, h http.Handler) http.Handler {
 		h.ServeHTTP(w, r2)
 	})
 }
+
+// minPassword is the length below which the log warns about TRAIL_PASSWORD.
+const minPassword = 12
 
 // serverAuth builds the dashboard guard. TRAIL_PASSWORD wins; without it the
 // password generated on first start is used, and printed that one time.
@@ -505,6 +659,10 @@ func serverAuth(db *sql.DB, password, secretEnv string, logf func(string, ...any
 		return nil, err
 	}
 	if password != "" {
+		if n := utf8.RuneCountInString(password); n < minPassword {
+			// Not refused: that would stop a server that ran until now.
+			logf("auth: TRAIL_PASSWORD has only %d characters. It protects the data of every website here: use %d or more, or unset it and Trail makes one", n, minPassword)
+		}
 		return auth.New(password, secret), nil
 	}
 	hash, plain, err := meta.GeneratedPassword(db)
@@ -564,10 +722,13 @@ func runCompact(path string, out io.Writer) error {
 }
 
 // runUnfold turns folded engagement back into engage rows, the shape older binaries read.
-// Stop the server first, or it folds them again.
+// A running server would go on to store the older binary's visits in the new shape, so it must be stopped first.
 func runUnfold(path string, out io.Writer) error {
 	if _, err := os.Stat(path); err != nil {
 		return fmt.Errorf("database %s: %w (set TRAIL_DB)", path, err)
+	}
+	if store.Served(path) {
+		return fmt.Errorf("a Trail server is running on %s: stop it, run this again, then start the older version", path)
 	}
 	st, err := store.Open(path)
 	if err != nil {
@@ -577,7 +738,7 @@ func runUnfold(path string, out io.Writer) error {
 	if err = errors.Join(err, st.Close()); err != nil {
 		return err
 	}
-	fmt.Fprintf(out, "Unfolded %d engage rows. Stop the server before starting an older binary.\n", n)
+	fmt.Fprintf(out, "Unfolded %d engage rows. Now start the older version. If a Trail server was running on this database, stop it and run this again first.\n", n)
 	return nil
 }
 
@@ -598,7 +759,8 @@ func runHealth(addr string, timeout time.Duration) error {
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode != http.StatusOK {
-		return fmt.Errorf("healthz: %s", resp.Status)
+		reason, _ := io.ReadAll(io.LimitReader(resp.Body, 200))
+		return fmt.Errorf("healthz: %s: %s", resp.Status, bytes.TrimSpace(reason))
 	}
 	return nil
 }
@@ -620,7 +782,7 @@ func parseSecret(s string) ([]byte, error) {
 }
 
 // spaHandler serves the built dashboard, falling back to index.html for
-// client-side routes. Without a build it serves a short notice.
+// client-side routes, to GET and HEAD. Without a build it serves a short notice.
 func spaHandler(fsys fs.FS) http.Handler {
 	index, err := fs.ReadFile(fsys, "index.html")
 	if err != nil {
@@ -631,8 +793,16 @@ func spaHandler(fsys fs.FS) http.Handler {
 		})
 	}
 	files := http.FileServerFS(fsys)
+	assets := assetHandler(fsys, files)
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		w.Header().Set("X-Content-Type-Options", "nosniff")
+		if r.Method != http.MethodGet && r.Method != http.MethodHead {
+			// A page is no answer to a request that sends something, such as an API or MCP call to a
+			// mistyped address.
+			w.Header().Set("Allow", "GET, HEAD")
+			http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+			return
+		}
+		w.Header().Set("Content-Security-Policy", dashboardCSP)
 		w.Header().Set("X-Frame-Options", "DENY")
 		w.Header().Set("Referrer-Policy", "same-origin")
 		if strings.HasPrefix(r.URL.Path, "/share/") {
@@ -643,12 +813,22 @@ func spaHandler(fsys fs.FS) http.Handler {
 		name := strings.TrimPrefix(path.Clean("/"+r.URL.Path), "/")
 		if name != "" && name != "index.html" {
 			if fi, err := fs.Stat(fsys, name); err == nil && !fi.IsDir() {
-				files.ServeHTTP(w, r)
+				if strings.HasPrefix(name, "assets/") {
+					assets.ServeHTTP(w, r)
+				} else {
+					files.ServeHTTP(w, r)
+				}
 				return
 			}
 		}
-		w.Header().Set("Content-Type", "text/html; charset=utf-8")
 		w.Header().Set("Cache-Control", "no-cache")
+		if strings.HasPrefix(name, "assets/") {
+			// A file of another build: an open tab asks for it after an upgrade. The page here would be
+			// read as a script or a stylesheet.
+			http.NotFound(w, r)
+			return
+		}
+		w.Header().Set("Content-Type", "text/html; charset=utf-8")
 		_, _ = w.Write(index)
 	})
 }

@@ -14,6 +14,20 @@ test('finder shows the WAL files', async ({ page }) => {
   await expect(page.locator('.fnote')).toContainText('-shm')
 })
 
+test('backup command says which install it is for and is copied whole', async ({ page, context, browserName }) => {
+  await page.goto('/')
+  await expect(page.locator('.bk .code-head span').first()).toHaveText('backup, install script')
+  await expect(page.locator('.dbtx a')).toHaveAttribute('href', '/docs/operations/backups')
+  const code = await page.locator('.bk code').textContent()
+  expect(code).toContain('test -s /var/lib/trail/trail.db')
+  expect(code!.split('\n')).toHaveLength(2)
+  if (browserName === 'chromium') {
+    await context.grantPermissions(['clipboard-read', 'clipboard-write'])
+    await page.locator('.bk .copy').click()
+    expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(code)
+  }
+})
+
 test('deploy tabs', async ({ page, context, browserName }) => {
   await page.goto('/')
   const code = page.locator('#shpre code')

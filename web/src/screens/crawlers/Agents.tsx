@@ -12,7 +12,7 @@ import { EmptyState, ErrorState, Skeleton } from '../../ui/states'
 import LazyTable from '../activity/LazyTable'
 import { BarCell, Lede, Method, Stat, StatStrip, maxOf, useReport } from '../conversions/kit'
 import { AgentBadge } from './AgentBadge'
-import { ago, monogram } from './util'
+import { ago, ignoredNote, monogram } from './util'
 
 /** Set from the agent-signature spike (plan I-1). Verdict pending: the server-hook copy. */
 export const CHATGPT_NOTE =
@@ -23,11 +23,21 @@ const KEYS = [
   { key: 'claimed', label: 'Claimed', color: 'var(--chart-3)' },
 ]
 
+/** The lists and keys that recognise agents (internal/agents). The others only check crawlers. */
+const AGENT_LISTS = new Map([
+  ['anthropic-sail', 'Claude agent’s IP list'],
+  ['google-agents', 'Google-Agent’s IP list'],
+  ['openai-keys', 'ChatGPT agent’s signing keys'],
+  ['google-keys', 'Google-Agent’s signing keys'],
+])
+
 export function listsLine(setup: AISetup | undefined): string {
-  const ok = (setup?.lists ?? []).filter((l) => l.ok && l.fetchedAt != null)
+  const lists = (setup?.lists ?? []).filter((l) => AGENT_LISTS.has(l.name))
+  const ok = lists.filter((l) => l.ok && l.fetchedAt != null)
   if (!ok.length) return 'Lists unavailable: agents are identified by user agent only.'
   const oldest = Math.min(...ok.map((l) => l.fetchedAt as number))
-  return `Lists updated ${ago(oldest)}.`
+  const missing = lists.filter((l) => !ok.includes(l)).map((l) => AGENT_LISTS.get(l.name))
+  return `Lists updated ${ago(oldest)}.${missing.length ? ` Not available: ${missing.join(', ')}.` : ''}`
 }
 
 export function AgentsTab({ domain, setup }: { domain: string; setup: AISetup | undefined }) {
@@ -73,6 +83,7 @@ export function AgentsTab({ domain, setup }: { domain: string; setup: AISetup | 
       <Lede>
         AI browsing agents that loaded {domain} and ran your script {inWindow(w)}.{' '}
         {counted ? 'They are counted as visitors right now.' : 'They are left out of visitor numbers.'}
+        {ignoredNote(d.ignoredFilters, 'this report, which covers the whole site')}
       </Lede>
       <StatStrip n={4}>
         <Stat
@@ -156,6 +167,7 @@ export function AgentsTab({ domain, setup }: { domain: string; setup: AISetup | 
         noun="sessions"
         nounOne="session"
         caption="Latest agent sessions"
+        countText={d.latest.length < d.sessions ? `Latest ${fmtInt(d.latest.length)} of ${fmtInt(d.sessions)} sessions` : undefined}
         data={d.latest}
         initialSort={{ id: 'start', desc: true }}
         getSearchText={(x) => `${x.name} ${x.provider} ${x.entry}`}

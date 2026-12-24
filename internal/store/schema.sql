@@ -91,10 +91,17 @@ CREATE TABLE IF NOT EXISTS api_tokens(id TEXT PRIMARY KEY, name TEXT NOT NULL UN
 
 -- AI crawler requests from server logs, aggregated per hour x bot x path x status class x verified.
 -- status 0 = unknown (a Next proxy runs before the route). verified = the IP is in the operator's published list.
--- store.migrate rebuilds tables from older versions that lack verified.
+-- store.migrate rebuilds tables from older versions that lack verified, and adds checked: how many of the n requests
+-- were compared with such a list. The rest have verified=0 because nobody looked.
 CREATE TABLE IF NOT EXISTS crawl_hits(site_id TEXT NOT NULL, hour INTEGER NOT NULL, bot TEXT NOT NULL, path TEXT NOT NULL,
   status INTEGER NOT NULL, verified INTEGER NOT NULL DEFAULT 0, n INTEGER NOT NULL, last_ts INTEGER NOT NULL,
   PRIMARY KEY(site_id, hour, bot, path, status, verified)) WITHOUT ROWID;
+
+-- The crawl batches of the last days: how many of the records of each are stored (n) and a digest of those, so that
+-- records sent twice count once (crawlers.IngestBatch).
+CREATE TABLE IF NOT EXISTS crawl_batches(site_id TEXT NOT NULL, id TEXT NOT NULL, ts INTEGER NOT NULL,
+  n INTEGER NOT NULL DEFAULT 0, sum BLOB, PRIMARY KEY(site_id, id)) WITHOUT ROWID;
+CREATE INDEX IF NOT EXISTS crawl_batches_ts ON crawl_batches(ts);
 
 -- Server settings generated on first start: the session-signing secret and, when TRAIL_PASSWORD
 -- is unset, the SHA-256 of a generated dashboard password. The plaintext password is never stored.

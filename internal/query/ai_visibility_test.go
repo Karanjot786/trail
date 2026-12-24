@@ -4,13 +4,21 @@ import (
 	"database/sql"
 	"testing"
 	"time"
+
+	"trail/internal/store"
 )
 
 // hitV inserts n crawler requests in one hour, verified or not.
 func hitV(t *testing.T, db *sql.DB, hourMs int64, bot, path string, n int, verified bool) {
 	t.Helper()
-	if _, err := db.Exec(`INSERT INTO crawl_hits(site_id, hour, bot, path, status, verified, n, last_ts) VALUES('s',?,?,?,2,?,?,?)`,
-		hourMs, bot, path, verified, n, hourMs+minute); err != nil {
+	hitChecked(t, db, hourMs, bot, path, n, verified, n)
+}
+
+// hitChecked is hitV with checked of the requests compared with the operator's list.
+func hitChecked(t *testing.T, db *sql.DB, hourMs int64, bot, path string, n int, verified bool, checked int) {
+	t.Helper()
+	if _, err := db.Exec(`INSERT INTO crawl_hits(site_id, hour, bot, path, status, verified, n, last_ts, checked) VALUES('s',?,?,?,2,?,?,?,?)`,
+		hourMs, bot, path, verified, n, hourMs+minute, checked); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -31,7 +39,7 @@ func aiFixture(t *testing.T) *sql.DB {
 	hitV(t, db, t0, "GPTBot", "/docs", 30, true)
 	hitV(t, db, t0, "GPTBot", "/docs", 10, false)
 	hitV(t, db, t0, "ChatGPT-User", "/docs", 6, true)
-	hitV(t, db, t0, "ClaudeBot", "/pricing", 7, false)
+	hitChecked(t, db, t0, "ClaudeBot", "/pricing", 7, false, 0)
 	return db
 }
 
@@ -182,7 +190,7 @@ func TestAIVisibilityVerifiedShare(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	// GPTBot 30 verified + 10 not, ChatGPT-User 6 verified; ClaudeBot publishes no list.
+	// GPTBot 30 verified + 10 not, ChatGPT-User 6 verified; the ClaudeBot requests were not checked.
 	if r.VerifiedShare == nil || *r.VerifiedShare != 36.0/46.0 {
 		t.Fatalf("verifiedShare %v", r.VerifiedShare)
 	}
@@ -206,5 +214,89 @@ func TestAIVisibilityPagesJoin(t *testing.T) {
 	}
 	if len(r.Pages) != 2 || r.Pages[1].Path != "/other" || r.Pages[1].Visits != 0 || val(r.Pages[1].Conversions) != 0 {
 		t.Fatalf("pages %+v", r.Pages)
+	}
+}
+
+// The share is over the requests that were really compared with an operator's list: whatever the crawler, and never
+// over requests nobody checked (a local log import, no address, lists off, rows from before checked existed).
+func TestAIVisibilityShareOnlyOfChecked(t *testing.T) {
+	db := aiFixture(t)
+	if _, err := db.Exec(`DELETE FROM crawl_hits`); err != nil {
+		t.Fatal(err)
+	}
+	share := func() *float64 {
+		t.Helper()
+		r, err := AIVisibility(db, thirtyDays())
+		if err != nil {
+			t.Fatal(err)
+		}
+		return r.VerifiedShare
+	}
+	h := int64(t0)
+	hitChecked(t, db, h, "GPTBot", "/a", 40, false, 0)
+	hitChecked(t, db, h, "PerplexityBot", "/a", 40, true, 0) // from an older version
+	if s := share(); s != nil {
+		t.Fatalf("share %v although nothing was checked", *s)
+	}
+	hitChecked(t, db, h, "ClaudeBot", "/a", 3, true, 3)
+	if s := share(); s == nil || *s != 1 {
+		t.Fatalf("share %v with three verified ClaudeBot requests, want 1", s)
+	}
+	hitChecked(t, db, h, "GPTBot", "/b", 5, false, 1)
+	if s := share(); s == nil || *s != 0.75 {
+		t.Fatalf("share %v with 3 of 4 checked requests verified, want 0.75", s)
+	}
+}
+
+// Six people came from Claude before the window and converted in it: the funnel counts them, so the
+// provider and the page they landed on are listed, although neither had a visit in the window (#479).
+func TestAIVisibilityListsConvertersFromEarlierVisits(t *testing.T) {
+	var evs []store.Event
+	for _, a := range []string{"A", "B", "C", "D", "E", "F"} {
+		evs = append(evs, landing(a, a+"1", "/docs", "claude.ai", t0-32*day),
+			landing(a, a+"2", "/", "", t0), custom(a, a+"2", "Signup", t0+minute))
+	}
+	evs = append(evs, landing("G", "g1", "/old", "chatgpt.com", t0-32*day), pv("G", "g2", "/", t0)) // never converted
+	db := fixture(t, evs...)
+	mustGoal(t, db, Goal{Name: "Signup", Kind: "event", Match: "Signup"})
+	r, err := AIVisibility(db, thirtyDays())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := val(steps(r)["converted"].Value); got != 6 {
+		t.Fatalf("converted %d", got)
+	}
+	if len(r.Providers) != 1 || r.Providers[0].Provider != "Anthropic" || r.Providers[0].Visited != 0 || val(r.Providers[0].Converted) != 6 {
+		t.Errorf("providers %+v", r.Providers)
+	}
+	if len(r.Pages) != 1 || r.Pages[0].Path != "/docs" || r.Pages[0].Visits != 0 || val(r.Pages[0].Conversions) != 6 {
+		t.Errorf("pages %+v", r.Pages)
+	}
+}
+
+// Crawler requests stored before paths were decoded count for the page they asked for.
+func TestCrawledPagesJoinWhateverTheEncoding(t *testing.T) {
+	db := fixture(t, landing("A", "a1", "/@ann/x", "chatgpt.com", t0))
+	withCrawlerInfo(t)
+	hitV(t, db, t0, "GPTBot", "/%40ann/x", 5, false)
+	hitV(t, db, t0, "ChatGPT-User", "/@ann/x", 3, false)
+	c, err := Crawlers(db, thirtyDays())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(c.Pages) != 1 || c.Pages[0].Path != "/@ann/x" || c.Pages[0].Requests != 8 || c.Pages[0].Crawler != "GPTBot" {
+		t.Errorf("crawler pages: %+v", c.Pages)
+	}
+	v, err := AIVisibility(db, thirtyDays())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(v.Pages) != 1 || v.Pages[0].Crawled != 5 || v.Pages[0].Fetched != 3 || v.Pages[0].Visits != 1 {
+		t.Errorf("AI pages: %+v", v.Pages)
+	}
+	p := thirtyDays()
+	p.Filters = map[string]string{"path": "/@ann/x"}
+	if n, _, err := CrawlTotal(db, p); err != nil || n != 8 {
+		t.Errorf("filtered by the page: %d %v", n, err)
 	}
 }

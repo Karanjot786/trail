@@ -5,16 +5,11 @@ import (
 	"fmt"
 	"sort"
 	"strings"
+
+	"trail/internal/enrich"
 )
 
 const maxAIPages = 50 // pages in the AI visibility report
-
-// listedCrawlers are the crawlers whose operators publish IP lists (plan §0.11), so their
-// requests can be verified. verifiedShare is measured among these only.
-var listedCrawlers = map[string]bool{
-	"GPTBot": true, "OAI-SearchBot": true, "ChatGPT-User": true, "OAI-AdsBot": true,
-	"PerplexityBot": true, "Perplexity-User": true,
-}
 
 // aiTouchCol keys a person's first touch by AI source and landing page ("" when the first touch
 // was not an AI assistant); it reads firstTouchCTE's ft columns. keySep joins the two parts.
@@ -27,22 +22,25 @@ const (
 // fetched = fetch), by provider and by path.
 type crawlAgg struct {
 	crawled, fetched         int
-	listed, verified         int // requests from listedCrawlers, and the verified among them
+	checked, verified        int // requests compared with the operator's IP list, and those found in it
 	provCrawled, provFetched map[string]int
 	pages                    map[string]*AIPageRow
 }
 
-func crawlSteps(db *sql.DB, p Params) (crawlAgg, error) {
+// crawlSteps adds up the rows here and not by GROUP BY, for the reasons in crawlPages.
+func crawlSteps(db DB, p Params) (crawlAgg, error) {
 	a := crawlAgg{provCrawled: map[string]int{}, provFetched: map[string]int{}, pages: map[string]*AIPageRow{}}
-	err := forRows(db, `SELECT bot, path, verified, sum(n), max(last_ts) FROM crawl_hits
-WHERE site_id=? AND hour BETWEEN ? AND ? GROUP BY bot, path, verified`, []any{p.Site, p.From, p.To}, func(r *sql.Rows) error {
+	where, args := crawlWhere(p)
+	err := forRows(db, `SELECT bot, path, verified, n, checked, last_ts FROM crawl_hits
+WHERE `+where, args, func(r *sql.Rows) error {
 		var bot, path string
 		var verified bool
-		var n int
+		var n, checked int
 		var last int64
-		if err := r.Scan(&bot, &path, &verified, &n, &last); err != nil {
+		if err := r.Scan(&bot, &path, &verified, &n, &checked, &last); err != nil {
 			return err
 		}
+		path = enrich.DecodePath(path)
 		prov, cat := crawlerInfo(bot)
 		pg := a.pages[path]
 		if pg == nil {
@@ -61,14 +59,35 @@ WHERE site_id=? AND hour BETWEEN ? AND ? GROUP BY bot, path, verified`, []any{p.
 			a.provCrawled[prov] += n
 			pg.Crawled += n
 		}
-		if listedCrawlers[bot] {
-			a.listed += n
-			if verified {
-				a.verified += n
-			}
+		a.checked += checked
+		if verified {
+			a.verified += checked
 		}
 		return nil
 	})
+	if err != nil {
+		return a, fmt.Errorf("ai visibility crawls: %w", err)
+	}
+	return a, nil
+}
+
+// crawlStepTotals is crawlSteps for the comparison, which shows only the two totals.
+func crawlStepTotals(db DB, p Params) (a crawlAgg, err error) {
+	where, args := crawlWhere(p)
+	err = forRows(db, `SELECT bot, sum(n) FROM crawl_hits WHERE `+where+` GROUP BY bot`,
+		args, func(r *sql.Rows) error {
+			var bot string
+			var n int
+			if err := r.Scan(&bot, &n); err != nil {
+				return err
+			}
+			if _, cat := crawlerInfo(bot); cat == "fetch" {
+				a.fetched += n
+			} else {
+				a.crawled += n
+			}
+			return nil
+		})
 	if err != nil {
 		return a, fmt.Errorf("ai visibility crawls: %w", err)
 	}
@@ -84,7 +103,7 @@ type aiVisits struct {
 	pageVisits, pageConversions map[string]int
 }
 
-func aiVisitSteps(db *sql.DB, p Params, hasGoal bool) (aiVisits, error) {
+func aiVisitSteps(db DB, p Params, hasGoal bool) (aiVisits, error) {
 	v := aiVisits{provVisited: map[string]int{}, provConverted: map[string]int{},
 		pageVisits: map[string]int{}, pageConversions: map[string]int{}}
 	cte, args, err := base(p)
@@ -93,7 +112,7 @@ func aiVisitSteps(db *sql.DB, p Params, hasGoal bool) (aiVisits, error) {
 	}
 	conv := map[string]int{}
 	jobs := []func() error{func() error {
-		return forRows(db, cte+sessRows()+`SELECT ai, entry, count(*) FROM ss WHERE ai!='' GROUP BY 1, 2`, args,
+		return forRows(db, groupFor(db, p, cte+sessRows()+`SELECT ai, entry, count(*) FROM ss WHERE ai!='' GROUP BY 1, 2`), args,
 			func(r *sql.Rows) error {
 				var ai, entry string
 				var n int
@@ -116,8 +135,8 @@ func aiVisitSteps(db *sql.DB, p Params, hasGoal bool) (aiVisits, error) {
 	}
 	for key, n := range conv {
 		ai, entry, ok := strings.Cut(key, keySep)
-		if !ok {
-			continue // not an AI first touch
+		if !ok || n == 0 {
+			continue // not an AI first touch, or nobody converted
 		}
 		v.converted += n
 		v.provConverted[aiProvider(ai)] += n
@@ -131,14 +150,15 @@ func aiVisitSteps(db *sql.DB, p Params, hasGoal bool) (aiVisits, error) {
 // fetched (fetches for an answer, in requests), cited (no public source, so no number), visited
 // (sessions from AI assistants, as AIReferrals) and converted (people whose first touch was an AI
 // assistant and who hit the goal, the numerator behind AIReferral.ConvRate). Providers and pages
-// join the crawler and referral sides; verifiedShare is measured among crawlers that publish IPs.
-func AIVisibility(db *sql.DB, p Params) (AIVisibilityResult, error) {
+// join the crawler and referral sides; verifiedShare is measured among the
+// requests whose address was compared with the operator's published list (nil when none was).
+func AIVisibility(db DB, p Params) (AIVisibilityResult, error) {
 	res := AIVisibilityResult{Steps: []AIFunnelStep{}, Providers: []AIProviderRow{}, Pages: []AIPageRow{}}
 	if err := needSite(p); err != nil {
 		return res, err
 	}
 	p = crawlWindow(p)
-	res.Window = p.Win
+	res.Window, res.IgnoredFilters = p.Win, ignoredFilters(p, "path")
 	configured, err := crawlConfigured(db, p.Site)
 	if err != nil {
 		return res, err
@@ -162,7 +182,7 @@ func AIVisibility(db *sql.DB, p Params) (AIVisibilityResult, error) {
 	if pp, ok := p.Prev(); ok {
 		prevCrawls, prevVisits = &crawlAgg{}, &aiVisits{}
 		jobs = append(jobs,
-			func() (err error) { *prevCrawls, err = crawlSteps(db, pp); return err },
+			func() (err error) { *prevCrawls, err = crawlStepTotals(db, pp); return err },
 			func() (err error) { *prevVisits, err = aiVisitSteps(db, pp, goal != nil); return err })
 	}
 	if err := parallel(jobs...); err != nil {
@@ -189,19 +209,20 @@ func AIVisibility(db *sql.DB, p Params) (AIVisibilityResult, error) {
 		step("visited", "sessions", visits.visited, func() int { return prevVisits.visited }, true, ""),
 		step("converted", "people", visits.converted, func() int { return prevVisits.converted }, goal != nil, "no_goal"),
 	}
-	if crawls.listed > 0 {
-		share := float64(crawls.verified) / float64(crawls.listed)
+	if crawls.checked > 0 {
+		share := float64(crawls.verified) / float64(crawls.checked)
 		res.VerifiedShare = &share
 	}
 	res.Providers = aiProviders(crawls, visits, goal != nil)
-	res.Pages = aiPages(crawls, visits, goal != nil)
+	res.Pages, res.PagesTotal = aiPages(crawls, visits, goal != nil)
 	return res, nil
 }
 
-// aiProviders is the union of crawler providers and AI-source providers, busiest first.
+// aiProviders is the union of crawler providers and AI-source providers, busiest first. People can
+// convert in the window after an AI visit before it, so converting providers are listed on their own.
 func aiProviders(c crawlAgg, v aiVisits, hasGoal bool) []AIProviderRow {
 	names := map[string]bool{}
-	for _, m := range []map[string]int{c.provCrawled, c.provFetched, v.provVisited} {
+	for _, m := range []map[string]int{c.provCrawled, c.provFetched, v.provVisited, v.provConverted} {
 		for k := range m {
 			names[k] = true
 		}
@@ -233,27 +254,25 @@ func aiProviders(c crawlAgg, v aiVisits, hasGoal bool) []AIProviderRow {
 
 // aiPages joins crawled paths with AI-referral landing paths: visits are AI sessions landing on
 // the path, conversions the people whose first touch was an AI assistant landing there and who
-// hit the goal. Ranked by fetched, then crawled, then visits; top 50.
-func aiPages(c crawlAgg, v aiVisits, hasGoal bool) []AIPageRow {
+// hit the goal (also when that visit was before the window). Ranked by fetched, then crawled, then
+// visits, then conversions: the top 50, and how many there are.
+func aiPages(c crawlAgg, v aiVisits, hasGoal bool) ([]AIPageRow, int) {
 	pages := c.pages
+	page := func(path string) *AIPageRow {
+		if pages[path] == nil {
+			pages[path] = &AIPageRow{Path: path}
+		}
+		return pages[path]
+	}
 	for path, n := range v.pageVisits {
-		pg := pages[path]
-		if pg == nil {
-			pg = &AIPageRow{Path: path}
-			pages[path] = pg
-		}
-		pg.Visits = n
+		page(path).Visits = n
 	}
-	out := make([]AIPageRow, 0, len(pages))
-	for _, pg := range pages {
-		if hasGoal {
-			n := v.pageConversions[pg.Path]
-			pg.Conversions = &n
+	for path := range v.pageConversions {
+		if path != "" {
+			page(path)
 		}
-		out = append(out, *pg)
 	}
-	sort.Slice(out, func(i, j int) bool {
-		a, b := out[i], out[j]
+	before := func(a, b AIPageRow) bool {
 		if a.Fetched != b.Fetched {
 			return a.Fetched > b.Fetched
 		}
@@ -263,10 +282,20 @@ func aiPages(c crawlAgg, v aiVisits, hasGoal bool) []AIPageRow {
 		if a.Visits != b.Visits {
 			return a.Visits > b.Visits
 		}
+		if x, y := v.pageConversions[a.Path], v.pageConversions[b.Path]; x != y {
+			return x > y
+		}
 		return a.Path < b.Path
-	})
-	if len(out) > maxAIPages {
-		out = out[:maxAIPages]
 	}
-	return out
+	out := []AIPageRow{}
+	for _, pg := range pages {
+		out = keepTop(out, maxAIPages, *pg, before)
+	}
+	for i := range out {
+		if hasGoal {
+			n := v.pageConversions[out[i].Path]
+			out[i].Conversions = &n
+		}
+	}
+	return out, len(pages)
 }

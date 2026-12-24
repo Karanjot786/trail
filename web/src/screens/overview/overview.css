@@ -16,16 +16,15 @@
 .wc-d { display: inline-flex; align-items: center; gap: 3px; font-weight: 500; font-variant-numeric: tabular-nums; }
 .wc-d.good { color: var(--success); } .wc-d.bad { color: var(--danger); } .wc-d.flat { color: var(--muted); }
 .wc-s { color: var(--muted); white-space: nowrap; }
-.wc-m { border: 0; background: none; padding: 0 4px; color: var(--muted); font: inherit; font-size: var(--text-caption); white-space: nowrap; text-decoration: underline dotted; text-underline-offset: 3px; cursor: pointer; }
+.wc-m { position: relative; border: 0; background: none; padding: 0 4px; color: var(--muted); font: inherit; font-size: var(--text-caption); white-space: nowrap; text-decoration: underline dotted; text-underline-offset: 3px; cursor: pointer; }
 @media (hover: hover) and (pointer: fine) { .wc-i:hover { background: var(--hover); } .wc-m:hover { color: var(--fg); } }
 @media (prefers-reduced-motion: reduce) { .wc-i { transition: none; } .wc-i:active { transform: none; } }
 @media (min-width: 641px) and (max-width: 1100px) {
-  .wc { padding-right: 0; }
-  .wc-list { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; scroll-snap-type: x proximity; padding-right: 24px;
+  /* Positioned, so that the hidden descriptions in it scroll with it; else they widen the whole page. */
+  .wc-list { position: relative; flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; scroll-snap-type: x proximity; padding-right: 24px;
     mask-image: linear-gradient(90deg, black calc(100% - 32px), transparent); }
   .wc-list::-webkit-scrollbar { display: none; }
   .wc-list li { scroll-snap-align: start; }
-  .wc-m { display: none; }
 }
 @media (max-width: 640px) {
   .wc { flex-direction: column; align-items: stretch; gap: 4px; padding: 8px 10px; }
@@ -40,11 +39,12 @@
 /* KPI strip: 7 across, 4 + 3 under 1180px, 2 on phones */
 .kpis { display: grid; grid-template-columns: repeat(var(--kn, 7), minmax(0, 1fr)); border: 1px solid var(--border); border-radius: var(--radius-panel) var(--radius-panel) 0 0; background: var(--surface); overflow: hidden; }
 .kpis[data-n="6"] { --kn: 6; }
-.kpi { position: relative; display: flex; flex-direction: column; gap: 6px; min-width: 0; padding: 14px 16px 12px; border: 0; border-right: 1px solid var(--border); background: none; color: inherit; font: inherit; text-align: left; cursor: pointer; transition: background-color 150ms ease; }
+.kpi { container-type: inline-size; position: relative; display: flex; flex-direction: column; gap: 6px; min-width: 0; padding: 14px 16px 12px; border: 0; border-right: 1px solid var(--border); background: none; color: inherit; font: inherit; text-align: left; cursor: pointer; transition: background-color 150ms ease; }
 .kpi:last-child { border-right: 0; }
 .kpi:focus-visible { outline: 2px solid var(--ring); outline-offset: -3px; }
 .kpi .lbl { color: var(--muted); font-size: var(--text-small); font-weight: 500; overflow-wrap: anywhere; }
-.kpi .val { font: 600 28px/1.1 var(--font-sans); letter-spacing: -.025em; color: var(--muted); font-variant-numeric: tabular-nums; white-space: nowrap; }
+/* The value shrinks before it is cut: --em is the width of the strip's longest value (valueEm), so all tiles keep one size. */
+.kpi .val { --max: 28px; font: 600 28px/1.1 var(--font-sans); font-size: min(var(--max), calc(100cqi / var(--em, 4))); letter-spacing: -.025em; color: var(--muted); font-variant-numeric: tabular-nums; white-space: nowrap; }
 .kpi .row2 { display: flex; align-items: center; flex-wrap: wrap; gap: 4px 8px; min-height: 22px; }
 .kpi .hint { color: var(--subtle); font-size: 12px; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
 .kpi .spark { display: block; width: 100%; height: 20px; margin-top: 2px; opacity: .85; }
@@ -52,7 +52,7 @@
 .kpi[aria-selected="true"] .val { color: var(--fg); }
 .kpi[aria-selected="true"]::after { content: ''; position: absolute; left: 0; right: 0; bottom: 0; height: 2px; background: var(--fg); }
 @media (hover: hover) and (pointer: fine) { .kpi:hover { background: var(--hover); } .kpi:hover .val { color: var(--fg); } }
-@media (max-width: 1280px) { .kpi .val { font-size: 24px; } }
+@media (max-width: 1280px) { .kpi .val { --max: 24px; } }
 @media (max-width: 1180px) {
   .kpis { grid-template-columns: repeat(12, minmax(0, 1fr)); }
   .kpi { grid-column: span 3; border-bottom: 1px solid var(--border); }
@@ -115,7 +115,8 @@
 @media (hover: hover) and (pointer: fine) { .jr:hover { background: var(--hover); } }
 .jr-t { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
 .jr-n { display: flex; gap: 8px; align-items: baseline; font-size: var(--text-small); }
-.jr-n .subtle { font-size: 12px; }
+.jr-n b { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.jr-n .subtle { flex: none; font-size: 12px; }
 .jr-empty { margin: 8px 6px; font-size: var(--text-small); }
 .trail { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; min-width: 0; font-size: 12px; }
 .trail-s { display: inline-flex; align-items: center; gap: 6px; min-width: 0; }

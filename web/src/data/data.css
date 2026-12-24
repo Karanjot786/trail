@@ -85,3 +85,6 @@
 .seg button[aria-pressed="true"] { background: var(--surface); color: var(--fg); box-shadow: 0 0 0 1px var(--border); }
 .seg button:focus-visible { outline: 2px solid var(--ring); outline-offset: 2px; }
 @media (pointer: coarse) { .seg button { min-height: 44px; } }
+
+/* A table wider than its card: the edge fades while there is more to the right. */
+.dt-scroll[data-more] { mask-image: linear-gradient(90deg, black calc(100% - 32px), transparent); }

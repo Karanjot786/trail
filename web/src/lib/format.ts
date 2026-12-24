@@ -8,8 +8,9 @@ export function fmtInt(n: number): string {
   return intFmt.format(Math.round(ok(n)))
 }
 
-/** A 0–1 fraction as a whole percentage: 0.4567 → "46%". */
+/** A 0–1 fraction as a whole percentage: 0.4567 → "46%". A little is "<1%", not "0%". */
 export function fmtPct(f: number): string {
+  if (f > 0 && f < 0.005) return '<1%'
   return `${Math.round(ok(f) * 100)}%`
 }
 
@@ -30,7 +31,7 @@ function moneyFmt(currency: string, cents: boolean): Intl.NumberFormat {
   let f = moneyFmts.get(key)
   if (!f) {
     try {
-      const digits = new Intl.NumberFormat('en-US', { style: 'currency', currency }).resolvedOptions().maximumFractionDigits ?? 2
+      const digits = Math.min(2, new Intl.NumberFormat('en-US', { style: 'currency', currency }).resolvedOptions().maximumFractionDigits ?? 2)
       f = new Intl.NumberFormat('en-US', { style: 'currency', currency, minimumFractionDigits: cents ? digits : 0, maximumFractionDigits: cents ? digits : 0 })
     } catch {
       f = new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD', minimumFractionDigits: cents ? 2 : 0, maximumFractionDigits: cents ? 2 : 0 })
@@ -40,18 +41,40 @@ function moneyFmt(currency: string, cents: boolean): Intl.NumberFormat {
   return f
 }
 
-/** Minor units → "$19" or "$19.50". The currency's own exponent decides the minor unit (JPY has none). */
+/**
+ * Hundredths of the currency's main unit → "$19" or "$19.50". The server sends amount × 100 for every
+ * currency (amountMinorExpr in internal/query/defs.go), so ¥500 arrives as 50000. The currency only decides
+ * how many decimals are shown, at most two: the server keeps no more.
+ */
 export function fmtMoney(minor: number, currency: string): string {
   const cur = (currency || 'USD').toUpperCase()
-  let exp = 2
-  try {
-    exp = new Intl.NumberFormat('en-US', { style: 'currency', currency: cur }).resolvedOptions().maximumFractionDigits ?? 2
-  } catch {
-    /* unknown code: treat as cents */
-  }
   const m = Math.round(ok(minor))
-  const scale = 10 ** exp
-  return moneyFmt(cur, m % scale !== 0).format(m / scale)
+  return moneyFmt(cur, m % 100 !== 0).format(m / 100)
+}
+
+/** About how wide a value is, in em of its own font size (measured for the big numbers, with a little room). A tile
+ * shrinks its number to fit instead of cutting digits off: font-size: min(…, 100cqi / var(--em)). */
+export function valueEm(text: string): number {
+  let w = 0.1
+  for (const c of text) w += /[.,:\s]/.test(c) ? 0.3 : /[A-Z%₩]/.test(c) ? 0.8 : 0.62
+  return Math.round(w * 100) / 100
+}
+
+const regions = (() => {
+  try {
+    return new Intl.DisplayNames(['en'], { type: 'region' })
+  } catch {
+    return null
+  }
+})()
+/** "IN" → "India"; anything that is no country code stays as it is. */
+export function countryName(code: string): string {
+  if (!/^[A-Z]{2}$/.test(code)) return code
+  try {
+    return regions?.of(code) ?? code
+  } catch {
+    return code
+  }
 }
 
 const dayFmts = new Map<string, Intl.DateTimeFormat>()
@@ -79,10 +102,11 @@ export function fmtShortDay(ms: number, tz: string): string {
   return dtf(tz, { month: 'short', day: 'numeric' }, 'short').format(ok(ms))
 }
 
-/** "Nov 9 – Nov 13", or "Nov 9" when both ends fall on the same day. */
+/** "Nov 9 – Nov 13", or "Nov 9" when both ends fall on the same day; "Dec 24, 2025 – Dec 23, 2026" across years. */
 export function fmtRange(from: number, to: number, tz: string): string {
-  const a = fmtShortDay(from, tz)
-  const b = fmtShortDay(to, tz)
+  const [ya, yb] = [dayIso(from, tz).slice(0, 4), dayIso(to, tz).slice(0, 4)]
+  const [a, b] = [fmtShortDay(from, tz), fmtShortDay(to, tz)]
+  if (ya !== yb) return `${a}, ${ya} – ${b}, ${yb}`
   return a === b ? a : `${a} – ${b}`
 }
 
@@ -98,4 +122,16 @@ export function dayIso(ms: number, tz: string): string {
 /** Today's date as "2026-11-12" in the given zone. */
 export function todayIso(tz: string): string {
   return dayIso(Date.now(), tz)
+}
+
+let countries: [code: string, name: string][] | undefined
+/** The codes of the countries whose name contains `text`: the server stores codes, and the tables show names. */
+export function countryCodes(text: string): string[] {
+  const t = text.trim().toLowerCase()
+  if (t.length < 2) return []
+  if (!countries) {
+    const az = Array.from('ABCDEFGHIJKLMNOPQRSTUVWXYZ')
+    countries = az.flatMap((a) => az.map((b): [string, string] => [a + b, countryName(a + b).toLowerCase()])).filter(([c, n]) => n !== c.toLowerCase())
+  }
+  return countries.filter(([, n]) => n.includes(t)).map(([c]) => c)
 }

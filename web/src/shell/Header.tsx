@@ -1,4 +1,5 @@
 // The header (plan F1-5): title, live pill, RangePicker, CompareMenu and Share; the filter bar is sticky with it.
+import { useLayoutEffect, useRef } from 'react'
 import { Link2, Menu as MenuIcon, PanelLeft } from 'lucide-react'
 import { SCREENS } from '../routes'
 import { useUrlState } from '../state/useUrlState'
@@ -29,9 +30,33 @@ export function Header() {
   const title = SCREENS.find((r) => r.id === s.screen)?.label ?? 'Overview'
   const showRange = s.screen !== 'settings' && s.screen !== 'live'
   const lc = stats.data?.online
+  const ref = useRef<HTMLElement>(null)
+  // The header covers the top of the page and its height changes with the filters: scroll what gets the focus clear of it.
+  useLayoutEffect(() => {
+    const el = ref.current
+    const root = document.documentElement
+    if (!el || typeof ResizeObserver !== 'function') return
+    const ro = new ResizeObserver(() => (root.style.scrollPaddingTop = `${el.offsetHeight + 8}px`))
+    ro.observe(el)
+    return () => {
+      ro.disconnect()
+      root.style.scrollPaddingTop = ''
+    }
+  }, [])
+  // Firefox scrolls only what is out of sight, not what the header covers in part, such as the upper half of a tile.
+  useLayoutEffect(() => {
+    const onFocus = (e: FocusEvent) => {
+      const el = e.target as HTMLElement
+      const main = document.getElementById('main')
+      if (!ref.current || el === main || !main?.contains(el) || !el.matches(':focus-visible')) return
+      if (el.getBoundingClientRect().top < ref.current.getBoundingClientRect().bottom) el.scrollIntoView?.({ block: 'nearest', inline: 'nearest' })
+    }
+    document.addEventListener('focusin', onFocus)
+    return () => document.removeEventListener('focusin', onFocus)
+  }, [])
   const frozen = !online || (stats.error != null && stats.data != null)
   return (
-    <header className="top" id="top">
+    <header className="top" id="top" ref={ref}>
       <div className="top-in">
         <button
           type="button"
@@ -77,7 +102,7 @@ export function Header() {
           {!share && s.screen !== 'settings' && (
             <button type="button" className="btn" aria-label="Share link" aria-haspopup="dialog" aria-expanded={ui.share} onClick={() => setUi({ share: true })}>
               <Link2 size={14} aria-hidden="true" />
-              <span className="lbl-hide">Share link</span>
+              <span className="lbl-hide lbl-share">Share link</span>
             </button>
           )}
         </div>

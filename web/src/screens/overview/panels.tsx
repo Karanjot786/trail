@@ -8,6 +8,7 @@ import { Panel, type PanelTab } from '../../data/Panel'
 import { PANEL_TITLES, panelTabs, type ColumnCtx } from '../../data/columns'
 import { useDataMode } from '../../shell/useDataMode'
 import { useUrlState } from '../../state/useUrlState'
+import { Boundary, inPanel } from '../../ui/boundary'
 import { InfoHint } from '../../ui/tooltip'
 
 export const PANEL_PAIRS: [string, string][] = [
@@ -66,17 +67,21 @@ export function GeoSourceChip() {
   )
 }
 
-export function OverviewPanels({ ctx }: { ctx: ColumnCtx }) {
+export function OverviewPanels({ ctx, resetKey }: { ctx: ColumnCtx; resetKey?: string }) {
   return (
     <div className="grid2">
       {PANEL_PAIRS.flat().map((id) =>
         id === 'location' ? (
           <div key={id} className="flex min-w-0 flex-col gap-2 [&>section]:flex-1">
-            <Panel id={id} title={PANEL_TITLES[id]} tabs={locationTabs(panelTabs(id, ctx))} />
+            <Boundary frame={inPanel} resetKey={resetKey}>
+              <Panel id={id} title={PANEL_TITLES[id]} tabs={locationTabs(panelTabs(id, ctx))} />
+            </Boundary>
             <GeoSourceChip />
           </div>
         ) : (
-          <Panel key={id} id={id} title={PANEL_TITLES[id]} tabs={panelTabs(id, ctx)} />
+          <Boundary key={id} frame={inPanel} resetKey={resetKey}>
+            <Panel id={id} title={PANEL_TITLES[id]} tabs={panelTabs(id, ctx)} />
+          </Boundary>
         ),
       )}
     </div>

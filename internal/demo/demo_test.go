@@ -172,6 +172,40 @@ func TestDemoReseedsDaily(t *testing.T) {
 	}
 }
 
+// The next rebuild is always ahead, also on the evening before a day without a midnight: there
+// time.Date answers 23:00 of the same evening, and the demo rebuilt without a pause until the
+// day was over. Every day is rebuilt five minutes after it starts, at 01:05 on such a day.
+func TestNextReseedIsAlwaysAhead(t *testing.T) {
+	for _, c := range []struct {
+		zone     string
+		from     time.Time // noon UTC two days before the change
+		wantLate string    // the rebuild of the day without a midnight
+	}{
+		{"America/Santiago", time.Date(2026, 9, 4, 12, 0, 0, 0, time.UTC), "2026-09-06 01:05"},
+		{"America/Havana", time.Date(2026, 3, 6, 12, 0, 0, 0, time.UTC), "2026-03-08 01:05"},
+		{"Asia/Beirut", time.Date(2026, 3, 27, 12, 0, 0, 0, time.UTC), "2026-03-29 01:05"},
+		{"Asia/Kolkata", time.Date(2026, 3, 27, 12, 0, 0, 0, time.UTC), "2026-03-29 00:05"},
+	} {
+		loc, err := time.LoadLocation(c.zone)
+		if err != nil {
+			t.Skip("no tzdata")
+		}
+		at := c.from.In(loc)
+		var got []string
+		for range 4 {
+			next := nextReseed(at)
+			if gap := next.Sub(at); gap <= 0 || gap > 25*time.Hour {
+				t.Fatalf("%s: at %v the next rebuild is %v, %v away", c.zone, at, next, gap)
+			}
+			at = next
+			got = append(got, at.Format("2006-01-02 15:04"))
+		}
+		if got[1] != c.wantLate {
+			t.Errorf("%s: rebuilds at %v, want the second at %s", c.zone, got, c.wantLate)
+		}
+	}
+}
+
 func TestDemoHasGoals(t *testing.T) {
 	d := sharedDemo(t)
 	w := do(d, http.MethodGet, "/api/demo/goals?site=demo")
@@ -253,7 +287,7 @@ func TestDemoAllowlistCoversReads(t *testing.T) {
 	d := sharedDemo(t)
 	for site, goal := range map[string]string{"demo": "1", "docs": "3"} {
 		for _, p := range []string{"sites", "sites/summary?site=all", "sites/" + site + "/status", "stats", "series?metric=revenue&extras=1",
-			"breakdown?dim=channel", "changes", "heatmap", "live", "visitors", "sessions", "campaigns", "ai-referrals", "events",
+			"breakdown?dim=channel", "changes", "heatmap", "live", "visitors", "sessions", "acquisition", "campaigns", "ai-referrals", "events",
 			"events/detail?name=Signup", "goals", "goals/report", "goals/" + goal + "/detail", "paths?goal=" + goal, "funnels", "revenue",
 			"revenue/breakdown?dim=source", "crawlers", "notes", "views", "delivery"} {
 			sep := "?"

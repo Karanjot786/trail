@@ -3,8 +3,9 @@
 import { useState } from 'react'
 import { Check, Plug, X, Zap } from 'lucide-react'
 import type { NewToken } from '../../api/types'
+import { siteName } from '../../lib/siteName'
 import { useSite } from '../../shell/useSite'
-import { useDataMode } from '../../shell/useDataMode'
+import { useDemo } from '../../shell/useDataMode'
 import { announce } from '../../shell/announce'
 import { useUrlState } from '../../state/useUrlState'
 import { Button } from '../../ui/button'
@@ -32,14 +33,14 @@ const TOOLS: [string, string][] = [
 export default function Assistants() {
   const { site: current } = useUrlState()
   const { sites } = useSite()
-  const { mode } = useDataMode()
+  const demo = useDemo()
   const [client, setClient] = useState<McpClient>('desktop')
   const [token, setToken] = useState<NewToken | null>(null)
   const [result, setResult] = useState<Result>(null)
   const url = `${location.origin}/mcp`
   const setup = mcpSetup(client, url, token?.token ?? null)
   const label = MCP_CLIENTS.find((c) => c.key === client)!.label
-  const domainOf = (id: string | null) => (id ? (sites.find((x) => x.id === id)?.domain ?? id) : null)
+  const domainOf = (id: string | null) => (id ? siteName(id, sites) : null)
 
   const runTest = async () => {
     if (!token) {
@@ -106,7 +107,7 @@ export default function Assistants() {
                     </div>
                   </div>
                 </div>
-              ) : mode === 'fixtures' ? (
+              ) : demo ? (
                 <p className="muted">The demo is read-only, so it cannot create tokens. On your own Trail server this form makes one.</p>
               ) : (
                 <TokenForm

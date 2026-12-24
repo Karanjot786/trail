@@ -27,7 +27,7 @@ const (
 	dimExit
 	dimEvent
 	dimGoal
-	dimClock // dow, hour: local weekday (Mon=0) or hour of the event
+	dimClock // dow, hour: local weekday (Mon=0) or hour of the event; expr is a format for clockExpr
 )
 
 type dimDef struct {
@@ -46,30 +46,79 @@ var dims = map[string]dimDef{
 	"utm_campaign": {dimSession, "utm_campaign"}, "utm_term": {dimSession, "utm_term"},
 	"utm_content": {dimSession, "utm_content"},
 	"exit":        {dimExit, "path"}, "event": {dimEvent, "name"}, "goal": {dimGoal, ""},
-	"dow":  {dimClock, "(CAST(strftime('%w', ts/1000 + ?, 'unixepoch') AS INTEGER)+6)%7"},
-	"hour": {dimClock, "CAST(strftime('%H', ts/1000 + ?, 'unixepoch') AS INTEGER)"},
+	"dow":  {dimClock, "(CAST(strftime('%%w', %[1]s/1000 + %[2]s, 'unixepoch') AS INTEGER)+6)%%7"},
+	"hour": {dimClock, "CAST(strftime('%%H', %[1]s/1000 + %[2]s, 'unixepoch') AS INTEGER)"},
 }
 
 // outboundKey is the event-dim key that stands for every outbound link click.
 const outboundKey = "Outbound link"
 
-// tzOffset is p.TZ's UTC offset in seconds at the window end. dow and hour use this one
-// offset for the whole range, so on a window that crosses a DST change the hours on the
-// other side are off by one hour (an accepted approximation; buckets in Series are exact).
-func (p Params) tzOffset() int {
+// clockExpr is the SQL for clock dim d (dow or hour) of the row whose time is tsCol (unix ms):
+// the weekday or hour that p.TZ's clock showed at that moment.
+func (p Params) clockExpr(d dimDef, tsCol string) string {
+	return fmt.Sprintf(d.expr, tsCol, p.offsetSQL(tsCol))
+}
+
+// maxOffsetDays bounds the days offsetSQL walks: the longest custom range, with room to spare.
+const maxOffsetDays = maxCustomDays + 400
+
+// offsetSQL is p.TZ's UTC offset in seconds at the time in tsCol (unix ms), as SQL: a number
+// where the zone's clock does not change between the first row p reads and its last, otherwise
+// a CASE with one branch for each change in between. So an event before a clock change gets the
+// offset of its own day, and its hour and weekday are the ones the heatmap (which converts every
+// row in Go) counts it under. One offset for the whole range put the rows on the far side of a
+// change an hour off.
+//
+// The text holds only numbers computed here from the zone database, never user input. The range
+// is walked a day at a time, and a day whose two ends differ is bisected for the instant of the
+// change: no zone changes twice within a day (TestZoneDatabaseFitsDayStart).
+func (p Params) offsetSQL(tsCol string) string {
 	if p.TZ == nil {
-		return 0
+		return "0"
 	}
-	_, off := time.UnixMilli(p.To).In(p.TZ).Zone()
-	return off
+	offset := func(sec int64) int {
+		_, off := time.Unix(sec, 0).In(p.TZ).Zone()
+		return off
+	}
+	const daySec = 86400
+	hi := p.To / 1000
+	lo := max((p.From-p.lookback)/1000, hi-maxOffsetDays*daySec)
+	if lo >= hi {
+		return strconv.Itoa(offset(hi))
+	}
+	var b strings.Builder
+	at, off := lo, offset(lo)
+	for at < hi {
+		next := min(at+daySec, hi)
+		if o := offset(next); o != off {
+			a, z := at, next // a keeps the old offset, z has the new one
+			for z-a > 1 {
+				if mid := a + (z-a)/2; offset(mid) == off {
+					a = mid
+				} else {
+					z = mid
+				}
+			}
+			fmt.Fprintf(&b, " WHEN %s<%d THEN %d", tsCol, z*1000, off)
+			off = o
+		}
+		at = next
+	}
+	if b.Len() == 0 {
+		return strconv.Itoa(off)
+	}
+	return "(CASE" + b.String() + " ELSE " + strconv.Itoa(off) + " END)"
 }
 
 const (
 	defaultLimit = 100
-	maxLimit     = 1000
 	onlineWindow = 5 * time.Minute
 	foldLookback = int64(24 * time.Hour / time.Millisecond) // how far back a folded pageview's dwell can reach
 )
+
+// ExportRows is the most rows of a list, for an export. A page is shorter: the API and MCP keep a
+// caller's limit to 1000.
+const ExportRows = 50_000
 
 // Params scopes a dashboard query. Env "" or "all" means every environment.
 type Params struct {
@@ -82,8 +131,22 @@ type Params struct {
 	Conv          int64     // goal id for conversion columns; 0 = the site's first goal
 	Limit, Offset int
 	Sort          string
-	Actor         string // "" or "human": people only; "all": people and AI agents
-	lookback      int64  // ms: also read folded pageviews that started up to this long before From and are still in dwell at From
+	Search        string   // Visitors and Sessions: keep rows whose shown text contains it
+	SearchCountry []string // with Search: country codes that match too (a reader sees and types names)
+	Actor         string   // "" or "human": people only; "all": people and AI agents
+	Shared        bool     // asked through a share link: a visit outside its range and filters gives no page and no count (outsideLink)
+	lookback      int64    // ms: also read folded pageviews that started up to this long before From and are still in dwell at From
+}
+
+// CheckFilters refuses a filter on a dimension Trail does not have, also for the reports that
+// apply none.
+func (p Params) CheckFilters() error {
+	for dim := range p.Filters {
+		if _, ok := dims[dim]; !ok {
+			return fmt.Errorf("filter %q: %w", dim, ErrBadDim)
+		}
+	}
+	return nil
 }
 
 // Prev returns the comparison window as Params; false when Win.PrevFrom is nil.
@@ -200,13 +263,17 @@ func evWhere(p Params, skipPage bool) (string, []any, error) {
 			if err != nil {
 				n = -1
 			}
-			sb.WriteString(" AND " + strings.ReplaceAll(d.expr, "ts/1000", "e.ts/1000") + "=?")
-			args = append(args, p.tzOffset(), n)
+			sb.WriteString(" AND " + p.clockExpr(d, "e.ts") + "=?")
+			args = append(args, n)
 		case dimSession:
 			// Sources are sent only on the landing pageview, so keep whole sessions whose
 			// landing pageview matches; a row filter would make every session a bounce.
+			match := "v=?"
+			if k == "source" { // however its tag is written, as in the reports (buildSourceName)
+				match = "lower(v)=lower(?)"
+			}
 			sb.WriteString(" AND e.session_id IN (SELECT session_id FROM (SELECT session_id, min(ts), " + d.expr +
-				" AS v FROM events WHERE site_id=? AND type='pageview' AND ts BETWEEN ? AND ? GROUP BY session_id) WHERE v=?)")
+				" AS v FROM events WHERE site_id=? AND type='pageview' AND ts BETWEEN ? AND ? GROUP BY session_id) WHERE " + match + ")")
 			args = append(args, p.Site, lo, p.To, v)
 		case dimExit:
 			sb.WriteString(" AND e.session_id IN (SELECT session_id FROM (SELECT session_id, max(ts), path" +
@@ -219,13 +286,15 @@ func evWhere(p Params, skipPage bool) (string, []any, error) {
 				args = append(args, p.Site, lo, p.To)
 				continue
 			}
-			sb.WriteString(" AND e.session_id IN (SELECT session_id FROM events WHERE site_id=? AND type<>'pageview' AND type='event' AND name<>'' AND name=?)")
+			sb.WriteString(" AND e.session_id IN (SELECT session_id FROM events WHERE site_id=? AND type<>'pageview' AND type IN ('event','form') AND name<>'' AND name=?)")
 			args = append(args, p.Site, v)
 		case dimGoal:
-			// A goal filter keeps whole sessions that hit the goal (any kind of goal).
-			sb.WriteString(" AND e.session_id IN (SELECT x.session_id FROM events x JOIN goals g ON g.id=? AND g.site_id=x.site_id" +
+			// A goal filter keeps whole sessions that hit the goal (any kind of goal). The value is the
+			// goal's name, as Breakdown keys goal rows, or its id; a name wins over an id with the same digits.
+			sb.WriteString(" AND e.session_id IN (SELECT x.session_id FROM events x JOIN goals g ON g.id=(SELECT id FROM goals" +
+				" WHERE site_id=? AND (name=? OR CAST(id AS TEXT)=?) ORDER BY name=? DESC LIMIT 1)" +
 				" WHERE x.site_id=? AND x.ts BETWEEN ? AND ? AND " + goalHitCond + ")")
-			args = append(args, v, p.Site, lo, p.To)
+			args = append(args, p.Site, v, v, v, p.Site, lo, p.To)
 		}
 	}
 	return sb.String(), args, nil
@@ -233,17 +302,20 @@ func evWhere(p Params, skipPage bool) (string, []any, error) {
 
 // Stats returns every headline number for the window and its comparison period, plus
 // visitors online in the five minutes before p.Now.
-func Stats(db *sql.DB, p Params) (StatsResult, error) {
+func Stats(db DB, p Params) (StatsResult, error) {
 	r := StatsResult{Window: p.Win}
 	goal, err := convGoal(db, p.Site, p.Conv)
 	if err != nil {
 		return r, err
 	}
-	if r.Totals, err = totals(db, p, goal); err != nil {
+	if r.Currency, err = SiteCurrency(db, p.Site); err != nil {
+		return r, err
+	}
+	if r.Totals, err = totals(db, p, goal, r.Currency); err != nil {
 		return r, err
 	}
 	if pp, ok := prevParams(p); ok {
-		pt, err := totals(db, pp, goal)
+		pt, err := totals(db, pp, goal, r.Currency)
 		if err != nil {
 			return r, err
 		}
@@ -258,12 +330,19 @@ func Stats(db *sql.DB, p Params) (StatsResult, error) {
 	if r.AgentSessions, err = agentSessions(db, p); err != nil {
 		return r, err
 	}
+	n, configured, err := CrawlTotal(db, p)
+	if err != nil {
+		return r, err
+	}
+	if configured {
+		r.BotRequests = &n
+	}
 	return r, nil
 }
 
 // agentSessions counts the AI agent sessions in p's window, whatever p.Actor says: env applies,
 // filters do not (the KPI note says how many sessions the people numbers leave out).
-func agentSessions(db *sql.DB, p Params) (int, error) {
+func agentSessions(db DB, p Params) (int, error) {
 	q := `SELECT count(DISTINCT session_id) FROM events WHERE site_id=? AND agent<>'' AND ts BETWEEN ? AND ?`
 	args := []any{p.Site, p.From, p.To}
 	if p.Env != "" && p.Env != "all" {
@@ -286,11 +365,11 @@ func (p Params) now() time.Time {
 }
 
 // online counts people seen in the five minutes before p.Now.
-func online(db *sql.DB, p Params) (int, error) { return activeNow(db, p) }
+func online(db DB, p Params) (int, error) { return activeNow(db, p) }
 
 // activeNow counts the people seen in the five minutes before p.Now, in p's env and
 // filters. Live reads the same rows, so the two numbers agree. Actor is ignored (people only).
-func activeNow(db *sql.DB, p Params) (int, error) {
+func activeNow(db DB, p Params) (int, error) {
 	nowMs := p.now().UnixMilli()
 	lp := p
 	lp.Actor = ""
@@ -302,35 +381,37 @@ func activeNow(db *sql.DB, p Params) (int, error) {
 		return 0, err
 	}
 	var n int
-	if err := db.QueryRow(cte+`SELECT count(DISTINCT person) FROM ev WHERE `+activeEnd+`>=?`, append(args, from)...).Scan(&n); err != nil {
+	if err := db.QueryRow(cte+`SELECT count(DISTINCT person) FROM ev WHERE `+activeEnd+`>=? AND `+inVisit, append(args, from)...).Scan(&n); err != nil {
 		return 0, fmt.Errorf("online: %w", err)
 	}
 	return n, nil
 }
 
-func totals(db *sql.DB, p Params, goal *Goal) (Totals, error) {
+// totals are p's headline numbers. Money is the purchases in currency (the site's, SiteCurrency), less
+// the refunds; purchases in any other currency are only counted, and a refund is never counted.
+func totals(db DB, p Params, goal *Goal, currency string) (Totals, error) {
 	var t Totals
 	cte, args, err := base(p)
 	if err != nil {
 		return t, err
 	}
 	if err := db.QueryRow(cte+`SELECT count(DISTINCT CASE WHEN type='pageview' THEN person END), coalesce(sum(type='pageview'),0),
-  count(DISTINCT CASE WHEN type IN ('event','outbound') THEN person END) FROM ev`, args...).
-		Scan(&t.Visitors, &t.Pageviews, &t.EventPeople); err != nil {
+  count(DISTINCT CASE WHEN type='outbound' OR (type IN ('event','form') AND name<>'') THEN person END),
+  count(DISTINCT CASE WHEN type='pageview' AND `+privateCond+` THEN person END) FROM ev`, args...).
+		Scan(&t.Visitors, &t.Pageviews, &t.EventPeople, &t.PrivateVisitors); err != nil {
 		return t, fmt.Errorf("totals: %w", err)
 	}
 	var engaged int
 	var dur float64
-	if err := db.QueryRow(cte+`SELECT count(*), coalesce(sum(`+engagedExpr+`),0), coalesce(avg(dur),0) FROM (`+sessionAgg+`)`, args...).
+	if err := db.QueryRow(groupFor(db, p, cte+`SELECT count(*), coalesce(sum(`+engagedExpr+`),0), coalesce(avg(dur),0) FROM (`+sessionAgg+`)`), args...).
 		Scan(&t.Sessions, &engaged, &dur); err != nil {
 		return t, fmt.Errorf("sessions: %w", err)
 	}
 	t.Bounce = bounce(t.Sessions, engaged)
 	t.DurationMs = int64(math.Round(dur))
 	if err := db.QueryRow(cte+`, pc AS (SELECT `+currencyExpr+` AS cur, `+amountMinorExpr+` AS amt FROM ev WHERE `+purchaseWhere+`)
-SELECT coalesce(sum(amt),0), count(*) FROM pc
-WHERE cur=(SELECT cur FROM pc GROUP BY cur ORDER BY count(*) DESC, cur LIMIT 1)`, args...).
-		Scan(&t.RevenueMinor, &t.Purchases); err != nil {
+SELECT `+sumMinor("CASE WHEN cur=? THEN amt END")+`, coalesce(sum(cur=? AND amt>=0),0), coalesce(sum(cur<>? AND amt>=0),0) FROM pc`, append(args, currency, currency, currency)...).
+		Scan(&t.RevenueMinor, &t.Purchases, &t.OtherCurrencyPurchases); err != nil {
 		return t, fmt.Errorf("revenue: %w", err)
 	}
 	t.BaseVisitors = t.Visitors
@@ -384,8 +465,8 @@ func (b buckets) index(ms int64) (int, bool) {
 // of 48 h or less (starting at From's hour), otherwise days.
 func legacyBuckets(p Params, loc *time.Location) (buckets, string) {
 	bucket := "day"
-	trunc := func(t time.Time) time.Time { return time.Date(t.Year(), t.Month(), t.Day(), 0, 0, 0, 0, loc) }
-	next := func(t time.Time) time.Time { return t.AddDate(0, 0, 1) }
+	trunc := func(t time.Time) time.Time { return dayAt(t, 0) }
+	next := func(t time.Time) time.Time { return dayAt(t, 1) }
 	if p.To-p.From <= int64(48*time.Hour/time.Millisecond) {
 		bucket = "hour"
 		trunc = func(t time.Time) time.Time { return time.Date(t.Year(), t.Month(), t.Day(), t.Hour(), 0, 0, 0, loc) }
@@ -403,7 +484,7 @@ func legacyBuckets(p Params, loc *time.Location) (buckets, string) {
 // in p.TZ), and Prev for the same bucket offsets of the comparison window. Buckets that have
 // not begun are nil. With extras, Extras[i] holds bucket i's top 3 sources, goal conversions
 // and revenue. Requests without a resolved window (Win.Key == "") use the v2 grid.
-func Series(db *sql.DB, p Params, metric string, extras bool) (SeriesResult, error) {
+func Series(db DB, p Params, metric string, extras bool) (SeriesResult, error) {
 	if !seriesMetrics[metric] {
 		return SeriesResult{}, fmt.Errorf("metric %q: %w", metric, ErrBadMetric)
 	}
@@ -416,6 +497,11 @@ func Series(db *sql.DB, p Params, metric string, extras bool) (SeriesResult, err
 	if err != nil {
 		return res, err
 	}
+	if metric == "revenue" || extras { // the only series that carry money
+		if res.Currency, err = SiteCurrency(db, p.Site); err != nil {
+			return res, err
+		}
+	}
 	var cur buckets
 	if p.Win.Key == "" {
 		cur, res.Bucket = legacyBuckets(p, loc)
@@ -423,28 +509,31 @@ func Series(db *sql.DB, p Params, metric string, extras bool) (SeriesResult, err
 		res.Bucket = p.Win.Bucket
 		cur = buckets{starts: BucketStarts(p.Win, loc), last: p.Win.LastBucket}
 	}
-	if res.Points, err = seriesPoints(db, p, metric, cur, goal); err != nil {
+	if res.Points, err = seriesPoints(db, p, metric, cur, goal, res.Currency); err != nil {
 		return res, err
 	}
 	if pp, ok := p.Prev(); ok {
 		pb := buckets{starts: bucketStarts(pp.From, pp.To, res.Bucket, loc)}
 		pb.last, _ = pb.index(pp.To)
-		if res.Prev, err = seriesPoints(db, pp, metric, pb, goal); err != nil {
+		if res.Prev, err = seriesPoints(db, pp, metric, pb, goal, res.Currency); err != nil {
 			return res, err
 		}
 	}
 	if extras {
-		if res.Extras, err = seriesExtras(db, p, cur, goal); err != nil {
+		if res.Extras, err = seriesExtras(db, p, cur, goal, res.Currency); err != nil {
 			return res, err
 		}
 	}
 	return res, nil
 }
 
-// seriesPoints computes metric per bucket of b over p's rows; buckets after b.last are nil.
-func seriesPoints(db *sql.DB, p Params, metric string, b buckets, goal *Goal) ([]Point, error) {
+// seriesPoints computes metric per bucket of b over p's rows; buckets after b.last are nil. The
+// points of duration, bounce, conversion and revenue carry their base N. Revenue is the purchases
+// in currency.
+func seriesPoints(db DB, p Params, metric string, b buckets, goal *Goal, currency string) ([]Point, error) {
 	n := len(b.starts)
 	vals := make([]float64, n)
+	var ns []int
 	cte, args, err := base(p)
 	if err != nil {
 		return nil, err
@@ -487,9 +576,12 @@ func seriesPoints(db *sql.DB, p Params, metric string, b buckets, goal *Goal) ([
 		durs := make([]float64, n)
 		var eng int
 		var dur float64
-		err = perBucket(cte+`SELECT start, `+engagedExpr+`, dur FROM (`+sessionAgg+`)`, args,
+		err = perBucket(groupFor(db, p, cte+`SELECT start, `+engagedExpr+`, dur FROM (`+sessionAgg+`)`), args,
 			func() []any { return []any{&eng, &dur} },
 			func(i int) { sessions[i]++; engaged[i] += eng; durs[i] += dur })
+		if metric != "sessions" {
+			ns = sessions
+		}
 		for i := range vals {
 			switch metric {
 			case "sessions":
@@ -519,20 +611,28 @@ func seriesPoints(db *sql.DB, p Params, metric string, b buckets, goal *Goal) ([
 		where, gargs := goalWhere(*goal)
 		var convSets []map[string]bool
 		convSets, err = distinct(cte+`SELECT ts, person FROM ev WHERE `+where, append(args, gargs...))
+		ns = make([]int, n)
 		for i := range vals {
-			if len(baseSets[i]) > 0 {
+			ns[i] = len(baseSets[i])
+			if ns[i] > 0 {
 				n := 0
 				for person := range convSets[i] {
 					if baseSets[i][person] {
 						n++
 					}
 				}
-				vals[i] = float64(n) / float64(len(baseSets[i]))
+				vals[i] = float64(n) / float64(ns[i])
 			}
 		}
 	case "revenue":
 		var amt int64
-		err = perBucket(cte+revenueRows, args, func() []any { return []any{&amt} }, func(i int) { vals[i] += float64(amt) })
+		ns = make([]int, n)
+		err = perBucket(cte+revenueRows, append(args, currency), func() []any { return []any{&amt} }, func(i int) {
+			vals[i] += float64(amt)
+			if amt >= 0 { // a refund is money, not a purchase
+				ns[i]++
+			}
+		})
 	}
 	if err != nil {
 		return nil, fmt.Errorf("series %s: %w", metric, err)
@@ -542,18 +642,22 @@ func seriesPoints(db *sql.DB, p Params, metric string, b buckets, goal *Goal) ([
 		pts[i].T = b.starts[i]
 		if i <= b.last {
 			pts[i].V = &vals[i]
+			if ns != nil {
+				pts[i].N = &ns[i]
+			}
 		}
 	}
 	return pts, nil
 }
 
-// revenueRows lists (ts, amount in minor units) of the purchases in ev that are in the
-// period's main currency (the most common one); it follows base()'s CTE.
+// revenueRows lists (ts, amount in minor units) of the purchases in ev that are in one currency,
+// its last argument; it follows base()'s CTE.
 const revenueRows = `, pc AS (SELECT ts, ` + currencyExpr + ` AS cur, ` + amountMinorExpr + ` AS amt FROM ev WHERE ` + purchaseWhere + `)
-SELECT ts, amt FROM pc WHERE cur=(SELECT cur FROM pc GROUP BY cur ORDER BY count(*) DESC, cur LIMIT 1)`
+SELECT ts, amt FROM pc WHERE cur=?`
 
-// seriesExtras fills each bucket's top 3 sources by visitors, goal conversions and revenue.
-func seriesExtras(db *sql.DB, p Params, b buckets, goal *Goal) ([]BucketExtra, error) {
+// seriesExtras fills each bucket's top 3 sources by visitors, goal conversions and revenue (the
+// purchases in currency).
+func seriesExtras(db DB, p Params, b buckets, goal *Goal, currency string) ([]BucketExtra, error) {
 	n := len(b.starts)
 	out := make([]BucketExtra, n)
 	src := make([]map[string]map[string]bool, n)
@@ -564,7 +668,7 @@ func seriesExtras(db *sql.DB, p Params, b buckets, goal *Goal) ([]BucketExtra, e
 	if err != nil {
 		return nil, err
 	}
-	err = forRows(db, cte+`SELECT start, source, person FROM (`+sessSrc+`)`, args, func(r *sql.Rows) error {
+	err = forRows(db, groupFor(db, p, cte+`SELECT start, source, person FROM (`+sessSrc+`)`), args, func(r *sql.Rows) error {
 		var ts int64
 		var s, person string
 		if err := r.Scan(&ts, &s, &person); err != nil {
@@ -606,7 +710,7 @@ func seriesExtras(db *sql.DB, p Params, b buckets, goal *Goal) ([]BucketExtra, e
 			return nil, fmt.Errorf("series conversions: %w", err)
 		}
 	}
-	err = forRows(db, cte+revenueRows, args, func(r *sql.Rows) error {
+	err = forRows(db, cte+revenueRows, append(append([]any{}, args...), currency), func(r *sql.Rows) error {
 		var ts, amt int64
 		if err := r.Scan(&ts, &amt); err != nil {
 			return err
@@ -626,13 +730,13 @@ func clampLimit(n int) int {
 	switch {
 	case n <= 0:
 		return defaultLimit
-	case n > maxLimit:
-		return maxLimit
+	case n > ExportRows:
+		return ExportRows
 	}
 	return n
 }
 
-func forRows(db *sql.DB, q string, args []any, fn func(*sql.Rows) error) error {
+func forRows(db DB, q string, args []any, fn func(*sql.Rows) error) error {
 	rows, err := db.Query(q, args...)
 	if err != nil {
 		return err
@@ -646,7 +750,7 @@ func forRows(db *sql.DB, q string, args []any, fn func(*sql.Rows) error) error {
 	return rows.Err()
 }
 
-func scanTS(db *sql.DB, q string, args []any, fn func(int64)) error {
+func scanTS(db DB, q string, args []any, fn func(int64)) error {
 	return forRows(db, q, args, func(r *sql.Rows) error {
 		var ts int64
 		if err := r.Scan(&ts); err != nil {

@@ -4,7 +4,9 @@ import (
 	"context"
 	"crypto/ed25519"
 	"encoding/base64"
+	"fmt"
 	"net/http"
+	"strings"
 	"testing"
 	"time"
 )
@@ -114,14 +116,14 @@ func TestRelayEvictsOldest(t *testing.T) {
 	c := newRelayCache(func() time.Time { return now })
 	c.max = 3
 	for _, ua := range []string{"a", "b", "c", "d"} {
-		c.put("s", "203.0.113.1", ua, "chatgpt-agent")
+		c.put("s", relayKey("s", "203.0.113.1", ua), "chatgpt-agent")
 		now = now.Add(time.Second)
 	}
-	if _, ok := c.get("s", "203.0.113.1", "a"); ok {
+	if _, ok := c.get("s", relayKey("s", "203.0.113.1", "a")); ok {
 		t.Error("oldest kept")
 	}
 	for _, ua := range []string{"b", "c", "d"} {
-		if _, ok := c.get("s", "203.0.113.1", ua); !ok {
+		if _, ok := c.get("s", relayKey("s", "203.0.113.1", ua)); !ok {
 			t.Errorf("%s evicted", ua)
 		}
 	}
@@ -162,5 +164,117 @@ func TestClassifySigNeedsAllowedHost(t *testing.T) {
 	ok := signWBA(wbaReq{origin: "https://chatgpt.com", authority: "shop.example:443"})
 	if r := d.Classify(Input{Site: "s", UA: chromeUA, IP: "203.0.113.1", Signed: ok, HostOK: allowed}); r != (Result{"chatgpt-agent", ViaSig}) {
 		t.Errorf("allowed authority with port: %+v", r)
+	}
+}
+
+// One site's relays, however many addresses its token makes up, never push out another site's agents.
+func TestRelayIsFairBetweenSites(t *testing.T) {
+	now := testNow
+	d := classifyDir(t, &now)
+	sig := signWBA(wbaReq{origin: "https://chatgpt.com", authority: "shop.example"})
+	ok := func(string) bool { return true }
+	d.RelaySigned("quiet", "203.0.113.9", chromeUA, sig, ok)
+	addr := func(i int) string { return fmt.Sprintf("10.%d.%d.%d", i>>16, i>>8&255, i&255) }
+	const flood = 2 * relayMax
+	for i := range flood {
+		d.relay.put("noisy", relayKey("noisy", addr(i), chromeUA), "chatgpt-agent")
+	}
+	if r := d.Classify(Input{Site: "quiet", UA: chromeUA, IP: "203.0.113.9"}); r.Via != ViaRelay {
+		t.Errorf("the quiet site's agent was pushed out: %+v", r)
+	}
+	// The noisy site keeps its newest entries, and the whole cache stays bounded.
+	if r := d.Classify(Input{Site: "noisy", UA: chromeUA, IP: addr(flood - 1)}); r.Via != ViaRelay {
+		t.Errorf("newest entry of the noisy site: %+v", r)
+	}
+	for i := range 30 {
+		for j := range relayMax / 20 {
+			site := fmt.Sprint("site", i)
+			d.relay.put(site, relayKey(site, addr(j), chromeUA), "chatgpt-agent")
+		}
+	}
+	if n := d.relay.len(); n > relayMax {
+		t.Errorf("%d entries, want at most %d", n, relayMax)
+	}
+	if r := d.Classify(Input{Site: "quiet", UA: chromeUA, IP: "203.0.113.9"}); r.Via != ViaRelay {
+		t.Errorf("the quiet site's agent was pushed out by many sites: %+v", r)
+	}
+}
+
+// One site may use the whole cache while nobody else needs it, and gives entries back when others do.
+func TestRelayOneSiteMayFillTheCache(t *testing.T) {
+	now := testNow
+	d := classifyDir(t, &now)
+	put := func(site string, i int) {
+		d.relay.put(site, relayKey(site, fmt.Sprint(i), chromeUA), "chatgpt-agent")
+	}
+	has := func(site string, i int) bool {
+		_, ok := d.relay.get(site, relayKey(site, fmt.Sprint(i), chromeUA))
+		return ok
+	}
+	for i := range relayMax {
+		put("only", i)
+	}
+	if !has("only", 0) || d.relay.len() != relayMax {
+		t.Fatalf("the first of %d agents is forgotten, %d entries", relayMax, d.relay.len())
+	}
+	put("other", 0)
+	if !has("other", 0) || has("only", 0) || !has("only", 1) || d.relay.len() != relayMax {
+		t.Errorf("the oldest entry of the largest site did not make room; %d entries", d.relay.len())
+	}
+}
+
+// A captured signature is of little use to anyone else: it works for the first site and address that used it, and
+// for an hour, whatever expiry the signer gave it.
+func TestSignatureReuse(t *testing.T) {
+	now := testNow
+	d := classifyDir(t, &now)
+	// Signed for Trail's own host, which is fine for every site there.
+	sig := signWBA(wbaReq{origin: "https://chatgpt.com", authority: "stats.example", expires: testNow.Unix() + 20*3600})
+	use := func(site, ip string, s Signed) Via {
+		return d.Classify(Input{Site: site, UA: chromeUA, IP: ip, Signed: s, HostOK: func(h string) bool { return h == "stats.example" }}).Via
+	}
+	relabelled := sig
+	relabelled.SignatureInput = strings.Replace(sig.SignatureInput, "sig1=", "other=", 1)
+	relabelled.Signature = strings.Replace(sig.Signature, "sig1=", "other=", 1)
+	for _, c := range []struct {
+		name, site, ip string
+		sig            Signed
+		after          time.Duration
+		want           Via
+	}{
+		{"first use", "demo", "203.0.113.9", sig, 0, ViaSig},
+		{"the agent's next request", "demo", "203.0.113.9", sig, time.Second, ViaSig},
+		{"another site", "other", "203.0.113.9", sig, time.Second, ViaNone},
+		{"another address", "demo", "198.51.100.7", sig, time.Second, ViaNone},
+		{"another address, new label", "demo", "198.51.100.7", relabelled, time.Second, ViaNone},
+		{"within the hour", "demo", "203.0.113.9", sig, 59 * time.Minute, ViaSig},
+		{"two hours later", "demo", "203.0.113.9", sig, 2 * time.Hour, ViaNone},
+	} {
+		now = testNow.Add(c.after)
+		if got := use(c.site, c.ip, c.sig); got != c.want {
+			t.Errorf("%s: via %q, want %q", c.name, got, c.want)
+		}
+	}
+	now = testNow
+	if got := use("other", "198.51.100.7", signWBA(wbaReq{origin: "https://chatgpt.com", authority: "stats.example", created: testNow.Unix() - 9})); got != ViaSig {
+		t.Errorf("a signature of its own on another site: %q", got)
+	}
+}
+
+func TestSignatureUsesAreBounded(t *testing.T) {
+	now := testNow
+	d := classifyDir(t, &now)
+	for i := range maxUses + 500 {
+		if !d.uses.claim(sigBytes{byte(i), byte(i >> 8)}, relayKey("s", "203.0.113.9", ""), now) {
+			t.Fatal("a fresh signature was refused")
+		}
+	}
+	if n := len(d.uses.m); n > maxUses {
+		t.Errorf("%d uses remembered, want at most %d", n, maxUses)
+	}
+	now = now.Add(3 * time.Hour)
+	d.uses.claim(sigBytes{1, 2, 3}, relayKey("s", "203.0.113.9", ""), now)
+	if n := len(d.uses.m); n > maxUses {
+		t.Errorf("%d uses", n)
 	}
 }

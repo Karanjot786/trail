@@ -5,6 +5,7 @@ import { ChevronRight, Funnel } from 'lucide-react'
 import { api } from '../api/client'
 import type { EventDetail } from '../api/types'
 import { useQuery } from '../api/useQuery'
+import { alignPrev } from '../charts/geometry'
 import { LineChart } from '../charts/LineChart'
 import { BarList, type BarRowModel, type ColumnDef } from '../data/BarList'
 import { fmtInt, fmtPct } from '../lib/format'
@@ -112,7 +113,7 @@ export function EventBody({ name }: { name: string }) {
               {e.prevSeries.length ? ', previous period dashed' : ''}
             </span>
           </div>
-          <LineChart points={e.series} prev={e.prevSeries.length ? e.prevSeries : undefined} window={w} color="var(--chart-1)" height={160} ariaLabel={`${e.name} per ${w.bucket}`} kind="count" />
+          <LineChart points={e.series} prev={e.prevSeries.length ? alignPrev(e.series, e.prevSeries, w) : undefined} window={w} color="var(--chart-1)" height={160} ariaLabel={`${e.name} per ${w.bucket}`} kind="count" />
         </figure>
       )}
       {e.props.length > 0 && (

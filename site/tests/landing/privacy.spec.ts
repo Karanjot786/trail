@@ -19,7 +19,7 @@ test('default', async ({ page }) => {
   await expect(page.locator('#pm')).toHaveAttribute('data-consent', 'no')
   await expect(page.locator('#pm')).toHaveAttribute('data-store', 'off')
   await expect(page.locator('.vrow')).toHaveCount(3)
-  for (const r of await page.locator('.vwho').allInnerTexts()) expect(r.replace(/\s+/g, ' ')).toBe('Anonymous not followed')
+  for (const r of await page.locator('.vwho').allInnerTexts()) expect(r.replace(/\s+/g, ' ')).toBe('Anonymous new id that day')
   await expect(page.locator('.dt-t').first().locator('.dt-empty')).toBeVisible()
   await expect(page.locator('.dt-t').first().locator('.dt-empty')).toHaveText('No cookies')
   await expect(page.locator('.attr')).toContainText('no data-mode')

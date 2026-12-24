@@ -21,7 +21,7 @@ export interface Window {
 }
 
 export interface Features { revenue: boolean; crawlers: boolean; currency: string }
-export interface Site { id: string; domain: string; origins: string[]; created: number; lastEventAt: number | null; events24h: number; features: Features }
+export interface Site { id: string; domain: string; origins: string[]; created: number; lastEventAt: number | null; events24h: number; rejected24h?: number; features: Features }
 export interface SiteStatus {
   lastEventAt: number | null; events24h: number; rejected24h: number
   geo: { source: 'db' | 'vercel' | 'cloudflare' | 'netlify'; share: number } | null // dominant location source over 24 h
@@ -31,18 +31,25 @@ export interface SiteSummary { id: string; domain: string; visitors: number; pre
 export interface Totals {
   visitors: number; pageviews: number; sessions: number; durationMs: number; bounce: number
   conversions: number; convVisitors: number; convRate: number; baseVisitors: number
-  revenueMinor: number; purchases: number
+  revenueMinor: number; purchases: number // the purchases in the site's currency (Stats.currency)
   eventPeople: number                   // people who sent at least one custom or outbound event
+  otherCurrencyPurchases?: number       // purchases in any other currency: counted, in no amount
+  privateVisitors?: number              // how many of visitors were counted without a cookie: one person on one day each
 }
 export interface Stats extends Totals {
   window: Window; prev: Totals | null; online: number
   botRequests: number | null            // null when crawler ingest is not set up
   conv: { goalId: number; name: string } | null
   agentSessions: number                 // AI agent sessions in range, whatever actor is
+  currency?: string                     // the site's currency (Features.currency): the ISO code of revenueMinor
 }
-export interface Point { t: number; v: number | null }
+/** n: the sessions, visitors or purchases behind a rate, an average or money; left out for counts. */
+export interface Point { t: number; v: number | null; n?: number }
 export interface BucketExtra { t: number; topSources: { key: string; visitors: number }[]; conversions: number; revenueMinor: number }
-export interface Series { window: Window; metric: Metric; bucket: 'hour' | 'day'; points: Point[]; prev: Point[]; extras?: BucketExtra[] }
+export interface Series {
+  window: Window; metric: Metric; bucket: 'hour' | 'day'; points: Point[]; prev: Point[]; extras?: BucketExtra[]
+  currency?: string                     // the site's currency, when the series carries money (revenue, extras)
+}
 export interface Note { id: number; site: string; ts: number; label: string; kind: 'deploy' | 'campaign' | 'press' | 'other' }
 
 export interface Row {
@@ -65,6 +72,7 @@ export interface LiveEvent { ts: number; person: string; label: string; sessionI
 export interface Live {
   asOf: number; active: number; events5m: number
   countries: { key: string; count: number }[]; sources: { key: string; count: number }[]; pages: { key: string; count: number }[]
+  sourcesTotal: number; pagesTotal: number // sources and pages list the top 50
   stream: LiveEvent[]; streamTotal: number
 }
 
@@ -86,8 +94,11 @@ export interface JourneySession {
   agent: string                         // AI agent id, '' for people
   via: AgentVia | ''                    // how the agent was recognised, '' for people
   verified: boolean                     // via is ip, relay or sig
+  skipped?: number                      // visits just before this one that a long journey leaves out
+  moreSteps?: number                    // later steps of this visit that are left out
 }
 
+export interface Acquisition { referred: number; ai: number; tagged: number } // distinct people
 export interface Campaign { source: string; medium: string; campaign: string; term: string; content: string; visitors: number; sessions: number; bounce: number; convRate: number | null; revenueMinor: number }
 export interface AIReferral { key: string; visitors: number; sessions: number; topEntry: string; convRate: number | null; revenueMinor: number }
 
@@ -96,30 +107,41 @@ export interface EventRow { name: string; kind: 'custom' | 'outbound'; count: nu
 export interface EventDetail {
   name: string; count: number; people: number; prev: { count: number; people: number } | null
   series: Point[]; prevSeries: Point[]
-  props: { key: string; rows: { value: string; count: number; people: number }[] }[]
+  props: { key: string; distinct?: number; rows: { value: string; count: number; people: number }[] }[] // distinct = values in all; rows holds 50
+  propsTotal?: number                   // properties in all; props holds 20
   latest: { ts: number; person: string; label: string; sessionId: string; props: Record<string, string | number | boolean> }[]
 }
 
 export interface Goal { id: number; name: string; kind: 'page' | 'event'; match: string }
-export interface GoalStats { conversions: number; visitors: number; rate: number }
+export interface GoalStats { conversions: number; visitors: number; rate: number; baseVisitors: number } // rate = visitors / baseVisitors
 export interface GoalRow extends Goal, GoalStats { prev: GoalStats }
 export interface FirstTouchRow { key: string; converted: number; share: number; visitors: number; rate: number; lowBase: boolean; revenueMinor: number }
 export interface GoalDetail {
   goal: Goal; cur: GoalStats; prev: GoalStats | null; series: Point[]; prevSeries: Point[]
   sources: FirstTouchRow[]; landings: FirstTouchRow[]; byVisit: { first: number; second: number; later: number }
+  sourcesTotal?: number; landingsTotal?: number // rows in all; sources and landings hold 50
+  currency?: string                     // the site's currency: the ISO code of every revenueMinor
+  privateConverters?: number            // how many of cur.visitors were counted without a cookie
 }
 export interface PathRow { steps: string[]; people: number; share: number }
-export interface PathsReport { goal: Goal; converters: number; rows: PathRow[] }
+export interface PathsReport { goal: Goal; converters: number; rows: PathRow[]; rowsTotal?: number } // rowsTotal = paths in all; rows holds 20
 
 export interface FunnelStep { kind: 'page' | 'event'; match: string; label: string }
 export interface Funnel { id: number; name: string; windowMs: number; steps: FunnelStep[]; created: number }
 export interface FunnelStepResult { label: string; reached: number; leftAfter: number; fromStart: number; fromPrev: number; medianMsFromPrev: number | null }
-export interface FunnelReport { funnel: Funnel; window: Window; started: number; steps: FunnelStepResult[]; biggestDrop: { after: number; people: number } | null }
+export interface FunnelReport {
+  funnel: Funnel; window: Window; started: number; steps: FunnelStepResult[]; biggestDrop: { after: number; people: number } | null
+  privateStarted?: number               // how many of started were counted without a cookie: followed for one day only
+}
 export interface DropoffPerson { person: string; label: string; lastVisit: number; exitPage: string; source: string }
 
-export interface Money { netMinor: number; purchases: number; buyers: number; aovMinor: number }
+/** A refund lowers netMinor and is in no other number here. */
+export interface Money { netMinor: number; purchases: number; refunds?: number; buyers: number; aovMinor: number }
 export interface Purchase { ts: number; person: string; label: string; sessionId: string; amountMinor: number; plan: string; visitsBefore: number }
-export interface Revenue { currency: string; otherCurrencyPurchases: number; cur: Money; prev: Money | null; series: Point[]; prevSeries: Point[]; purchases: Purchase[] }
+export interface Revenue {
+  currency: string; otherCurrencyPurchases: number; cur: Money; prev: Money | null; series: Point[]; prevSeries: Point[]; purchases: Purchase[]
+  privatePurchases?: number             // how many of cur.purchases were made by visitors counted without a cookie
+}
 export interface RevenueRow { key: string; revenueMinor: number; purchases: number; buyers: number; share: number }
 
 export type CrawlCategory = 'training' | 'indexing' | 'fetch' | 'general'
@@ -128,7 +150,10 @@ export interface Crawlers {
   categories: { key: CrawlCategory; requests: number; prev: number | null }[]
   providers: { provider: string; crawlers: { name: string; category: CrawlCategory; requests: number; prev: number | null }[] }[]
   series: { t: number; training: number; indexing: number; fetch: number; general: number }[]
-  pages: { path: string; provider: string; crawler: string; category: CrawlCategory; requests: number; lastSeen: number; share: number }[]
+  /** requests and share are of all `crawlers` that asked for the page; crawler, provider and category name the busiest. */
+  pages: { path: string; provider: string; crawler: string; crawlers?: number; category: CrawlCategory; requests: number; lastSeen: number; share: number }[]
+  pagesTotal?: number                   // pages in all; pages holds 50
+  ignoredFilters?: string[]             // filters a crawler request has no value for (all but path); absent when none
 }
 
 export type ReasonCode =
@@ -155,7 +180,7 @@ export type AIStepKey = 'crawled' | 'fetched' | 'cited' | 'visited' | 'converted
 export interface AIFunnelStep { key: AIStepKey; unit: 'requests' | 'sessions' | 'people'; value: number | null; prev: number | null; status: 'ok' | 'not_set_up' | 'no_source' | 'no_goal' }
 export interface AIProviderRow { provider: string; crawled: number; fetched: number; visited: number; converted: number | null }
 export interface AIPageRow { path: string; crawled: number; fetched: number; visits: number; conversions: number | null; lastCrawled: number | null }
-export interface AIVisibility { window: Window; steps: AIFunnelStep[]; providers: AIProviderRow[]; pages: AIPageRow[]; conv: { goalId: number; name: string } | null; verifiedShare: number | null }
+export interface AIVisibility { window: Window; steps: AIFunnelStep[]; providers: AIProviderRow[]; pages: AIPageRow[]; pagesTotal?: number; conv: { goalId: number; name: string } | null; verifiedShare: number | null; ignoredFilters?: string[] }
 export interface AgentRow { agent: string; name: string; provider: string; sessions: number; prev: number | null; pageviews: number; verified: number; lastSeen: number }
 export interface AgentPoint { t: number; verified: number; claimed: number }
 export interface AgentPage { path: string; pageviews: number; sessions: number; topAgent: string }
@@ -163,6 +188,8 @@ export interface AgentSession { sessionId: string; person: string; agent: string
 export interface Agents {
   window: Window; sessions: number; prevSessions: number | null; pageviews: number; verifiedSessions: number; conversions: number
   conv: { goalId: number; name: string } | null; series: AgentPoint[]; agents: AgentRow[]; pages: AgentPage[]; latest: AgentSession[]
+  pagesTotal?: number                   // pages in all; pages holds 50
+  ignoredFilters?: string[]             // every filter asked for: the report applies none
 }
 export interface AIList { name: string; kind: 'ip' | 'keys'; fetchedAt: number | null; entries: number; ok: boolean }
 export interface AISetup {

@@ -5,9 +5,9 @@ import { useState } from 'react'
 import { ArrowRight, ChevronLeft, Filter, Pencil, Trash2 } from 'lucide-react'
 import { api } from '../../api/client'
 import type { FirstTouchRow, Goal } from '../../api/types'
-import { invalidate } from '../../api/useQuery'
+import { alignPrev } from '../../charts/geometry'
 import { LineChart } from '../../charts/LineChart'
-import { rowLabel } from '../../data/columns'
+import { OUTSIDE_LINK, rowLabel } from '../../data/columns'
 import type { TableColumn } from '../../data/DataTable'
 import { fmtInt, fmtMoney, fmtPct } from '../../lib/format'
 import { inWindow } from '../../lib/phrases'
@@ -23,8 +23,7 @@ import { EmptyState, ErrorState, Skeleton } from '../../ui/states'
 import { Tabs } from '../../ui/tabs'
 import LazyTable from '../activity/LazyTable'
 import { GoalDialog } from './GoalDialog'
-import { baseOf } from './Goals'
-import { BarCell, Lede, Method, Stat, StatStrip, StaleState, isNotFound, maxOf, useReport } from './kit'
+import { BarCell, goalsChanged, Lede, Method, Stat, StatStrip, StaleState, isNotFound, maxOf, plural, useReport } from './kit'
 
 type GTab = 'overview' | 'sources' | 'pages'
 
@@ -84,7 +83,7 @@ function FirstTouchTable({ rows, dim, goal, revenue, currency, converters }: { r
         total={rows.length}
         initialSort={{ id: 'conv', desc: true }}
         getSearchText={(r) => rowLabel(dim, r.key)}
-        onRowOpen={(r) => navigate({ sheet: { kind: 'row', dim, key: r.key } })}
+        onRowOpen={(r) => r.key !== OUTSIDE_LINK && navigate({ sheet: { kind: 'row', dim, key: r.key } })}
         emptyState={<EmptyState title={`Nobody reached ${goal.name} in this range`} body="Converters show up here by where they first came from." />}
         columns={cols}
       />
@@ -105,6 +104,7 @@ export function GoalDetail({ id, share }: { id: number; share: boolean }) {
   const [tab, setTab] = useSubTab<GTab>('goal')
   const [editing, setEditing] = useState(false)
   const [deleting, setDeleting] = useState(false)
+  const [busy, setBusy] = useState(false)
   const s = d.s
   const back = { screen: 'conversions' as const, tab: 'goals', id: null, sheet: null }
 
@@ -125,15 +125,17 @@ export function GoalDetail({ id, share }: { id: number; share: boolean }) {
   const cmpOn = s.cmp !== 'none' && !!basis && !basis.none && prev != null
   const visits = byVisit.first + byVisit.second + byVisit.later
   const goalFiltered = s.filters.some((f) => f.dim === 'goal')
-  const currency = site?.features?.currency || 'USD'
+  const currency = d.data.currency || site?.features?.currency || 'USD'
 
   const remove = async () => {
+    setBusy(true)
     try {
       await api.deleteGoal(s.site, goal.id)
-      invalidate('f4|')
+      goalsChanged()
       navigate(back)
     } catch (e) {
       writeFailed(e)
+      setBusy(false)
     }
   }
 
@@ -191,11 +193,11 @@ export function GoalDetail({ id, share }: { id: number; share: boolean }) {
                 v={fmtInt(cur.conversions)}
                 s={cmpOn && basis ? <DeltaPill cur={cur.conversions} prev={prev!.conversions} kind="count" goodWhen="up" basis={basis} /> : 'every time it happened'}
               />
-              <Stat k="Converted visitors" v={fmtInt(cur.visitors)} s={`of ${fmtInt(baseOf(cur))} visitors`} />
+              <Stat k="Converted visitors" v={fmtInt(cur.visitors)} s={`of ${plural(cur.baseVisitors, 'visitor')}`} />
               <Stat
                 k="Conversion rate"
                 v={fmtPct(cur.rate)}
-                s={cmpOn && basis ? <DeltaPill cur={cur.rate} prev={prev!.rate} kind="rate" goodWhen="up" basis={basis} n={baseOf(prev!)} /> : undefined}
+                s={cmpOn && basis ? <DeltaPill cur={cur.rate} prev={prev!.rate} kind="rate" goodWhen="up" basis={basis} n={prev!.baseVisitors} /> : undefined}
               />
               <Stat
                 k="Converted on visit 1"
@@ -226,7 +228,7 @@ export function GoalDetail({ id, share }: { id: number; share: boolean }) {
                 </div>
                 <LineChart
                   points={d.data.series}
-                  prev={cmpOn ? d.data.prevSeries : undefined}
+                  prev={cmpOn ? alignPrev(d.data.series, d.data.prevSeries, w) : undefined}
                   window={w}
                   color="var(--goal)"
                   height={200}
@@ -268,8 +270,14 @@ export function GoalDetail({ id, share }: { id: number; share: boolean }) {
                     </li>
                   ))}
                 </ol>
+              ) : paths.data ? (
+                <EmptyState title="No paths yet" body={`Nobody reached ${goal.name} ${inWindow({ key: s.range })}.`} />
+              ) : paths.error ? (
+                <ErrorState onRetry={paths.refetch} />
               ) : (
-                <EmptyState title={paths.data ? 'No paths yet' : 'Loading paths…'} body={paths.data ? `Nobody reached ${goal.name} ${inWindow({ key: s.range })}.` : undefined} />
+                <div aria-busy="true" style={{ padding: 12 }}>
+                  <Skeleton height={120} />
+                </div>
               )}
             </section>
           </>
@@ -279,6 +287,9 @@ export function GoalDetail({ id, share }: { id: number; share: boolean }) {
               People who reached {goal.name} {inWindow({ key: s.range })}, by the {tab === 'sources' ? 'source' : 'landing page'} of <b>their first visit ever</b> (first
               touch, the same model as revenue everywhere in Trail). The rate is converters ÷ visitors whose first visit came from that {tab === 'sources' ? 'source' : 'page'}.
               {goalFiltered && ' The goal filter is ignored here so rates stay meaningful.'}
+              {(d.data.privateConverters ?? 0) > 0 &&
+                ` ${fmtInt(d.data.privateConverters ?? 0)} of the ${fmtInt(d.data.cur.visitors)} were counted without a cookie: Trail knows them for one day, so for them it is the first visit of that day.`}
+              {tab === 'pages' && d.data.landings.some((r) => r.key === OUTSIDE_LINK) && ` ${OUTSIDE_LINK}: a first visit that is not part of this link, so its page is not shown.`}
             </Lede>
             <FirstTouchTable
               key={tab}
@@ -298,7 +309,7 @@ export function GoalDetail({ id, share }: { id: number; share: boolean }) {
           <Dialog open={deleting} onOpenChange={setDeleting} title={`Delete ${goal.name}?`} description="The goal and its numbers go away. Events stay; you can add the goal again later." size="sm">
             <div className="f4-acts">
               <Button onClick={() => setDeleting(false)}>Cancel</Button>
-              <Button variant="danger" onClick={() => void remove()}>
+              <Button variant="danger" disabled={busy} onClick={() => void remove()}>
                 Delete goal
               </Button>
             </div>

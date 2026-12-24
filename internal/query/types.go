@@ -36,6 +36,9 @@ type Window struct {
 	Clamped    bool   `json:"clamped"`
 	Invalid    string `json:"invalid"`
 	Basis      Basis  `json:"basis"`
+	// CmpInvalid says why the comparison asked for could not be made ("" when it was). The basis is
+	// then the usual one. The dashboard shows that; the API (with a token) and MCP refuse the request.
+	CmpInvalid string `json:"-"`
 }
 
 // Features says which optional screens a site has data for.
@@ -53,6 +56,8 @@ type Site struct {
 	Created     int64    `json:"created"`
 	LastEventAt *int64   `json:"lastEventAt"`
 	Events24h   int      `json:"events24h"`
+	// Rejected24h counts events refused for their origin, as in SiteStatus; only in the list of sites.
+	Rejected24h int      `json:"rejected24h,omitempty"`
 	Features    Features `json:"features"`
 }
 
@@ -91,9 +96,14 @@ type Totals struct {
 	ConvVisitors int     `json:"convVisitors"`
 	ConvRate     float64 `json:"convRate"`
 	BaseVisitors int     `json:"baseVisitors"`
-	RevenueMinor int64   `json:"revenueMinor"`
-	Purchases    int     `json:"purchases"`
-	EventPeople  int     `json:"eventPeople"` // people who sent at least one custom or outbound event
+	RevenueMinor int64   `json:"revenueMinor"` // the purchases in the site's currency (StatsResult.Currency)
+	Purchases    int     `json:"purchases"`    // how many purchases RevenueMinor adds up, without the refunds
+	EventPeople  int     `json:"eventPeople"`  // people who sent at least one custom event (with a name) or outbound event
+	// OtherCurrencyPurchases counts the purchases in any other currency; they are in no amount.
+	OtherCurrencyPurchases int `json:"otherCurrencyPurchases"`
+	// PrivateVisitors is how many of Visitors were counted without a cookie. Each is one person on
+	// one day, so over a range of several days this part of Visitors adds up the days.
+	PrivateVisitors int `json:"privateVisitors"`
 }
 
 // ConvRef names the goal behind the conversion columns.
@@ -112,12 +122,17 @@ type StatsResult struct {
 	Conv        *ConvRef `json:"conv"`
 	// AgentSessions counts AI agent sessions in the window, whatever the actor parameter says.
 	AgentSessions int `json:"agentSessions"`
+	// Currency is the site's currency (SiteCurrency): the ISO code of RevenueMinor here and in Prev.
+	Currency string `json:"currency"`
 }
 
 // Point is one series bucket: start time (unix ms) and value; V is nil for buckets that have not happened yet.
+// N is how many sessions, visitors or purchases stand behind V, for the metrics that are a rate, an
+// average or money (V is 0 with N 0 when there was nothing to measure); counts leave it out.
 type Point struct {
 	T int64    `json:"t"`
 	V *float64 `json:"v"`
+	N *int     `json:"n,omitempty"`
 }
 
 // TopSource is one source inside a chart bucket.
@@ -142,6 +157,8 @@ type SeriesResult struct {
 	Points []Point       `json:"points"`
 	Prev   []Point       `json:"prev"`
 	Extras []BucketExtra `json:"extras,omitempty"`
+	// Currency is the site's currency, set when the series carries money (metric revenue, or extras).
+	Currency string `json:"currency,omitempty"`
 }
 
 // Row is one breakdown row. Total is filled only for dim=event. Optional columns are set per dim.
@@ -269,14 +286,17 @@ type KeyCount struct {
 
 // LiveResult is the /api/live payload (TS Live).
 type LiveResult struct {
-	AsOf        int64       `json:"asOf"`
-	Active      int         `json:"active"`
-	Events5m    int         `json:"events5m"`
-	Countries   []KeyCount  `json:"countries"`
-	Sources     []KeyCount  `json:"sources"`
-	Pages       []KeyCount  `json:"pages"`
-	Stream      []LiveEvent `json:"stream"`
-	StreamTotal int         `json:"streamTotal"`
+	AsOf      int64      `json:"asOf"`
+	Active    int        `json:"active"`
+	Events5m  int        `json:"events5m"`
+	Countries []KeyCount `json:"countries"`
+	Sources   []KeyCount `json:"sources"`
+	Pages     []KeyCount `json:"pages"`
+	// Sources and Pages list the top liveListCap; these count all.
+	SourcesTotal int         `json:"sourcesTotal"`
+	PagesTotal   int         `json:"pagesTotal"`
+	Stream       []LiveEvent `json:"stream"`
+	StreamTotal  int         `json:"streamTotal"`
 }
 
 // Person is one person in the visitors list.
@@ -342,9 +362,11 @@ type JourneySession struct {
 	City       string    `json:"city"`
 	Device     string    `json:"device"`
 	Goals      []GoalHit `json:"goals"`
-	Agent      string    `json:"agent"`    // AI agent id, "" for people
-	Via        string    `json:"via"`      // how the agent was recognised: ua | ip | relay | sig ("" for people)
-	Verified   bool      `json:"verified"` // via is ip, relay or sig (not the user agent alone)
+	Agent      string    `json:"agent"`               // AI agent id, "" for people
+	Via        string    `json:"via"`                 // how the agent was recognised: ua | ip | relay | sig ("" for people)
+	Verified   bool      `json:"verified"`            // via is ip, relay or sig (not the user agent alone)
+	Skipped    int       `json:"skipped,omitempty"`   // visits just before this one that a long journey leaves out
+	MoreSteps  int       `json:"moreSteps,omitempty"` // later steps of this visit that are left out
 }
 
 // Session is the v2 name of JourneySession.
@@ -404,10 +426,11 @@ type EventPropValue struct {
 	People int    `json:"people"`
 }
 
-// EventPropRows lists a property's values.
+// EventPropRows lists a property's 50 most common values; Distinct is how many it has.
 type EventPropRows struct {
-	Key  string           `json:"key"`
-	Rows []EventPropValue `json:"rows"`
+	Key      string           `json:"key"`
+	Distinct int              `json:"distinct"`
+	Rows     []EventPropValue `json:"rows"`
 }
 
 // EventLatest is one recent occurrence of an event.
@@ -427,8 +450,17 @@ type EventDetailResult struct {
 	Prev       *EventCounts    `json:"prev"`
 	Series     []Point         `json:"series"`
 	PrevSeries []Point         `json:"prevSeries"`
-	Props      []EventPropRows `json:"props"`
-	Latest     []EventLatest   `json:"latest"`
+	Props      []EventPropRows `json:"props"`      // the 20 most used properties
+	PropsTotal int             `json:"propsTotal"` // how many the event has
+	Latest     []EventLatest   `json:"latest"`     // the newest 15 of Count
+}
+
+// AcquisitionResult is the /api/acquisition payload: distinct people with at least one session in
+// range that came with a referrer or UTM tag, from an AI assistant, or with UTM tags.
+type AcquisitionResult struct {
+	Referred int `json:"referred"`
+	AI       int `json:"ai"`
+	Tagged   int `json:"tagged"`
 }
 
 // GoalStats is a goal's numbers for one period (TS GoalStats).
@@ -459,9 +491,16 @@ type GoalDetailResult struct {
 	Prev       *GoalStats      `json:"prev"`
 	Series     []Point         `json:"series"`
 	PrevSeries []Point         `json:"prevSeries"`
-	Sources    []FirstTouchRow `json:"sources"`
-	Landings   []FirstTouchRow `json:"landings"`
-	ByVisit    VisitSplit      `json:"byVisit"`
+	Sources    []FirstTouchRow `json:"sources"`  // the top 50 of SourcesTotal
+	Landings   []FirstTouchRow `json:"landings"` // the top 50 of LandingsTotal
+	// SourcesTotal and LandingsTotal count the rows before Sources and Landings were cut.
+	SourcesTotal  int        `json:"sourcesTotal"`
+	LandingsTotal int        `json:"landingsTotal"`
+	ByVisit       VisitSplit `json:"byVisit"`
+	Currency      string     `json:"currency"` // the site's currency: the ISO code of every revenueMinor
+	// PrivateConverters is how many of Cur.Visitors were counted without a cookie: their first visit
+	// is the first of the same day, and the visit number counts that day's visits only.
+	PrivateConverters int `json:"privateConverters"`
 }
 
 // PathRow is one common path to a goal.
@@ -475,7 +514,8 @@ type PathRow struct {
 type PathsReport struct {
 	Goal       Goal      `json:"goal"`
 	Converters int       `json:"converters"`
-	Rows       []PathRow `json:"rows"`
+	Rows       []PathRow `json:"rows"`      // the 20 most common paths
+	RowsTotal  int       `json:"rowsTotal"` // how many different paths there are
 }
 
 // FunnelStep is one funnel step definition.
@@ -517,6 +557,9 @@ type FunnelReportResult struct {
 	Started     int                `json:"started"`
 	Steps       []FunnelStepResult `json:"steps"`
 	BiggestDrop *FunnelDrop        `json:"biggestDrop"`
+	// PrivateStarted is how many of Started were counted without a cookie: they can reach a later
+	// step only on the day they started, whatever the funnel's window.
+	PrivateStarted int `json:"privateStarted"`
 }
 
 // DropoffPerson is one person who left a funnel after a step.
@@ -530,13 +573,14 @@ type DropoffPerson struct {
 
 // Money is one period's revenue numbers, in minor units.
 type Money struct {
-	NetMinor  int64 `json:"netMinor"`
-	Purchases int   `json:"purchases"`
+	NetMinor  int64 `json:"netMinor"`  // the purchases less the refunds
+	Purchases int   `json:"purchases"` // refunds are not among them
+	Refunds   int   `json:"refunds"`   // Purchase events with a negative amount
 	Buyers    int   `json:"buyers"`
-	AovMinor  int64 `json:"aovMinor"`
+	AovMinor  int64 `json:"aovMinor"` // the average purchase, before refunds
 }
 
-// Purchase is one Purchase event.
+// Purchase is one Purchase event; a refund has a negative amount.
 type Purchase struct {
 	TS           int64  `json:"ts"`
 	Person       string `json:"person"`
@@ -556,6 +600,9 @@ type RevenueResult struct {
 	Series                 []Point    `json:"series"`
 	PrevSeries             []Point    `json:"prevSeries"`
 	Purchases              []Purchase `json:"purchases"`
+	// PrivatePurchases is how many of Cur.Purchases were made by visitors counted without a cookie:
+	// they are credited to the first source of the same day, not of the buyer's first visit ever.
+	PrivatePurchases int `json:"privatePurchases"`
 }
 
 // RevenueRow is one first-touch revenue breakdown row.
@@ -601,7 +648,8 @@ type CrawlPoint struct {
 type CrawlPage struct {
 	Path     string  `json:"path"`
 	Provider string  `json:"provider"`
-	Crawler  string  `json:"crawler"`
+	Crawler  string  `json:"crawler"`  // the busiest one; Provider and Category are its
+	Crawlers int     `json:"crawlers"` // how many crawlers Requests adds up
 	Category string  `json:"category"`
 	Requests int     `json:"requests"`
 	LastSeen int64   `json:"lastSeen"`
@@ -617,7 +665,10 @@ type CrawlersResult struct {
 	Categories []CrawlCategoryRow `json:"categories"`
 	Providers  []CrawlProvider    `json:"providers"`
 	Series     []CrawlPoint       `json:"series"`
-	Pages      []CrawlPage        `json:"pages"`
+	Pages      []CrawlPage        `json:"pages"`      // the 50 most requested
+	PagesTotal int                `json:"pagesTotal"` // how many pages were requested
+	// IgnoredFilters are the filters asked for that crawler requests do not have (all but path).
+	IgnoredFilters []string `json:"ignoredFilters,omitempty"`
 }
 
 // ---- AI visibility, agents and setup (AI agents plan §0.3, §0.4). ----
@@ -655,9 +706,12 @@ type AIVisibilityResult struct {
 	Window        Window          `json:"window"`
 	Steps         []AIFunnelStep  `json:"steps"`
 	Providers     []AIProviderRow `json:"providers"`
-	Pages         []AIPageRow     `json:"pages"`
+	Pages         []AIPageRow     `json:"pages"`      // the top 50
+	PagesTotal    int             `json:"pagesTotal"` // how many there are
 	Conv          *ConvRef        `json:"conv"`
-	VerifiedShare *float64        `json:"verifiedShare"` // among crawlers that publish IP lists; nil when none
+	VerifiedShare *float64        `json:"verifiedShare"` // among requests checked against the operator's IP list; nil when none
+	// IgnoredFilters are the filters the crawled and fetched steps do not apply, as in CrawlersResult.
+	IgnoredFilters []string `json:"ignoredFilters,omitempty"`
 }
 
 // AgentRow is one AI agent in the Agents report.
@@ -713,8 +767,10 @@ type AgentsResult struct {
 	Conv             *ConvRef       `json:"conv"`
 	Series           []AgentPoint   `json:"series"`
 	Agents           []AgentRow     `json:"agents"`
-	Pages            []AgentPage    `json:"pages"`
-	Latest           []AgentSession `json:"latest"`
+	Pages            []AgentPage    `json:"pages"`                    // the 50 most viewed
+	PagesTotal       int            `json:"pagesTotal"`               // how many pages agents viewed
+	Latest           []AgentSession `json:"latest"`                   // the newest 50 of Sessions
+	IgnoredFilters   []string       `json:"ignoredFilters,omitempty"` // every filter asked for: the report applies none
 }
 
 // AIList is one fetched IP list or key directory, for the setup card.

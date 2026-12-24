@@ -7,7 +7,7 @@ import (
 
 // sampler prints the first line for a key at once, then at most one line per
 // key per window, with the number of lines it held back. Keys are fixed
-// reason strings, so the map stays small however hostile the traffic.
+// reason strings and ids of existing sites, so the map stays small however hostile the traffic.
 type sampler struct {
 	mu    sync.Mutex
 	every time.Duration

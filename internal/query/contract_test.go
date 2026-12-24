@@ -48,20 +48,20 @@ func sorted(s ...string) []string {
 
 // TestContractJSONNames pins zero values' JSON key sets to the §0.5 TypeScript fields.
 func TestContractJSONNames(t *testing.T) {
-	totals := []string{"visitors", "pageviews", "sessions", "durationMs", "bounce", "conversions", "convVisitors", "convRate", "baseVisitors", "revenueMinor", "purchases", "eventPeople"}
+	totals := []string{"visitors", "pageviews", "sessions", "durationMs", "bounce", "conversions", "convVisitors", "convRate", "baseVisitors", "revenueMinor", "purchases", "eventPeople", "otherCurrencyPurchases", "privateVisitors"}
 	cases := []struct {
 		v    any
 		want []string
 	}{
-		{query.StatsResult{}, sorted(append([]string{"window", "prev", "online", "botRequests", "conv", "agentSessions"}, totals...)...)},
+		{query.StatsResult{}, sorted(append([]string{"window", "prev", "online", "botRequests", "conv", "agentSessions", "currency"}, totals...)...)},
 		{query.SeriesResult{}, sorted("window", "metric", "bucket", "points", "prev")},
 		{query.Row{}, sorted("key", "visitors", "pageviews", "total")},
 		{query.ChangeItem{Kind: "day"}, sorted("kind", "day", "cur", "prev", "added", "source", "basis")},
 		{query.ChangeItem{Kind: "source"}, sorted("kind", "key", "cur", "prev", "basis")},
 		{query.ChangeItem{Kind: "rate"}, sorted("kind", "metric", "cur", "prev", "n", "basis")},
-		{query.FunnelReportResult{}, sorted("funnel", "window", "started", "steps", "biggestDrop")},
-		{query.AIVisibilityResult{}, sorted("window", "steps", "providers", "pages", "conv", "verifiedShare")},
-		{query.AgentsResult{}, sorted("window", "sessions", "prevSessions", "pageviews", "verifiedSessions", "conversions", "conv", "series", "agents", "pages", "latest")},
+		{query.FunnelReportResult{}, sorted("funnel", "window", "started", "steps", "biggestDrop", "privateStarted")},
+		{query.AIVisibilityResult{}, sorted("window", "steps", "providers", "pages", "pagesTotal", "conv", "verifiedShare")},
+		{query.AgentsResult{}, sorted("window", "sessions", "prevSessions", "pageviews", "verifiedSessions", "conversions", "conv", "series", "agents", "pages", "pagesTotal", "latest")},
 		{query.AISetup{}, sorted("crawls", "agents", "lists")},
 		{query.SiteStatus{}, sorted("lastEventAt", "events24h", "rejected24h", "geo")},
 		{query.Window{}, sorted("key", "label", "from", "to", "prevFrom", "prevTo", "bucket", "tz", "elapsed", "lastBucket", "clamped", "invalid", "basis")},
@@ -213,6 +213,7 @@ func goldens() []golden {
 		{"step", "Step", filled[query.Step]()},
 		{"goalHit", "GoalHit", filled[query.GoalHit]()},
 		{"journeySession", "JourneySession", filled[query.JourneySession]()},
+		{"acquisition", "Acquisition", filled[query.AcquisitionResult]()},
 		{"campaign", "Campaign", filled[query.Campaign]()},
 		{"aiReferral", "AIReferral", filled[query.AIReferral]()},
 		{"eventProp", "EventProp", filled[query.EventProp]()},

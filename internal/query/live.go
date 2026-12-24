@@ -9,10 +9,18 @@ import (
 
 const liveStreamCap = 50
 
+// liveListCap is how many sources and pages Live lists. A visit spike on a large site opens thousands of pages at once, and
+// the dashboard asks every 5 seconds.
+const liveListCap = 50
+
+// liveRow is the condition over ev for a row of the stream: a pageview, a click on a link to another site, or a custom event or submitted form that has a
+// name. One without a name is no event on any screen and shows only in the visitor's journey.
+const liveRow = `(ev.type IN ('pageview','outbound') OR ev.type IN ('event','form') AND ev.name<>'')`
+
 // Live returns the five minutes of activity ending at p.Now: people active, pageviews and
-// custom events (the stream, newest first, capped at 50 with the full count), and the
-// countries, landing sources and current pages of the active people.
-func Live(db *sql.DB, p Params) (LiveResult, error) {
+// custom events, forms and outbound link clicks (the stream, newest first, capped at 50 with the full count), and the
+// countries, landing sources and current pages of the active people (sources and pages: the top 50, with the full count).
+func Live(db DB, p Params) (LiveResult, error) {
 	now := p.now().UnixMilli()
 	res := LiveResult{AsOf: now, Countries: []KeyCount{}, Sources: []KeyCount{}, Pages: []KeyCount{}, Stream: []LiveEvent{}}
 	lp := p
@@ -25,7 +33,7 @@ func Live(db *sql.DB, p Params) (LiveResult, error) {
 	}
 	// Active is what happened in the last five minutes: a row at ts, or a pageview whose folded
 	// engage reaches ts+dwell_ms. ev reaches a day further back to find those pageviews.
-	cte += `, ap AS MATERIALIZED (SELECT * FROM ev WHERE ` + activeEnd + `>=?)
+	cte += `, ap AS MATERIALIZED (SELECT * FROM ev WHERE ` + activeEnd + `>=? AND ` + inVisit + `)
 `
 	args = append(args, from)
 	// The landing source of each active session, read from the session's whole history.
@@ -35,13 +43,13 @@ func Live(db *sql.DB, p Params) (LiveResult, error) {
 `
 	sargs := append(append([]any{}, args...), p.Site)
 	if err := db.QueryRow(cte+`SELECT (SELECT count(DISTINCT person) FROM ap), coalesce(sum(type<>'engage' AND ts>=?),0),
-  coalesce(sum(type IN ('pageview','event') AND ts>=?),0) FROM ev`, append(append([]any{}, args...), from, from)...).
+  coalesce(sum(`+liveRow+` AND ts>=?),0) FROM ev`, append(append([]any{}, args...), from, from)...).
 		Scan(&res.Active, &res.Events5m, &res.StreamTotal); err != nil {
 		return res, fmt.Errorf("live totals: %w", err)
 	}
 	err = forRows(db, srcCTE+`SELECT ev.ts, ev.person, ev.ident, ev.session_id, ev.type, ev.path, ev.name, ev.country, ev.city,
   coalesce(src.source,'Direct')
-FROM ev LEFT JOIN src USING(session_id) WHERE ev.type IN ('pageview','event') AND ev.ts>=? ORDER BY ev.ts DESC, ev.id DESC LIMIT ?`,
+FROM ev LEFT JOIN src USING(session_id) WHERE `+liveRow+` AND ev.ts>=? ORDER BY ev.ts DESC, ev.id DESC LIMIT ?`,
 		append(sargs, from, liveStreamCap), func(r *sql.Rows) error {
 			var e LiveEvent
 			var ident bool
@@ -49,6 +57,9 @@ FROM ev LEFT JOIN src USING(session_id) WHERE ev.type IN ('pageview','event') AN
 				return err
 			}
 			e.Label = personLabel(e.Person, ident)
+			if e.Type == "outbound" {
+				e.Name = outboundName // stored without a name; the Events list calls it this too
+			}
 			res.Stream = append(res.Stream, e)
 			return nil
 		})
@@ -78,6 +89,8 @@ FROM last LEFT JOIN src USING(session_id) LEFT JOIN lastpv USING(person)`, sargs
 		return res, fmt.Errorf("live tallies: %w", err)
 	}
 	res.Countries, res.Sources, res.Pages = tally(countries), tally(sources), tally(pages)
+	res.SourcesTotal, res.PagesTotal = len(res.Sources), len(res.Pages)
+	res.Sources, res.Pages = res.Sources[:min(len(res.Sources), liveListCap)], res.Pages[:min(len(res.Pages), liveListCap)]
 	return res, nil
 }
 

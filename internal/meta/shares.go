@@ -127,9 +127,6 @@ func LookupShare(db *sql.DB, plain string, now time.Time) (Share, []byte, error)
 	if revoked.Valid || (s.Expires != nil && now.UnixMilli() >= *s.Expires) {
 		return s, nil, ErrGone
 	}
-	if prev, ok := shareTouch.Load(s.ID); !ok || now.Sub(prev.(time.Time)) >= lastUsedPeriod || now.Before(prev.(time.Time)) {
-		shareTouch.Store(s.ID, now)
-		_, _ = db.Exec(`UPDATE shares SET last_used=? WHERE id=?`, now.UnixMilli(), s.ID)
-	}
+	touch(db, &shareTouch, `UPDATE shares SET last_used=? WHERE id=?`, s.ID, now)
 	return s, key, nil
 }

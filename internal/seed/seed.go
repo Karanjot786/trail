@@ -432,6 +432,10 @@ func verifyCrawls(db *sql.DB, site string, rng *rand.Rand) error {
 			return fmt.Errorf("seed verify: %w", err)
 		}
 	}
+	if _, err := tx.Exec(`UPDATE crawl_hits SET checked=n WHERE site_id=? AND bot IN (?,?,?,?,?)`,
+		site, listedBots[0], listedBots[1], listedBots[2], listedBots[3], listedBots[4]); err != nil {
+		return fmt.Errorf("seed verify: %w", err)
+	}
 	return tx.Commit()
 }
 
@@ -521,7 +525,7 @@ func (g *gen) person(site string, starts []int64, forceRef string, live bool) {
 					extra.Type, extra.Name = "error", "TypeError"
 					extra.Props = mustJSON(map[string]any{"message": "Cannot read properties of undefined (reading 'map')"})
 				case r < 10:
-					extra.Type, extra.Name = "outbound", "https://github.com/"
+					extra.Type = "outbound"
 					extra.Props = mustJSON(map[string]any{"url": "https://github.com/ksd/trail"})
 				case r < 16:
 					extra.Type, extra.Name = "event", customEvents[rng.IntN(len(customEvents))]

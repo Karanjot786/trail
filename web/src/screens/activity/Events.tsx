@@ -26,8 +26,8 @@ export function goalNames(goals: Goal[] | undefined): Set<string> {
 export default function Events() {
   const { s, q, key, share } = useAq()
   const stats = useStats()
-  const res = useQuery(`events|${key}`, async (sig) => api.events(q, { limit: 1000 }, sig), { enabled: reportSite(s) })
-  const goals = useQuery(`goals|${s.site}`, async (sig) => api.goals(s.site, sig), { enabled: !!s.site && !share && s.site !== 'all', staleMs: 60_000 })
+  const res = useQuery(`events|${key}`, async (sig) => api.events(q, { limit: 1000 }, sig), { enabled: reportSite(s), report: true })
+  const goals = useQuery(`goals|${s.site}|${s.prefix}`, async (sig) => api.goals(s.site, sig), { enabled: !!s.site && s.site !== 'all', staleMs: 60_000 })
   const rows = res.data?.rows ?? []
   const isGoal = goalNames(goals.data)
   const w = stats.data?.window
@@ -75,16 +75,21 @@ export default function Events() {
       <StatStrip
         cols={4}
         items={[
-          { k: 'Events tracked', v: fmtInt(rows.length), s: `distinct names ${w ? inWindow(w) : ''}`.trim(), testId: 'events-n' },
-          { k: 'Occurrences', v: fmtInt(occurrences), s: 'every time one fired' },
+          { k: 'Events tracked', v: res.data ? fmtInt(rows.length) : '–', s: `distinct names ${w ? inWindow(w) : ''}`.trim(), testId: 'events-n' },
+          { k: 'Occurrences', v: res.data ? fmtInt(occurrences) : '–', s: 'every time one fired' },
           // People over people: senders out of visitors, never over sessions.
           {
             k: 'People who sent one',
             v: st ? fmtInt(st.eventPeople) : '–',
-            s: st ? `${fmtPct(st.visitors ? st.eventPeople / st.visitors : 0)} of ${fmtInt(st.visitors)} ${st.visitors === 1 ? 'visitor' : 'visitors'}` : '',
+            // An event can come without a page view, and visitors are people with one: then there is no share to give.
+            s: !st
+              ? ''
+              : st.eventPeople > st.visitors
+                ? `some without a page view; ${fmtInt(st.visitors)} ${st.visitors === 1 ? 'visitor' : 'visitors'} had one`
+                : `${fmtPct(st.visitors ? st.eventPeople / st.visitors : 0)} of ${fmtInt(st.visitors)} ${st.visitors === 1 ? 'visitor' : 'visitors'}`,
             testId: 'event-people',
           },
-          { k: 'Goals among them', v: fmtInt(rows.filter((r) => isGoal.has(r.name)).length), s: 'events that count as a goal' },
+          { k: 'Goals among them', v: res.data && goals.data ? fmtInt(rows.filter((r) => isGoal.has(r.name)).length) : '–', s: 'events that count as a goal' },
         ]}
       />
       <LazyTable<EventRow>

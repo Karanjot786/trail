@@ -64,6 +64,8 @@ TRAIL_TZ=Europe/Berlin               # optional, default UTC
 TRAIL_SITES=blog=example.com         # optional, you can add sites in the dashboard
 ```
 
+Every other setting [below](#environment-variables) goes there too, except `TRAIL_DB` and `TRAIL_ADDR`. A `compose.yaml` from v0.2.0 or earlier passes on only the ones above; download it again to use the others.
+
 Trail's port is not published; only Caddy reaches it, over the private Compose network, so the visitor IP that Caddy forwards is trusted with no extra setup.
 
 If ports 80 and 443 are already taken by another proxy on the server, skip Compose: run option 1 with `-p 127.0.0.1:8080:8080` and point your existing proxy at it (see [Reverse proxies](#reverse-proxies-and-the-visitor-ip)).
@@ -94,7 +96,7 @@ stats.example.com {
 sudo systemctl reload caddy
 ```
 
-Options for the script, set as environment variables: `TRAIL_VERSION=v0.3.0` pins a release, `TRAIL_ADDR=:8080` listens on every interface, `TRAIL_INSTALL_DIR=$HOME/.local/bin` installs elsewhere, and `TRAIL_NO_SERVICE=1` skips systemd. For example:
+Options for the script, set as environment variables: `TRAIL_VERSION=v0.3.0` pins a release, `TRAIL_ADDR=:8080` listens on every interface, `TRAIL_INSTALL_DIR=/opt/trail` installs elsewhere, and `TRAIL_NO_SERVICE=1` skips systemd. The service cannot run a binary in a home directory, so use one only together with `TRAIL_NO_SERVICE=1`:
 
 ```sh
 curl -fsSL https://raw.githubusercontent.com/karanjot786/trail/main/install.sh | TRAIL_NO_SERVICE=1 TRAIL_INSTALL_DIR=$HOME/.local/bin sh
@@ -111,10 +113,11 @@ To build from source instead (Go 1.26+, Node 22+, pnpm): `git clone https://gith
 3. Copy the snippet from the site's **Install** panel into your site's `<head>`:
 
    ```html
-   <script defer src="https://stats.example.com/_t/t.js" data-site="blog"></script>
+   <script defer src="https://stats.example.com/_t/t.js" data-site="blog"
+     data-api="https://stats.example.com/_t/e"></script>
    ```
 
-4. The panel shows "Waiting for the first event…" until your first visit lands.
+4. The panel shows "Waiting for first event" until your first visit lands.
 
 Lost the generated password? Make a new one and restart:
 
@@ -132,25 +135,30 @@ Schema changes run at startup, so an update is a new binary or image over the sa
 
 | Install | Update |
 |---|---|
-| Docker | `docker pull ghcr.io/karanjot786/trail && docker rm -f trail`, then the same `docker run` as before |
+| Docker | `docker pull ghcr.io/karanjot786/trail && docker stop -t 30 trail && docker rm trail`, then the same `docker run` as before. Not `docker rm -f`: it kills Trail before it can write the last events |
 | Compose | `docker compose pull && docker compose up -d` |
 | Binary | run the install script again: it replaces the binary and restarts the service, leaving `/etc/trail.env` and the data alone |
+| From source | `git pull && make build`, then `sudo install -m 0755 trail /usr/local/bin/trail && sudo systemctl restart trail` |
 
-What an update changes for people:
+From v0.2.0 to v0.3.0: read [Before you upgrade](site/docs/changelog.md) and make a [backup](#backups); `<db>.pre-fold` is from the first start of v0.2.0 and is no backup of this update. To go back, start v0.2.0 on the same database, without `trail unfold`. With Compose, the new `compose.yaml` restarts Caddy once, so connections are refused for about 7 seconds.
 
-- Everyone signed in to the dashboard is signed out once (session cookies are now bound to the password).
+What an update from v0.1 changes for people:
+
+- Everyone signed in to the dashboard is signed out once (since v0.2.0 session cookies are bound to the password). Logins from v0.2.0 stay valid.
 - IPv6 visitors get a new private-mode id once, and share a rate-limit bucket per /64 network. IPv4 is unchanged.
+- `TRAIL_TZ` defaults to `UTC`. Before v0.2.0 it was `Asia/Kolkata`: if you ran v0.1 without setting it, set `TRAIL_TZ=Asia/Kolkata` to keep your day boundaries. Stored events are the same either way.
+- Visits to subdomains count as `production`. Those stored before v0.2.0 keep `preview`, so the default view can show a jump on the day of the upgrade.
 - The server no longer sets the `_t_id` cookie; the script does. On Safari, script-written storage expires after 7 days without a visit.
 
 Pin a version (`ghcr.io/karanjot786/trail:0.3`, `TRAIL_VERSION=v0.3.0`) if you want to choose when to move. Read the [changelog](site/docs/changelog.md) before a big jump. The tracker is embedded, so your sites get the new `t.js` once the server restarts.
 
 ### Upgrading: history fold
 
-The first start of a release that stores engagement on the pageview row (a visit's engaged time and scroll depth are folded into the pageview, instead of one extra row per engage) folds your existing history in the background, in small steps, while Trail keeps collecting. Reports read the same numbers during and after.
+The first start of a release that stores engagement on the pageview row (a visit's engaged time and scroll depth are folded into the pageview, instead of one extra row per engage) folds your existing history in the background, in small steps, while Trail keeps collecting. Totals stay the same; single sessions at the edge of a range, or under an hour filter, can show another duration ([why](site/docs/operations/upgrades.md)).
 
-- **Backup.** Before the first step, Trail copies the database to `<db>.pre-fold` (`VACUUM INTO`). It needs about 1.2 times the database size free in that folder; without it the fold waits and the log says how much. `TRAIL_FOLD_NO_BACKUP=1` skips the copy.
-- **Disk.** Deleted rows leave free space inside the file. Files up to 256 MB are compacted automatically once the fold is done. For a larger file run `trail compact` in a quiet hour (it needs as much free space as the file holds).
-- **Roll back.** Stop Trail, run `trail unfold` (it rewrites the engage rows older binaries read), then start the older binary. Restoring `<db>.pre-fold` also works but loses events collected since.
+- **Backup.** Before the first step, Trail copies the database to `<db>.pre-fold` (`VACUUM INTO`). It needs about 1.2 times the database size free in that folder; without it the fold waits and the log says how much. `TRAIL_FOLD_NO_BACKUP=1` skips the copy. Trail never deletes the file, and it holds all your data from before the upgrade, so delete it once you are sure that you keep the new version. Only a website that you remove together with its data is removed from it too.
+- **Disk.** Deleted rows leave free space inside the file. Files up to 256 MB are compacted automatically once the fold is done. That needs about twice as much free space as the file holds data, on top of the backup; with less, Trail leaves it out and the log says so. For a larger file, or later, run `trail compact` in a quiet hour: `docker exec trail /trail compact`, or `sudo -u trail env TRAIL_DB=/var/lib/trail/trail.db trail compact`.
+- **Roll back to a version older than v0.2.0.** Stop Trail, run `trail unfold` with the newer version (it rewrites the engage rows older ones read), then start the older one. The command is `sudo -u trail env TRAIL_DB=/var/lib/trail/trail.db trail unfold`, or `docker run --rm --volumes-from trail ghcr.io/karanjot786/trail unfold` with the image tag you are leaving, or `docker compose run --rm trail unfold`. Restoring `<db>.pre-fold` also works but loses events collected since.
 - **Export.** The NDJSON export now carries a `dwell_ms` field, and has no engage rows for folded pageviews.
 
 ## Backups
@@ -160,20 +168,41 @@ Everything (events, sites, goals, tokens, the generated password and session key
 The safe way while Trail runs is SQLite's online backup, which writes a consistent copy:
 
 ```sh
-# systemd install
-sqlite3 /var/lib/trail/trail.db ".backup /backups/trail-$(date +%F).db"
+# Docker (the image has no shell, so use a throwaway container)
+docker run --rm --volumes-from trail -v /backups:/backups alpine sh -c \
+  'apk add -q sqlite && test -s /data/trail.db && sqlite3 /data/trail.db ".backup /backups/trail-$(date +%F).db"'
 
-# Docker or Compose (the image has no shell, so use a throwaway container;
-# with Compose the volume is called trail_trail-data)
-docker run --rm -v trail-data:/data -v /backups:/backups alpine \
-  sh -c 'apk add -q sqlite && sqlite3 /data/trail.db ".backup /backups/trail-$(date +%F).db"'
+# Compose
+docker run --rm --volumes-from trail-trail-1 -v /backups:/backups alpine sh -c \
+  'apk add -q sqlite && test -s /data/trail.db && sqlite3 /data/trail.db ".backup /backups/trail-$(date +%F).db"'
+
+# Install script (needs the sqlite3 package)
+sudo mkdir -p /backups
+sudo sh -c 'test -s /var/lib/trail/trail.db && sqlite3 /var/lib/trail/trail.db ".backup /backups/trail-$(date +%F).db"'
 ```
 
-Run it daily from cron (write `%` as `\%` inside a crontab), and copy `/backups` off the server.
+Check the size of the first one. Run it daily from root's cron (one line, and write `%` as `\%` inside a crontab), and copy `/backups` off the server.
 
-When Trail is stopped, a plain `cp` of `trail.db` is a complete backup. While it runs, a plain copy can miss writes still in `trail.db-wal`, so use `.backup`.
+`.backup` also works when Trail is stopped. A plain `cp` of `trail.db` is complete only after a clean stop: while Trail runs, or after a kill or a crash, recent events are still in `trail.db-wal`. If that file is there and not empty, a copy of `trail.db` alone misses them.
 
-To restore or move servers: stop Trail, put the backup at the `TRAIL_DB` path, delete any `trail.db-wal` and `trail.db-shm` beside it, start Trail.
+To restore, put your backup's name in place of `trail-2026-11-24.db`:
+
+```sh
+# Docker (with Compose, write trail-trail-1 instead of trail, three times)
+docker stop trail &&
+docker run --rm --volumes-from trail -v /backups:/backups alpine sh -c \
+  'cp /backups/trail-2026-11-24.db /data/trail.db && rm -f /data/trail.db-wal /data/trail.db-shm && chown 65532:65532 /data/trail.db' &&
+docker start trail
+
+# Install script
+sudo systemctl stop trail &&
+sudo cp /backups/trail-2026-11-24.db /var/lib/trail/trail.db &&
+sudo rm -f /var/lib/trail/trail.db-wal /var/lib/trail/trail.db-shm &&
+sudo chown trail:trail /var/lib/trail/trail.db &&
+sudo systemctl start trail
+```
+
+To move servers, install Trail on the new one, start it once, copy the backup there and restore it the same way. More in [Backups](site/docs/operations/backups.md).
 
 ## Environment variables
 
@@ -181,7 +210,7 @@ None are required.
 
 | Variable | Default | What it does |
 |---|---|---|
-| `TRAIL_PASSWORD` | generated | Dashboard password. Unset: one is generated on first start, printed once in the log, and only its hash is stored. 5 wrong passwords from one address lock it out for 15 minutes; failures are logged as `auth: failed login from ...` |
+| `TRAIL_PASSWORD` | generated | Dashboard password, 12 characters or more (a shorter one works, with a warning in the log). Unset: one is generated on first start, printed once in the log, and only its hash is stored. 5 wrong passwords from one address lock it out for 15 minutes (see [Login lock](site/docs/operations/configuration.md#login-lock)); failures are logged as `auth: failed login from ...` |
 | `TRAIL_SECRET` | stored in the database | Signs session cookies, 32+ characters. Unset: a random key is created on first start and kept in the database, so logins survive restarts |
 | `TRAIL_DB` | `trail.db` (`/data/trail.db` in Docker, `/var/lib/trail/trail.db` with install.sh) | Path of the SQLite file |
 | `TRAIL_ADDR` | `:8080` | Listen address. `127.0.0.1:8080` keeps it private behind a local proxy |
@@ -201,13 +230,15 @@ Commands, run as `trail <command>` (`docker exec trail /trail <command>` in Dock
 | Command | What it does |
 |---|---|
 | `serve` | Run the server (the default) |
-| `health` | Exit 0 if the local server answers `/healthz`. The Docker health check uses it |
+| `health` | Exit 0 if the local server is healthy (`/healthz`), else print the reason. The Docker health check uses it |
 | `reset-password` | Replace the generated password and print the new one. Restart Trail afterwards |
+| `compact` | Shrink the `TRAIL_DB` file, and clear what deleted rows left in it. Needs free disk space |
+| `unfold` | Prepare the database for a version older than v0.2.0, see [Upgrading](#upgrading-history-fold). Stop the server first |
 | `version` | Print the version |
 | `seed` | Fill `TRAIL_DB` with fake data, for trying the dashboard |
 | `crawlers import` | Import AI crawler hits from server logs |
 
-`GET /healthz` returns `200 ok` when the server and its database answer, for uptime monitors and load balancers. It needs no login.
+`GET /healthz` returns `200 ok` for uptime monitors, and needs no login. It returns `503` when the database does not answer, or when no event could be written for a minute or more (a full disk, for example). Events wait in memory meanwhile, so fix the cause before you restart Trail. See [Health check](site/docs/operations/configuration.md#health).
 
 ## Reverse proxies and the visitor IP
 
@@ -220,6 +251,8 @@ stats.example.com {
 	reverse_proxy 127.0.0.1:8080
 }
 ```
+
+Once HTTPS works and will stay, you can tell browsers never to use plain HTTP for this name: add `header Strict-Transport-Security max-age=31536000` inside the braces (nginx: `add_header Strict-Transport-Security max-age=31536000 always;`). Trail does not send it by itself, because a browser that saw it once refuses the address over plain HTTP for a year.
 
 **nginx:**
 
@@ -249,11 +282,13 @@ To load the tracker from your own site's domain (it survives more ad blockers), 
 ## Troubleshooting
 
 - **`unable to open database file` in Docker.** The volume's directory is not writable by the container user (uid 65532). Use a named volume (`-v trail-data:/data`) as above. For a bind mount, `sudo chown 65532:65532 /path/on/host` first.
+- **`readonly database` at the start.** The database belongs to another user, usually root after a restore. Give it back: see the last lines of [Backups](#backups).
 - **No password in the log.** It is printed only on the very first start of a new database. Run `trail reset-password` (see [above](#first-login-and-adding-a-site)) or set `TRAIL_PASSWORD`.
 - **Caddy cannot get a certificate.** Check that the domain's DNS points at this server and that ports 80 and 443 are open in the firewall and the cloud provider's security group: `docker compose logs caddy` says which.
 - **Signed out after every restart.** You set `TRAIL_SECRET` to a value that changes on each start. Unset it, or fix it to one value.
+- **systemd says "Start request repeated too quickly".** The service failed several times in a few seconds, for example because of a wrong port. Fix `/etc/trail.env`, then `sudo systemctl reset-failed trail; sudo systemctl restart trail`.
 - **Every visit has the same country, or is rate limited together.** Your proxy's IP is not trusted, so Trail sees the proxy instead of the visitor. See [Reverse proxies](#reverse-proxies-and-the-visitor-ip).
-- **The container is `unhealthy`.** `docker logs trail` shows why the server stopped answering; `docker exec trail /trail health` checks it by hand.
+- **The container is `unhealthy`.** `docker exec trail /trail health` gives the reason and `docker logs trail` the details. `events cannot be written` usually means a full disk: free some space, and Trail stores the waiting events by itself. Do not restart it first.
 - **Events do not show up, or the install check says Blocked.** The check separates failures from warnings (bot protection on your site, a robots.txt that blocks AI crawlers). Preview hosts need an allowed-origin pattern such as `*-acme.vercel.app`. Rocket Loader needs `data-cfasync="false"` on the script tag.
 - **Events do not show up.** Work through [Troubleshooting](site/docs/operations/troubleshooting.md): it covers the script tag, status codes and allowed origins.
 

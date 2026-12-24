@@ -111,6 +111,46 @@ func TestClientIP(t *testing.T) {
 	}
 }
 
+// On Fly.io the last X-Forwarded-For entry is the app's own address, not the
+// client's (docs.fly.io/networking/request-headers).
+func TestClientIPOnFly(t *testing.T) {
+	const appIP, proxy = "66.241.124.9", "172.16.3.2:5000"
+	fci := func(v string) [2]string { return [2]string{"Fly-Client-IP", v} }
+	def := mustParse(t, "")
+	fly := def.OnFly()
+	tests := []struct {
+		name string
+		res  *Resolver
+		r    *http.Request
+		want string
+		cf   bool
+	}{
+		{"visitor, not the app", fly, req(proxy, xff("203.0.113.5, "+appIP), fci("203.0.113.5")), "203.0.113.5", false},
+		{"client-sent entries are ignored", fly, req(proxy, xff("6.6.6.6, 203.0.113.5, "+appIP), fci("203.0.113.5")), "203.0.113.5", false},
+		{"ipv6 visitor", fly, req(proxy, xff("2001:db8::42, 2a09:8280:1::9"), fci("2001:db8::42")), "2001:db8::42", false},
+		{"ipv6 private peer", fly, req("[fdaa:0:1::3]:5000", xff("203.0.113.5, "+appIP), fci("203.0.113.5")), "203.0.113.5", false},
+		{"cloudflare in front", fly, req(proxy, cf("203.0.113.9"), xff("203.0.113.9, "+cfEdge+", "+appIP), fci(cfEdge)), "203.0.113.9", true},
+		{"forged cf header, no cloudflare", fly, req(proxy, cf("6.6.6.6"), xff("203.0.113.5, "+appIP), fci("203.0.113.5")), "203.0.113.5", false},
+		{"listed load balancer in front", mustParse(t, "private,198.51.100.1").OnFly(), req(proxy, xff("203.0.113.5, 198.51.100.1, "+appIP), fci("198.51.100.1")), "203.0.113.5", false},
+		{"app address left out", fly, req(proxy, xff("6.6.6.6, 203.0.113.5"), fci("203.0.113.5")), "203.0.113.5", false},
+		// A Fly-Client-IP that the proxy's own entries do not confirm is not believed.
+		{"unconfirmed fly header", fly, req(proxy, xff("6.6.6.6, 203.0.113.5, "+appIP), fci("6.6.6.6")), appIP, false},
+		{"fly header alone", fly, req(proxy, fci("6.6.6.6")), "172.16.3.2", false},
+		{"public peer", fly, req("198.51.100.7:4000", xff("6.6.6.6, "+appIP), fci("6.6.6.6")), "198.51.100.7", false},
+		{"none trusts nobody on fly", mustParse(t, "none").OnFly(), req(proxy, xff("203.0.113.5, "+appIP), fci("203.0.113.5")), "172.16.3.2", false},
+		// Elsewhere anyone can send the header.
+		{"not on fly", def, req("127.0.0.1:5000", xff("6.6.6.6, 203.0.113.5"), fci("6.6.6.6")), "203.0.113.5", false},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			c := tc.res.Resolve(tc.r)
+			if c.Raw != tc.want || c.ViaCloudflare != tc.cf {
+				t.Errorf("got %q (cloudflare %v), want %q (%v)", c.Raw, c.ViaCloudflare, tc.want, tc.cf)
+			}
+		})
+	}
+}
+
 func TestParseTrusted(t *testing.T) {
 	for _, spec := range []string{"", "none", " NONE ", "private", "cloudflare", "private,cloudflare,10.0.0.1", "2001:db8::/32 , 192.0.2.0/24", "10.0.0.1,,"} {
 		if _, err := ParseTrusted(spec); err != nil {

@@ -11,16 +11,18 @@ import { useSite } from '../../shell/useSite'
 import { useStats } from '../../shell/useStats'
 import { writeFailed } from '../../shell/writes'
 import { SCREENS } from '../../routes'
-import { viewState } from '../../state/url'
+import { screenPath, viewState } from '../../state/url'
 import { useUrlState } from '../../state/useUrlState'
 import { Button } from '../../ui/button'
 import { CopyButton } from '../../ui/code'
+import { copyText } from '../../ui/copy'
 import { Dialog } from '../../ui/dialog'
 import { Segmented } from '../../ui/tabs'
 import { toast } from '../../ui/toast'
 import { expiresText, SHARE_TTLS, type ShareTtl } from './model'
 import { Switch } from './parts'
 import { createShare } from './remote'
+import { RevokeShare } from './RevokeShare'
 import './settings.css'
 
 const absolute = (url: string) => new URL(url, location.origin).href
@@ -33,6 +35,7 @@ export function ShareDialog({ open, onOpenChange }: { open: boolean; onOpenChang
   const [hideRevenue, setHideRevenue] = useState(false)
   const [busy, setBusy] = useState(false)
   const [made, setMade] = useState<string | null>(null)
+  const [revoking, setRevoking] = useState<Share | null>(null)
   // Each opening, and each site, starts from the defaults. Adjusted during render, not in an effect.
   const ctx = `${open}|${s.site}`
   const [seenCtx, setSeenCtx] = useState(ctx)
@@ -48,7 +51,9 @@ export function ShareDialog({ open, onOpenChange }: { open: boolean; onOpenChang
   const mine = (shares.data ?? []).filter((x: Share) => x.site === s.site && x.state === state && (x.expires == null || x.expires > now))
   const hasRevenue = !!site?.features.revenue
   const w = stats.data?.window
-  const screen = SCREENS.find((r) => r.id === s.screen)?.label ?? 'Overview'
+  // The link opens on this screen. A link never shows Settings, nor Revenue when that is hidden.
+  const opens = s.screen === 'settings' || (hideRevenue && s.screen === 'revenue') ? { ...s, screen: 'overview' as const } : s
+  const screen = SCREENS.find((r) => r.id === opens.screen)?.label ?? 'Overview'
   const range = rangeLabel(s.range)[0]
   const filtersLabel = s.filters.length ? ` · ${s.filters.length} ${s.filters.length === 1 ? 'filter' : 'filters'}` : ''
 
@@ -56,26 +61,16 @@ export function ShareDialog({ open, onOpenChange }: { open: boolean; onOpenChang
     setBusy(true)
     try {
       const sh = await createShare({ site: s.site, label: `${range}${filtersLabel}${hideRevenue ? ' · no revenue' : ''}`, state, hideRevenue, ttl })
-      const url = sh.url ? absolute(sh.url) : null
+      const url = sh.url ? absolute(sh.url.replace(/\/$/, '') + screenPath(opens)) : null
       setMade(url)
-      if (url) void navigator.clipboard?.writeText(url).catch(() => undefined)
+      const copied = url != null && (await copyText(url))
       invalidate('shares')
       shares.refetch()
-      toast(`Link copied · read-only · ${expiresText(sh.expires, Date.now())}`, { tone: 'good' })
+      toast(`${copied ? 'Link copied' : 'Link created, but not copied: copy it from the dialog'} · read-only · ${expiresText(sh.expires, Date.now())}`, { tone: copied ? 'good' : 'info' })
     } catch (e) {
       writeFailed(e)
     } finally {
       setBusy(false)
-    }
-  }
-  const revoke = async (id: string) => {
-    try {
-      await api.deleteShare(id)
-      invalidate('shares')
-      shares.refetch()
-      toast('Link revoked. It stops working now.', { tone: 'good' })
-    } catch (e) {
-      writeFailed(e)
     }
   }
 
@@ -115,6 +110,10 @@ export function ShareDialog({ open, onOpenChange }: { open: boolean; onOpenChang
         </dd>
         <dt>Visitors</dt>
         <dd>Shown as “Visitor K7QD”. No IDs, no names from identify()</dd>
+        <dt>As recorded</dt>
+        <dd>Page paths, event names and properties, error messages. If yours hold a name or an email address, the viewer sees it</dd>
+        <dt>First visit</dt>
+        <dd>Goals and revenue are credited to it, also when it was before the range: its source, campaign, country and device, not its page</dd>
         {hasRevenue && (
           <>
             <dt>Revenue</dt>
@@ -124,7 +123,7 @@ export function ShareDialog({ open, onOpenChange }: { open: boolean; onOpenChang
       </dl>
       <p className="share-never">
         <Shield size={14} aria-hidden="true" />
-        <span>Never included: visitor IDs and names, settings, other sites, saved views, API tokens. The viewer cannot remove filters or share it on.</span>
+        <span>Never included: visitor IDs and names, settings, other sites, saved views, API tokens. The viewer cannot change the range or the filters. Live always shows the last five minutes. Anyone they forward the link to can open it too.</span>
       </p>
       {hasRevenue && (
         <div className="form-row tight">
@@ -168,13 +167,14 @@ export function ShareDialog({ open, onOpenChange }: { open: boolean; onOpenChang
                 {l.label || range} · {expiresText(l.expires, now)}
               </span>
               <span className="spacer" />
-              <Button size="sm" aria-label={`Revoke link …${l.id.slice(-6)}`} onClick={() => void revoke(l.id)}>
+              <Button size="sm" aria-label={`Revoke link …${l.id.slice(-6)}`} data-revoke={l.id} onClick={() => setRevoking(l)}>
                 Revoke
               </Button>
             </div>
           ))}
         </div>
       )}
+      <RevokeShare share={revoking} onClose={() => setRevoking(null)} />
     </Dialog>
   )
 }

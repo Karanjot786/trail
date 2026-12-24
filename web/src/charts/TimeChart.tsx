@@ -4,7 +4,7 @@
 // LineChart and BarsChart are thin wrappers that keep the §0.10 props.
 import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type PointerEvent, type ReactNode } from 'react'
 import type { Note, Point, Window } from '../api/types'
-import { bucketIndex, laneMarks, niceTicks, pathFor, scaleX, todaySegment } from './geometry'
+import { areaFor, bucketIndex, laneMarks, lonePoints, niceTicks, pathFor, scaleX, todaySegment } from './geometry'
 import { bucketLabel } from './labels'
 import { placeCard } from './placeCard'
 import { useWidth } from './useWidth'
@@ -15,13 +15,16 @@ export const CARD_W = 300
 export interface TimeChartProps {
   mode: 'line' | 'bars'
   points: Point[]
-  prev?: Point[]
+  /** One per point: the same bucket of the earlier period, or null when it has none (geometry alignPrev). */
+  prev?: (Point | null)[]
   window: Window
   color: string
   height: number
   ariaLabel: string
-  fmtAxis: (v: number) => string
+  /** An axis label; `step` is the distance between two of them. */
+  fmtAxis: (v: number, step: number) => string
   integer: boolean
+  minStep?: number
   notes?: Note[]
   lane?: { t: number; count: number }[]
   laneLabel?: string
@@ -40,33 +43,47 @@ export function noFloatingCard(): boolean {
   return coarse || window.innerWidth <= 640
 }
 
+/** The lane's name in `w` px, at about 6 px a character. */
+function laneText(name: string, w: number, end: string): string {
+  const room = Math.floor(w / 6) - end.length
+  return (name.length > room ? `${name.slice(0, room - 1).trimEnd()}…` : name) + end
+}
+
 export function TimeChart(o: TimeChartProps) {
   const [wrapRef, measured] = useWidth<HTMLElement>()
   const W = Math.max(280, measured || 640)
   const H = o.height
   const bars = o.mode === 'bars'
   const hasLane = !!o.lane?.some((l) => l.count > 0)
-  const padL = hasLane ? 58 : 44
   const padR = 8
   const padT = 14
   const axisH = 22
   const laneH = hasLane ? 30 : 0
   const plotB = H - axisH - laneH
-  const plotW = W - padL - padR
   const n = o.points.length
   const values = o.points.map((p) => p.v)
-  const prevVals = o.prev?.map((p) => p.v) ?? null
+  const prevVals = o.prev?.slice(0, n).map((p) => p?.v ?? null) ?? null
   const last = values.reduce<number>((m, v, i) => (v != null ? i : m), -1)
-  const maxI = Math.max(0, last)
+  // Every bucket that has begun can be read and picked, also one without a value (a rate of no sessions).
+  const maxI = Math.max(0, last, Math.min(n - 1, o.window.lastBucket))
 
   const ticks = useMemo(() => {
     const all = [...values, ...(prevVals ?? [])].filter((v): v is number => v != null && Number.isFinite(v))
-    return niceTicks(Math.max(0, ...all), { integer: o.integer })
-  }, [values.join(), prevVals?.join(), o.integer]) // eslint-disable-line react-hooks/exhaustive-deps
-  const top = ticks[ticks.length - 1] || 1
+    return niceTicks(Math.max(0, ...all), { integer: o.integer, minStep: o.minStep, min: Math.min(0, ...all) })
+  }, [values.join(), prevVals?.join(), o.integer, o.minStep]) // eslint-disable-line react-hooks/exhaustive-deps
+  const top = ticks[ticks.length - 1]
+  const bottom = ticks[0]
+  const tickText = (v: number) => o.fmtAxis(v, ticks[1] - ticks[0])
+  // The goal's name is the owner's text of any length: long ones are cut, and get some room first.
+  const lane0 = o.laneLabel ?? 'Goal'
+  const laneW = Math.min(W < 520 ? 72 : 96, 14 + 6 * (lane0.length + 3))
+  // Room for the longest axis label ("¥1,500,000"), about 6 px a character.
+  const padL = Math.max(hasLane ? Math.max(58, laneW) : 44, ...ticks.map((v) => 8 + 6 * tickText(v).length))
+  const plotW = W - padL - padR
   const bw = plotW / Math.max(1, n)
   const x = (i: number) => (bars ? padL + (i + 0.5) * bw : padL + scaleX(i, n, plotW))
-  const y = (v: number) => padT + (1 - v / top) * (plotB - padT)
+  const y = (v: number) => padT + ((top - v) / (top - bottom)) * (plotB - padT)
+  const zero = y(0)
 
   const [active, setActive] = useState(-1)
   const [floating, setFloating] = useState(false)
@@ -145,15 +162,14 @@ export function TimeChart(o: TimeChartProps) {
   const line = bars ? '' : pathFor(seg.solid, x, y)
   const partial = seg.dotted ? pathFor(values.map((v, i) => (i === seg.dotted![0] || i === seg.dotted![1] ? v : null)), x, y) : ''
   const prevLine = !bars && prevVals ? pathFor(prevVals, x, y) : ''
-  const firstReal = values.findIndex((v) => v != null)
-  const area = !bars && last >= 0 && firstReal >= 0 ? `${pathFor(values.slice(0, last + 1), x, y)} L${x(last).toFixed(1)} ${plotB} L${x(firstReal).toFixed(1)} ${plotB} Z` : ''
+  const area = bars ? '' : areaFor(values, x, y, zero)
   const markers = !bars && plotW / Math.max(1, n) >= 40
 
   const tickN = Math.min(n, W < 520 ? 4 : 7)
   const xTicks = Array.from({ length: tickN }, (_, t) => Math.round((t / (tickN - 1 || 1)) * (n - 1)))
 
-  const notes = (o.notes ?? []).map((nt) => ({ nt, i: bucketIndex(o.points, nt.ts) })).filter((m) => m.i >= 0)
-  const laneIdx = (o.lane ?? []).map((l) => ({ i: bucketIndex(o.points, l.t), count: l.count })).filter((l) => l.i >= 0)
+  const notes = (o.notes ?? []).map((nt) => ({ nt, i: bucketIndex(o.points, nt.ts, o.window.to) })).filter((m) => m.i >= 0)
+  const laneIdx = (o.lane ?? []).map((l) => ({ i: bucketIndex(o.points, l.t, o.window.to), count: l.count })).filter((l) => l.i >= 0)
   const lane = hasLane ? laneMarks(laneIdx, bw) : null
 
   // Card position: measured height, clamped inside the chart; flips left near the right edge.
@@ -169,7 +185,7 @@ export function TimeChart(o: TimeChartProps) {
   const place = placeCard(px, CARD_W, W)
 
   const hint = `Use left and right arrow keys to read each ${o.window.bucket}${o.onPick ? '; Enter picks it' : ''}.`
-  const live = active >= 0 ? (o.describe ? o.describe(active) : `${bucketLabel(o.points[active].t, o.window)}: ${values[active] == null ? 'no data' : o.fmtAxis(values[active] as number)}`) : ''
+  const live = active >= 0 ? (o.describe ? o.describe(active) : `${bucketLabel(o.points[active].t, o.window)}: ${values[active] == null ? 'no data' : tickText(values[active] as number)}`) : ''
 
   return (
     <figure
@@ -225,7 +241,7 @@ export function TimeChart(o: TimeChartProps) {
         <g className="ax">
           {ticks.map((v) => (
             <text key={v} x={padL - 8} y={y(v) + 3.5} textAnchor="end">
-              {o.fmtAxis(v)}
+              {tickText(v)}
             </text>
           ))}
           {xTicks.map((i, t) => (
@@ -239,8 +255,8 @@ export function TimeChart(o: TimeChartProps) {
           values.map((v, i) => {
             if (v == null || !v) return null
             const w = Math.max(2, bw * 0.62)
-            const yy = y(v)
-            return <rect key={i} className={`vbar${i === active ? ' on' : ''}`} x={x(i) - w / 2} y={yy} width={w} height={Math.max(1, plotB - yy)} rx={Math.min(3, w / 3)} />
+            const h = Math.max(1, Math.abs(zero - y(v)))
+            return <rect key={i} className={`vbar${i === active ? ' on' : ''}`} x={x(i) - w / 2} y={v < 0 ? zero : zero - h} width={w} height={h} rx={Math.min(3, w / 3)} />
           })}
         {bars &&
           prevVals?.map((v, i) =>
@@ -255,11 +271,13 @@ export function TimeChart(o: TimeChartProps) {
         ))}
         {line && <path className="line" d={line} />}
         {partial && <path className="line partial" d={partial} />}
+        {!bars && prevVals && lonePoints(prevVals).map((i) => <circle key={i} className="lone-prev" cx={x(i)} cy={y(prevVals[i]!)} r="1.75" />)}
+        {!bars && !markers && lonePoints(values).map((i) => <circle key={i} className="lone" cx={x(i)} cy={y(values[i]!)} r="2.25" />)}
         {markers && values.map((v, i) => (v == null ? null : <circle key={i} className="pt" cx={x(i)} cy={y(v)} r="3" />))}
         {lane && (
           <g className="lane">
             <text className="lane-label" x={padL - 8} y={plotB + 23} textAnchor="end">
-              {(o.laneLabel ?? 'Goal') + (lane.weekly ? '/wk' : '')}
+              {laneText(lane0, padL - 12, lane.weekly ? '/wk' : '')}
             </text>
             <line className="lane-base" x1={padL} x2={W - padR} y1={plotB + 19} y2={plotB + 19} />
             {lane.marks.map((m) => (

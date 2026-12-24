@@ -20,13 +20,19 @@ Click **Add goal** and choose a type:
 
 Names are 1 to 60 characters and unique per site. Matches are 1 to 200 characters and exact, apart from the trailing `*`. Prefix matches are case-sensitive. A site can have up to 50 goals.
 
-- **Conversions**: how many times the goal was hit.
-- **Visitors**: distinct people who hit it.
-- **Rate**: goal visitors divided by all visitors in the range, between 0 and 1.
+- **Conversions**: how many times the goal was hit in the range, by anyone.
+- **Visitors** (converters): distinct people who hit it and are visitors of the range, that is, who viewed a page in it. Someone who converts in a tab they opened before the range began adds a conversion and no converter, because the range does not count them as a visitor either.
+- **Rate**: converters divided by all visitors in the range, between 0 and 1.
+
+The goals list, a goal's own page and its chart, the Overview and its Goals panel, and the goal rates in Acquisition all count this way.
+
+A goal's page credits each converter to the source and landing page of their first visit, and says which visit converted. For a converter counted without a cookie (private mode, and the default mode before consent) that is the first visit of the same day, and the visit number counts that day's visits. Such visitors are also counted once per day, so over several days the rate divides by more visitors than there were people. The goal's page says how many converters this applies to. See [what private counting cannot do](/tracking/privacy#limits).
 
 ## Funnels
 
 A funnel has 2 to 8 ordered steps, each a page (with `*` for a prefix) or an event. It shows how many people reach each step and where most drop off. Open a drop-off to see the people who reached a step and not the next one.
+
+Steps are joined by person, within the funnel's window (1, 7 or 30 days) from step 1. A visitor counted without a cookie is known for one day, so the steps they took on different days are not joined, whatever the window: they show as someone who left after the earlier step, and as a new person at the later one. The funnel says how many of the people who started this applies to.
 
 ## From the API
 

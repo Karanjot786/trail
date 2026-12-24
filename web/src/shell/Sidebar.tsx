@@ -1,7 +1,7 @@
 // The rail (plan F1-5; lib shell/sidebar + collapsible-label). The grid snaps; only the labels fade, and only
 // on pointer toggles. Under 960 px it is a push drawer with a focus trap, Esc, focus return and a body lock.
 import { useEffect, useRef, type ComponentType, type KeyboardEvent } from 'react'
-import { Activity, Bot, CircleDollarSign, Compass, ExternalLink, LayoutGrid, Moon, Search, Settings, Sparkles, Sun, Target, Users } from 'lucide-react'
+import { Activity, Bot, CircleDollarSign, Compass, ExternalLink, LayoutGrid, LogOut, Moon, Search, Settings, Sparkles, Sun, Target, Users } from 'lucide-react'
 import { SCREENS } from '../routes'
 import type { ScreenId } from '../state/url'
 import { useUrlState } from '../state/useUrlState'
@@ -11,8 +11,9 @@ import { RouteLink } from './RouteLink'
 import { SiteSwitcher } from './SiteSwitcher'
 import { SavedViews } from './SavedViews'
 import { useShowRevenue } from './useSite'
-import { useStats } from './useStats'
+import { useOnlineNow } from './useStats'
 import { useTheme, toggleTheme } from './theme'
+import { logOut } from './logout'
 import { setUi, useUi } from './uiStore'
 import { useDataMode } from './useDataMode'
 
@@ -42,7 +43,6 @@ export function Sidebar() {
   const { theme } = useTheme()
   const nav = useNavScreens()
   const share = s.prefix.startsWith('/share/')
-  const stats = useStats()
   const { mode } = useDataMode()
   const demo = s.prefix === '/demo' || mode === 'fixtures'
   const ref = useRef<HTMLElement>(null)
@@ -97,7 +97,7 @@ export function Sidebar() {
   const closeDrawer = () => {
     if (ui.drawer) window.setTimeout(() => setUi({ drawer: false }), 0)
   }
-  const online = stats.data?.online
+  const online = useOnlineNow()
   const live = online != null && s.site !== 'all' ? online : null
 
   return (
@@ -147,7 +147,7 @@ export function Sidebar() {
           {demo && (
             <div className="bridge">
               <b>Demo · sample data</b>
-              <p>Fictional sites, 180 days, India time. Live is simulated.</p>
+              <p>Fictional sites, 60 days of history. Live is simulated.</p>
               <a href="https://github.com/karanjot786/trail" target="_blank" rel="noopener noreferrer">
                 Self-host Trail
                 <ExternalLink size={12} aria-hidden="true" />
@@ -173,6 +173,11 @@ export function Sidebar() {
             <button type="button" className="icon-btn" onClick={toggleTheme} aria-label={theme === 'light' ? 'Switch to dark theme' : 'Switch to light theme'} aria-keyshortcuts="T">
               {theme === 'light' ? <Moon size={16} aria-hidden="true" /> : <Sun size={16} aria-hidden="true" />}
             </button>
+            {!share && !demo && (
+              <button type="button" className="icon-btn" onClick={() => void logOut()} aria-label="Log out" title="Log out">
+                <LogOut size={16} aria-hidden="true" />
+              </button>
+            )}
           </div>
         </div>
       </aside>

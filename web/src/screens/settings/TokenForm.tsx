@@ -1,10 +1,12 @@
 // Create a token: a name, what it may do and which site it reads. Shared by AI assistants and API tokens.
-// A token covers one site or every site, so picking a site clears the others; the current site starts picked.
+// A token covers one site or every site, so the sites are radio buttons: nothing can be unticked into "all sites".
+// The current site starts picked.
 import { useId, useState } from 'react'
 import { KeyRound } from 'lucide-react'
 import { api, HttpError } from '../../api/client'
 import type { NewToken, Site, TokenScope } from '../../api/types'
 import { invalidate } from '../../api/useQuery'
+import { siteName } from '../../lib/siteName'
 import { writeFailed } from '../../shell/writes'
 import { Button } from '../../ui/button'
 
@@ -104,12 +106,12 @@ export function TokenForm({
         </legend>
         {sites.map((x) => (
           <label key={x.id} className="set-check">
-            <input type="checkbox" checked={site === x.id} onChange={(e) => setSite(e.target.checked ? x.id : null)} />
-            {x.domain} only
+            <input type="radio" name={`${uid}-site`} checked={site === x.id} onChange={() => setSite(x.id)} />
+            {siteName(x.id, sites)} only
           </label>
         ))}
         <label className="set-check">
-          <input type="checkbox" checked={site === null} onChange={(e) => e.target.checked && setSite(null)} />
+          <input type="radio" name={`${uid}-site`} checked={site === null} onChange={() => setSite(null)} />
           All sites, including ones you add later
         </label>
       </fieldset>

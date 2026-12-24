@@ -9,11 +9,11 @@ vi.mock('../api/client', async (orig) => {
 })
 
 import { App } from '../App'
-import { startRouter, current, go } from './router'
-import { invalidate, STALE_AFTER_MS } from '../api/useQuery'
+import { startRouter, current, go, navigate } from './router'
+import { invalidate, reportError, STALE_AFTER_MS } from '../api/useQuery'
 import { resetGone } from './Banners'
-import { resetUi } from './uiStore'
-import { Gone, api } from '../api/client'
+import { getUi, resetUi, setUi } from './uiStore'
+import { Gone, HttpError, Unauthorized, api } from '../api/client'
 
 void apiMock
 
@@ -57,6 +57,25 @@ describe('Shell', () => {
     expect(current().site).toBe('demo')
   })
 
+  it('Log out ends the session, shows the login screen and leaves no visitor in the URL (#64)', async () => {
+    visit('/activity/visitors?site=demo&f=country:IN')
+    render(<App />)
+    fireEvent.click(await screen.findByRole('button', { name: 'Log out' }))
+    expect(await screen.findByRole('heading', { name: 'Sign in to Trail' })).toBeTruthy()
+    expect(api.logout).toHaveBeenCalledTimes(1)
+    expect(screen.queryByRole('navigation', { name: 'Main' })).toBeNull()
+    expect(location.pathname + location.search).toBe('/?site=demo')
+  })
+
+  it('stays signed in and says so when the server cannot be reached to log out', async () => {
+    vi.mocked(api.logout).mockRejectedValueOnce(new TypeError('Failed to fetch'))
+    visit('/?site=demo')
+    render(<App />)
+    fireEvent.click(await screen.findByRole('button', { name: 'Log out' }))
+    expect(await screen.findByText(/You are still signed in/)).toBeTruthy()
+    expect(screen.getByRole('navigation', { name: 'Main' })).toBeTruthy()
+  })
+
   it('share mode hides Share, the switcher menu, Settings and Views; chips have no remove', async () => {
     mockState.shareMeta = { site: site('demo'), state: 'f=country:IN', hideRevenue: false, expires: null }
     visit('/share/shr_abc/?site=demo&f=country:IN')
@@ -65,12 +84,31 @@ describe('Shell', () => {
     await screen.findByRole('navigation', { name: 'Main' })
     expect(screen.queryByRole('button', { name: 'Share link' })).toBeNull()
     expect(screen.queryByRole('link', { name: 'Settings' })).toBeNull()
+    expect(screen.queryByRole('button', { name: 'Log out' })).toBeNull()
     expect(screen.queryByRole('region', { name: 'Views' })).toBeNull()
     expect(screen.queryByRole('button', { name: /Switch site/ })).toBeNull()
     const bar = screen.getByRole('region', { name: 'Filters' })
     expect(within(bar).queryByRole('button', { name: /Remove filter/ })).toBeNull()
     expect(within(bar).queryByRole('button', { name: 'Clear all' })).toBeNull()
     expect(screen.getAllByRole('status').some((el) => el.textContent?.includes('Read-only link'))).toBe(true)
+  })
+
+  it('an unknown share link says so (#166)', async () => {
+    mockState.shareMeta = new HttpError(404, '404 page not found')
+    visit('/share/not-a-real-token')
+    render(<App />)
+    expect(await screen.findByText('This link does not exist')).toBeTruthy()
+    expect(screen.queryByRole('button', { name: 'Try again' })).toBeNull()
+  })
+
+  it.each([new HttpError(500, 'internal error'), new HttpError(429, 'rate limited'), new TypeError('Failed to fetch')])('a share link whose first request fails (%s) says so and offers a retry (#166)', async (e) => {
+    mockState.shareMeta = e
+    visit('/share/shr_ok/')
+    render(<App />)
+    await screen.findByText('Couldn’t reach Trail')
+    mockState.shareMeta = { site: site('demo'), state: '', hideRevenue: false, expires: null }
+    fireEvent.click(screen.getByRole('button', { name: 'Try again' }))
+    expect(await screen.findByRole('navigation', { name: 'Main' })).toBeTruthy()
   })
 
   it('Gone from the API renders the expired message', async () => {
@@ -97,7 +135,7 @@ describe('Shell', () => {
     visit('/?site=demo&f=country:IN&f=device:mobile')
     render(<App />)
     await flush()
-    fireEvent.click(screen.getByRole('button', { name: 'Remove filter Country is IN' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Remove filter Country is India' }))
     await flush()
     expect(document.activeElement?.getAttribute('aria-label')).toBe('Remove filter Device is mobile')
   })
@@ -112,6 +150,126 @@ describe('Shell', () => {
     expect(f.textContent).toContain('Changes are vs Sep 22 – Oct 21')
   })
 
+  it('the freshness line names the environment and changes it for every report (#325)', async () => {
+    visit('/?site=demo&f=country:IN')
+    render(<App />)
+    await flush()
+    const button = within(await screen.findByTestId('freshness')).getByRole('button', { name: /^Production\b.*environment/ })
+    fireEvent.keyDown(button, { key: 'Enter' })
+    const items = await screen.findAllByRole('menuitemradio')
+    expect(items.map((i) => i.textContent)).toEqual(['Productionyour own domain', 'Previewother hosts', 'Developmentlocalhost', 'All environments'])
+    fireEvent.click(items[3])
+    await flush()
+    expect(location.search).toBe('?site=demo&env=all&f=country%3AIN')
+    expect(vi.mocked(api.stats).mock.calls.at(-1)![0].get('env')).toBe('all')
+    expect(within(screen.getByTestId('freshness')).getByRole('button', { name: /^All environments\b.*environment$/ })).toBeTruthy()
+  })
+
+  it('a search typed for one website does not hide the visitors of the next (#196)', async () => {
+    const p = { person: 'p1', label: 'Visitor K7QD', source: '', city: '', country: '', device: '', browser: '', os: '', visits: 1, visitsTotal: 1, pages: 1, durationMs: 0, firstSeen: 1, lastSeen: 1, identified: false, region: '' }
+    vi.mocked(api.visitors).mockResolvedValue({ rows: [p], total: 1 })
+    visit('/activity/visitors?site=demo')
+    render(<App />)
+    const box = () => screen.findByRole('searchbox') as Promise<HTMLInputElement>
+    fireEvent.change(await box(), { target: { value: 'zzz' } })
+    act(() => go('/activity/visitors?site=docs'))
+    await flush()
+    expect((await box()).value).toBe('')
+    vi.mocked(api.visitors).mockResolvedValue({ rows: [], total: 0 })
+  })
+
+  it('marks the old numbers while a new range loads (#188)', async () => {
+    visit('/?site=demo')
+    render(<App />)
+    await flush()
+    const main = document.getElementById('main')!
+    expect(main.hasAttribute('aria-busy')).toBe(false)
+    let answer = () => {}
+    vi.mocked(api.stats).mockImplementationOnce(() => new Promise((r) => (answer = () => r(baseStats()))))
+    act(() => go('/?site=demo&range=today'))
+    await flush()
+    expect(main.getAttribute('aria-busy')).toBe('true')
+    await act(async () => answer())
+    await flush()
+    expect(main.hasAttribute('aria-busy')).toBe(false)
+  })
+
+  it('a website that was deleted elsewhere is reported as gone, without a claim about its events (#191)', async () => {
+    visit('/?site=demo')
+    render(<App />)
+    await flush()
+    mockState.sites = [site('docs', true)]
+    vi.mocked(api.stats).mockRejectedValue(new HttpError(400, 'unknown site'))
+    act(() => invalidate('stats|'))
+    expect(await screen.findByText('This website no longer exists')).toBeTruthy()
+    expect(document.body.textContent).not.toMatch(/events are still being recorded|Refresh failed/)
+    vi.mocked(api.stats).mockImplementation(async () => baseStats())
+  })
+
+  it('keeps a half-written form when the session ends, and goes on after signing in (#193)', async () => {
+    visit('/settings/sites?site=demo')
+    render(<App />)
+    await flush()
+    fireEvent.click((await screen.findAllByRole('button', { name: /Add website/ }))[0])
+    fireEvent.change(await screen.findByLabelText('Domain'), { target: { value: 'half-typed.com' } })
+    act(() => reportError(new Unauthorized()))
+    const login = await screen.findByRole('dialog', { name: 'Your session has ended' })
+    expect(within(login).getByText(/go on where you were/)).toBeTruthy()
+    fireEvent.keyDown(window, { key: 'Escape' })
+    await flush()
+    expect(screen.getByRole('dialog', { name: 'Your session has ended' })).toBeTruthy()
+    fireEvent.change(within(login).getByLabelText('Password'), { target: { value: 'pw' } })
+    fireEvent.submit(login.querySelector('form')!)
+    await flush()
+    await flush()
+    expect(screen.queryByRole('dialog', { name: 'Your session has ended' })).toBeNull()
+    expect((screen.getByLabelText('Domain') as HTMLInputElement).value).toBe('half-typed.com')
+  })
+
+  it('keeps the name of a view that was being saved when the session ended (#193)', async () => {
+    visit('/?site=demo')
+    render(<App />)
+    await flush()
+    act(() => setUi({ saveView: true }))
+    fireEvent.change(await screen.findByLabelText('View name'), { target: { value: 'My view' } })
+    act(() => reportError(new Unauthorized()))
+    const login = await screen.findByRole('dialog', { name: 'Your session has ended' })
+    act(() => within(login).getByLabelText('Password').focus())
+    await flush()
+    fireEvent.change(within(login).getByLabelText('Password'), { target: { value: 'pw' } })
+    fireEvent.submit(login.querySelector('form')!)
+    await flush()
+    await flush()
+    expect((screen.getByLabelText('View name') as HTMLInputElement).value).toBe('My view')
+    act(() => setUi({ saveView: false }))
+  })
+
+  it('a session that ended before anything was loaded shows only the sign-in', async () => {
+    vi.mocked(api.sites).mockRejectedValueOnce(new Unauthorized())
+    visit('/?site=demo')
+    render(<App />)
+    expect(await screen.findByRole('heading', { name: 'Sign in to Trail' })).toBeTruthy()
+    expect(screen.queryByRole('dialog')).toBeNull()
+  })
+
+  it('single-key shortcuts can be turned off; ⌘K stays (#223)', async () => {
+    visit('/?site=demo')
+    render(<App />)
+    await flush()
+    act(() => setUi({ keys: false }))
+    const theme = document.documentElement.dataset.theme
+    for (const k of ['t', 'f', '?', 'g', 'l']) fireEvent.keyDown(window, { key: k })
+    await flush()
+    expect(document.documentElement.dataset.theme).toBe(theme)
+    expect(screen.queryByRole('dialog')).toBeNull()
+    expect(current().screen).toBe('overview')
+    fireEvent.keyDown(window, { key: 'k', metaKey: true })
+    expect(await screen.findByRole('dialog', { name: 'Command palette' })).toBeTruthy()
+    resetUi() // as a reload reads it
+    expect(getUi().keys).toBe(false)
+    act(() => setUi({ keys: true }))
+  })
+
   it('formats the freshness zone from the server, not the browser, and sends no tz', async () => {
     visit('/?site=demo')
     render(<App />)
@@ -121,6 +279,18 @@ describe('Shell', () => {
     const calls = vi.mocked(api.stats).mock.calls as unknown[][]
     expect(calls.length).toBeGreaterThan(0)
     for (const c of calls) expect((c[0] as URLSearchParams).has('tz')).toBe(false)
+  })
+
+  it('a share link opens on the screen, metric and tabs it was made on; the viewer can change them (#171)', async () => {
+    mockState.shareMeta = { site: site('demo', true), state: 'range=7d&metric=sessions&p.pages=exit', hideRevenue: false, expires: null }
+    visit('/share/shr_abc/acquisition/campaigns')
+    render(<App />)
+    await flush()
+    await flush()
+    expect(location.pathname + location.search).toBe('/share/shr_abc/acquisition/campaigns?site=demo&range=7d&metric=sessions&p.pages=exit')
+    act(() => navigate({ metric: 'visitors', panels: {} }))
+    await flush()
+    expect(location.search).toBe('?site=demo&range=7d')
   })
 
   it('a share link opens on its saved range and filters', async () => {

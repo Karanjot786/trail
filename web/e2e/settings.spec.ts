@@ -53,24 +53,33 @@ chk(41, 'assistants: Claude Desktop/claude.ai tab, inline named and scoped token
   await expect(page.getByRole('main')).toContainText(name)
 })
 
-chk(42, 'the share dialog says who can open it, sets an expiry, creates and revokes', async ({ page, goto }) => {
+chk(42, 'the share dialog says who can open it, sets an expiry, creates and revokes', async ({ page, goto, api }) => {
   await goto('/')
   await page.getByRole('button', { name: 'Share' }).click()
   const dlg = page.getByRole('dialog', { name: /share/i })
   await expect(dlg).toContainText(/Anyone with the link/)
   await expect(dlg).toContainText(/read-only/)
   await dlg.getByRole('radio', { name: /30 days/ }).check()
+  const made = page.waitForResponse((r) => r.url().endsWith('/api/shares') && r.request().method() === 'POST')
   await dlg.getByRole('button', { name: /create/i }).click()
+  const { id } = await (await made).json()
   await expect(dlg).toContainText(/expires in 30 days/)
-  await dlg.getByRole('button', { name: /revoke/i }).click()
-  await expect(dlg.getByText(/expires in 30 days/)).toHaveCount(0)
+  // Revoking asks first. While that question is open the dialog behind it is hidden from getByRole, so wait for it to
+  // close: "no such link" is true behind an open question too, and the link would stay for the next browser's run.
+  await dlg.getByRole('button', { name: `Revoke link …${id.slice(-6)}` }).click()
+  const ask = page.getByRole('dialog', { name: /^Revoke link …/ })
+  await ask.getByRole('button', { name: 'Revoke link' }).click()
+  await expect(ask).toHaveCount(0)
+  await expect(dlg.getByRole('button', { name: /create/i })).toBeVisible()
+  await expect(dlg.getByRole('button', { name: `Revoke link …${id.slice(-6)}` })).toHaveCount(0)
+  expect((await api('shares')).map((s: any) => s.id)).not.toContain(id)
 })
 
 chk(66, 'MCP: a site-scoped token chosen at creation; test connection succeeds and fails with a reason', async ({ page, goto }) => {
   await goto('/settings/assistants')
   await page.getByRole('button', { name: /test connection/i }).click()
   await expect(page.getByRole('status').filter({ hasText: /no token yet/i })).toBeVisible()
-  await page.getByRole('checkbox', { name: /docs/ }).check()
+  await page.getByRole('radio', { name: /docs/ }).check()
   await page.getByLabel(/token name/i).fill(tokenName('docs only'))
   await page.getByRole('button', { name: /create token/i }).click()
   await expect(page.getByRole('main')).toContainText(/docs\.trail\.dev only/)

@@ -21,6 +21,7 @@
       "/heatmap",
       "/visitors",
       "/sessions",
+      "/acquisition",
       "/campaigns",
       "/ai-referrals",
       "/events",
@@ -29,7 +30,8 @@
       "/revenue/breakdown",
       "/crawlers",
       "/ai-visibility",
-      "/agents"
+      "/agents",
+      "/notes"
     ],
     "perDetail": [
       "/journey",
@@ -57,7 +59,7 @@
     "detailCombos": "the 30d/prev combo with no filters, per site",
     "goals": "every goal: /goals/{id}/detail and /paths?goal={id}",
     "funnels": "every funnel: /funnels/{id}/report and /funnels/{id}/dropoff?step={i} for each step",
-    "journeys": { "latestPeople": 15, "agentPeople": 10 },
+    "journeys": "every person any recorded answer names, per site",
     "events": "every event name from /events: /events/detail?name={name}"
   },
   "live": { "windowMinutes": 30, "streamUncapped": true },

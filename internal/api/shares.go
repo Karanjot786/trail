@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"trail/internal/meta"
+	"trail/internal/netx"
 	"trail/internal/query"
 	"trail/internal/share"
 	"trail/internal/sites"
@@ -71,7 +72,9 @@ func (s *server) revokeShare(w http.ResponseWriter, r *http.Request) {
 
 const (
 	sharePrefix    = "/api/share/"
-	shareRateLimit = 300 // requests per minute per share link
+	shareRateLimit = 300    // requests per minute of one viewer of a link
+	shareLinkLimit = 3000   // and of all its viewers together
+	maxShareBucket = 10_000 // bound on the viewers counted at once
 )
 
 // shareReads are the read routes a share link may call (besides meta and sites).
@@ -81,8 +84,8 @@ var shareIDRoute = regexp.MustCompile(`^(goals/[0-9]+/detail|funnels/[0-9]+/(rep
 
 func init() {
 	for _, r := range strings.Fields(`stats series breakdown changes heatmap live visitors sessions journey
-		campaigns ai-referrals events events/detail goals goals/report paths funnels revenue revenue/breakdown
-		crawlers notes`) {
+		acquisition campaigns ai-referrals events events/detail goals goals/report paths funnels revenue revenue/breakdown
+		crawlers ai-visibility agents ai-setup notes`) {
 		shareReads[r] = true
 	}
 }
@@ -104,8 +107,8 @@ type rateBucket struct {
 }
 
 // ShareHandler serves /api/share/{token}/{route} without cookie auth. The
-// link's site and filters are forced, writes are refused, every person id is
-// replaced by a per-link pseudonym (and identify() names dropped), and a
+// link's site and filters are forced, writes are refused, every person and
+// session id is replaced by a per-link pseudonym (and identify() names dropped), and a
 // hide-revenue link zeroes revenue and has no revenue routes. Expired or
 // revoked links answer 410.
 func ShareHandler(db *sql.DB, reg *sites.Registry, tz *time.Location, opts ...Option) http.Handler {
@@ -136,7 +139,7 @@ func (h *shareHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "share links are read-only", http.StatusMethodNotAllowed)
 		return
 	}
-	if !h.allow(sh.ID) {
+	if !h.allow(sh.ID+" "+netx.Bucket(h.s.clientIP(r)), shareRateLimit) || !h.allow(sh.ID, shareLinkLimit) {
 		w.Header().Set("Retry-After", "1")
 		http.Error(w, "rate limited", http.StatusTooManyRequests)
 		return
@@ -153,6 +156,7 @@ func (h *shareHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			h.s.fail(w, r, err)
 			return
 		}
+		info.Origins = []string{} // a setting: it can name staging and internal hosts
 		if sh.HideRevenue {
 			info.Features.Revenue = false
 		}
@@ -169,15 +173,15 @@ func (h *shareHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		http.NotFound(w, r)
 		return
 	}
-	if !h.rewriteQuery(q, sh, key) {
+	if !h.rewriteQuery(q, sh, key) || route == "agents" && q.Has("f") { // that report covers the whole site
 		http.NotFound(w, r)
 		return
 	}
-	r2 := r.Clone(withShare(r.Context()))
+	r2 := r.Clone(withShare(r.Context(), sh.ID))
 	r2.URL.Path, r2.URL.RawPath, r2.URL.RawQuery = "/api/"+route, "", q.Encode()
 	r2.Header.Del("Authorization")
 	r2.Header.Del("Cookie")
-	buf := &bufferedWriter{header: http.Header{}, status: http.StatusOK}
+	buf := &bufferedWriter{header: http.Header{}, status: http.StatusOK, client: w}
 	h.inner.ServeHTTP(buf, r2)
 	if buf.status != http.StatusOK {
 		http.Error(w, strings.TrimSpace(buf.body.String()), buf.status)
@@ -198,19 +202,19 @@ func (h *shareHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 
 type shareCtxKey struct{}
 
-// withShare marks a request that came in through a share link.
-func withShare(ctx context.Context) context.Context {
-	return context.WithValue(ctx, shareCtxKey{}, true)
+// withShare marks a request that came in through share link id.
+func withShare(ctx context.Context, id string) context.Context {
+	return context.WithValue(ctx, shareCtxKey{}, id)
 }
 
 // inShare reports whether the request came in through a share link.
-func inShare(ctx context.Context) bool { v, _ := ctx.Value(shareCtxKey{}).(bool); return v }
+func inShare(ctx context.Context) bool { _, ok := ctx.Value(shareCtxKey{}).(string); return ok }
 
 // rewriteQuery forces the link's site and filters, drops what a share may not
-// use (search by id, exports), and turns opaque visitor ids back into person
-// ids. false means an id this link did not make.
+// use (exports, and search, which could test whether an id was here), and turns
+// opaque visitor ids back into person ids. false means an id this link did not make.
 func (h *shareHandler) rewriteQuery(q url.Values, sh meta.Share, key []byte) bool {
-	for _, k := range []string{"f", "q", "format", "site", "env", "actor", "range", "cmp", "from", "to"} {
+	for _, k := range []string{"f", "q", "search", "format", "site", "env", "actor", "range", "cmp", "from", "to"} {
 		q.Del(k)
 	}
 	q.Set("site", sh.Site)
@@ -236,19 +240,34 @@ func (h *shareHandler) rewriteQuery(q url.Values, sh meta.Share, key []byte) boo
 		}
 		q.Set("person", person)
 	}
+	if opaque := q.Get("session"); opaque != "" {
+		session, _ := share.Reveal(key, opaque) // not one of this link's: as if none was given
+		q.Set("session", session)
+	}
 	return true
 }
 
-func (h *shareHandler) allow(id string) bool {
+// allow takes one request from key's bucket, which holds perMinute of them.
+func (h *shareHandler) allow(key string, perMinute float64) bool {
 	now := h.s.now()
 	h.mu.Lock()
 	defer h.mu.Unlock()
-	b := h.buckets[id]
+	b := h.buckets[key]
 	if b == nil {
-		b = &rateBucket{left: shareRateLimit, at: now}
-		h.buckets[id] = b
+		if len(h.buckets) >= maxShareBucket {
+			for k, old := range h.buckets {
+				if now.Sub(old.at) >= time.Minute { // full again
+					delete(h.buckets, k)
+				}
+			}
+			if len(h.buckets) >= maxShareBucket && perMinute != shareLinkLimit {
+				return true // a flood of viewers: the limit of the link holds
+			}
+		}
+		b = &rateBucket{left: perMinute, at: now}
+		h.buckets[key] = b
 	}
-	b.left = min(shareRateLimit, b.left+now.Sub(b.at).Seconds()*shareRateLimit/60)
+	b.left = min(perMinute, b.left+now.Sub(b.at).Seconds()*perMinute/60)
 	b.at = now
 	if b.left < 1 {
 		return false
@@ -257,7 +276,7 @@ func (h *shareHandler) allow(id string) bool {
 	return true
 }
 
-// scrubJSON pseudonymises every person in a report and, for hide-revenue
+// scrubJSON pseudonymises every person and session in a report and, for hide-revenue
 // links, zeroes revenue.
 func scrubJSON(body []byte, key []byte, hideRevenue bool) ([]byte, error) {
 	dec := json.NewDecoder(bytes.NewReader(body))
@@ -290,6 +309,10 @@ func scrub(v any, key []byte, hideRevenue, inPurchase bool) {
 			if _, ok := x["identified"]; ok {
 				x["identified"] = false
 			}
+		}
+		// In full mode the session id is kept in the visitor's own browser.
+		if sid, ok := x["sessionId"].(string); ok && sid != "" {
+			x["sessionId"], _ = share.Pseudonym(key, sid)
 		}
 		if t, _ := x["type"].(string); t == "identify" { // identify() steps carry the user id
 			x["name"], x["props"] = "", map[string]any{}
@@ -325,8 +348,14 @@ type bufferedWriter struct {
 	header http.Header
 	status int
 	body   bytes.Buffer
+	client http.ResponseWriter // where the scrubbed answer goes
 }
 
 func (b *bufferedWriter) Header() http.Header         { return b.header }
 func (b *bufferedWriter) Write(p []byte) (int, error) { return b.body.Write(p) }
 func (b *bufferedWriter) WriteHeader(code int)        { b.status = code }
+
+// SetWriteDeadline moves the deadline of the real connection (http.ResponseController calls it).
+func (b *bufferedWriter) SetWriteDeadline(t time.Time) error {
+	return http.NewResponseController(b.client).SetWriteDeadline(t)
+}

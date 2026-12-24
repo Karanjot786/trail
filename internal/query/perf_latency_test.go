@@ -90,11 +90,26 @@ func latencyParams(tb testing.TB, now time.Time, rk string) Params {
 	return Params{Site: "s", Env: "production", From: w.From, To: w.To, Win: w, TZ: time.UTC, Now: now, Limit: 100}
 }
 
+// latencyRefIdle is what a full scan of 300K events takes on an idle development laptop (Apple M-series).
+const latencyRefIdle = 100 * time.Millisecond
+
+// latencyScale is perfScale measured on the latency database. perfRef scans the small demo database,
+// which stays in memory; on a loaded machine these reports also wait for the disk.
+func latencyScale(tb testing.TB, db *sql.DB, events int) float64 {
+	tb.Helper()
+	d := perfFastest(tb, func() error {
+		var n, l int64
+		return db.QueryRow(`SELECT count(DISTINCT anon_id), sum(length(path)) FROM events WHERE site_id='s'`).Scan(&n, &l)
+	})
+	return min(max(float64(d)/float64(latencyRefIdle)*300000/float64(events), 1), 8)
+}
+
 // TestLatencyLive pins the live reports at ~100K events a day: reading the fold lookback must cost
 // the window (five minutes), not the day behind it. Budgets sit between the cost before the lookback
 // (commit 493e463: activeNow 15 ms, Live 125 ms, Visitors 510 ms) and the full-day read (activeNow
 // 92 ms, Live 725 ms, Visitors 890 ms), on an M-series laptop. Skipped with -short. Set TRAIL_LATENCY_DAYS and TRAIL_LATENCY_PERDAY
-// for other sizes; the budgets scale with TRAIL_LATENCY_PERDAY (budget * perDay / 100000).
+// for other sizes; the budgets scale with TRAIL_LATENCY_PERDAY (budget * perDay / 100000) and, like
+// the other budgets, with how slow the machine is right now (latencyScale).
 func TestLatencyLive(t *testing.T) {
 	if testing.Short() {
 		t.Skip("seeds 300K events")
@@ -122,8 +137,11 @@ func TestLatencyLive(t *testing.T) {
 	}
 	var table strings.Builder
 	for _, c := range cases {
-		c.budget = c.budget * time.Duration(perDay) / 100000 // budgets are for 100K events a day
+		// The load can change while a case runs for seconds, so the machine is measured before and after.
+		before := latencyScale(t, db, days*perDay)
 		d := perfFastest(t, c.fn)
+		scale := max(before, latencyScale(t, db, days*perDay))
+		c.budget = time.Duration(float64(c.budget) * scale * float64(perDay) / 100000) // budgets are for 100K events a day
 		fmt.Fprintf(&table, "%-16s %7.1f ms (budget %5.0f ms)\n", c.name, float64(d.Microseconds())/1000, float64(c.budget.Milliseconds()))
 		if d > c.budget {
 			t.Errorf("%s: %v over the %v budget", c.name, d, c.budget)

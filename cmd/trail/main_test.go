@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/http"
+	"net/http/cookiejar"
 	"net/http/httptest"
 	"path/filepath"
 	"strings"
@@ -36,7 +37,13 @@ func TestSPAFallback(t *testing.T) {
 	if w := spaGet(h, "/assets/app.js"); w.Body.String() != "js()" {
 		t.Errorf("asset: %d %q", w.Code, w.Body)
 	}
-	for _, p := range []string{"/", "/visitors/u1", "/assets/missing.js", "/../etc/passwd"} {
+	for _, p := range []string{"/assets/missing.js", "/assets/index-old.css"} {
+		w := spaGet(h, p)
+		if w.Code != http.StatusNotFound || strings.Contains(w.Body.String(), "app") || w.Header().Get("Cache-Control") != "no-cache" {
+			t.Errorf("%s: %d %q %v, want an uncached 404", p, w.Code, w.Body, w.Header())
+		}
+	}
+	for _, p := range []string{"/", "/visitors/u1", "/assets", "/../etc/passwd"} {
 		if w := spaGet(h, p); w.Code != 200 || !strings.Contains(w.Body.String(), "app") {
 			t.Errorf("%s: %d %q", p, w.Code, w.Body)
 		}
@@ -77,7 +84,18 @@ func testRoutesDemo(t *testing.T, demoH http.Handler) http.Handler {
 // (example.com), and the given demo handler and agent directory.
 func testRoutesWith(t *testing.T, demoH http.Handler, dir agentDirectory) (http.Handler, *store.Store) {
 	t.Helper()
-	st, err := store.Open(filepath.Join(t.TempDir(), "r.db"))
+	return testRoutesOn(t, filepath.Join(t.TempDir(), "r.db"), demoH, dir)
+}
+
+// testRoutesAt is testRoutesWith on the database file at path.
+func testRoutesAt(t *testing.T, path string) (http.Handler, *store.Store) {
+	t.Helper()
+	return testRoutesOn(t, path, nil, nil)
+}
+
+func testRoutesOn(t *testing.T, path string, demoH http.Handler, dir agentDirectory) (http.Handler, *store.Store) {
+	t.Helper()
+	st, err := store.Open(path)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -97,7 +115,7 @@ func testRoutesWith(t *testing.T, demoH http.Handler, dir agentDirectory) (http.
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := addEnvSites(reg, map[string]string{"s": "example.com"}); err != nil {
+	if _, err := addEnvSites(reg, map[string]string{"s": "example.com"}, t.Logf); err != nil {
 		t.Fatal(err)
 	}
 	return routes(st, geo, reg, time.UTC, a, fstest.MapFS{"index.html": {Data: []byte("app")}}, demoH, 0, nil, dir, appConfig{Version: "test", TZ: "UTC"}), st
@@ -110,14 +128,15 @@ func TestAddEnvSitesKeepsEdits(t *testing.T) {
 	}
 	t.Cleanup(func() { _ = st.Close() })
 	reg, _ := sites.Open(st.DB())
-	if err := addEnvSites(reg, map[string]string{"a": "a.com"}); err != nil {
+	if _, err := addEnvSites(reg, map[string]string{"a": "a.com"}, t.Logf); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := reg.Update(sites.Site{ID: "a", Domain: "edited.com"}); err != nil {
+	edited := "edited.com"
+	if _, err := reg.Update("a", &edited, nil); err != nil {
 		t.Fatal(err)
 	}
 	// A restart with the same TRAIL_SITES must not undo the dashboard edit.
-	if err := addEnvSites(reg, map[string]string{"a": "a.com", "b": "b.com"}); err != nil {
+	if _, err := addEnvSites(reg, map[string]string{"a": "a.com", "b": "b.com"}, t.Logf); err != nil {
 		t.Fatal(err)
 	}
 	if s, _ := reg.Get("a"); s.Domain != "edited.com" {
@@ -126,8 +145,56 @@ func TestAddEnvSitesKeepsEdits(t *testing.T) {
 	if _, ok := reg.Get("b"); !ok {
 		t.Error("new env site not added")
 	}
-	if err := addEnvSites(reg, map[string]string{"c": "https://c.com"}); err == nil {
+	if _, err := addEnvSites(reg, map[string]string{"c": "https://c.com"}, t.Logf); err == nil {
 		t.Error("invalid env domain: want error")
+	}
+}
+
+// An entry that v0.2.0 accepted and the rules for new sites refuse must not stop the server, which would
+// take every other site down: on an empty database, and when the site was deleted in the dashboard.
+func TestAddEnvSitesLeavesOutRefusedEntries(t *testing.T) {
+	st, err := store.Open(filepath.Join(t.TempDir(), "e.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = st.Close() })
+	var logged strings.Builder
+	logf := func(format string, args ...any) { fmt.Fprintf(&logged, format+"\n", args...) }
+	env := map[string]string{"intra": "intranet", "all": "all.com", "a": "a.com", "b": "b.com"}
+	start := func() *sites.Registry {
+		t.Helper()
+		logged.Reset()
+		reg, err := sites.Open(st.DB())
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := addEnvSites(reg, env, logf); err != nil {
+			t.Fatalf("the server does not start: %v", err)
+		}
+		for id, want := range map[string]bool{"a": true, "b": true, "all": false} {
+			if _, ok := reg.Get(id); ok != want {
+				t.Errorf("site %s registered: %v, want %v", id, ok, want)
+			}
+		}
+		return reg
+	}
+	refused := "TRAIL_SITES intra=intranet is left out, the other sites are not affected: invalid site: domain needs a dot"
+	reg := start()
+	if _, ok := reg.Get("intra"); ok || !strings.Contains(logged.String(), refused) || !strings.Contains(logged.String(), "TRAIL_SITES all=all.com is left out") {
+		t.Errorf("intra registered: %v, log:\n%s", ok, &logged)
+	}
+	// A database of v0.2.0 holds the site: it is kept without a word until somebody deletes it.
+	if _, err := st.DB().Exec(`INSERT INTO sites(id, domain, origins, created) VALUES('intra', 'intranet', '', 1)`); err != nil {
+		t.Fatal(err)
+	}
+	if reg = start(); strings.Contains(logged.String(), "intra") {
+		t.Errorf("a site that exists is logged: %s", &logged)
+	}
+	if err := reg.Remove("intra", false); err != nil {
+		t.Fatal(err)
+	}
+	if start(); !strings.Contains(logged.String(), refused) {
+		t.Errorf("after the delete, log:\n%s", &logged)
 	}
 }
 
@@ -239,6 +306,48 @@ func TestV1TokenCannotLogin(t *testing.T) {
 	}
 }
 
+// A browser that logs out has no session left; a request without one (another website, SameSite=Strict) changes nothing.
+func TestLogoutEndsTheSession(t *testing.T) {
+	srv := httptest.NewServer(testRoutes(t))
+	defer srv.Close()
+	jar, err := cookiejar.New(nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	c := &http.Client{Jar: jar}
+	do := func(c *http.Client, method, path, body string) *http.Response {
+		t.Helper()
+		req, err := http.NewRequest(method, srv.URL+path, strings.NewReader(body))
+		if err != nil {
+			t.Fatal(err)
+		}
+		res, err := c.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		_ = res.Body.Close()
+		return res
+	}
+	if res := do(http.DefaultClient, "POST", "/api/logout", ""); res.StatusCode != 401 || len(res.Cookies()) != 0 {
+		t.Fatalf("logout without a session: %d, cookies %v", res.StatusCode, res.Cookies())
+	}
+	if res := do(c, "POST", "/api/login", `{"password":"pw"}`); res.StatusCode != 204 {
+		t.Fatalf("login: %d", res.StatusCode)
+	}
+	if res := do(c, "GET", "/api/sites", ""); res.StatusCode != 200 {
+		t.Fatalf("sites while logged in: %d", res.StatusCode)
+	}
+	if res := do(c, "GET", "/api/logout", ""); res.StatusCode == 204 {
+		t.Fatal("GET /api/logout signs out")
+	}
+	if res := do(c, "POST", "/api/logout", ""); res.StatusCode != 204 {
+		t.Fatalf("logout: %d", res.StatusCode)
+	}
+	if res := do(c, "GET", "/api/sites", ""); res.StatusCode != 401 {
+		t.Fatalf("sites after logout: %d, want 401", res.StatusCode)
+	}
+}
+
 func TestMCPRoute(t *testing.T) {
 	h := testRoutes(t)
 	body := `{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"get_stats","arguments":{"site":"s","range":"24h"}}}`
@@ -251,6 +360,36 @@ func TestMCPRoute(t *testing.T) {
 	w := do(h, "POST", "/mcp", testRead, body)
 	if w.Code != 200 || !strings.Contains(w.Body.String(), `\"visitors\":1`) {
 		t.Fatalf("read token: %d %s", w.Code, w.Body)
+	}
+}
+
+// A mistyped MCP URL never answers with the dashboard page (#288): a client read its HTML as a
+// broken JSON-RPC reply. A trailing slash is the same endpoint, and the dashboard is only for GET
+// and HEAD.
+func TestMCPRouteMistyped(t *testing.T) {
+	h := testRoutes(t)
+	body := `{"jsonrpc":"2.0","id":1,"method":"tools/list"}`
+	if w := do(h, "POST", "/mcp/", "", body); w.Code != http.StatusUnauthorized {
+		t.Errorf("/mcp/ without a token: %d %s", w.Code, w.Body)
+	}
+	if w := do(h, "POST", "/mcp/", testRead, body); w.Code != 200 || !strings.Contains(w.Body.String(), "get_stats") {
+		t.Errorf("/mcp/: %d %s", w.Code, w.Body)
+	}
+	for _, m := range []string{"GET", "POST"} {
+		if w := do(h, m, "/mcp/x", testRead, body); w.Code != http.StatusNotFound {
+			t.Errorf("%s /mcp/x: %d %s", m, w.Code, w.Body)
+		}
+	}
+	for _, p := range []string{"/MCP", "/", "/visitors"} {
+		w := do(h, "POST", p, "", body)
+		if w.Code != http.StatusMethodNotAllowed || w.Header().Get("Allow") != "GET, HEAD" || strings.Contains(w.Body.String(), "app") {
+			t.Errorf("POST %s: %d %s", p, w.Code, w.Body)
+		}
+	}
+	for _, m := range []string{"GET", "HEAD"} {
+		if w := do(h, m, "/visitors", "", ""); w.Code != 200 {
+			t.Errorf("%s /visitors: %d", m, w.Code)
+		}
 	}
 }
 
@@ -326,6 +465,30 @@ func TestDemoRoutes(t *testing.T) {
 	// The real API stays locked.
 	if w := do(h, "GET", "/api/stats?site=demo", "", ""); w.Code != http.StatusUnauthorized {
 		t.Errorf("real API without cookie: %d", w.Code)
+	}
+}
+
+// One visitor cannot keep the demo, which has one connection, busy for everybody (#74).
+func TestDemoLimitsEachVisitor(t *testing.T) {
+	h := testRoutesDemo(t, http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {}))
+	ask := func(ip string) int {
+		r := httptest.NewRequest(http.MethodGet, "/api/demo/stats", nil)
+		r.RemoteAddr = ip + ":1234"
+		w := httptest.NewRecorder()
+		h.ServeHTTP(w, r)
+		return w.Code
+	}
+	refused := 0
+	for range 400 {
+		if ask("203.0.113.7") == http.StatusTooManyRequests {
+			refused++
+		}
+	}
+	if refused < 200 {
+		t.Errorf("%d of 400 requests at once were refused", refused)
+	}
+	if code := ask("203.0.113.8"); code != http.StatusOK {
+		t.Errorf("another visitor: %d", code)
 	}
 }
 
@@ -472,6 +635,37 @@ func TestLoginUsesForwardedClient(t *testing.T) {
 	}
 }
 
+// A stranger's failed logins on Fly.io must count against the stranger. The last
+// X-Forwarded-For entry there is the app's own address, the same for everyone.
+func TestLoginOnFlyCountsTheVisitor(t *testing.T) {
+	t.Setenv("TRAIL_TRUSTED_PROXIES", "")
+	t.Setenv("FLY_APP_NAME", "my-trail")
+	ips, err := trustedProxies()
+	if err != nil {
+		t.Fatal(err)
+	}
+	a := auth.New("pw", []byte("0123456789abcdef0123456789abcdef"))
+	a.SetClientIP(ips.ClientIP)
+	login := func(ip, pw string) int {
+		r := httptest.NewRequest(http.MethodPost, "/api/login", strings.NewReader(`{"password":"`+pw+`"}`))
+		r.RemoteAddr = "172.16.3.2:5555"
+		r.Header.Set("X-Forwarded-For", ip+", 66.241.124.9")
+		r.Header.Set("Fly-Client-IP", ip)
+		w := httptest.NewRecorder()
+		a.Login(w, r)
+		return w.Code
+	}
+	for range 5 {
+		login("203.0.113.66", "nope")
+	}
+	if c := login("203.0.113.66", "nope"); c != http.StatusTooManyRequests {
+		t.Fatalf("stranger: %d, want 429", c)
+	}
+	if c := login("198.51.100.7", "pw"); c != http.StatusNoContent {
+		t.Fatalf("owner: %d, want 204", c)
+	}
+}
+
 func TestServerTZDefault(t *testing.T) {
 	t.Setenv("TRAIL_TZ", "")
 	if loc, err := serverTZ(); err != nil || loc.String() != "UTC" {
@@ -504,11 +698,54 @@ func TestCompactAndUnfoldSubcommands(t *testing.T) {
 	if err := runUnfold(path, &out); err != nil || !strings.Contains(out.String(), "Unfolded 1 engage rows") {
 		t.Fatalf("unfold: %v %q", err, out.String())
 	}
+	release, _ := store.Serve(path)
+	if err := runUnfold(path, &out); err == nil || !strings.Contains(err.Error(), "stop it") {
+		t.Errorf("unfold under a running server: %v", err)
+	}
+	release()
 	out.Reset()
 	if err := runCompact(path, &out); err != nil || !strings.Contains(out.String(), "Compacted") {
 		t.Fatalf("compact: %v %q", err, out.String())
 	}
 	if err := runUnfold(filepath.Join(t.TempDir(), "none.db"), &out); err == nil {
 		t.Error("unfold of a missing database succeeded")
+	}
+}
+
+// Defence in depth for a dashboard that shows text strangers sent (#71).
+func TestSecurityHeaders(t *testing.T) {
+	h := testRoutes(t)
+	for _, p := range []string{"/", "/share/shr_x", "/_t/t.js", "/api/sites", "/api/share/shr_x/meta", "/healthz"} {
+		w := spaGet(h, p)
+		if w.Header().Get("X-Content-Type-Options") != "nosniff" {
+			t.Errorf("%s: no nosniff", p)
+		}
+		if page := p == "/" || p == "/share/shr_x"; page != strings.Contains(w.Header().Get("Content-Security-Policy"), "default-src 'self'") {
+			t.Errorf("%s: policy %q", p, w.Header().Get("Content-Security-Policy"))
+		}
+	}
+}
+
+// A command that takes no arguments must not run when it gets some: reset-password --help reset the password.
+func TestCommandLine(t *testing.T) {
+	for _, c := range []struct {
+		args string
+		cmd  string
+		help bool
+		bad  bool
+	}{
+		{"", "serve", false, false},
+		{"--help", "--help", true, false},
+		{"reset-password", "reset-password", false, false},
+		{"reset-password --help", "reset-password", true, false},
+		{"serve --addr :9999", "serve", false, true},
+		{"compact now", "compact", false, true},
+		{"seed --help", "seed", false, false},
+		{"crawlers import --site a -", "crawlers", false, false},
+	} {
+		cmd, _, help, err := command(strings.Fields(c.args))
+		if cmd != c.cmd || help != c.help || (err != nil) != c.bad {
+			t.Errorf("trail %s: command %s, help %v, error %v", c.args, cmd, help, err)
+		}
 	}
 }

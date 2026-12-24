@@ -3,16 +3,19 @@ import { useRef, useState, type FormEvent } from 'react'
 import { ChevronDown, GitCompareArrows } from 'lucide-react'
 import { Popover as PP } from 'radix-ui'
 import type { CmpKey } from '../api/types'
+import { dayIndex } from '../lib/journey'
 import { navigate, useUrlState } from '../state/useUrlState'
 import { Menu, MenuLabel, MenuRadio, MenuRadioGroup, MenuSeparator } from '../ui/menu'
+import { todayIso } from '../lib/format'
 import { useLayer } from '../ui/layers'
 import { Button } from '../ui/button'
 import { rangeDays } from './router'
-import { useStats } from './useStats'
+import { useReportTz } from './useReportTz'
+import { useShownWindow } from './useShownWindow'
 
 export function CompareMenu() {
   const s = useUrlState()
-  const stats = useStats()
+  const { window: w, daily } = useShownWindow()
   const [custom, setCustom] = useState(false)
   // The custom form opens only once the menu has closed: opening it from the item's onSelect lets the menu's
   // focus return and the popover's focus move fight each other, which locked the page.
@@ -21,14 +24,28 @@ export function CompareMenu() {
     if (!wantCustom.current) return
     wantCustom.current = false
     e.preventDefault()
+    setStart(s.cmp.startsWith('c:') ? s.cmp.slice(2) : '') // from the URL each time, not once at mount
     setCustom(true)
   }
+  // The menu item that opened the form is gone, so the focus goes to the button of the menu.
+  const buttonRef = useRef<HTMLButtonElement>(null)
+  const toButton = (e: Event) => {
+    e.preventDefault()
+    buttonRef.current?.focus()
+  }
   useLayer(custom, () => setCustom(false))
-  const basis = stats.data?.window?.basis?.text ? stats.data.window.basis : undefined
+  const basis = w?.basis?.text ? w.basis : undefined
   const mode = s.cmp === 'none' ? 'none' : s.cmp.startsWith('c:') ? 'custom' : 'prev'
-  const label = mode === 'none' ? 'Compare' : basis ? (basis.none ? 'No earlier data' : `vs ${basis.short}`) : 'vs previous period'
-  const days = rangeDays(s.range)
-  const [start, setStart] = useState(s.cmp.startsWith('c:') ? s.cmp.slice(2) : '')
+  const label = mode === 'none' ? 'Compare' : basis ? (basis.none ? 'No earlier data' : `vs ${basis.short.replace(/^vs /, '')}`) : 'vs previous period'
+  // The server's window knows its zone and the first day of the data. The end is inclusive.
+  const current = !!w && (daily || w.key === s.range)
+  const days = current ? dayIndex(w.to, w.tz) - dayIndex(w.from, w.tz) + 1 : rangeDays(s.range)
+  // The latest start whose comparison ends by today: the server cannot use a later one.
+  const tz = useReportTz()
+  const latest = new Date(Date.parse(`${todayIso(tz)}T12:00:00Z`) - (days - 1) * 86_400_000).toISOString().slice(0, 10)
+  // Everything the site has, up to now: no other period of that length exists, so no date can be picked.
+  const whole = current && w.clamped && w.elapsed
+  const [start, setStart] = useState('')
 
   const submit = (e: FormEvent) => {
     e.preventDefault()
@@ -38,7 +55,7 @@ export function CompareMenu() {
   }
 
   const button = (
-    <button type="button" className="btn" aria-pressed={mode !== 'none'} title={basis && mode !== 'none' ? basis.text : undefined}>
+    <button ref={buttonRef} type="button" className="btn cmp-btn" aria-pressed={mode !== 'none'} title={basis && mode !== 'none' ? basis.text : undefined}>
       <GitCompareArrows size={14} aria-hidden="true" />
       {/* The name starts with the visible label; on phones the label is hidden and lbl-phone names the button. */}
       <span className="lbl-hide">{label}</span>
@@ -49,7 +66,7 @@ export function CompareMenu() {
   )
   if (s.prefix.startsWith('/share/'))
     return (
-      <span className="btn" data-static="" role="group" aria-label={mode === 'none' ? 'Compare with: off' : `Compare with: ${basis ? basis.text : 'previous period'}`} title={basis && mode !== 'none' ? basis.text : undefined}>
+      <span className="btn cmp-btn" data-static="" role="group" aria-label={mode === 'none' ? 'Compare with: off' : `Compare with: ${basis ? basis.text : 'previous period'}`} title={basis && mode !== 'none' ? basis.text : undefined}>
         <GitCompareArrows size={14} aria-hidden="true" />
         <span className="lbl-hide" aria-hidden="true">{label}</span>
       </span>
@@ -64,22 +81,26 @@ export function CompareMenu() {
               <MenuRadio value="prev" end={mode === 'prev' && basis && !basis.none ? basis.dates : undefined}>
                 Previous period
               </MenuRadio>
-              <MenuRadio value="custom" end={mode === 'custom' && basis ? basis.dates : undefined} onSelect={() => (wantCustom.current = true)}>
+              <MenuRadio value="custom" end={mode === 'custom' && basis ? basis.dates : undefined} disabled={whole} onSelect={() => (wantCustom.current = true)}>
                 Custom period…
               </MenuRadio>
               <MenuRadio value="none">No comparison</MenuRadio>
             </MenuRadioGroup>
             <MenuSeparator />
-            <MenuLabel>One day is always compared with the day before; today with the same hours of yesterday.</MenuLabel>
+            <MenuLabel>
+              {whole
+                ? 'This range holds all the data of the site, so there is no earlier period to compare it with.'
+                : 'One day is always compared with the day before; today with the same hours of yesterday.'}
+            </MenuLabel>
           </Menu>
         </span>
       </PP.Anchor>
       <PP.Portal>
-        <PP.Content className="pop" role="dialog" aria-label="Custom comparison period" align="end" sideOffset={6} collisionPadding={8}>
+        <PP.Content className="pop" role="dialog" aria-label="Custom comparison period" align="end" sideOffset={6} collisionPadding={8} onCloseAutoFocus={toButton}>
           <form className="pop-form" onSubmit={submit}>
             <label>
               Compare with the {days} {days === 1 ? 'day' : 'days'} starting
-              <input className="input" type="date" required value={start} onChange={(e) => setStart(e.target.value)} />
+              <input className="input" type="date" required max={latest} value={start} onChange={(e) => setStart(e.target.value)} />
             </label>
             <Button type="submit" size="sm">
               Compare

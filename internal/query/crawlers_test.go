@@ -2,6 +2,7 @@ package query
 
 import (
 	"database/sql"
+	"fmt"
 	"testing"
 	"time"
 )
@@ -45,7 +46,7 @@ func TestCrawlersNotConfigured(t *testing.T) {
 	if len(c.Categories) != 4 || len(c.Series) != 31 {
 		t.Fatalf("categories %d series %d", len(c.Categories), len(c.Series))
 	}
-	n, ok, err := CrawlTotal(db, "s", 0, t0)
+	n, ok, err := CrawlTotal(db, Params{Site: "s", To: t0})
 	if err != nil || ok || n != 0 {
 		t.Fatalf("total %d %v %v", n, ok, err)
 	}
@@ -77,7 +78,7 @@ func TestCrawlersByCategoryAndProvider(t *testing.T) {
 		*c.Providers[0].Crawlers[0].Prev != 4 || c.Providers[2].Provider != "WeirdBot" {
 		t.Fatalf("providers %+v", c.Providers)
 	}
-	if c.Pages[0].Path != "/docs" || c.Pages[0].Requests != 13 || c.Pages[0].Crawler != "GPTBot" || c.Pages[0].Provider != "OpenAI" ||
+	if c.Pages[0].Path != "/docs" || c.Pages[0].Requests != 13 || c.Pages[0].Crawler != "GPTBot" || c.Pages[0].Crawlers != 2 || c.Pages[0].Provider != "OpenAI" ||
 		c.Pages[0].LastSeen != t0+hour+minute {
 		t.Fatalf("pages %+v", c.Pages)
 	}
@@ -100,7 +101,7 @@ func TestCrawlTotalMatchesReport(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	n, ok, err := CrawlTotal(db, "s", p.From, p.To)
+	n, ok, err := CrawlTotal(db, p)
 	if err != nil || !ok || n != c.Total || n != 11 {
 		t.Fatalf("total %d report %d ok %v err %v", n, c.Total, ok, err)
 	}
@@ -122,5 +123,58 @@ func TestCrawlersSingleDayWidens(t *testing.T) {
 	}
 	if c.Total != 3 || c.Window.PrevFrom == nil || *c.Window.PrevTo != wantFrom-1 {
 		t.Fatalf("total %d window %+v", c.Total, c.Window)
+	}
+}
+
+// A crawler request has a page and nothing else to filter by: a page filter applies to the
+// crawler numbers, and the reports name the filters that did not (#272). They were ignored
+// without a word, so a funnel compared the whole site's crawls with one country's visits.
+func TestCrawlerReportsApplyThePageFilterAndNameTheRest(t *testing.T) {
+	withCrawlerInfo(t)
+	db := fixture(t, landing("A", "a1", "/docs", "chatgpt.com", t0), landing("B", "b1", "/", "chatgpt.com", t0))
+	hit(t, db, t0, "GPTBot", "/docs", 10)
+	hit(t, db, t0, "ChatGPT-User", "/docs", 4)
+	hit(t, db, t0, "GPTBot", "/", 100)
+	hit(t, db, t0-35*day, "GPTBot", "/docs", 3)
+	hit(t, db, t0-35*day, "GPTBot", "/", 50)
+	for _, c := range []struct {
+		filters        map[string]string
+		total, prev    int
+		crawled, visit int
+		ignored        string
+	}{
+		{nil, 114, 53, 110, 2, "[]"},
+		{map[string]string{"path": "/docs"}, 14, 3, 10, 1, "[]"},
+		{map[string]string{"path": "/none"}, 0, 0, 0, 0, "[]"},
+		{map[string]string{"country": "ZZ", "device": "mobile"}, 114, 53, 110, 0, "[country device]"},
+		{map[string]string{"country": "IN", "path": "/docs"}, 14, 3, 10, 1, "[country]"},
+	} {
+		p := thirtyDays()
+		p.Filters = c.filters
+		cr, err := Crawlers(db, p)
+		if err != nil {
+			t.Fatal(err)
+		}
+		pages := 0
+		for _, pg := range cr.Pages {
+			pages += pg.Requests
+		}
+		if !cr.Configured || cr.Total != c.total || *cr.PrevTotal != c.prev || pages != c.total || fmt.Sprint(cr.IgnoredFilters) != c.ignored {
+			t.Errorf("crawlers %v: %d vs %d, pages %d, ignored %v; want %+v", c.filters, cr.Total, *cr.PrevTotal, pages, cr.IgnoredFilters, c)
+		}
+		if n, ok, err := CrawlTotal(db, p); err != nil || !ok || n != c.total {
+			t.Errorf("total %v: %d %v %v, want %d", c.filters, n, ok, err, c.total)
+		}
+		v, err := AIVisibility(db, p)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if *v.Steps[0].Value != c.crawled || *v.Steps[3].Value != c.visit || fmt.Sprint(v.IgnoredFilters) != c.ignored {
+			t.Errorf("ai visibility %v: crawled %d, visited %d, ignored %v; want %+v", c.filters, *v.Steps[0].Value, *v.Steps[3].Value, v.IgnoredFilters, c)
+		}
+		a, err := Agents(db, p)
+		if err != nil || len(a.IgnoredFilters) != len(c.filters) {
+			t.Errorf("agents %v: ignored %v, %v; want every filter", c.filters, a.IgnoredFilters, err)
+		}
 	}
 }

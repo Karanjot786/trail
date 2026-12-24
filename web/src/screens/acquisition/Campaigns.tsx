@@ -50,7 +50,7 @@ export function Campaigns({ r, ctx, share, s, q }: { r: QueryResult<List<Campaig
   const key = (c: Campaign) => [c.campaign, c.source, c.medium, c.term, c.content].join('\u0000')
   return (
     <>
-      <Lede>Visits that arrived with UTM tags, parsed into their parts instead of a raw URL. Select a tag to filter by just that part.</Lede>
+      <Lede>Visits that arrived with UTM tags, parsed into their parts instead of a raw URL. Select a tag to filter by just that part, or a row to open the report of its whole campaign.</Lede>
       <LazyTable<Campaign>
         noun="campaigns"
         nounOne="campaign"
@@ -62,7 +62,11 @@ export function Campaigns({ r, ctx, share, s, q }: { r: QueryResult<List<Campaig
         onRetry={r.refetch}
         initialSort={{ id: 'visitors', desc: true }}
         getSearchText={(c) => TAGS.map((k) => c[k]).join(' ')}
-        onRowOpen={(c) => openRow('utm_campaign', c.campaign)}
+        // A row without a campaign opens the report of its first tag.
+        onRowOpen={(c) => {
+          const k = TAGS.find((t) => c[t])
+          if (k) openRow(`utm_${k}`, c[k])
+        }}
         exportHref={share ? undefined : api.exportUrl('/campaigns', q, 'csv')}
         emptyState={
           <EmptyState

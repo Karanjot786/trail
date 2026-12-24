@@ -1,6 +1,7 @@
 // Settings building blocks: the section rail, a titled card and a labelled switch.
-import { useId, type ComponentType, type ReactNode } from 'react'
+import { useEffect, useId, useRef, type ComponentType, type ReactNode } from 'react'
 import { Download, Globe, KeyRound, Link2, Plug, SlidersHorizontal, Terminal } from 'lucide-react'
+import { rel } from '../../lib/journey'
 import { RouteLink } from '../../shell/RouteLink'
 import './settings.css'
 
@@ -17,8 +18,15 @@ export const SECTIONS: { tab: string; label: string; icon: Icon }[] = [
 ]
 
 export function SettingsRail({ tab }: { tab: string }) {
+  const ref = useRef<HTMLElement>(null)
+  // On phones the rail is a row that scrolls: bring the open section into view.
+  useEffect(() => {
+    const nav = ref.current
+    const cur = nav?.querySelector<HTMLElement>('[aria-current="page"]')
+    if (nav && cur) nav.scrollLeft = cur.offsetLeft - nav.offsetLeft - (nav.clientWidth - cur.offsetWidth) / 2
+  }, [tab])
   return (
-    <nav className="set-rail" aria-label="Settings sections">
+    <nav className="set-rail" aria-label="Settings sections" ref={ref}>
       <div className="nav-label">Workspace</div>
       {SECTIONS.map(({ tab: t, label, icon: I }) => (
         <RouteLink key={t} patch={{ screen: 'settings', tab: t, id: null, sheet: null }} aria-current={t === tab ? 'page' : undefined}>
@@ -57,11 +65,4 @@ export function Switch({ checked, onChange, label }: { checked: boolean; onChang
 export const fmtDate = (ms: number | null | undefined) =>
   ms ? new Date(ms).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' }) : 'never'
 
-export function ago(ms: number | null, now = Date.now()): string {
-  if (ms == null) return 'never'
-  const s = Math.max(0, Math.floor((now - ms) / 1000))
-  if (s < 60) return 'just now'
-  if (s < 3600) return `${Math.floor(s / 60)} min ago`
-  if (s < 86400) return `${Math.floor(s / 3600)} h ago`
-  return `${Math.floor(s / 86400)} d ago`
-}
+export const ago = (ms: number | null): string => (ms == null ? 'never' : rel(ms))

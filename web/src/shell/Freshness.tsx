@@ -1,13 +1,16 @@
-// The freshness line (plan F1-5): "Updated 4s ago · Kolkata time · Every visit counted · 8,006 bot requests
+// The freshness line (plan F1-5): "Updated 4s ago · Kolkata time · Production · Every visit counted · 8,006 bot requests
 // left out → · Changes are vs …". Offline: "As of 10:05 · not updating". Fixtures: "Sample data as of …".
 import { useEffect, useState } from 'react'
 import { ArrowRight } from 'lucide-react'
 import { fmtInt } from '../lib/format'
 import { useUrlState } from '../state/useUrlState'
 import { StatusDot } from '../ui/small'
+import { EnvMenu } from './EnvMenu'
 import { RouteLink } from './RouteLink'
 import { tzCity } from './labels'
 import { useReportTz } from './useReportTz'
+import { reportsAsOf, reportsBehind } from '../api/useQuery'
+import { useShownWindow } from './useShownWindow'
 import { useStats } from './useStats'
 import { useDataMode } from './useDataMode'
 import { useOnline } from './useOnline'
@@ -28,6 +31,7 @@ function dayTime(ms: number, tz: string): string {
 }
 function ago(ms: number): string {
   const s = Math.max(0, Math.round(ms / 1000))
+  if (s < 5) return 'just now'
   if (s < 60) return `${s}s ago`
   const m = Math.round(s / 60)
   if (m < 60) return `${m} min ago`
@@ -46,8 +50,10 @@ export function Freshness() {
   }, [])
   const tz = useReportTz()
   const at = stats.updatedAt
-  const basis = stats.data?.window?.basis?.text ? stats.data.window.basis : undefined
+  const shown = useShownWindow().window?.basis
+  const basis = shown?.text ? shown : undefined
   const bots = stats.data?.botRequests
+  const reportsAt = reportsAsOf()
   const frozen = !online || (stats.error != null && stats.data != null)
   const sep = (
     <span className="sep" aria-hidden="true">
@@ -64,11 +70,23 @@ export function Freshness() {
       ) : (
         <span>{at ? `Updated ${ago(now - at)}` : 'Loading…'}</span>
       )}
+      {!frozen && (reportsBehind() || reportsAt != null) && (
+        <>
+          {sep}
+          <span>{reportsBehind() ? 'some panels show older numbers, trying again' : `reports from ${ago(now - reportsAt!)}`}</span>
+        </>
+      )}
       {sep}
       <span>{tzCity(tz)} time</span>
+      {mode !== 'fixtures' && (
+        <>
+          {sep}
+          <EnvMenu />
+        </>
+      )}
       {sep}
       <span>Every visit counted</span>
-      {bots != null && (
+      {bots != null && s.screen !== 'live' && (
         <>
           {sep}
           <RouteLink patch={{ screen: 'crawlers', tab: '', id: null, sheet: null }}>

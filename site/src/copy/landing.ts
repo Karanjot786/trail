@@ -9,9 +9,9 @@ type Html = string
 
 // Facts the build cannot measure in CI. Each has its source.
 export const facts = {
-  binaryMB: '14 MB', // `trail` binary, 14,270,498 B (owner, 2026-11-20)
+  binaryMB: '26 MB', // `trail` from the v0.3.0 linux/amd64 archive, 26.4 MB; cmd/trail/landing_test.go checks it
   serverRamMB: '30 MB', // about 30 MB resident while running (owner); the label says "about"
-  mcpTools: 7, // internal/mcp tool list: list_sites ... goal_report
+  mcpTools: 25, // tools/list on /mcp; internal/mcp/site_claim_test.go checks it
   cookiesBeforeConsent: 0, // default mode writes nothing until trail.consent(true)
   requestsPerPageview: 2, // tracker/bench/last.json results['t.js'].requests.median
 } as const
@@ -109,7 +109,7 @@ export const privacy = {
   h2: 'Three modes. You choose what the browser keeps.',
   lede: "Pick a mode. On the left, what Trail writes in the visitor's browser. On the right, what you can see.",
   modes: {
-    consent: { tab: 'Private until consent', say: 'Nothing is stored in the browser until you call <code>trail.consent(true)</code>. Until then, visits are counted but not joined.', attr: 'no data-mode' },
+    consent: { tab: 'Private until consent', say: 'Nothing is stored in the browser until you call <code>trail.consent(true)</code>. Until then it counts like the Private mode: one day of visits is joined by a daily key.', attr: 'no data-mode' },
     private: { tab: 'Private', say: 'Nothing is ever stored in the browser. One day of visits is joined by a daily key that rotates at midnight.', attr: 'data-mode="private"' },
     full: { tab: 'Full', say: 'A first-party <code>_t_id</code> cookie and localStorage entry join every visit. <code>identify</code> joins devices too.', attr: 'data-mode="full"' },
   } as Record<Mode, { tab: string; say: Html; attr: string }>,
@@ -122,13 +122,13 @@ export const privacy = {
   ] as [string, string, 'laptop' | 'phone', string][],
   // [who, sub, joined to the previous visit?]
   rows: {
-    consent: [['Anonymous', 'not followed'], ['Anonymous', 'not followed'], ['Anonymous', 'not followed']],
-    consentYes: [['Anonymous', 'not followed'], ['Visitor 8f3c', 'consent given', true], ['Visitor 8f3c', 'same visitor', true]],
+    consent: [['Anonymous', 'new id that day'], ['Anonymous', 'new id that day'], ['Anonymous', 'new id that day']],
+    consentYes: [['Anonymous', 'new id that day'], ['Visitor 8f3c', 'consent given', true], ['Visitor 8f3c', 'same visitor', true]],
     private: [['Visitor 3f2a', 'new id that day'], ['Visitor 9c1d', 'new id that day'], ['Visitor 71be', 'new id that day']],
     full: [['user_986', 'identified', true], ['user_986', 'same person', true], ['user_986', 'same person', true]],
   } as Record<RowKey, [string, string, boolean?][]>,
   notes: {
-    consent: 'Three visits, three strangers. Accept analytics on the left to see what changes.',
+    consent: 'Three visits on three days, three strangers. Accept analytics on the left to see what changes.',
     consentYes: 'Joined from consent onwards. The visit before it stays anonymous.',
     private: 'Each day starts a new visitor, so a journey ends at midnight.',
     full: 'One journey across visits and devices.',
@@ -199,7 +199,7 @@ docker logs trail 2>&1 | grep 'Log in'   # generated password`,
     fly: `cp fly.toml.example fly.toml   # set app
 fly launch --no-deploy --copy-config
 fly volumes create trail_data --size 1
-fly secrets set TRAIL_PASSWORD=change-me \\
+fly secrets set TRAIL_PASSWORD=choose-a-long-one \\
   TRAIL_SITES=mysite=example.com
 fly deploy`,
     bin: `# checksum-verified binary + systemd service
@@ -223,9 +223,11 @@ curl -fsSL https://raw.githubusercontent.com/karanjot786/trail/main/install.sh |
   },
   db: {
     h3: 'Your data is one file.',
-    p: 'Every event, goal and site lives in <code>trail.db</code>. Back it up with <code>.backup</code> while Trail runs. Stop Trail and copy it to move servers.',
-    backupTitle: 'backup',
-    backup: 'sqlite3 trail.db ".backup backup.db"',
+    p: 'Every event, goal and site lives in <code>trail.db</code>. Back it up with <code>.backup</code> while Trail runs. Stop Trail and copy it to move servers. This command is for the install script; Docker, Compose and Fly <a class="link" href="/docs/operations/backups">have their own</a>.',
+    backupTitle: 'backup, install script',
+    // The install script's command from docs/operations/backups.md; scripts/backup_test.go keeps them the same.
+    backup: `sudo mkdir -p /backups
+sudo sh -c 'test -s /var/lib/trail/trail.db && sqlite3 /var/lib/trail/trail.db ".backup /backups/trail-$(date +%F).db"'`,
   },
 }
 
@@ -237,7 +239,7 @@ export const mcp = {
   https://stats.example.com/mcp \\
   --header "Authorization: Bearer <read-token>"`,
   cmdCopy: 'claude mcp add --transport http trail https://stats.example.com/mcp --header "Authorization: Bearer <read-token>"',
-  toolsLabel: `${facts.mcpTools} tools`,
+  toolsLabel: `${facts.mcpTools} tools, including`,
   tools: ['list_sites', 'get_stats', 'get_series', 'get_breakdown', 'list_visitors', 'get_journey', 'goal_report'],
   trust: '<b>Read-only token.</b> The tools read your stats. They cannot change goals, sites or settings.',
   window: { title: '~/mysite', sample: 'Sample conversation' },
@@ -272,7 +274,7 @@ export const faq = {
     { q: 'Do I need a cookie banner for Trail?', a: 'In the default mode the tracker writes nothing to the browser until you call <code>trail.consent(true)</code> or <code>trail.identify()</code>. Until then it stores no cookie and no localStorage. Whether your site needs a banner for other reasons is a question for your own legal advice.' },
     { q: 'Will ad blockers stop it?', a: 'Serve the tracker and its endpoint from your own domain with a <code>/_t/*</code> rewrite. The browser then sees a first-party script and a first-party request.' },
     { q: 'What do I need to run it?', a: 'One machine that can run a static Go binary, or Docker. The database is SQLite inside the same process, so there is nothing else to install or keep running.' },
-    { q: 'How do I back up or move my data?', a: 'All data is one SQLite file. Snapshot it with <code>sqlite3 .backup</code> on a schedule, and copy the file to move to a new server.' },
+    { q: 'How do I back up or move my data?', a: 'All data is one SQLite file. Snapshot it with <code>sqlite3 .backup</code> on a schedule. To move to a new server, stop Trail and copy the file.' },
     { q: 'Can one server track several sites?', a: 'Yes. List them in <code>TRAIL_SITES</code> as <code>id=domain</code> pairs, or add them in Settings, and switch between them in the dashboard.' },
     { q: 'What does it cost?', a: 'Nothing. Trail is MIT licensed and there is no hosted plan or paid tier. You pay only for the server you run it on.' },
   ] as { q: string; a: Html }[],
@@ -282,7 +284,7 @@ export const cta = {
   h2: 'Walk one real journey in the demo.',
   p: 'Read-only, with generated data. No sign-up.',
   button: 'Try the live demo', // href is DEMO_URL
-  term: 'docker run -d -p 8080:8080 -v trail-data:/data trail',
+  term: 'docker run -d -p 8080:8080 -v trail-data:/data ghcr.io/karanjot786/trail',
 }
 
 // Literal URLs: these equal GITHUB_URL / NPM_URL in src/config.ts, which can't be imported here (it reads process.env).
