@@ -1,4 +1,9 @@
 import { test, expect, type Page } from '@playwright/test';
+import { build } from 'esbuild';
+import { readFileSync } from 'node:fs';
+import http from 'node:http';
+import { fileURLToPath } from 'node:url';
+import { gunzipSync, gzipSync } from 'node:zlib';
 
 type Ev = Record<string, any>;
 const WIRE = new Set(['s', 't', 'a', 'ss', 'uid', 'u', 'r', 'rt', 'n', 'd', 'e', 'sc', 'env', 'w', 'm', 'rc', 'c', 'k']);
@@ -22,9 +27,12 @@ async function capture(page: Page, statuses: number[] = [], headers: Record<stri
   return { events, reqs, types, of: (t: string) => events.filter((e) => e.t === t) };
 }
 
+// A tab in the background: the core reads document.hidden, the extras document.visibilityState.
+// A real browser changes both together, so the tests do too.
 const hide = (page: Page) =>
   page.evaluate(() => {
     Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => 'hidden' });
+    Object.defineProperty(document, 'hidden', { configurable: true, get: () => true });
     document.dispatchEvent(new Event('visibilitychange')); // non-bubbling on purpose: tracker must listen on document
   });
 
@@ -32,8 +40,10 @@ const hide = (page: Page) =>
 const cycle = (page: Page) =>
   page.evaluate(() => {
     Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => 'hidden' });
+    Object.defineProperty(document, 'hidden', { configurable: true, get: () => true });
     document.dispatchEvent(new Event('visibilitychange'));
     delete (document as any).visibilityState;
+    delete (document as any).hidden;
     document.dispatchEvent(new Event('visibilitychange'));
   });
 
@@ -160,7 +170,9 @@ test('replaceState: new path -> one pageview, same path -> none', async ({ page 
   expect(c.of('pageview')).toHaveLength(2);
 });
 
-test('engage at 10s of visible time is queued, then sent with the leave batch', async ({ page }) => {
+// Up to v0.2.0 a timer queued an engage at 10 s. It never left before the leave batch, so the
+// server saw nothing earlier; the timer is gone and the same two facts hold.
+test('time on page waits for the leave batch: nothing is sent at 10 s', async ({ page }) => {
   await page.clock.install();
   const c = await capture(page);
   await page.goto('/index.html');
@@ -192,7 +204,7 @@ test('errors capped at 5 per page', async ({ page }) => {
   await page.waitForTimeout(200);
   await hide(page);
   await expect.poll(() => c.of('error').length).toBe(5);
-  expect(c.of('error')[0].d.message).toBe('Uncaught Error: boom0');
+  expect(c.of('error')[0].d.message).toMatch(/^(Uncaught )?Error: boom0$/); // Chromium and WebKit / Firefox
 });
 
 test('form submit sends id and never field values', async ({ page }) => {
@@ -398,6 +410,41 @@ test.describe('delivery: batching, beacon, retry', () => {
     expect(await page.evaluate(() => localStorage.getItem('_t_q'))).toBeNull();
   });
 
+  test('full mode: several tabs opened after a failure send the stored events once', async ({ page }) => {
+    const got: Ev[] = [];
+    let status = 503;
+    await page.context().route('**/_t/e', async (route) => {
+      if (status === 204) {
+        got.push(...[].concat(JSON.parse(route.request().postData() ?? 'null')));
+        await new Promise((r) => setTimeout(r, 300)); // the next tabs load before the answer
+      }
+      await route.fulfill({ status }).catch(() => {});
+    });
+    await page.goto('/full.html');
+    await expect.poll(() => page.evaluate(() => localStorage.getItem('_t_q'))).toContain('pageview');
+    const ctx = page.context();
+    await page.close();
+    status = 204;
+    const tabs: Page[] = [];
+    for (let i = 0; i < 3; i++) {
+      tabs.push(await ctx.newPage());
+      await tabs[i].goto('/index.html');
+    }
+    await expect.poll(() => got.filter((e) => !e.rc && e.t === 'pageview').length).toBe(3);
+    await tabs[2].waitForTimeout(2500); // past the first retry delay
+    expect(got.filter((e) => e.rc)).toMatchObject([{ t: 'pageview', rc: 1, u: expect.stringMatching(/full\.html$/) }]);
+    expect(await tabs[2].evaluate(() => localStorage.getItem('_t_q'))).toBeNull();
+  });
+
+  test('full mode: stored events the server refuses again stay stored', async ({ page }) => {
+    await page.route('**/_t/e', (r) => r.fulfill({ status: r.request().postData()!.includes('full.html') ? 503 : 204 }));
+    await page.goto('/full.html');
+    await expect.poll(() => page.evaluate(() => localStorage.getItem('_t_q'))).toContain('full.html');
+    await page.goto('/index.html'); // sends them, refused again
+    await page.waitForTimeout(500);
+    expect(await page.evaluate(() => localStorage.getItem('_t_q'))).toContain('full.html');
+  });
+
   test('full mode: resent _t_q events report their age', async ({ page }) => {
     await page.clock.install();
     await page.route('**/_t/e', (r) => r.abort());
@@ -415,6 +462,7 @@ test.describe('delivery: batching, beacon, retry', () => {
     await page.route('**/_t/e', (r) => r.abort());
     await page.goto('/full.html');
     await expect.poll(() => page.evaluate(() => localStorage.getItem('_t_q'))).toContain('pageview');
+    await hide(page); // time on this page goes out now (and fails), not in a beacon while the page unloads: Firefox shows those to the route below
     await page.unroute('**/_t/e');
     const c = await capture(page);
     await page.addInitScript(() => ((window as any).trailq = [['consent', false]]));
@@ -543,7 +591,8 @@ test.describe('modes and consent', () => {
     await trail(page, 'track', 'x');
     await hide(page);
     await expect.poll(() => c.of('event').length).toBe(1);
-    expect(c.events.every((e) => e.m === 'p' && e.a === '' && e.ss === '')).toBe(true);
+    // no session id: the field is left out (up to v0.2.0 it went out as ""; the server reads both alike)
+    expect(c.events.every((e) => e.m === 'p' && e.a === '' && e.ss === undefined)).toBe(true);
     expect(await writes(page)).toEqual([]);
   });
 
@@ -634,6 +683,29 @@ test.describe('modes and consent', () => {
     await expect.poll(() => c.of('event').length).toBe(1);
     expect(c.of('event')[0].m).toBe('f');
   });
+
+  // A denial empties the queue and the list of failed events. They must stay two lists: as one,
+  // every event made after a later yes is also "failed", is written to _t_q when its batch is
+  // answered, and is sent a second time by the next page.
+  for (const url of ['/default.html', '/full.html'])
+    for (const reload of [true, false])
+      test(`${url}: a no, ${reload ? 'a new load, ' : ''}a yes: an event that was delivered is not sent again`, async ({ page }) => {
+        const c = await capture(page);
+        await page.goto(url);
+        await trail(page, 'consent', false);
+        if (reload) await page.reload();
+        await trail(page, 'consent', true);
+        await trail(page, 'track', 'Purchase');
+        await cycle(page); // a tab switch: the batch goes out and is answered 204
+        await expect.poll(() => c.events.filter((e) => e.n === 'Purchase').length).toBe(1);
+        await page.waitForTimeout(200); // the answer lands
+        expect(await page.evaluate(() => localStorage.getItem('_t_q'))).toBeNull();
+        const n = c.of('pageview').length;
+        await page.reload();
+        await expect.poll(() => c.of('pageview').length).toBe(n + 1);
+        await page.waitForTimeout(300);
+        expect(c.events.filter((e) => e.n === 'Purchase')).toHaveLength(1);
+      });
 
   test('data-mode=full: storage from first pageview, m:"f"', async ({ page }) => {
     const c = await capture(page);
@@ -728,7 +800,8 @@ test.describe('modes and consent', () => {
   });
 });
 
-test('prerender: no pageview until activation, then exactly one', async ({ page }) => {
+test('prerender: no pageview until activation, then exactly one', async ({ page, browserName }) => {
+  test.skip(browserName !== 'chromium', 'only Chromium prerenders pages and has document.onprerenderingchange');
   const c = await capture(page);
   await page.goto('/prerender.html');
   await page.waitForTimeout(300);
@@ -757,6 +830,29 @@ test.describe('data-hash (t.x.js)', () => {
     expect(c.of('pageview')).toHaveLength(3);
     expect(c.of('pageview')[2].u).toMatch(/#\/b$/);
   });
+
+  // The core leaves out a replaceState that changes only the query string (#354), so a new hash
+  // route written together with one is counted here, and once, with data-query or without.
+  for (const attrs of ['', 'data-query'])
+    test(`a new hash route with a new query string is one pageview (data-hash ${attrs})`, async ({ page }) => {
+      const c = await capture(page);
+      await page.route('**/app', (r) =>
+        r.fulfill({ contentType: 'text/html', body: `<!doctype html><script defer src="/_t/t.js" data-site="demo" data-mode="full" data-dev data-hash ${attrs}></script>` }),
+      );
+      const extras = page.waitForResponse('**/t.x.js');
+      await page.goto('/app#/one');
+      await extras;
+      await page.waitForTimeout(200);
+      for (const [how, url] of [
+        ['replaceState', '/app?tab=2#/two'],
+        ['replaceState', '/app?tab=2#/three'],
+        ['pushState', '/app?tab=3#/four'],
+        ['replaceState', '/other?tab=4#/five'],
+      ])
+        await page.evaluate(([how, url]) => (history as any)[how](null, '', url), [how, url]);
+      await page.waitForTimeout(300);
+      expect(c.of('pageview').map((e) => new URL(e.u).hash)).toEqual(['#/one', '#/two', '#/three', '#/four', '#/five']);
+    });
 
   test('in-page anchors are not pageviews', async ({ page }) => {
     const c = await capture(page);
@@ -803,4 +899,995 @@ test.describe('visit token', () => {
     await expect.poll(() => c.of('event').length).toBe(1);
     expect(c.of('event')[0].k).toBe('LATE');
   });
+});
+
+// The queue stub as site/docs/add/script-tag.md prints it today, read from the page itself so
+// the two cannot drift apart, and the one printed up to v0.2.0, which sites have already pasted.
+const docStub = () => {
+  const md = readFileSync(new URL('../../site/docs/add/script-tag.md', import.meta.url), 'utf8');
+  const m = md.match(/<script>\n\s*(window\.trail = [^\n]+)\n<\/script>/);
+  if (!m) throw new Error('queue stub not found in site/docs/add/script-tag.md');
+  return m[1];
+};
+const OLD_STUB = 'window.trail = window.trail || function () { (window.trailq = window.trailq || []).push(arguments); };';
+const stubPage = async (page: Page, stub: string, call: string, attrs = '') => {
+  const body = `<!doctype html><meta charset="utf-8"><script>${stub}\n${call}</script><script defer src="/_t/t.js" data-site="demo" data-dev ${attrs}></script>`;
+  await page.route('**/stub.html', (r) => r.fulfill({ contentType: 'text/html', body }));
+  await page.goto('/stub.html');
+};
+
+test.describe('queue stub from the docs (#34, #120)', () => {
+  for (const [name, stub] of [['current docs', docStub()], ['docs up to v0.2.0', OLD_STUB]] as const) {
+    test(`${name}: a queued track() is sent, and so is the pageview`, async ({ page }) => {
+      const c = await capture(page);
+      await stubPage(page, stub, "trail('track', 'Signup', { plan: 'pro' });");
+      await expect.poll(() => c.of('pageview').length).toBe(1);
+      await hide(page);
+      await expect.poll(() => c.of('event').length).toBe(1);
+      expect(c.of('event')[0]).toMatchObject({ n: 'Signup', d: { plan: 'pro' } });
+    });
+
+    test(`${name}: a queued consent(false) is honoured on this page and the next`, async ({ page }) => {
+      const c = await capture(page);
+      await stubPage(page, stub, "trail('consent', false);", 'data-mode="full"');
+      await page.waitForTimeout(300);
+      expect(c.reqs).toHaveLength(0);
+      expect(await page.evaluate(() => ({ ...localStorage }))).toEqual({ _t_c: '0' });
+      expect(await page.evaluate(() => document.cookie)).not.toMatch(/_t_id=/);
+      await page.goto('/full.html');
+      await page.waitForTimeout(300);
+      expect(c.reqs).toHaveLength(0);
+    });
+  }
+});
+
+test.describe('a denial reaches every open page (#37)', () => {
+  const state = (page: Page) => page.evaluate(() => ({ cookie: document.cookie, ls: { ...localStorage } }));
+  const deniedElsewhere = async (page: Page, url: string) => {
+    const other = await page.context().newPage();
+    await other.goto(url);
+    await other.evaluate(() => (window as any).trail.consent(false));
+    await other.close();
+  };
+
+  test('full mode: after consent(false) in another tab, this one sends and stores nothing', async ({ page }) => {
+    const c = await capture(page);
+    await page.goto('/full.html');
+    await expect.poll(() => c.of('pageview').length).toBe(1);
+    await deniedElsewhere(page, '/full.html');
+    const n = c.reqs.length;
+    await page.evaluate(() => history.pushState({}, '', '/two'));
+    await page.evaluate(() => history.pushState({}, '', '/three'));
+    await trail(page, 'identify', 'userA');
+    await trail(page, 'track', 'x');
+    await trail(page, 'reset');
+    await hide(page);
+    await page.evaluate(() => dispatchEvent(new PageTransitionEvent('pagehide')));
+    await page.waitForTimeout(300);
+    expect(c.reqs).toHaveLength(n);
+    const st = await state(page);
+    expect(st.ls).toEqual({ _t_c: '0' });
+    expect(st.cookie).not.toMatch(/_t_id=/);
+  });
+
+  test('default mode: identify() in another tab does not undo the denial', async ({ page }) => {
+    const c = await capture(page);
+    await page.goto('/default.html');
+    await expect.poll(() => c.of('pageview').length).toBe(1);
+    await deniedElsewhere(page, '/default.html');
+    const n = c.reqs.length;
+    await trail(page, 'identify', 'userA');
+    await page.evaluate(() => history.pushState({}, '', '/two'));
+    await hide(page);
+    await page.waitForTimeout(300);
+    expect(c.reqs).toHaveLength(n); // not even private-mode events
+    const st = await state(page);
+    expect(st.ls).toEqual({ _t_c: '0' });
+    expect(st.cookie).not.toMatch(/_t_id=/);
+    await page.reload();
+    await page.waitForTimeout(300);
+    expect(c.reqs).toHaveLength(n);
+  });
+
+  test('a failure that lands after a denial in another tab is not written to storage', async ({ page }) => {
+    let release!: () => void;
+    const held = new Promise<void>((r) => (release = r));
+    await page.route('**/_t/e', async (route) => {
+      await held;
+      await route.abort();
+    });
+    await page.goto('/full.html');
+    await deniedElsewhere(page, '/full.html');
+    release();
+    await page.waitForTimeout(300);
+    expect((await state(page)).ls).toEqual({ _t_c: '0' });
+  });
+
+  test('a success that lands after a denial in another tab does not write an older failure to storage', async ({ page }) => {
+    await page.clock.install(); // the retry of the failure must not run by itself
+    let release!: () => void;
+    const held = new Promise<void>((r) => (release = r));
+    let n = 0;
+    await page.route('**/_t/e', async (route) => {
+      if (++n === 1) return route.fulfill({ status: 503 });
+      await held;
+      await route.fulfill({ status: 204 });
+    });
+    await page.goto('/full.html');
+    await expect.poll(() => page.evaluate(() => localStorage.getItem('_t_q'))).toContain('pageview');
+    await page.evaluate(() => history.pushState({}, '', '/two'));
+    await expect.poll(() => n).toBe(2); // in flight
+    // what consent(false) in another tab leaves behind
+    await page.evaluate(() => {
+      localStorage.clear();
+      localStorage.setItem('_t_c', '0');
+      document.cookie = '_t_id=;Max-Age=0;Path=/';
+    });
+    release();
+    await page.waitForTimeout(300);
+    expect((await state(page)).ls).toEqual({ _t_c: '0' });
+  });
+
+  test('a page restored from the back/forward cache after the denial stays silent', async ({ page }) => {
+    const c = await capture(page);
+    await page.goto('/full.html');
+    await expect.poll(() => c.of('pageview').length).toBe(1);
+    await page.evaluate(() => dispatchEvent(new PageTransitionEvent('pagehide', { persisted: true })));
+    await expect.poll(() => c.of('engage').length).toBe(1);
+    await deniedElsewhere(page, '/full.html'); // the next page says no
+    const n = c.reqs.length;
+    await page.evaluate(() => dispatchEvent(new PageTransitionEvent('pageshow', { persisted: true }))); // Back
+    await page.evaluate(() => history.pushState({}, '', '/two'));
+    await hide(page);
+    await page.waitForTimeout(300);
+    expect(c.reqs).toHaveLength(n);
+    expect((await state(page)).ls).toEqual({ _t_c: '0' });
+  });
+
+  test('a load after a denial removes identifiers left behind', async ({ page }) => {
+    const c = await capture(page);
+    await page.goto('/nodev.html'); // same origin, tracker off: set the state up by hand
+    await page.evaluate(() => {
+      for (const [k, v] of Object.entries({ _t_c: '0', _t_id: 'left', _t_s: '{"id":"left"}', _t_u: 'userA', _t_q: '[]' })) localStorage.setItem(k, v);
+      document.cookie = '_t_id=left;Path=/';
+    });
+    await page.goto('/full.html');
+    await page.waitForTimeout(300);
+    expect(c.reqs).toHaveLength(0);
+    const st = await state(page);
+    expect(st.ls).toEqual({ _t_c: '0' });
+    expect(st.cookie).not.toMatch(/_t_id=/);
+  });
+
+  test('consent(true) in another tab upgrades this one too, under the same id', async ({ page }) => {
+    const c = await capture(page);
+    await page.goto('/default.html');
+    await expect.poll(() => c.of('pageview').length).toBe(1);
+    const other = await page.context().newPage();
+    await other.goto('/default.html');
+    await other.evaluate(() => (window as any).trail.consent(true));
+    const id = await other.evaluate(() => localStorage.getItem('_t_id'));
+    await other.close();
+    await page.evaluate(() => history.pushState({}, '', '/two'));
+    await expect.poll(() => c.of('pageview').length).toBe(2);
+    expect(c.of('pageview')[1]).toMatchObject({ m: 'f', a: id });
+  });
+
+  // The first thing this tab sends after the yes is its time on page. It must already be a
+  // complete full-mode event: the id and the session of the yes, not an engage with no session
+  // (the session was read before the tab followed), which the server can put nowhere.
+  test('consent(true) in another tab: time on this page goes out under the id and the session of the yes', async ({ page }) => {
+    await page.clock.install();
+    const c = await capture(page);
+    await page.goto('/default.html');
+    await expect.poll(() => c.of('pageview').length).toBe(1);
+    const other = await page.context().newPage();
+    await other.goto('/default.html');
+    await other.evaluate(() => (window as any).trail.consent(true));
+    const yes = await other.evaluate(() => ({ a: localStorage.getItem('_t_id'), ss: JSON.parse(localStorage.getItem('_t_s')!).id }));
+    await other.close();
+    await page.clock.runFor(5000);
+    await hide(page);
+    await expect.poll(() => c.of('engage').length).toBe(1);
+    expect(c.of('engage')[0]).toMatchObject({ m: 'f', ...yes });
+  });
+
+  // This tab landed from a campaign, the yes is given on an inside page in another tab. This
+  // page did not land again: it goes on in the session of the yes and does not begin one for
+  // its own landing source, which would hold its events and no pageview.
+  test('consent(true) in another tab: a page that landed from a campaign joins the session of the yes', async ({ page }) => {
+    await page.clock.install();
+    const c = await capture(page);
+    await page.goto('/default.html?utm_source=newsletter');
+    await expect.poll(() => c.of('pageview').length).toBe(1);
+    const other = await page.context().newPage();
+    await other.goto('/default.html');
+    await other.evaluate(() => (window as any).trail.consent(true));
+    const yes = await other.evaluate(() => ({ a: localStorage.getItem('_t_id'), ss: JSON.parse(localStorage.getItem('_t_s')!).id }));
+    await other.close();
+    await page.clock.runFor(5000);
+    await trail(page, 'track', 'x');
+    await hide(page);
+    await expect.poll(() => c.of('engage').length).toBe(1);
+    expect(c.of('event')[0]).toMatchObject({ m: 'f', ...yes });
+    expect(c.of('engage')[0]).toMatchObject({ m: 'f', ...yes });
+    // the next page of a single-page app stays in it too
+    await page.evaluate(() => history.pushState({}, '', '/two'));
+    await expect.poll(() => c.of('pageview').length).toBe(2);
+    expect(c.of('pageview')[1]).toMatchObject({ m: 'f', ...yes });
+  });
+
+  // The visitor says no in one tab and yes in this one, which has not sent anything since and so
+  // has not seen the no. The yes must not carry on with what the no covered: the old id, the
+  // signed-in user and the events still waiting here.
+  for (const [mode, url] of [['full', '/full.html'], ['default', '/default.html']] as const)
+    test(`${mode} mode: consent(true) after a denial in another tab starts clean`, async ({ page }) => {
+      const c = await capture(page);
+      await page.goto(url);
+      await expect.poll(() => c.of('pageview').length).toBe(1);
+      await trail(page, 'consent', true); // default mode: full from here on
+      await trail(page, 'identify', 'userA');
+      await hide(page);
+      await expect.poll(() => c.of('identify').length).toBe(1);
+      const old = c.of('identify')[0].a;
+      expect(old).toMatch(/^[0-9a-f]+\d+$/);
+      const sent = c.events.length;
+      await page.evaluate(() => {
+        delete (document as any).visibilityState;
+        delete (document as any).hidden;
+        document.dispatchEvent(new Event('visibilitychange'));
+      });
+      await trail(page, 'track', 'before the no'); // waits in this tab's queue
+      await deniedElsewhere(page, url);
+      expect((await state(page)).ls).toEqual({ _t_c: '0' });
+
+      await trail(page, 'consent', true);
+      await page.evaluate(() => history.pushState({}, '', '/after-yes'));
+      await expect.poll(() => c.of('pageview').length).toBe(2);
+      const pv = c.of('pageview')[1];
+      expect(pv.m).toBe('f');
+      expect(pv.a).toMatch(/^[0-9a-f]+\d+$/);
+      expect(pv.a).not.toBe(old);
+      expect(pv.uid).toBeUndefined();
+      await hide(page);
+      await page.waitForTimeout(300);
+      expect(c.events.filter((e) => e.n === 'before the no')).toEqual([]);
+      expect(c.events.slice(sent).filter((e) => e.a === old || e.uid)).toEqual([]);
+      const st = await state(page);
+      expect(st.ls._t_c).toBe('1');
+      expect(st.ls._t_id).toBe(pv.a);
+      expect(st.ls._t_u).toBeUndefined();
+      expect(st.cookie).toContain('_t_id=' + pv.a);
+    });
+
+  // A tab that has seen the no stays stopped when the yes is given in another tab: reading the
+  // choice again on a stopped page did not fit in t.js. Its next load starts in full mode.
+  test('after a no and then a yes in another tab, this tab records again from its next load', async ({ page }) => {
+    const c = await capture(page);
+    await page.goto('/full.html');
+    await expect.poll(() => c.of('pageview').length).toBe(1);
+    const other = await page.context().newPage();
+    await other.goto('/full.html');
+    await other.evaluate(() => (window as any).trail.consent(false));
+    await trail(page, 'track', 'x'); // this tab sees the no
+    expect((await state(page)).ls).toEqual({ _t_c: '0' });
+    await other.evaluate(() => (window as any).trail.consent(true));
+    const id = await other.evaluate(() => localStorage.getItem('_t_id'));
+    await other.close();
+    await page.reload();
+    await expect.poll(() => c.of('pageview').length).toBe(2);
+    expect(c.of('pageview')[1]).toMatchObject({ m: 'f', a: id });
+  });
+});
+
+test.describe('two tabs, one identity (#36)', () => {
+  test('two tabs: the tab that missed an account switch follows the current id (#36)', async ({ page }) => {
+    const c = await capture(page); // this tab loads signed out and is never reloaded
+    await page.goto('/full.html');
+    await expect.poll(() => c.of('pageview').length).toBe(1);
+    const x = c.of('pageview')[0].a;
+    const tab1 = await page.context().newPage();
+    await tab1.goto('/full.html');
+    await tab1.evaluate(() => {
+      const t = (window as any).trail;
+      t.identify('userA'); // x now belongs to userA
+      t.reset();
+      t.identify('userB');
+    });
+    const y = await tab1.evaluate(() => localStorage.getItem('_t_id'));
+    expect(y).not.toBe(x);
+    await trail(page, 'identify', 'userB'); // the app in this tab sees the new login
+    await page.evaluate(() => history.pushState({}, '', '/b-private-page'));
+    await trail(page, 'track', 'Purchase', { amount: 99, currency: 'USD' });
+    await hide(page);
+    await expect.poll(() => c.of('event').length).toBe(1);
+    expect(c.of('identify')).toMatchObject([{ a: y, uid: 'userB' }]);
+    expect(c.of('pageview')[1]).toMatchObject({ a: y, uid: 'userB' });
+    expect(c.of('event')[0]).toMatchObject({ a: y, uid: 'userB', n: 'Purchase' });
+    expect(c.events.filter((e) => e.uid === 'userB' && e.a === x)).toEqual([]); // nothing of B's under A's id
+  });
+
+  test('two tabs: reset() in one tab ends the identity in the other (#36)', async ({ page }) => {
+    const c = await capture(page);
+    await page.goto('/full.html');
+    await trail(page, 'identify', 'userA');
+    const x = await page.evaluate(() => localStorage.getItem('_t_id'));
+    const tab1 = await page.context().newPage();
+    await tab1.goto('/full.html');
+    await tab1.evaluate(() => (window as any).trail.reset());
+    await page.evaluate(() => history.pushState({}, '', '/after-logout'));
+    await expect.poll(() => c.of('pageview').length).toBe(2);
+    const pv = c.of('pageview')[1];
+    expect(pv.a).not.toBe(x);
+    expect(pv.uid).toBeUndefined();
+  });
+});
+
+test.describe('identify() without an id (#38)', () => {
+  // false: trail.identify(loggedIn && user.id) for a visitor who is not signed in
+  for (const v of ['undefined', 'null', "''", 'false', '0', 'NaN'])
+    test(`identify(${v}) is ignored: no upgrade, no storage, no event (#38)`, async ({ page }) => {
+      await page.addInitScript(spy);
+      const c = await capture(page);
+      await page.goto('/default.html');
+      await expect.poll(() => c.of('pageview').length).toBe(1);
+      await page.evaluate(`trail.identify(${v})`); // identify(user?.id) before the user has loaded
+      await trail(page, 'track', 'x');
+      await hide(page);
+      await expect.poll(() => c.of('event').length).toBe(1);
+      expect(c.of('identify')).toHaveLength(0);
+      expect(c.events.every((e) => e.m === 'p' && e.a === '' && e.uid === undefined)).toBe(true);
+      expect(await writes(page)).toEqual([]);
+    });
+
+  test('identify(undefined) in full mode keeps the visitor anonymous (#38)', async ({ page }) => {
+    const c = await capture(page);
+    await page.goto('/full.html');
+    await expect.poll(() => c.of('pageview').length).toBe(1);
+    await page.evaluate('trail.identify(undefined); trail.identify(null); trail.identify(false)');
+    await trail(page, 'track', 'x');
+    await hide(page);
+    await expect.poll(() => c.of('event').length).toBe(1);
+    expect(c.of('identify')).toHaveLength(0);
+    expect(c.of('event')[0].uid).toBeUndefined();
+    expect(await page.evaluate(() => localStorage.getItem('_t_u'))).toBeNull();
+  });
+});
+
+test.describe('time on page (#121, #355)', () => {
+  test('a page read for 40 minutes: the engage carries the session of its pageview (#121, #355)', async ({ page }) => {
+    await page.clock.install();
+    const c = await capture(page);
+    await page.goto('/full.html');
+    await expect.poll(() => c.of('pageview').length).toBe(1);
+    await page.clock.fastForward('40:00');
+    await hide(page);
+    await expect.poll(() => c.of('engage').length).toBe(1);
+    const en = c.of('engage')[0];
+    expect(en.ss).toBe(c.of('pageview')[0].ss);
+    expect(en.e).toBeGreaterThanOrEqual(40 * 60 * 1000);
+  });
+
+  test('a tab hidden for 40 minutes and read again: the later time folds into the same pageview (#121)', async ({ page }) => {
+    await page.clock.install();
+    const c = await capture(page);
+    await page.goto('/full.html');
+    await expect.poll(() => c.of('pageview').length).toBe(1);
+    await page.clock.runFor(5000);
+    await hide(page);
+    await expect.poll(() => c.of('engage').length).toBe(1);
+    await page.clock.fastForward('40:00');
+    await page.evaluate(() => {
+      delete (document as any).visibilityState;
+      delete (document as any).hidden;
+      document.dispatchEvent(new Event('visibilitychange'));
+    });
+    await page.clock.runFor(5000);
+    await hide(page);
+    await expect.poll(() => c.of('engage').length).toBe(2);
+    expect(c.of('engage').map((e) => e.ss)).toEqual([c.of('pageview')[0].ss, c.of('pageview')[0].ss]);
+    expect(c.of('engage')[1].e).toBeGreaterThanOrEqual(10000);
+    expect(c.of('engage')[1].e).toBeLessThan(60000); // the hidden 40 minutes do not count
+  });
+});
+
+test.describe('calls queued before the tracker loads (#139)', () => {
+  test('calls queued before load share the session of the pageview (#139)', async ({ page }) => {
+    const c = await capture(page);
+    await page.goto('/full.html'); // an earlier visit leaves a session behind
+    await expect.poll(() => c.of('pageview').length).toBe(1);
+    await page.goto('/queuefull.html?utm_source=newsletter'); // back through a campaign link
+    await expect.poll(() => c.of('pageview').length).toBe(2);
+    await hide(page);
+    await expect.poll(() => c.of('event').length).toBe(1);
+    const pv = c.of('pageview')[1];
+    expect(pv.ss).not.toBe(c.of('pageview')[0].ss); // a new source is a new session
+    expect(c.of('event')[0]).toMatchObject({ n: 'early', ss: pv.ss });
+  });
+
+  test('no engage goes out before the first pageview (prerender)', async ({ page, browserName }) => {
+    test.skip(browserName !== 'chromium', 'only Chromium prerenders pages and has document.onprerenderingchange');
+    await page.clock.install();
+    const c = await capture(page);
+    await page.goto('/prerender.html');
+    // activation: the page turns visible, then prerenderingchange fires
+    await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
+    await page.clock.runFor(50);
+    await page.evaluate(() => {
+      (window as any).__pr = false;
+      document.dispatchEvent(new Event('prerenderingchange'));
+    });
+    await expect.poll(() => c.of('pageview').length).toBe(1);
+    await page.clock.runFor(500);
+    await hide(page);
+    await expect.poll(() => c.of('engage').length).toBe(1);
+    expect(c.of('engage')[0].u).toMatch(/prerender\.html$/);
+  });
+});
+
+test.describe('consent upgrade (#35, #123)', () => {
+  test('default: after consent(true) the full session keeps the landing source and the visit token (#35, #123)', async ({ page }) => {
+    const c = await capture(page, [], { 'x-trail-k': 'TOK', 'access-control-expose-headers': 'x-trail-k' });
+    await page.goto('/default.html?utm_source=newsletter');
+    await expect.poll(() => c.of('pageview').length).toBe(1);
+    await page.waitForTimeout(200); // the token arrives
+    await trail(page, 'consent', true);
+    await trail(page, 'track', 'Signup');
+    // the same campaign URL again: it must not look like a new source, and so a new session
+    await page.evaluate(() => history.pushState({}, '', '/default.html?utm_source=newsletter&step=2'));
+    await expect.poll(() => c.of('pageview').length).toBe(2);
+    await hide(page);
+    await expect.poll(() => c.of('event').length).toBe(1);
+    const [ev] = c.of('event');
+    const pv = c.of('pageview')[1];
+    const landing = c.of('engage').find((e) => !e.u.includes('step=2'))!; // time on the landing page
+    expect(ev).toMatchObject({ m: 'f', k: 'TOK' }); // k lets the server join the private visit to the new id
+    expect(pv.ss).toBe(ev.ss);
+    expect(landing).toMatchObject({ m: 'f', ss: ev.ss, k: 'TOK' });
+  });
+});
+
+// The npm package as an app uses it, bundled from its source: inject() and the app's first calls
+// run before the tracker file has arrived.
+test('npm package: identify() at app start upgrades after the page\'s private pageview (#35, #123)', async ({ page }) => {
+  const sdk = await build({
+    entryPoints: [fileURLToPath(new URL('../../packages/trail-analytics/src/index.ts', import.meta.url))],
+    bundle: true,
+    format: 'iife',
+    globalName: 'TA',
+    write: false,
+  });
+  const body = `<!doctype html><meta charset="utf-8"><script>${sdk.outputFiles[0].text}\nTA.inject({ site: 'demo', dev: true }); TA.identify('u1');</script>`;
+  await page.route('**/app.html', (r) => r.fulfill({ contentType: 'text/html', body }));
+  const c = await capture(page, [], { 'x-trail-k': 'TOK', 'access-control-expose-headers': 'x-trail-k' });
+  await page.goto('/app.html');
+  await expect.poll(() => c.of('pageview').length).toBe(1);
+  await page.waitForTimeout(200); // the token arrives
+  await hide(page);
+  await expect.poll(() => c.of('identify').length).toBe(1);
+  // The server knows the visit, and the pages before this one, by this page's private pageview:
+  // the identify must come after it and carry its token, or the person is counted twice.
+  expect(c.of('pageview')[0]).toMatchObject({ m: 'p', a: '' });
+  expect(c.of('identify')[0]).toMatchObject({ m: 'f', uid: 'u1', k: 'TOK' });
+});
+
+// The server puts a token on the answer to a pageview only (internal/ingest), and the page keeps it:
+// a tab switch after a long read must not make it forget the visit it belongs to.
+test('default: consent after a long read with a tab switch still names the landing visit (#35, #355)', async ({ page }) => {
+  await page.clock.install();
+  const seen: Ev[] = [];
+  await page.route('**/_t/e', async (route) => {
+    const batch: Ev[] = [].concat(JSON.parse(route.request().postData() ?? 'null'));
+    seen.push(...batch);
+    const pv = batch.some((e) => e.t === 'pageview');
+    await route.fulfill({ status: 204, headers: { 'access-control-expose-headers': 'x-trail-k', ...(pv ? { 'x-trail-k': 'K' + new URL(batch[0].u).pathname } : {}) } });
+  });
+  const of = (t: string) => seen.filter((e) => e.t === t);
+  await page.goto('/default.html?utm_source=newsletter');
+  await expect.poll(() => of('pageview').length).toBe(1);
+  await page.clock.fastForward('45:00');
+  await cycle(page);
+  await expect.poll(() => of('engage').length).toBe(1);
+  await page.clock.fastForward('05:00');
+  await cycle(page);
+  await expect.poll(() => of('engage').length).toBe(2);
+  await trail(page, 'consent', true);
+  await page.evaluate(() => history.pushState({}, '', '/signup'));
+  await expect.poll(() => of('pageview').length).toBe(2);
+  expect(of('engage').map((e) => e.k)).toEqual(['K/default.html', 'K/default.html']);
+  expect(of('pageview')[1]).toMatchObject({ m: 'f', k: 'K/default.html' });
+});
+
+// Answers like the server: a token on the answer to a private pageview only, named after its path.
+const tokens = async (page: Page, delay = 0) => {
+  const seen: Ev[] = [];
+  await page.route('**/_t/e', async (route) => {
+    const batch: Ev[] = [].concat(JSON.parse(route.request().postData() ?? 'null'));
+    seen.push(...batch);
+    const pv = batch.filter((e) => e.t === 'pageview' && e.m === 'p').pop();
+    if (delay) await new Promise((r) => setTimeout(r, delay));
+    await route.fulfill({ status: 204, headers: { 'access-control-expose-headers': 'x-trail-k', ...(pv ? { 'x-trail-k': 'K' + new URL(pv.u).pathname } : {}) } });
+  });
+  return (t: string) => seen.filter((e) => e.t === t);
+};
+
+test.describe('events made before the pageview is answered (#35, #123, #355)', () => {
+  test('track() before load, then consent and a navigation: the event names the landing visit', async ({ page }) => {
+    const of = await tokens(page);
+    await page.goto('/queue.html?utm_source=newsletter');
+    await expect.poll(() => of('pageview').length).toBe(1);
+    await page.waitForTimeout(200); // the token arrives
+    await trail(page, 'consent', true);
+    await page.evaluate(() => history.pushState({}, '', '/signup'));
+    await expect.poll(() => of('pageview').length).toBe(2);
+    await hide(page);
+    await expect.poll(() => of('event').length).toBe(1);
+    expect(of('event')[0]).toMatchObject({ n: 'early', m: 'p', k: 'K/queue.html' });
+    expect(of('pageview')[1]).toMatchObject({ m: 'f', k: 'K/queue.html' });
+  });
+
+  test('track() before load, then a read of 45 minutes', async ({ page }) => {
+    await page.clock.install();
+    const of = await tokens(page);
+    await page.goto('/queue.html');
+    await expect.poll(() => of('pageview').length).toBe(1);
+    await page.waitForTimeout(200);
+    await page.clock.fastForward('45:00');
+    await hide(page);
+    await expect.poll(() => of('event').length).toBe(1);
+    expect(of('event')[0]).toMatchObject({ n: 'early', k: 'K/queue.html' });
+  });
+
+  test('every event names the visit of the page it was made on, also after a long read of the page before', async ({ page }) => {
+    await page.clock.install();
+    const of = await tokens(page, 100);
+    await page.goto('/queue.html'); // tracks 'early' before load
+    await expect.poll(() => of('pageview').length).toBe(1);
+    await page.waitForTimeout(300);
+    await page.clock.fastForward('45:00');
+    await page.evaluate(() => {
+      history.pushState({}, '', '/two');
+      (window as any).trail.track('on mount'); // before /two is answered
+    });
+    await expect.poll(() => of('pageview').length).toBe(2);
+    await page.waitForTimeout(300);
+    await page.clock.fastForward('45:00');
+    await hide(page);
+    await expect.poll(() => of('event').length).toBe(2);
+    expect(of('event').map((e) => [e.n, e.k])).toEqual([['early', 'K/queue.html'], ['on mount', 'K/two']]);
+    expect(of('engage').map((e) => e.k)).toEqual(['K/queue.html', 'K/two']);
+  });
+});
+
+// The yes at once, then a long read: the session the tracker began at the yes is over, so the
+// next event has another one and the time on the page still names the first. The server sorts
+// that out by the visit token (internal/ingest), so both must carry it, in full mode.
+test.describe('a long read after the yes (#121, #355)', () => {
+  for (const [what, act] of [
+    ['an outbound click', (page: Page) => page.click('#out')],
+    ['a pushState', (page: Page) => page.evaluate(() => history.pushState({}, '', '/two'))],
+  ] as const)
+    test(`consent(true), 40 minutes, then ${what}: the time on the page carries the token of its pageview`, async ({ page }) => {
+      await page.clock.install();
+      const of = await tokens(page);
+      await page.goto('/default.html');
+      await expect.poll(() => of('pageview').length).toBe(1);
+      await page.waitForTimeout(200); // the token arrives
+      await trail(page, 'consent', true);
+      await page.clock.fastForward('40:00');
+      await act(page);
+      await hide(page);
+      await expect.poll(() => of('engage').length).toBeGreaterThan(0);
+      const next = of('outbound')[0] ?? of('pageview')[1];
+      expect(next).toMatchObject({ m: 'f', k: 'K/default.html', ss: expect.any(String) });
+      const en = of('engage')[0];
+      expect(en).toMatchObject({ m: 'f', k: 'K/default.html', ss: expect.any(String), a: next.a });
+      expect(en.u).toMatch(/default\.html$/);
+      expect(en.e).toBeGreaterThanOrEqual(2400000);
+    });
+});
+
+test.describe('leaving before the answer (#122)', () => {
+  test('Chromium: leaving before the pageview is answered does not store it for a second send (#122)', async ({ page }) => {
+    const seen: Ev[] = [];
+    await page.route('**/_t/e', async (route) => {
+      seen.push(...[].concat(JSON.parse(route.request().postData() ?? 'null')));
+      await new Promise((r) => setTimeout(r, 1200)); // a slow server: the visitor is gone before the answer
+      await route.fulfill({ status: 204 }).catch(() => {});
+    });
+    await page.goto('/full.html');
+    await expect.poll(() => seen.length).toBe(1);
+    await page.reload();
+    await expect.poll(() => seen.filter((e) => e.t === 'pageview' && !e.rc).length).toBe(2);
+    await page.waitForTimeout(2500); // past the first retry delay
+    expect(seen.filter((e) => e.rc)).toEqual([]);
+    expect(await page.evaluate(() => localStorage.getItem('_t_q'))).toBeNull();
+  });
+});
+
+test.describe('a refused leave batch (#130)', () => {
+  for (const status of [503, 429])
+    test(`a leave batch answered ${status} is sent again (#130)`, async ({ page }) => {
+      await page.clock.install();
+      const c = await capture(page, [204, status]);
+      await page.goto('/full.html');
+      await expect.poll(() => c.reqs.length).toBe(1);
+      await trail(page, 'track', 'Purchase', { amount: 5 });
+      await cycle(page); // the visitor switches tabs and comes back
+      await expect.poll(() => c.reqs.length).toBe(2);
+      await page.clock.runFor(2500);
+      await expect.poll(() => c.reqs.length).toBe(3);
+      const again = c.reqs[2].find((e) => e.n === 'Purchase');
+      expect(again).toMatchObject({ t: 'event', rc: 1, d: { amount: 5 } });
+      expect(c.of('event')).toHaveLength(2); // the refused one and the resend
+    });
+
+  // The server may have stored a batch whose answer never comes, or comes as a proxy's 502.
+  // Events have no id, so a second copy would count a purchase twice.
+  for (const lost of ['connectionreset', 502] as const)
+    test(`a leave batch whose answer is lost (${lost}) is not sent again (#130)`, async ({ page }) => {
+      await page.clock.install();
+      const got: Ev[][] = [];
+      await page.route('**/_t/e', async (route) => {
+        got.push([].concat(JSON.parse(route.request().postData() ?? 'null')));
+        if (got.length !== 2) await route.fulfill({ status: 204 });
+        else if (lost === 502) await route.fulfill({ status: 502 });
+        else await route.abort(lost);
+      });
+      await page.goto('/full.html');
+      await expect.poll(() => got.length).toBe(1);
+      await trail(page, 'track', 'Purchase', { amount: 5 });
+      await cycle(page);
+      await expect.poll(() => got.length).toBe(2);
+      await page.waitForTimeout(100);
+      await page.clock.runFor(40000);
+      await page.waitForTimeout(200);
+      expect(got.flat().filter((e) => e.n === 'Purchase')).toHaveLength(1);
+      expect(await page.evaluate(() => localStorage.getItem('_t_q'))).toBeNull();
+    });
+
+  test('a full queue sent while the visitor is on the page is still sent again after a network error', async ({ page }) => {
+    await page.clock.install();
+    let n = 0;
+    const got: Ev[] = [];
+    await page.route('**/_t/e', async (route) => {
+      if (++n === 2) return route.abort('internetdisconnected');
+      got.push(...[].concat(JSON.parse(route.request().postData() ?? 'null')));
+      await route.fulfill({ status: 204 });
+    });
+    await page.goto('/full.html');
+    await expect.poll(() => n).toBe(1);
+    await page.evaluate(() => { for (let i = 0; i < 50; i++) (window as any).trail.track('e' + i); });
+    await expect.poll(() => n).toBe(2);
+    await page.waitForTimeout(100);
+    await page.clock.runFor(2500);
+    await expect.poll(() => got.filter((e) => e.t === 'event').length).toBe(50);
+  });
+});
+
+test.describe('back/forward cache (#124)', () => {
+  test('a page restored from the back/forward cache is a pageview (#124)', async ({ page }) => {
+    await page.clock.install();
+    const c = await capture(page);
+    await page.goto('/full.html');
+    await expect.poll(() => c.of('pageview').length).toBe(1);
+    await page.clock.runFor(3000);
+    // leave for another page: pagehide (kept in the cache), then hidden
+    await page.evaluate(() => dispatchEvent(new PageTransitionEvent('pagehide', { persisted: true })));
+    await hide(page);
+    await expect.poll(() => c.of('engage').length).toBe(1);
+    await page.clock.fastForward(60000); // time spent on the other page
+    // Back: real Chromium makes the restored page visible first, then fires pageshow
+    await page.evaluate(() => {
+      delete (document as any).visibilityState;
+      delete (document as any).hidden;
+      document.dispatchEvent(new Event('visibilitychange'));
+    });
+    await page.clock.runFor(20);
+    await page.evaluate(() => dispatchEvent(new PageTransitionEvent('pageshow', { persisted: true })));
+    await expect.poll(() => c.of('pageview').length).toBe(2);
+    expect(c.of('pageview')[1].u).toMatch(/full\.html$/);
+    expect(c.of('pageview')[1].ss).toBe(c.of('pageview')[0].ss);
+    await page.clock.runFor(2000);
+    await hide(page);
+    await expect.poll(() => c.of('engage').length).toBe(2);
+    await page.waitForTimeout(200);
+    // Exactly one engage per view: a second one for the first view, made of its old time plus
+    // the moment before pageshow, could fold into the second pageview on the server.
+    expect(c.of('engage')).toHaveLength(2);
+    // the second view has its own clock: not the first view's time, not the time away
+    expect(c.of('engage')[1].e).toBeGreaterThanOrEqual(2000);
+    expect(c.of('engage')[1].e).toBeLessThan(3000);
+  });
+
+  // While this page sat in the back/forward cache, the visitor went on in the same session on
+  // the next page. The restored page goes on in it too, as a reloaded one would: the session
+  // in storage is the current one, not the copy this page kept from before it was left.
+  test('a restored page goes on in the session that the next page kept alive (#124)', async ({ page }) => {
+    await page.clock.install();
+    const c = await capture(page);
+    await page.goto('/full.html');
+    await expect.poll(() => c.of('pageview').length).toBe(1);
+    const ss = c.of('pageview')[0].ss;
+    await page.evaluate(() => dispatchEvent(new PageTransitionEvent('pagehide', { persisted: true })));
+    const next = await page.context().newPage(); // stands for the next page in this tab
+    await next.goto('/full.html');
+    for (let i = 0; i < 2; i++) {
+      await page.clock.fastForward('20:00'); // one clock for the pages of a context
+      await next.evaluate(() => (window as any).trail.track('still here'));
+    }
+    expect(JSON.parse(await next.evaluate(() => localStorage.getItem('_t_s')!)).id).toBe(ss);
+    await next.close();
+    await page.clock.fastForward(10000);
+    await page.evaluate(() => dispatchEvent(new PageTransitionEvent('pageshow', { persisted: true }))); // Back
+    await expect.poll(() => c.of('pageview').length).toBe(2);
+    expect(c.of('pageview')[1].ss).toBe(ss);
+    // idle for real: 31 minutes later nothing kept the session alive, and it is a new one
+    await page.clock.fastForward('31:00');
+    await trail(page, 'track', 'late');
+    await hide(page);
+    await expect.poll(() => c.of('event').length).toBe(1);
+    expect(c.of('event')[0].ss).not.toBe(ss);
+  });
+
+  test('an ordinary load is not counted twice by pageshow (#124)', async ({ page }) => {
+    const c = await capture(page);
+    await page.goto('/full.html');
+    await expect.poll(() => c.of('pageview').length).toBe(1);
+    await page.evaluate(() => dispatchEvent(new PageTransitionEvent('pageshow', { persisted: false })));
+    await page.waitForTimeout(200);
+    expect(c.of('pageview')).toHaveLength(1);
+  });
+});
+
+test.describe('values that cannot be sent as JSON (#128)', () => {
+  for (const [name, bad] of [['a BigInt', '{ n: 10n }'], ['a circular value', '(() => { const o = {}; o.self = o; return o; })()']] as const)
+    test(`track() with ${name} loses only that event (#128)`, async ({ page }) => {
+      const c = await capture(page);
+      await page.goto('/full.html');
+      await expect.poll(() => c.of('pageview').length).toBe(1);
+      const threw = await page.evaluate(`(() => {
+        try {
+          trail.track('good1');
+          trail.track('bad', ${bad});
+          trail.track('good2');
+          for (let i = 0; i < 60; i++) trail.track('more');
+          history.pushState({}, '', '/next');
+          return '';
+        } catch (e) { return String(e); }
+      })()`);
+      expect(threw).toBe('');
+      await hide(page);
+      await expect.poll(() => c.of('event').filter((e) => e.n === 'more').length).toBe(60);
+      expect(c.of('event').map((e) => e.n).filter((n) => n !== 'more')).toEqual(['good1', 'good2']);
+      expect(c.of('pageview')).toHaveLength(2);
+      expect(c.of('engage').length).toBeGreaterThan(0);
+    });
+});
+
+test.describe('Trusted Types (#131)', () => {
+  // The page enforces Trusted Types, so the browser refuses the script src of the extras file.
+  test('Trusted Types with an extra switched on: the pageview and the rest still work (#131)', async ({ page }) => {
+    const c = await capture(page);
+    await page.goto('/tt.html');
+    await expect.poll(() => c.of('pageview').length).toBe(1);
+    await trail(page, 'track', 'x');
+    await page.evaluate(() => history.pushState({}, '', '/two'));
+    await expect.poll(() => c.of('pageview').length).toBe(2);
+    await hide(page);
+    await expect.poll(() => c.of('event').length).toBe(1);
+    expect(c.of('engage').length).toBeGreaterThan(0);
+  });
+});
+
+test.describe('window.trail when the tracker is off (#134)', () => {
+  const handler = `(() => {
+    try {
+      trail.track('Newsletter signup');
+      trail.identify('u1');
+      trail.pageview();
+      trail.reset();
+      trail.consent(true);
+      trail.consent(false);
+      return 'ran to the end';
+    } catch (e) { return String(e); }
+  })()`;
+  for (const [name, init, url] of [
+    ['Do Not Track', () => Object.defineProperty(Navigator.prototype, 'doNotTrack', { get: () => '1' }), '/full.html'],
+    ['Global Privacy Control', () => Object.defineProperty(Navigator.prototype, 'globalPrivacyControl', { get: () => true }), '/full.html'],
+    ['localhost without data-dev', () => {}, '/nodev.html'],
+  ] as const)
+    test(`${name}: the documented calls do not throw, and nothing is sent or stored`, async ({ page }) => {
+      await page.addInitScript(spy);
+      await page.addInitScript(init);
+      const c = await capture(page);
+      await page.goto(url);
+      expect(await page.evaluate(handler)).toBe('ran to the end');
+      await hide(page);
+      await page.evaluate(() => dispatchEvent(new PageTransitionEvent('pagehide')));
+      await page.evaluate(() => history.pushState({}, '', '/x'));
+      await page.waitForTimeout(300);
+      expect(c.reqs).toHaveLength(0);
+      expect(await writes(page)).toEqual([]);
+      expect(await reads(page)).toEqual([]);
+    });
+
+  test('Global Privacy Control with the queue stub: trail.track() is still callable', async ({ page }) => {
+    await page.addInitScript(() => Object.defineProperty(Navigator.prototype, 'globalPrivacyControl', { get: () => true }));
+    const c = await capture(page);
+    await stubPage(page, docStub(), "trail('track', 'early');", 'data-mode="full"');
+    expect(await page.evaluate(handler)).toBe('ran to the end');
+    await page.waitForTimeout(300);
+    expect(c.reqs).toHaveLength(0);
+  });
+});
+
+test.describe('named click on a label (#145)', () => {
+  test('a label around its control: one click, one named event (#145)', async ({ page }) => {
+    const c = await capture(page);
+    await page.goto('/label.html');
+    await expect.poll(() => c.of('pageview').length).toBe(1);
+    await page.click('#in-label'); // the browser follows it with a click on the radio
+    await page.click('#in-card'); // data-trail on an ancestor of label and control
+    await page.click('#for-label'); // the control is outside the named label: its click is the only one
+    await page.click('#radio'); // straight on a control
+    await page.click('#btn');
+    await page.click('#btn'); // two real clicks are two events
+    await hide(page);
+    await expect.poll(() => c.of('event').length).toBeGreaterThan(0);
+    await page.waitForTimeout(200);
+    expect(c.of('event').map((e) => e.n)).toEqual(['Plan', 'Card', 'Outside', 'Plan', 'Signup', 'Signup']);
+    expect(await page.evaluate(() => (document.getElementById('box') as HTMLInputElement).checked)).toBe(true);
+  });
+});
+
+test.describe('query string changes (#354)', () => {
+  test('typing in a search box that rewrites ?q= with replaceState is not a pageview per key (#354)', async ({ page }) => {
+    const c = await capture(page);
+    await page.goto('/full.html');
+    await expect.poll(() => c.of('pageview').length).toBe(1);
+    await page.evaluate(() => {
+      for (const q of ['d', 'da', 'dat', 'data', 'data a']) history.replaceState(null, '', location.pathname + '?q=' + encodeURIComponent(q));
+    });
+    await page.waitForTimeout(200);
+    expect(c.of('pageview')).toHaveLength(1);
+    // real navigation still counts: a new path by replaceState, a query-only pushState, and Back
+    await page.evaluate(() => history.pushState(null, '', location.pathname + '?page=2'));
+    await expect.poll(() => c.of('pageview').length).toBe(2);
+    await page.evaluate(() => history.replaceState(null, '', '/other?page=2'));
+    await expect.poll(() => c.of('pageview').length).toBe(3);
+    await page.evaluate(() => history.back());
+    await expect.poll(() => c.of('pageview').length).toBe(4);
+    expect(c.of('pageview')[3].u).toMatch(/full\.html\?q=data%20a$/);
+  });
+
+  test('stripping utm tags from the landing URL with replaceState is not a second pageview (#354)', async ({ page }) => {
+    const c = await capture(page);
+    await page.goto('/full.html?utm_source=chatgpt.com');
+    await expect.poll(() => c.of('pageview').length).toBe(1);
+    await page.evaluate(() => history.replaceState(null, '', location.pathname));
+    await page.evaluate(() => history.pushState(null, '', '/next'));
+    await expect.poll(() => c.of('pageview').length).toBe(2);
+    await page.waitForTimeout(200);
+    expect(c.of('pageview')).toHaveLength(2);
+    expect(c.of('pageview')[1].ss).toBe(c.of('pageview')[0].ss);
+  });
+
+  test('data-query: a replaceState that changes only the query string counts, as before (#354)', async ({ page }) => {
+    const c = await capture(page);
+    await page.goto('/query.html');
+    await expect.poll(() => c.of('pageview').length).toBe(1);
+    await page.waitForFunction(() => performance.getEntriesByType('resource').some((r) => r.name.endsWith('t.x.js')));
+    await page.waitForTimeout(100);
+    await page.evaluate(() => history.replaceState(null, '', location.pathname + '?tab=billing'));
+    await expect.poll(() => c.of('pageview').length).toBe(2);
+    expect(c.of('pageview')[1].u).toMatch(/\?tab=billing$/);
+    await page.evaluate(() => history.replaceState({ x: 1 }, '', location.pathname + '?tab=billing')); // same URL
+    await page.evaluate(() => history.replaceState(null, '', '/elsewhere')); // a new path: the core counts it, once
+    await expect.poll(() => c.of('pageview').length).toBe(3);
+    await page.waitForTimeout(200);
+    expect(c.of('pageview')).toHaveLength(3);
+  });
+});
+
+// site/docs/tracking/privacy.md: a private-mode site that shows a banner repeats the refusal on
+// every page, through the queue, because private mode stores nothing (#324).
+test('data-mode=private: a refusal queued in window.trailq keeps the page silent and stores nothing (#324)', async ({ page }) => {
+  await page.addInitScript(spy);
+  await page.addInitScript(() => {
+    (window as any).trailq = (window as any).trailq || [];
+    (window as any).trailq.push(['consent', false]);
+  });
+  const c = await capture(page);
+  await page.goto('/private.html');
+  await page.waitForTimeout(300);
+  await trail(page, 'track', 'x');
+  await page.evaluate(() => history.pushState({}, '', '/two'));
+  await hide(page);
+  await page.waitForTimeout(200);
+  expect(c.reqs).toHaveLength(0);
+  expect(await writes(page)).toEqual([]);
+  expect(await reads(page)).toEqual([]);
+});
+
+// site/docs/add/sveltekit.md: the hook runs here as written, against a server that answers like
+// Trail does (gzip), and its answer is read as the Node adapter hands it to the browser.
+test('docs: the SvelteKit server hook hands the tracker on unbroken (#323)', async () => {
+  const md = readFileSync(new URL('../../site/docs/add/sveltekit.md', import.meta.url), 'utf8');
+  const code = md.match(/```ts \[src\/hooks\.server\.ts\]\n([\s\S]*?)```/)?.[1];
+  expect(code, 'hooks.server.ts block in sveltekit.md').toBeTruthy();
+  const js = '/* tracker */ console.log("t.js");';
+  const posted: string[] = [];
+  const srv = http.createServer((req, res) => {
+    if (req.method === 'POST') {
+      let b = '';
+      req.on('data', (d) => (b += d));
+      req.on('end', () => (posted.push(b), res.writeHead(204, { 'X-Trail-Accepted': '1' }).end()));
+      return;
+    }
+    res.writeHead(200, { 'Content-Type': 'application/javascript; charset=utf-8', 'Content-Encoding': 'gzip' }).end(gzipSync(js));
+  });
+  await new Promise<void>((r) => srv.listen(0, '127.0.0.1', r));
+  try {
+    const { transform } = await import('esbuild');
+    const out = await transform(code!.replace("'https://stats.example.com'", `'http://127.0.0.1:${(srv.address() as any).port}'`), { loader: 'ts', format: 'esm' });
+    const { handle } = await import('data:text/javascript,' + encodeURIComponent(out.code));
+    const call = (request: Request) => handle({ event: { url: new URL(request.url), request, getClientAddress: () => '203.0.113.9' }, resolve: () => new Response('the app') });
+
+    const res: Response = await call(new Request('http://site.test/_t/t.js', { headers: { 'accept-encoding': 'gzip, br' } }));
+    const bytes = Buffer.from(await res.arrayBuffer());
+    // a browser decodes the bytes it receives by the Content-Encoding header it receives
+    const text = res.headers.get('content-encoding') ? gunzipSync(bytes).toString() : bytes.toString();
+    expect(text).toBe(js);
+    const len = res.headers.get('content-length');
+    if (len != null) expect(Number(len)).toBe(bytes.length);
+    expect(res.headers.get('content-type')).toContain('javascript');
+
+    const sent = await call(new Request('http://site.test/_t/e', { method: 'POST', body: '[{"t":"pageview"}]' }));
+    expect(sent.status).toBe(204);
+    expect(sent.headers.get('x-trail-accepted')).toBe('1');
+    expect(posted).toEqual(['[{"t":"pageview"}]']);
+    expect(await (await call(new Request('http://site.test/pricing'))).text()).toBe('the app');
+  } finally {
+    srv.close();
+  }
+});
+
+// A real server: route interception does not see requests sent while a page unloads.
+test('real navigation: the leave batch reaches the server, once', async ({ page }) => {
+  const got: Ev[] = [];
+  const tag = '<script defer src="/_t/t.js" data-site="demo" data-mode="full" data-dev></script>';
+  const srv = http.createServer((req, res) => {
+    const path = new URL(req.url!, 'http://x').pathname;
+    if (req.method === 'POST') {
+      let b = '';
+      req.on('data', (d) => (b += d));
+      req.on('end', () => (got.push(...[].concat(JSON.parse(b))), res.writeHead(204).end()));
+    } else if (path.startsWith('/_t/')) {
+      res.writeHead(200, { 'Content-Type': 'text/javascript' }).end(readFileSync(new URL('../../internal/ingest/' + path.slice(4), import.meta.url)));
+    } else {
+      res.writeHead(200, { 'Content-Type': 'text/html' }).end(`<!doctype html><meta charset="utf-8">${tag}<a id="next" href="/b.html">next</a><div style="height:2000px"></div>`);
+    }
+  });
+  await new Promise<void>((r) => srv.listen(0, '127.0.0.1', r));
+  try {
+    const base = `http://127.0.0.1:${(srv.address() as any).port}`;
+    const of = (t: string) => got.filter((e) => e.t === t);
+    await page.goto(base + '/a.html');
+    await expect.poll(() => of('pageview').length).toBe(1);
+    await trail(page, 'track', 'Purchase', { amount: 5 });
+    await page.waitForTimeout(300);
+    await page.click('#next'); // unloads /a.html
+    await expect.poll(() => of('pageview').length).toBe(2);
+    await expect.poll(() => of('event').length).toBe(1);
+    await expect.poll(() => of('engage').length).toBe(1);
+    await page.waitForTimeout(1500); // nothing is sent a second time
+    expect(of('event')).toMatchObject([{ n: 'Purchase', d: { amount: 5 } }]);
+    expect(of('engage')).toHaveLength(1);
+    expect(of('engage')[0].u).toMatch(/a\.html$/);
+    expect(of('engage')[0].ss).toBe(of('pageview')[0].ss);
+    expect(got.filter((e) => e.rc)).toEqual([]);
+  } finally {
+    srv.close();
+  }
 });

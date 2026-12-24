@@ -77,7 +77,16 @@ func (s *Store) EngageKey() []byte {
 const foldTargetSQL = `SELECT id FROM events WHERE site_id=? AND session_id=? AND +type='pageview' AND path=? AND ts<=?
 	ORDER BY ts DESC, id DESC LIMIT 1`
 
-const foldUpdateSQL = `UPDATE events SET engaged_ms=max(engaged_ms,?), scroll_pct=max(scroll_pct,?), dwell_ms=max(dwell_ms, ?-ts)
+// foldUpdateSQL merges an engage into its pageview. dwell_ms is how long the page stayed
+// active, and reports take a session's length from it: the time from the pageview to its last
+// engage. An engage is sent however late the page is looked at again, so when more than the
+// 30 idle minutes that end a session passed since the page was last active (ts+dwell_ms), not
+// counting the time read since, the visitor was away: only the time read is added, never the
+// hours a tab sat hidden. Every right-hand side reads the row as it was before the update.
+// ?1 is the engaged time, ?2 the scroll depth, ?3 the engage's ts; foldTargetSQL takes the rest.
+const foldUpdateSQL = `UPDATE events SET engaged_ms=max(engaged_ms,?1), scroll_pct=max(scroll_pct,?2),
+	dwell_ms=CASE WHEN ?3-ts-dwell_ms-max(?1-engaged_ms,0)>1800000
+		THEN dwell_ms+max(?1-engaged_ms,0) ELSE max(dwell_ms,?3-ts) END
 	WHERE id=(` + foldTargetSQL + `)`
 
 // foldEngage merges e into its pageview row and reports whether one absorbed it. An engage with

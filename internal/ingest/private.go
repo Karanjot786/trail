@@ -16,7 +16,9 @@ const (
 	sessIdle    = 30 * time.Minute
 	sessMax     = 24 * time.Hour
 	sweepEvery  = time.Minute
-	maxSessions = 200_000 // /_t/e is unauthenticated: bound memory
+	joinSlack   = 5 * time.Second // how much later than the join a slow request may date an event made before it
+	maxSessions = 200_000         // /_t/e is unauthenticated: bound memory
+	maxChain    = 4               // how many earlier sessions of a visit a join takes along
 	dayLayout   = "2006-01-02"
 )
 
@@ -26,12 +28,15 @@ const (
 // at midnight in tz. Salts and sessions live only in memory: a restart forgets
 // them, and neither the salt nor the IP is ever logged or stored.
 type Private struct {
-	tz  *time.Location
-	now func() time.Time
+	tz   *time.Location
+	now  func() time.Time
+	born time.Time // when this process started, in whole seconds as a token's issue time is
 
 	mu        sync.Mutex
 	salts     map[string]*[32]byte // day (YYYY-MM-DD in tz) -> salt; today and yesterday only
 	sess      map[string]*session  // anon -> current session
+	links     map[string]link      // site|private session -> where that visit was joined to
+	before    map[string]chain     // private session -> the sessions of the same visit before it
 	lastSweep time.Time
 	max       int // session cap; maxSessions unless a test lowers it
 }
@@ -39,16 +44,104 @@ type Private struct {
 type session struct {
 	id          string
 	start, last time.Time
+	src         string // landing source the session began with ("" for none)
+}
+
+// begins reports whether a pageview from src starts a new session although cur is live: a
+// campaign or an outside site the session did not begin with, as in the first-party rule.
+// Events other than pageviews pass "" and never do.
+func (s *session) begins(src string) bool { return src != "" && src != s.src }
+
+// chain holds the sessions that came before one session in the same visit, oldest first: each
+// was still live when a pageview from a new source (a campaign, a login provider, a hosted
+// checkout) began the next. It is one person's uninterrupted visit in several sessions.
+type chain struct {
+	ids []string
+	at  time.Time // when the session began
+}
+
+// link is where a private visit went when its visitor accepted consent or was
+// identified: the ids the browser sends from then on.
+type link struct {
+	anon, session string
+	at            time.Time // the visit's events made up to then went along
 }
 
 // NewPrivate returns a Private whose days roll over at midnight in tz.
 func NewPrivate(tz *time.Location, now func() time.Time) *Private {
-	return &Private{tz: tz, now: now, salts: map[string]*[32]byte{}, sess: map[string]*session{}, max: maxSessions}
+	return &Private{tz: tz, now: now, born: now().Truncate(time.Second), salts: map[string]*[32]byte{}, sess: map[string]*session{}, links: map[string]link{}, before: map[string]chain{}, max: maxSessions}
+}
+
+// Link remembers that the private visit v of site was joined to (anon, session)
+// at the time at. A visit is joined once: several people behind one address and
+// browser share a private visit, and what the others do after one of them said
+// yes must stay out of that person's journey.
+func (p *Private) Link(site string, v visit, anon, session string, at time.Time) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if _, ok := p.links[site+"|"+v.Session]; !ok && len(p.links) < p.max {
+		p.links[site+"|"+v.Session] = link{anon: anon, session: session, at: at}
+	}
+}
+
+// follows remembers that the session next began while prev was live.
+func (p *Private) follows(next, prev string, t time.Time) {
+	if len(p.before) >= p.max {
+		return
+	}
+	ids := append(append([]string(nil), p.before[prev].ids...), prev)
+	if len(ids) > maxChain {
+		ids = ids[len(ids)-maxChain:]
+	}
+	p.before[next] = chain{ids: ids, at: t}
+}
+
+// Before returns the sessions of v's visit that came before v's own and are not joined yet,
+// newest first. A join takes them along: a visitor who lands from a campaign, signs in at an
+// outside login provider and is identified on the return page holds a token of the return
+// page's session only, and the landing page is in the one before. It stops at a session that
+// was joined before: that one, and what came before it, went to somebody else.
+func (p *Private) Before(site string, v visit) []string {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	var out []string
+	ids := p.before[v.Session].ids
+	for i := len(ids) - 1; i >= 0; i-- {
+		if _, ok := p.links[site+"|"+ids[i]]; ok {
+			break
+		}
+		out = append(out, ids[i])
+	}
+	return out
+}
+
+// Joinable reports whether the visit of token v may still be joined: it was not
+// joined before, as far as this process can know. links is empty after a
+// restart, so a token from before it is refused: its visit may have been joined
+// then, and the pages others opened in it since would move with a second join.
+func (p *Private) Joinable(site string, v visit) bool {
+	_, linked := p.Linked(site, v)
+	return !linked && !v.Issued.Before(p.born)
+}
+
+// Linked reports where the private visit v was joined to, if it was.
+func (p *Private) Linked(site string, v visit) (link, bool) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	l, ok := p.links[site+"|"+v.Session]
+	return l, ok
 }
 
 // Identify returns the private-mode anon id ("p_" + 22 hex chars) and the
 // server-side session id for a request.
 func (p *Private) Identify(site, ip, ua string) (anon, sessionID string) {
+	return p.IdentifyFrom(site, ip, ua, "")
+}
+
+// IdentifyFrom is Identify for a pageview that landed from src (a utm_source or
+// an outside referrer host; "" for none): a source the live session did not
+// begin with starts a new one.
+func (p *Private) IdentifyFrom(site, ip, ua, src string) (anon, sessionID string) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 
@@ -80,12 +173,16 @@ func (p *Private) Identify(site, ip, ua string) (anon, sessionID string) {
 
 	p.sweep(t)
 	cur := p.sess[anon]
-	if !p.live(cur, t) {
+	if live := p.live(cur, t); !live || cur.begins(src) {
 		if cur == nil && len(p.sess) >= p.max {
 			// Full of live sessions: keep the event with a stable fallback id.
 			return anon, fallbackSession(anon, t)
 		}
-		cur = &session{id: randomID(), start: t}
+		next := &session{id: randomID(), start: t, src: src}
+		if live {
+			p.follows(next.id, cur.id, t)
+		}
+		cur = next
 		p.sess[anon] = cur
 	}
 	cur.last = t
@@ -104,6 +201,16 @@ func (p *Private) sweepNow(t time.Time) {
 	for k, s := range p.sess {
 		if !p.live(s, t) {
 			delete(p.sess, k)
+		}
+	}
+	for k, l := range p.links {
+		if t.Sub(l.at) > tokenMaxAge { // no token of that visit opens any more
+			delete(p.links, k)
+		}
+	}
+	for k, c := range p.before {
+		if t.Sub(c.at) > sessMax+tokenMaxAge { // the session is over, and so is its last token
+			delete(p.before, k)
 		}
 	}
 }

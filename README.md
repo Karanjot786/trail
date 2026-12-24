@@ -159,9 +159,11 @@ trail.consent(true);                             // visitor said yes: upgrade to
 trail.consent(false);                            // visitor said no: wipe ids, stop sending
 ```
 
-Calls made before the script loads are queued if you define `window.trail` as a function and collect arguments in `window.trailq`.
+Calls made before the script loads are queued if you define `window.trail` as a function that pushes its arguments, as one array per call, to `window.trailq`: `window.trail = window.trail || function (...args) { (window.trailq = window.trailq || []).push(args); };`. Before the script has loaded, call it as `trail('track', 'signup_clicked')`.
 
-`identify` with a different user on the same device rotates the anonymous id first, so users are never merged by accident.
+For visitors who send Do Not Track or Global Privacy Control, and on `localhost` without `data-dev`, `window.trail` exists and its methods do nothing. `identify()` with `null`, `undefined` or `''` does nothing either.
+
+`identify` with a different user on the same device rotates the anonymous id first, so two users of one browser are not merged. Every open tab follows the id the browser holds now.
 
 Script attributes:
 
@@ -179,20 +181,21 @@ Script attributes:
 | `data-forms` | Opt in to form-submit events; records the form id or name, never field values. Loaded via `t.x.js` |
 | `data-errors` | Opt in to JS error events, at most 5 per page. Loaded via `t.x.js` |
 | `data-hash` | Count hash-router navigation (`#/x`, `#!/x`) as pageviews. Loaded via `t.x.js` |
+| `data-query` | Count a `history.replaceState` that changes only the query string as a pageview (off by default: search boxes and filters do this per keystroke). Loaded via `t.x.js` |
 | `data-cfasync` | Set to `false` on Cloudflare so Rocket Loader leaves the tag alone (it can delay or interfere with the tracker) |
 
 Any element with `data-trail="Name"` records a named click event (full mode). `/_t/t.p.js` is a smaller private-only build.
 
 ## What is tracked
 
-- **Pageviews**, with referrer, UTM and country/device/browser/OS derived server-side from the request
+- **Pageviews**, with referrer, UTM and country/device/browser/OS derived server-side from the request. A `history.pushState` that changes the path or the query string, a `history.replaceState` that changes the path, back and forward navigation and a page restored from the back/forward cache count; a `replaceState` that changes only the query string does not, unless the tag has `data-query`
 - **Engagement**: visible time on page and scroll depth
 - **Events**: custom events, named clicks, identify, outbound link clicks; form submits and JS errors (max 5 per page) when opted in
 - Bots are stored with a flag and excluded from every dashboard number.
 
 Definitions:
 
-- **Session**: ends after 30 minutes of inactivity, 24-hour hard cap. A new external referrer or new UTM starts a new session. Sessions do not split at midnight.
+- **Session**: ends after 30 minutes of inactivity, 24-hour hard cap. A pageview from a new external referrer or with a new `utm_source` starts a new session, in every privacy mode. Sessions do not split at midnight.
 - **Visitors**: distinct people with at least one non-bot pageview in the range. Someone whose only activity in the range is an event, for example from a tab opened before it began, is not a visitor of that range. A person is the user id from `identify` if there is one, otherwise the anonymous id. In full mode, after consent and after `identify` a person is counted once however many days they come. A private visitor (no cookie: private mode, and the default mode before consent) is a new visitor each day, so over a range of several days that part of Visitors adds up the daily visitors. The Overview says how many of the visitors that is. See [what private counting cannot do](https://trail.karanjot.co.in/docs/tracking/privacy#limits).
 - **Engaged session**: 10 s or more of visible time, or 2+ pageviews, or any custom event or identify.
 - **Bounce rate**: `1 - engaged sessions / sessions`.
@@ -222,7 +225,7 @@ With Docker or Compose the file is in a volume, so the command is different. Tha
 
 | Mode | Set with | Browser storage | Journeys |
 |---|---|---|---|
-| Private until consent (default) | no `data-mode` | none until `trail.consent(true)` or `identify()` | from consent onwards |
+| Private until consent (default) | no `data-mode` | none until `trail.consent(true)` or `identify()` | from the visit in which consent is given |
 | Private | `data-mode="private"` or `/_t/t.p.js` | none, ever | within one day |
 | Full | `data-mode="full"` | first-party `_t_id` cookie and localStorage | across visits and devices |
 
@@ -230,7 +233,9 @@ With Docker or Compose the file is in a volume, so the command is different. Tha
 - That is a deliberate limit, and the numbers follow from it. A private visitor is one person on one day: someone who comes on three days counts as three visitors in a range that holds them, and rates that divide by visitors (goal rate, a source's conversion rate) are lower by the same factor. Revenue, goals and funnels cannot link a private visitor to an earlier day: a purchase is credited to the first source of the same day (often Direct), every converter looks like a first-visit converter, and funnel steps taken on different days are not joined, whatever the funnel's window. People who share an address and a browser version (an office, a school, a mobile carrier) are one visitor. A private id also changes when the visitor's address or browser changes during a visit, and for everyone when the server restarts (an update is a restart), so those people are counted again. The dashboard says how many visitors, purchases, converters and funnel starters this applies to; the API and MCP carry the same counts (`privateVisitors`, `privatePurchases`, `privateConverters`, `privateStarted`).
 - The server never sets `_t_id`; the script writes it. Safari clears script-written storage after 7 days without a visit, so a Safari visitor who returns after more than a week can count as new, including on same-site installs.
 - IPv6 visitors are keyed by their /64 network in the private-mode hash and the rate limit.
-- `trail.consent(false)` deletes `_t_id`, `_t_s`, `_t_u` and the queue, stops sending, and remembers the choice in `localStorage._t_c`.
+- `trail.consent(false)` deletes `_t_id`, `_t_s`, `_t_u` and the queue, stops sending, and remembers the choice in `localStorage._t_c`. Other open tabs and pages restored by the Back button stop too. With `data-mode="private"` or `t.p.js` nothing is stored, so the refusal lasts for the current page only and the site has to repeat it on each page.
+- `trail.consent(true)` moves the pages of the current visit, with its landing page and source, to the new id, so the visitor counts once. People behind one address with the same browser version share a private visit, so pages the others opened in it move too.
+- Referrers and outbound link URLs are stored without their query string and `#fragment`.
 - Do Not Track and Global Privacy Control mean nothing is sent, unless the tag has `data-dnt="off"`.
 - The tracker stamps each event with its age (`c`, in ms) when it sends, so retried and delayed events keep their real time. The server accepts ages up to 7 days and rejects older events with `400`. The raw IP address is never written to disk. It is used in memory for geo, bot checks and the private-mode hash only. No third parties are involved.
 
@@ -240,10 +245,10 @@ Measured, not promised. Sizes are gzip level 9; timings are the median of 15 run
 
 | File | Gzipped | Script at load | Heap added | Requests per pageview |
 |---|---|---|---|---|
-| `t.p.js`, private only | 1,555 B | 1.33 ms | 117 KB | 2 |
-| `t.js`, all modes, default private until consent | 2,039 B | 1.61 ms | 120 KB | 2 |
+| `t.p.js`, private only | 1,522 B | 1.33 ms | 117 KB | 2 |
+| `t.js`, all modes, default private until consent | 2,045 B | 1.61 ms | 120 KB | 2 |
 | `t.js` with `data-mode="full"` | same file | 2.15 ms | 126 KB | 2 |
-| `t.x.js`, extras loaded on demand | 888 B | — | — | — |
+| `t.x.js`, extras loaded on demand | 955 B | — | — | — |
 
 Every tracker file must stay at or under 2,048 B gzipped; CI fails otherwise. Rerun with `cd tracker && npm run bench`. Method: [Tracker cost](https://trail.karanjot.co.in/docs/tracking/cost).
 

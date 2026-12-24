@@ -12,7 +12,7 @@ Trail has three modes. You pick one with an attribute on the script tag.
 | Set with | no `data-mode` (the default) | `data-mode="private"`, or load `t.p.js` | `data-mode="full"` |
 | Browser storage | none until consent, then as full | none, ever | `_t_id` cookie and localStorage, from the first page |
 | Visitor counted by | the server, with a daily key | the server, with a daily key | a random id in the browser |
-| Journeys | from consent onwards | within one day | across days and devices |
+| Journeys | from the visit in which consent is given | within one day | across days and devices |
 | `identify` | upgrades to full | does nothing | works |
 | Named clicks | after consent | no | yes |
 
@@ -24,7 +24,7 @@ When the browser stores nothing, the server works out who is who. For each event
 "p_" + HMAC-SHA256(daily key, site | IP | user agent), first 22 hex characters
 ```
 
-and groups that visitor's pages into sessions in memory (30 minutes idle, 24 hours at most). The daily key is 32 random bytes held only in memory and replaced at midnight in `TRAIL_TZ`. The IP and the key are never written to disk. Yesterday's key is kept until the next midnight so that a visit running past midnight stays one visitor.
+and groups that visitor's pages into sessions in memory: a session ends after 30 minutes idle or 24 hours, and a pageview that arrives from a new `utm_source` or a new outside site starts a new one, as in full mode. The daily key is 32 random bytes held only in memory and replaced at midnight in `TRAIL_TZ`. The IP and the key are never written to disk. Yesterday's key is kept until the next midnight so that a visit running past midnight stays one visitor.
 
 For an IPv6 visitor the IP in that formula is the /64 network, not the full address, since devices rotate through addresses in it. Upgrading to a version with this rule gives IPv6 visitors a new private id once; IPv4 visitors are not affected.
 
@@ -86,15 +86,39 @@ acceptButton.onclick = () => trail.consent(true);
 declineButton.onclick = () => trail.consent(false);
 ```
 
-- **`consent(true)`** upgrades the visitor to full mode and remembers it (`localStorage._t_c = "1"`), so later pages start in full mode. The journey starts from this moment.
-- **`consent(false)`** stops all sending on this page and on later ones. It deletes `_t_id` (cookie and localStorage), `_t_s`, `_t_u` and any queued events, and keeps only `localStorage._t_c = "0"` so the choice survives the next page load.
-- Calling `consent(true)` after a denial clears it and resumes.
+- **`consent(true)`** upgrades the visitor to full mode and remembers it (`localStorage._t_c = "1"`), so later pages start in full mode. The journey starts with the visit in which they said yes: the pages of that visit, with its landing page and source, are moved to the new id, so the person is counted once and a signup after consent keeps its campaign. A visit is everything up to the yes without a gap of 30 minutes. It can hold several sessions, because a return from an outside login provider or a hosted checkout, or a second campaign link, starts a new one: the sessions before the yes, up to four, move too and stay separate sessions. A visitor who lands from a campaign, signs in with an outside provider and is identified on the return page is therefore one visitor, and their purchase is credited to the campaign. Visits from before that one are not joined. If several people share that visit, [their pages move too](#shared-addresses). Other open tabs switch to full mode with their next event.
+  The server knows the visit by the private pageview of the page on which the yes is given, so the yes has to come after that pageview. The [npm package](/add/npm) sees to it: a `consent(true)` or `identify()` called when your app starts is made once the tracker has loaded and sent the pageview. A hand-written [queue](/add/script-tag#calls-before-the-script-loads) does not: a `consent(true)` or `identify()` waiting in it when the tracker loads comes before the pageview. On a later page of the visit, that page is then recorded in full mode from its first pageview, and the earlier pages stay with the private visitor, who is counted beside the new one. Make the call from the tag's `load` event instead.
+- **`consent(false)`** stops all sending on this page, on later ones and in other open tabs, including a page the browser brings back with the Back button. It deletes `_t_id` (cookie and localStorage), `_t_s`, `_t_u` and any queued events, and keeps only `localStorage._t_c = "0"` so the choice survives the next page load. Another tab sees the choice when it next has something to send; it sends nothing and writes nothing after that.
+- Calling `consent(true)` after a denial clears it and resumes on that page. Another open tab that had something to send while the answer was no has stopped: it stays silent until its next page load, and records again from then.
 
-With `data-mode="private"`, `consent(true)` never upgrades; `consent(false)` still stops sending and is remembered as above. `t.p.js` contains no storage code at all, so there `consent(false)` stops sending for the current page only.
+Two limits remain when a visitor is upgraded in the default mode:
+
+- The server's answer to the page's pageview tells the browser which visit to join. A visitor who says yes, or is identified, and leaves the page before that answer has arrived, as on a page that redirects the moment it loads, counts as two visitors for that visit.
+- The session that begins at the yes does not know the campaign of the visit, because the browser kept nothing before it. When the yes is given on a later page than the campaign's landing page and the visitor then returns to the landing address with its `utm_source`, by the Back button or the same link, that pageview starts a new session: the campaign shows two sessions for the one visit. The visitor is still counted once.
+
+With `data-mode="private"` and with `t.p.js`, `consent(true)` never upgrades, and `consent(false)` stops sending for the current page only. Nothing is stored in these modes, not even the refusal, so the next page counts the visitor again. If your site shows a banner in a private mode, remember the answer yourself and repeat it on every page before the tracker loads:
+
+```html
+<script>
+  window.trailq = window.trailq || [];
+  if (visitorSaidNo) window.trailq.push(['consent', false]); // your own cookie or setting
+</script>
+<script defer src="/_t/t.js" data-site="mysite" data-mode="private"></script>
+```
+
+Or leave the script tag out for that visitor.
 
 ::: info
 Whether you need a banner at all depends on your site and where your visitors are, not only on Trail. In the default mode the tracker itself writes nothing to the browser before consent.
 :::
+
+### People behind one address {#shared-addresses}
+
+A private visitor is an address and a browser version, so people in one office or home who use the same browser version count as one private visitor and share a visit. In the default mode, when one of them accepts or is identified, the pages of the shared visit up to that moment move to that person, including pages the others opened and the earlier sessions of that visit. They stay in that person's journey, and the time spent on a page that was still open goes with it. What the others open afterwards does not. Trail keeps in memory which visits were joined, so after a server restart it joins no visit that began before the restart: a visitor who says yes on a page opened before it counts as a second visitor for that visit, and the sessions a visit had before the restart are not moved. Trail cannot tell the people apart: the browser stores nothing before consent. If journeys of identified users must never hold another person's page, use `data-mode="full"` where you have consent for it, or `data-mode="private"`, which has no journeys of named users.
+
+## Addresses of other pages
+
+A page's referrer and the link behind an outbound click can carry secrets: a reset token, an OAuth code, an email address. Trail stores them without the query string and the `#fragment`, as `https://host/path`, in every mode. The page's own address is stored as its path, plus the `utm_` tags that campaign reports need. This applies to events received after the upgrade; rows stored by v0.2.0 and older keep what they had.
 
 ## Which file to load
 
