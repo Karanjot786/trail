@@ -75,7 +75,7 @@ declare const MODE: string;
   // gone: the pagehide event, from pagehide until the page is shown again.
   let route: string | undefined;
   let q: any[] = [], F: any[] = [], tries = 0, rtm: any, T: any = {}, gone: any;
-  const save = () => MODE == 'full' && full && ls('_t_q', F[0] ? JSON.stringify(F.slice(-50)) : '');
+  const save = () => off() || (MODE == 'full' && full && ls('_t_q', F[0] ? JSON.stringify(F.slice(-50)) : ''));
   // denial: drop the queue and any armed retry, wipe everything, keep only _t_c = "0";
   // data-mode="private" (st false) stops this page only and touches no storage
   const deny = () => {

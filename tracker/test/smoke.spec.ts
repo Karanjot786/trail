@@ -973,6 +973,31 @@ test.describe('a denial reaches every open page (#37)', () => {
     expect((await state(page)).ls).toEqual({ _t_c: '0' });
   });
 
+  test('a success that lands after a denial in another tab does not write an older failure to storage', async ({ page }) => {
+    await page.clock.install(); // the retry of the failure must not run by itself
+    let release!: () => void;
+    const held = new Promise<void>((r) => (release = r));
+    let n = 0;
+    await page.route('**/_t/e', async (route) => {
+      if (++n === 1) return route.fulfill({ status: 503 });
+      await held;
+      await route.fulfill({ status: 204 });
+    });
+    await page.goto('/full.html');
+    await expect.poll(() => page.evaluate(() => localStorage.getItem('_t_q'))).toContain('pageview');
+    await page.evaluate(() => history.pushState({}, '', '/two'));
+    await expect.poll(() => n).toBe(2); // in flight
+    // what consent(false) in another tab leaves behind
+    await page.evaluate(() => {
+      localStorage.clear();
+      localStorage.setItem('_t_c', '0');
+      document.cookie = '_t_id=;Max-Age=0;Path=/';
+    });
+    release();
+    await page.waitForTimeout(300);
+    expect((await state(page)).ls).toEqual({ _t_c: '0' });
+  });
+
   test('a page restored from the back/forward cache after the denial stays silent', async ({ page }) => {
     const c = await capture(page);
     await page.goto('/full.html');
