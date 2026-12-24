@@ -231,3 +231,18 @@ func TestEventMadeEarlyAndSentLateStaysInItsVisit(t *testing.T) {
 		t.Errorf("visitors=%d sessions=%d rows=%d, want 1, 2, 3 after the late event", v, s, n)
 	}
 }
+
+// A call queued before the tracker loads is made a moment before the pageview,
+// and is sent with that page's token (the tracker reads the token when it
+// sends). After a long read it must still land in the visit of its page.
+func TestEventMadeBeforeItsPageviewStaysInItsVisit(t *testing.T) {
+	c, st, h := lateHandler(t, 9, 0)
+	b := &tab{h: h}
+	b.post(t, tabPV)
+	c.add(45 * time.Minute)
+	b.post(t, `"t":"event","m":"p","n":"App open","u":"https://example.com/a","c":2700050`) // 50 ms before the pageview
+	b.post(t, tabEngage+`2700000`)
+	if v, s, n := visits(t, st); v != 1 || s != 1 || n != 2 {
+		t.Errorf("visitors=%d sessions=%d rows=%d, want 1, 1, 2 (pageview and App open)", v, s, n)
+	}
+}
