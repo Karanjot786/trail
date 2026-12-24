@@ -139,9 +139,10 @@ func endMs(d time.Time) int64 { return dayAt(d, 1).UnixMilli() - 1 }
 // ResolveWindow turns a range key and a comparison key into a Window in loc (plan §0.3).
 // Single days compare with the day before; calendar presets compare one calendar step back;
 // rolling windows compare with the same number of days just before; cmp=c:YYYY-MM-DD picks the
-// comparison start (CmpInvalid says why when it cannot be used). A window that is still running (it ends today, so at now) is compared up to
-// the same time of day: its last day is a part of a day, and so is the last day of the comparison.
-// Whole days against a running one would show a fall every morning that shrinks until midnight.
+// comparison start (CmpInvalid says why when it cannot be used). A window that is still running
+// (it ends today, so at now) is compared up to the same time of day: its last day is a part of a
+// day, and so is the last day of the comparison. Whole days against a running one would show a
+// fall every morning that shrinks until midnight.
 // dataStart (unix ms, 0 = unknown) is the site's first event: windows are clamped to it.
 func ResolveWindow(rangeKey, cmp string, now time.Time, loc *time.Location, dataStart int64) (Window, error) {
 	if loc == nil {
