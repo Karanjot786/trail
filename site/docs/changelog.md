@@ -110,6 +110,7 @@ Subscribe with the [RSS feed](/changelog.xml).
 - One broken report no longer takes the whole page with it, and an answer that did not come from Trail (a sign-in page, a captive portal) counts as an error.
 - A share link that does not exist says so, and one that cannot reach the server says that and tries again. Both showed a white page.
 - **Load more** on Activity > Visitors and Sessions reaches the end of the list; it stopped at 1,000 rows. Each press loads as many rows again as are on the page, 1,000 at most. A list of more than 1,000 rows stays as you loaded it, and says so when it changed in the meantime.
+- The line under a table counts the whole list, "Rows 1–50 of 5,217", not only the rows that are loaded. A full report that holds the top 1,000 rows says of how many.
 - The search box on Activity > Visitors and Sessions looks through everybody in the range, not only the rows on the page. On share links it still searches the loaded rows, and now says so. `GET /api/visitors` and `/api/sessions` take the same text as `search`.
 - Activity > Paths works after you switch websites with a goal picked.
 - A website that has sent nothing for a day or more says so under Settings > Websites and Install ("No events for 7 days"). It read "Receiving" and "Everything looks healthy" for ever after its first event.

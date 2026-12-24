@@ -123,11 +123,14 @@ export default function DataTable<T>(props: DataTableProps<T>) {
   // The box can only see the rows that are here.
   const partial = !onSearch && total != null && total > data.length
   const start = dt.pageIndex * dt.pageSize
+  // The list goes on behind the loaded rows (the caller offers to load more), so their pages are not all pages.
+  const all = q && !onSearch ? dt.filteredCount : Math.max(total ?? 0, dt.filteredCount)
+  const pages = `Page ${dt.pageIndex + 1}${all > dt.filteredCount ? '' : ` of ${dt.pageCount}`}`
   const colSpan = visible.length + (onRowFilter ? 1 : 0)
 
   const goTo = (i: number) => {
     dt.setPageIndex(i)
-    setAnnounce(`Page ${i + 1} of ${dt.pageCount}`)
+    setAnnounce(all > dt.filteredCount ? `Page ${i + 1}` : `Page ${i + 1} of ${dt.pageCount}`)
   }
 
   return (
@@ -339,7 +342,7 @@ export default function DataTable<T>(props: DataTableProps<T>) {
       <div className="flex items-center gap-2 border-t border-border px-3 py-2.5 text-small text-muted">
         <span className="tabular-nums">
           {dt.filteredCount ? `Rows ${fmtInt(start + 1)}–${fmtInt(Math.min(dt.filteredCount, start + dt.pageSize))}` : 'Rows 0'} of{' '}
-          {fmtInt(dt.filteredCount)}
+          {fmtInt(all)}
         </span>
         <span className="flex-1" />
         <Button
@@ -352,7 +355,7 @@ export default function DataTable<T>(props: DataTableProps<T>) {
           <ChevronLeft aria-hidden="true" className="size-4" />
         </Button>
         <span className="tabular-nums">
-          Page {dt.pageIndex + 1} of {dt.pageCount}
+          {pages}
         </span>
         <Button
           size="sm"

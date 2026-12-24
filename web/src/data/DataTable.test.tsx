@@ -123,6 +123,12 @@ describe('DataTable', () => {
     expect(screen.getByRole('button', { name: 'Previous page' }).hasAttribute('disabled')).toBe(false)
   })
 
+  it('does not call the loaded rows the whole list', () => {
+    const { container } = setup({ total: 5217 })
+    expect(container.textContent).toContain('Rows 1–25 of 5,217')
+    expect(container.textContent).not.toContain('Page 1 of')
+  })
+
   it('global search filters rows and resets to page 1', () => {
     setup()
     fireEvent.click(screen.getByRole('button', { name: 'Next page' }))
