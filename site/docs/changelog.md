@@ -100,6 +100,7 @@ Subscribe with the [RSS feed](/changelog.xml).
 - A funnel with long steps in a script such as Japanese or Cyrillic can be saved. The body limit was 4 KB, less than such a funnel needs, and the answer was only "bad body". The limit is 32 KB, and a larger body gets `413`.
 - `GET /api/v1/sites/summary?site=all` works with a token for one site and lists that site. It answered `403`.
 - Searching with `q` ignores case in every script: `SÃO` finds São Paulo. It did so only for the letters A to Z.
+- The name of a revoked API token can be used again. Creating a token with it answered "already exists", for a token that no list shows.
 - A CSV export keeps a negative amount as a number. It was written as text, `'-1900`, so a spreadsheet left refunds out of its sums. Names and paths that look like a formula still get the quote.
 - A range with more than 1,000 chart notes shows the newest 1,000. It showed the oldest, so the latest deploys were missing from the charts and from `list_notes`. `GET /api/v1/notes` has the number of notes in the `X-Total-Count` header.
 

@@ -78,12 +78,25 @@ func CreateToken(db *sql.DB, name, scope, site string) (NewToken, error) {
 	if site != "" {
 		out.Site, siteArg = &site, site
 	}
-	_, err = db.Exec(`INSERT INTO api_tokens(id, name, prefix, hash, scope, site_id, created) VALUES(?,?,?,?,?,?,?)`,
+	tx, err := db.Begin()
+	if err != nil {
+		return out, fmt.Errorf("create token: %w", err)
+	}
+	defer func() { _ = tx.Rollback() }() // no-op after Commit
+	// The column is unique over revoked tokens too, which no list shows: one that holds the name
+	// gives it up.
+	if _, err := tx.Exec(`UPDATE api_tokens SET name=name||' (revoked '||id||')' WHERE name=? AND revoked IS NOT NULL`, name); err != nil {
+		return out, fmt.Errorf("create token: %w", err)
+	}
+	_, err = tx.Exec(`INSERT INTO api_tokens(id, name, prefix, hash, scope, site_id, created) VALUES(?,?,?,?,?,?,?)`,
 		id, name, out.Prefix, hash[:], scope, siteArg, out.Created)
 	if err != nil {
 		if strings.Contains(err.Error(), "UNIQUE constraint") {
 			return out, fmt.Errorf("%w: a token named %q", ErrExists, name)
 		}
+		return out, fmt.Errorf("create token: %w", err)
+	}
+	if err := tx.Commit(); err != nil {
 		return out, fmt.Errorf("create token: %w", err)
 	}
 	out.Token = plain

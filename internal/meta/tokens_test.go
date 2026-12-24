@@ -67,3 +67,38 @@ func TestTokenValidation(t *testing.T) {
 		t.Errorf("duplicate name: %v", err)
 	}
 }
+
+// The name of a revoked token can be used again (#273), as often as one likes: no list shows the
+// revoked one, so "already exists" named a token nobody could find.
+func TestRevokedTokenFreesItsName(t *testing.T) {
+	db := openDB(t)
+	var revoked []string
+	for range 3 {
+		nt, err := CreateToken(db, "laptop", ScopeRead, "")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := CreateToken(db, " laptop ", ScopeWrite, ""); !errors.Is(err, ErrExists) {
+			t.Fatalf("a second live token of that name: %v", err)
+		}
+		if err := RevokeToken(db, nt.ID); err != nil {
+			t.Fatal(err)
+		}
+		revoked = append(revoked, nt.Token)
+	}
+	live, err := CreateToken(db, "laptop", ScopeRead, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if list, err := ListTokens(db); err != nil || len(list) != 1 || list[0].ID != live.ID || list[0].Name != "laptop" {
+		t.Errorf("list %+v, %v; want the live one", list, err)
+	}
+	for _, plain := range revoked {
+		if _, ok := LookupToken(db, plain); ok {
+			t.Error("a revoked token works again")
+		}
+	}
+	if tok, ok := LookupToken(db, live.Token); !ok || tok.ID != live.ID {
+		t.Errorf("the new token: %+v %v", tok, ok)
+	}
+}
