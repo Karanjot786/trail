@@ -10,7 +10,7 @@ The image `ghcr.io/karanjot786/trail` is built for `linux/amd64` and `linux/arm6
 | Tag | What it is |
 |---|---|
 | `latest` | The newest release |
-| `0.2`, `0.2.0` | A release line, or one exact release |
+| `0.3`, `0.3.0` | A release line, or one exact release |
 | `edge` | The `main` branch, rebuilt on every push |
 
 ## One command

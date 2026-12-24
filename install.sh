@@ -11,7 +11,7 @@
 # the service does not stay up.
 #
 # Settings (environment variables):
-#   TRAIL_VERSION      release tag to install, e.g. v0.2.0 (default: latest)
+#   TRAIL_VERSION      release tag to install, e.g. v0.3.0 (default: latest)
 #   TRAIL_ADDR         listen address written to a new /etc/trail.env (default: 127.0.0.1:8080)
 #   TRAIL_TZ           IANA time zone written to a new /etc/trail.env (default: this server's zone, else UTC)
 #   TRAIL_INSTALL_DIR  where the binary goes (default: where trail.service runs it, else /usr/local/bin);

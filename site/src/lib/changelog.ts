@@ -1,6 +1,13 @@
 // Single source for the changelog page and the RSS feed.
 export const changes = [
   {
+    id: 'v0-3-0',
+    title: 'v0.3.0: numbers, privacy and reliability',
+    date: '2026-12-24',
+    summary:
+      'Every screen counts visitors, goals and revenue the same way, a refused consent reaches every open tab, reports need much less memory, and a restart no longer loses accepted events. Goals can be edited and filtered by, MCP works with the official client libraries, and trail-analytics 0.3.1 fixes the first-party proxy, init and verify. Before you upgrade: some past numbers change, the read API refuses values it misread before, Docker Compose users need the new compose.yaml and should check their backups, Fly.io needs kill_timeout = 30, and the macOS binary needs macOS 13.',
+  },
+  {
     id: 'v0-2-0',
     title: 'v0.2.0: bug-fix pass',
     date: '2026-11-24',

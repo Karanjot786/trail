@@ -19,11 +19,11 @@ An upgrade is a new binary or image over the same SQLite file. Schema changes ru
    | From source, built elsewhere | `git pull`, repeat the [build and copy](/install/binary#build-from-source), then `sudo systemctl restart trail` |
    | Fly.io | `git pull && fly deploy` |
 
-   Pin a version to choose when you move: `ghcr.io/karanjot786/trail:0.2` (or `:0.2.0`), or `TRAIL_VERSION=v0.2.0` for the install script. `:edge` follows the `main` branch.
+   Pin a version to choose when you move: `ghcr.io/karanjot786/trail:0.3` (or `:0.3.0`), or `TRAIL_VERSION=v0.3.0` for the install script. `:edge` follows the `main` branch.
 
 The tracker files are embedded in the binary, so sites that load `/_t/t.js` get the new tracker as soon as the server restarts. They are served with `Cache-Control: public, max-age=3600`, so browsers pick them up within an hour.
 
-Read the [changelog](/changelog) before upgrading.
+Read the [changelog](/changelog) before upgrading. For v0.3.0, start with [Before you upgrade](/changelog#before-v0-3-0): it lists what to do, which numbers change and what is refused now.
 
 Every upgrade restarts the server, and a restart gives all private visitors (those counted without a cookie) a new id. People who are in the middle of a visit, or who come back later the same day, are counted a second time, so Visitors for the day of an upgrade is a little too high and What changed can show that day as growth. Upgrade in a quiet hour to keep it small. See [what private counting cannot do](/tracking/privacy#limits).
 

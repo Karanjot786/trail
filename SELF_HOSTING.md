@@ -96,7 +96,7 @@ stats.example.com {
 sudo systemctl reload caddy
 ```
 
-Options for the script, set as environment variables: `TRAIL_VERSION=v0.2.0` pins a release, `TRAIL_ADDR=:8080` listens on every interface, `TRAIL_INSTALL_DIR=/opt/trail` installs elsewhere, and `TRAIL_NO_SERVICE=1` skips systemd. The service cannot run a binary in a home directory, so use one only together with `TRAIL_NO_SERVICE=1`:
+Options for the script, set as environment variables: `TRAIL_VERSION=v0.3.0` pins a release, `TRAIL_ADDR=:8080` listens on every interface, `TRAIL_INSTALL_DIR=/opt/trail` installs elsewhere, and `TRAIL_NO_SERVICE=1` skips systemd. The service cannot run a binary in a home directory, so use one only together with `TRAIL_NO_SERVICE=1`:
 
 ```sh
 curl -fsSL https://raw.githubusercontent.com/karanjot786/trail/main/install.sh | TRAIL_NO_SERVICE=1 TRAIL_INSTALL_DIR=$HOME/.local/bin sh
@@ -147,7 +147,7 @@ What an update changes for people:
 - Visits to subdomains count as `production`. Those stored before v0.2.0 keep `preview`, so the default view can show a jump on the day of the upgrade.
 - The server no longer sets the `_t_id` cookie; the script does. On Safari, script-written storage expires after 7 days without a visit.
 
-Pin a version (`ghcr.io/karanjot786/trail:0.2`, `TRAIL_VERSION=v0.2.0`) if you want to choose when to move. Read the [changelog](site/docs/changelog.md) before a big jump. The tracker is embedded, so your sites get the new `t.js` once the server restarts.
+Pin a version (`ghcr.io/karanjot786/trail:0.3`, `TRAIL_VERSION=v0.3.0`) if you want to choose when to move. Read the [changelog](site/docs/changelog.md) before a big jump. The tracker is embedded, so your sites get the new `t.js` once the server restarts.
 
 ### Upgrading: history fold
 

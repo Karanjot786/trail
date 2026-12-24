@@ -7,7 +7,9 @@ description: What changed in each Trail release, newest first.
 
 Subscribe with the [RSS feed](/changelog.xml).
 
-## Unreleased {#unreleased}
+## v0.3.0: numbers, privacy and reliability {#v0-3-0}
+
+<time datetime="2026-12-24">2026-12-24</time>
 
 This release makes Trail's numbers agree on every screen, keeps a visitor's refusal, protects small servers from long reports, and fixes installing, backups, revenue and the npm package.
 
