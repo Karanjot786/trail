@@ -228,3 +228,30 @@ func TestPrivateResumeNewSource(t *testing.T) {
 		t.Errorf("after restart, same campaign again: session %s, want %s", s6, s)
 	}
 }
+
+// Which visits were joined is kept in memory, and /_t/e takes requests from anyone: an entry
+// must go once no token of its visit opens any more (24 hours), or the map only ever grows.
+func TestJoinedVisitIsForgottenAfterADay(t *testing.T) {
+	c := newClock(time.UTC, 9, 0)
+	p := NewPrivate(time.UTC, c.now)
+	v := visit{Session: "0011223344556677"}
+	p.Link("s1", v, "anon-new", "sess-new", c.now())
+	p.Link("s1", visit{Session: "8899aabbccddeeff"}, "anon-two", "sess-two", c.now().Add(2*time.Hour))
+
+	c.add(23 * time.Hour)
+	p.Identify("s1", ip, ua) // any request sweeps
+	if l, ok := p.Linked("s1", v); !ok || l.anon != "anon-new" || l.session != "sess-new" {
+		t.Fatalf("after 23 hours the join is %+v, %v: a token of the visit still opens, so it must be known", l, ok)
+	}
+	c.add(time.Hour + 2*time.Minute)
+	p.Identify("s1", ip, ua)
+	if _, ok := p.Linked("s1", v); ok {
+		t.Error("the join is still kept after 24 hours")
+	}
+	p.mu.Lock()
+	n := len(p.links)
+	p.mu.Unlock()
+	if n != 1 {
+		t.Errorf("%d joins kept, want 1: the one made two hours later", n)
+	}
+}
