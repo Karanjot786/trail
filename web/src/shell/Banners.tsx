@@ -38,14 +38,14 @@ export function resetGone(): void {
 export function Banners() {
   const tz = useReportTz()
   const s = useUrlState()
-  const { site, share } = useSite()
+  const { site, share, unknown } = useSite()
   const online = useOnline()
   const stats = useStats()
   const isGone = useGone()
   const { preset, presetLabel } = useDataMode()
   const isShare = s.prefix.startsWith('/share/')
-  // Settings and welcome show no numbers and fetch no stats, so no stats notice belongs there.
-  const noStats = s.screen === 'settings' || s.screen === 'welcome'
+  // Settings, welcome and the page of a deleted site show no numbers, so no stats notice belongs there.
+  const noStats = s.screen === 'settings' || s.screen === 'welcome' || unknown
 
   // A goal filter names its goal, and a goal can be renamed or deleted: then the filter in a bookmark, a saved
   // view or a share link matches nothing, and every number reads 0.
@@ -80,7 +80,7 @@ export function Banners() {
         <Eye size={14} aria-hidden="true" />
         <span>
           <b>Read-only link</b>
-          {` of ${share?.site.domain ?? site?.domain ?? 'this site'}. The range${s.filters.length ? ` and ${s.filters.length === 1 ? 'filter are' : `${s.filters.length} filters are`}` : ' is'} part of the link. Visitors appear with stand-in names.${share?.hideRevenue || s.hideRevenue ? ' Revenue is hidden.' : ''}`}
+          {` of ${share?.site.domain ?? site?.domain ?? 'this site'}. The range${s.filters.length ? ` and ${s.filters.length === 1 ? 'filter' : `${s.filters.length} filters`} are` : ' is'} part of the link. Visitors appear with stand-in names.${share?.hideRevenue || s.hideRevenue ? ' Revenue is hidden.' : ''}`}
         </span>
       </div>,
     )
@@ -102,8 +102,8 @@ export function Banners() {
       <div key="fail" className="notice" data-tone="bad" role="alert">
         <TriangleAlert size={14} aria-hidden="true" />
         <span>
-          <b>Refresh failed.</b> These numbers are from {stats.updatedAt ? hhmm(stats.updatedAt, tz) : 'earlier'} and may be out of date; they stay greyed until Trail can refresh. Nothing is lost:
-          events are still being recorded.
+          <b>Refresh failed.</b> These numbers are from {stats.updatedAt ? hhmm(stats.updatedAt, tz) : 'earlier'} and may be out of date; they stay greyed until Trail can refresh. It
+          tries again by itself.
         </span>
         <span className="spacer" />
         <Button size="sm" onClick={() => stats.refetch()}>

@@ -323,7 +323,7 @@ describe('ShareDialog', () => {
     await flush()
     const dlg = screen.getByRole('dialog', { name: /share/i })
     expect(dlg.textContent).toContain('Anyone with the link')
-    expect(dlg.textContent).toContain('Country is IN')
+    expect(dlg.textContent).toContain('Country is India')
     expect(dlg.textContent).toContain('Device is mobile')
     fireEvent.click(within(dlg).getByRole('switch', { name: 'Hide revenue' }))
     fireEvent.click(within(dlg).getByRole('radio', { name: '30 days' }))
@@ -332,9 +332,45 @@ describe('ShareDialog', () => {
     expect(createShare).toHaveBeenCalledWith(expect.objectContaining({ site: 'demo', hideRevenue: true, ttl: '30d', state: current() && 'site=demo&f=country%3AIN&f=device%3Amobile' }))
     expect(dlg.textContent).toContain('expires in 30 days')
     fireEvent.click(within(dlg).getByRole('button', { name: /revoke/i }))
+    expect(api.deleteShare).not.toHaveBeenCalled() // it asks first (#212)
+    fireEvent.click(await screen.findByRole('button', { name: 'Revoke link' }))
     await flush()
     expect(api.deleteShare).toHaveBeenCalledWith('sh1abc')
     expect(dlg.textContent).not.toContain('expires in 30 days')
+  })
+})
+
+describe('the link that the Share dialog makes (#171)', () => {
+  const make = async (url: string, hide = false) => {
+    H.sites = [site('demo', { features: { revenue: true, crawlers: false, currency: 'USD' } })]
+    mocked(createShare).mockResolvedValue({ id: 'sh1abc', label: '', site: 'demo', state: '', hideRevenue: hide, created: 1, expires: null, lastUsed: null, url: '/share/shr_x/' })
+    visit(url)
+    render(<ShareDialog open onOpenChange={() => {}} />)
+    await flush()
+    if (hide) fireEvent.click(screen.getByRole('switch', { name: 'Hide revenue' }))
+    const names = screen.getByText('Screen').nextElementSibling!.textContent
+    fireEvent.click(screen.getByRole('button', { name: /create/i }))
+    const input = (await screen.findByLabelText('New share link')) as HTMLInputElement
+    return [names, new URL(input.value).pathname]
+  }
+  it.each([
+    ['/?site=demo', 'Overview', '/share/shr_x/'],
+    ['/acquisition/campaigns?site=demo', 'Acquisition', '/share/shr_x/acquisition/campaigns'],
+    ['/conversions/goals/3?site=demo', 'Conversions', '/share/shr_x/conversions/goals/3'],
+    ['/settings/tokens?site=demo', 'Overview', '/share/shr_x/'],
+  ])('%s opens on %s', async (url, name, path) => {
+    const [names, got] = await make(url)
+    expect(names).toContain(name)
+    expect(got).toBe(path)
+  })
+  it('never opens on the Revenue screen that it hides', async () => {
+    expect(await make('/revenue?site=demo', true)).toEqual(['Overview, and the other screens of this site', '/share/shr_x/'])
+  })
+  it('does not promise that a link cannot be passed on (#227)', async () => {
+    visit('/?site=demo')
+    render(<ShareDialog open onOpenChange={() => {}} />)
+    expect(document.body.textContent).toContain('Anyone they forward the link to can open it too.')
+    expect(document.body.textContent).not.toMatch(/cannot .*share it on/)
   })
 })
 
@@ -365,6 +401,35 @@ describe('Sharing, Data and Config', () => {
     await flush()
     expect(document.body.textContent).toContain('never expires')
     expect(screen.getByRole('button', { name: /revoke/i })).toBeTruthy()
+  })
+
+  it('Sharing asks before it revokes, then moves the focus to the next link (#212)', async () => {
+    H.shares = ['aaaaaa', 'bbbbbb'].map((id) => ({ id, label: 'x', site: 'docs', state: '', hideRevenue: false, created: 1, expires: null, lastUsed: null }))
+    visit('/settings/sharing?site=demo')
+    render(<SettingsScreen />)
+    await flush()
+    fireEvent.click(screen.getByRole('button', { name: 'Revoke link …aaaaaa' }))
+    const dlg = await screen.findByRole('dialog', { name: 'Revoke link …aaaaaa?' })
+    expect(api.deleteShare).not.toHaveBeenCalled()
+    fireEvent.click(within(dlg).getByRole('button', { name: 'Revoke link' }))
+    await flush()
+    await flush()
+    expect(api.deleteShare).toHaveBeenCalledWith('aaaaaa')
+    expect(screen.queryByRole('button', { name: 'Revoke link …aaaaaa' })).toBeNull()
+    expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Revoke link …bbbbbb' }))
+  })
+
+  it('single-key shortcuts have a switch (#223)', async () => {
+    H.config = { version: 'v', tz: 'UTC', demo: false, geo: { source: 'custom', build: '1' }, ingestRps: 0, envSites: [], envTokens: 0, dbFile: 'trail.db' }
+    visit('/settings/config?site=demo')
+    render(<SettingsScreen />)
+    await flush()
+    const sw = screen.getByRole('switch', { name: 'Single-key shortcuts' })
+    expect(sw.getAttribute('aria-checked')).toBe('true')
+    fireEvent.click(sw)
+    expect(getUi().keys).toBe(false)
+    fireEvent.click(sw)
+    expect(getUi().keys).toBe(true)
   })
 
   it('the export link points at the current site', async () => {

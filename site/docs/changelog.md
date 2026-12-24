@@ -161,7 +161,7 @@ Subscribe with the [RSS feed](/changelog.xml).
 
 - Typing in an open menu, such as the website list, finds the item that starts with those letters. It triggered the page's single-key shortcuts, so a name with an s, f or t changed the theme or opened another dialog.
 - Two websites with the same domain can be told apart: the website list, the All websites cards, the command palette, API tokens, share links and assistants show the id behind the domain when it is not unique.
-- **AI visibility works on share links.** Its Funnel and Agents tabs said "Could not load this". A link with filters has no Agents tab, because that report covers the whole site.
+- **AI visibility works on share links.** Its Funnel and Agents tabs said "Could not load this". A link with filters has no Agents tab, because that report covers the whole site. Links made before work too, and agents have stand-in names there, as visitors do.
 - One viewer of a share link can no longer shut out the others. The limit of 300 requests a minute held for all viewers of a link together; now each has it, and a link serves 3,000.
 - The reports on the screen refresh by themselves, not only the Overview totals. When the totals have moved, the lists and the chart follow every 5 minutes, less often when they take the server long, and at once when you come back to the tab. In between, the line under the header gives their age: "Updated 7s ago · reports from 3 min ago". When nothing new happened, only the totals are asked for.
 - A report that failed is tried again by itself until the server answers. Before, it stayed broken until you pressed Try again.
@@ -197,6 +197,45 @@ Subscribe with the [RSS feed](/changelog.xml).
 - A table that is wider than the screen fades at its right edge, so a phone shows that there are more columns.
 - Funnel names in the switcher are whole on phones; the row scrolls.
 - Settings → Install said it updates by itself once the snippet is live, and did not. It now checks again every 30 seconds until events arrive. The README's description of the panel matches it.
+- A link with a word like `constructor` in its address opens the dashboard; it showed a blank page.
+- Times such as "3 h ago" read the same on every screen and count from the server's clock, so a device whose clock is wrong no longer calls old visits "just now". "Yesterday" means the calendar day before, in the time zone of the reports; it was used for anything up to 48 hours old.
+- The strip of visits in a journey starts on the right day around a clock change.
+- A source, channel, campaign or other row whose visitors all first came from somewhere else has no goal rate ("n/a") instead of 0%. In the API and MCP `convRate` is missing or `null` there.
+- Net revenue on the Revenue screen is compared by the same rule as on the Overview: with fewer than 5 earlier purchases it says "too little data", not "+12,900%". An amount of 0 made of sales and refunds is no longer called "no purchases", and a change from nothing reads "new" instead of "+new".
+- Revenue by campaign names its row of buyers without one: "No campaign (untagged)".
+- The command palette finds countries by name, goals, and visitors by any part of their ID, as its texts say. It lists every screen, website and range before you type; it stopped after six. Filter chips, saved views and share links write "Country is India", not "IN".
+- Dates outside this year name their year, in the date button, saved views, share links and charts: "Dec 24, 2025 – Dec 23, 2026". A range over several years read like a few months, and one of a year like a single day.
+- On phones the title of a screen is whole, also with a custom range. The date button is shorter there ("Nov 1–30") and has no icon.
+- Charts compare each hour with the same hour by the clock on days when the clocks change; every hour after the change was one off.
+- A day with more refunds than sales has a bar below the zero line on the revenue charts. It was a stray dash under the chart, and the small line in the Net revenue tile ran out of the tile.
+- The Overview chart shows every note of a day, draws notes and the goal line for Net revenue too, writes the goal by its name ("Visited docs: 3", not "3 visited docss"), and labels small rates with decimals instead of 0%, 1%, 1%, 2%. The dashed line ends with the chart when the earlier month is longer.
+- The Agents chart for Today stops at the current hour; it read out the rest of the day as zeros.
+- What changed says what each number is against ("vs prev. 30 days"), separates thousands, and keeps **How it is worked out** on tablets.
+- **When people visit** names the days that it covers. It said "Last 4 weeks" also for a range in the past.
+- The goal-rate column of the Overview explains its base as Acquisition does: visitors whose first visit came from the row, not all visitors in it.
+- The journey explains its times as they are measured (how long a page was visible) and no longer says that it covers 180 days: it holds every visit.
+- A new, changed or deleted goal shows at once on every screen, also in the panels and the chart of the Overview, not after a reload. Deleting a goal, a funnel or a token that is already gone counts as done, and a second click on Delete does nothing.
+- A funnel step that you point at another page or event no longer keeps the name of the old one.
+- Export CSV on Activity > Visitors and Sessions has the order of the table.
+- Activity > Events no longer says that "150% of 8 visitors" sent an event, when some senders had no page view.
+- While a new range or filter loads, the numbers of the last one are faded, so they do not pass for the new ones.
+- Live says "as of 10:05, not updating" when the server stops answering, and asks again by itself; it said "updated just now" for as long as nobody reloaded.
+- When your session ends, the sign-in covers the page and a half-written goal or funnel is still there afterwards.
+- A website that was deleted in another tab is reported as gone, not as "Refresh failed".
+- Switching website from the command palette or a saved view leaves the open goal instead of saying "This goal no longer exists". A saved view opened from Settings shows on the Overview. A search typed in a table is cleared when you switch website or report tab.
+- The form for a custom comparison opens on the comparison you see, counts the days as the server does, and is off when the range already holds all the data of the site. After it, and after the custom range, the keyboard is back on the button.
+- AI visibility with a single day selected says that its numbers compare seven days with the seven before, in the header too, also for a day picked as a custom range.
+- The list of agent sessions on AI visibility says that it holds the latest 50.
+- Create token works for domains of any length and more than twice a minute. The token name has the seconds, and a long domain is cut.
+- You can enter an international domain such as `münchen.de`; it is saved in the form that browsers send (`xn--mnchen-3ya.de`). The first-run walkthrough takes an IP address or `localhost`, as Settings does.
+- On Acquisition > Campaigns a row without a campaign name opens the report of its first tag; a click did nothing. Rows with a name open the report of the whole campaign, and the text above the table says so.
+- A share link opens on the screen it was made on, with its chart metric and panel tabs; it always opened on a default Overview. Whoever has it can change those.
+- Revoking a share link asks first, as revoking a token does. The Share dialog says that a link can be passed on, and shows every choice on phones.
+- On share links the Events screen and the journeys know the goals of the site.
+- Single-key shortcuts can be turned off in Settings > Config and appearance, for people who dictate or press keys by accident. `⌘K` keeps working.
+- Live: the tile and the list count the same events, the globe no longer runs behind the caption, and an empty list does not ask you to select one.
+- On phones: long names no longer push the numbers of a table, the close button of a sheet or a goal card off the screen, many goals on Paths scroll in their row, and the open section of Settings is in view.
+- The copy button no longer covers the end of a command, the header no longer covers the control that has the keyboard, and the red button of a dialog is readable in the light theme.
 
 ### Tracker
 

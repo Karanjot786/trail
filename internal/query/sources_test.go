@@ -99,6 +99,26 @@ func TestBreakdownSourceColumns(t *testing.T) {
 	}
 }
 
+// A source whose visitors all first came from elsewhere has nobody to be a share of: no rate, not 0%.
+func TestRateWithoutFirstTouchPeople(t *testing.T) {
+	db := fixture(t,
+		ref(pv("A", "s1", "/", t0-40*day), "google.com"),
+		utm(pv("A", "s2", "/", t0), "partner", "email", "winter"), custom("A", "s2", "Signup", t0+10),
+	)
+	goalOf(t, db, "Signup", "event", "Signup")
+	rows, err := Breakdown(db, around(), "source", "", 10)
+	if err != nil || len(rows) != 1 || rows[0].Visitors != 1 {
+		t.Fatalf("%+v %v", rows, err)
+	}
+	if r := rows[0]; r.ConvRate != nil || r.RevenueMinor == nil || *r.RevenueMinor != 0 {
+		t.Fatalf("partner: rate %v, revenue %v; want none and 0", r.ConvRate, r.RevenueMinor)
+	}
+	cs, err := Campaigns(db, around())
+	if err != nil || len(cs) != 1 || cs[0].ConvRate != nil {
+		t.Fatalf("campaigns %+v %v", cs, err)
+	}
+}
+
 func TestBreakdownFirstTouchRevenue(t *testing.T) {
 	db := fixture(t,
 		ref(pv("A", "s1", "/", t0), "google.com"), purchase("A", "s1", t0+1, 49, ""),

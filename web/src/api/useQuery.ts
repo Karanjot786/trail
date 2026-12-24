@@ -2,8 +2,9 @@
 // abort of superseded requests, polling that pauses while the tab is hidden or the browser is offline,
 // `stale` (data older than 10 minutes), and the two app-wide signals: Unauthorized → login gate, Gone → share banner.
 // A failed request is tried again by itself, with a growing pause, until it works or the page moves on.
-import { useCallback, useEffect, useReducer, useRef } from 'react'
+import { useCallback, useEffect, useReducer, useRef, useSyncExternalStore } from 'react'
 import { Gone, HttpError, Unauthorized } from './client'
+import { apiQuery } from '../state/url'
 import { useUrlState } from '../state/useUrlState'
 
 export interface QueryOpts {
@@ -53,10 +54,25 @@ const readers = new Map<string, Set<() => void>>()
 // One request per key at a time: a second hook with the same key joins the request in flight.
 const inflight = new Map<string, { p: Promise<unknown>; users: number; ctl: AbortController }>()
 export const STALE_AFTER_MS = 10 * 60_000
+/** A polled request that nobody answers is given up after this long, else it would stop the polling for good. The
+ * server lets a report wait 30 s for its turn and run for 25 s, so a slow answer still arrives in time. */
+export const POLL_TIMEOUT_MS = 65_000
+
+// Hooks that still show the numbers of the range or filters before the current ones.
+const outdated = new Set<object>()
+const outdatedListeners = new Set<() => void>()
+/** True while a report on screen shows the previous range or filters, because the new ones are still loading. */
+export function useOutdated(): boolean {
+  return useSyncExternalStore(
+    (f) => (outdatedListeners.add(f), () => void outdatedListeners.delete(f)),
+    () => outdated.size > 0,
+    () => false,
+  )
+}
 
 type Signal = 'unauthorized' | 'gone'
 const signals: Record<Signal, Set<(e: Error) => void>> = { unauthorized: new Set(), gone: new Set() }
-export function onUnauthorized(f: () => void): () => void {
+export function onUnauthorized(f: (e: Error) => void): () => void {
   signals.unauthorized.add(f)
   return () => void signals.unauthorized.delete(f)
 }
@@ -176,7 +192,8 @@ const online = () => (typeof navigator === 'undefined' ? true : navigator.onLine
 
 export function useQuery<T>(key: string, fn: (signal: AbortSignal) => Promise<T>, opts: QueryOpts = {}): QueryResult<T> {
   const { staleMs = 30_000, pollMs, enabled = true, keepPrevious = true, keepOnError = false, report = false } = opts
-  const { site, prefix } = useUrlState()
+  const state = useUrlState()
+  const { site, prefix } = state
   const [, rerender] = useReducer((n: number) => n + 1, 0)
   const fnRef = useRef(fn)
   fnRef.current = fn
@@ -184,9 +201,11 @@ export function useQuery<T>(key: string, fn: (signal: AbortSignal) => Promise<T>
   const loading = useRef(false)
   const wasLoading = useRef(false)
   // The last data this hook showed, so a new key keeps the previous numbers on screen while it loads.
-  const shown = useRef<{ data?: unknown; at: number | null; scope: string }>({ at: null, scope: '' })
+  const shown = useRef<{ data?: unknown; at: number | null; scope: string; view: string }>({ at: null, scope: '', view: '' })
   // Previous data is only ever shown within the same site (and share link).
   const scope = `${prefix}|${site}`
+  const view = apiQuery(state).toString()
+  const polled = !!pollMs
 
   // The promise settles when this hook is done with the request, whatever came of it.
   const ask = useCallback((): Promise<void> => {
@@ -196,8 +215,22 @@ export function useQuery<T>(key: string, fn: (signal: AbortSignal) => Promise<T>
     let req = inflight.get(key)
     if (!req) {
       const c = new AbortController()
+      const net = new AbortController()
+      let late = 0
+      c.signal.addEventListener('abort', () => (window.clearTimeout(late), net.abort()))
       const asked = Date.now()
-      const p = fnRef.current(c.signal)
+      const answer = fnRef.current(net.signal)
+      const p = !polled
+        ? answer
+        : Promise.race([
+            answer,
+            new Promise<never>((_, reject) => {
+              late = window.setTimeout(() => {
+                reject(new Error('Trail did not answer in time'))
+                net.abort()
+              }, POLL_TIMEOUT_MS)
+            }),
+          ])
       req = { p, users: 0, ctl: c }
       const r = req
       inflight.set(key, r)
@@ -216,6 +249,7 @@ export function useQuery<T>(key: string, fn: (signal: AbortSignal) => Promise<T>
           reportError(err)
         },
       ).finally(() => {
+        window.clearTimeout(late)
         if (inflight.get(key) === r) inflight.delete(key)
       })
     }
@@ -248,7 +282,7 @@ export function useQuery<T>(key: string, fn: (signal: AbortSignal) => Promise<T>
         rerender()
       })
     })
-  }, [key])
+  }, [key, polled])
   const run = useCallback(() => void ask(), [ask])
 
   useEffect(() => {
@@ -353,9 +387,22 @@ export function useQuery<T>(key: string, fn: (signal: AbortSignal) => Promise<T>
     }
   }, [enabled, failed, entry?.fails, pause, run])
 
-  if (entry && entry.data !== undefined) shown.current = { data: entry.data, at: entry.at, scope }
+  if (entry && entry.data !== undefined) shown.current = { data: entry.data, at: entry.at, scope, view }
   const prevOk = keepPrevious && shown.current.scope === scope && (keepOnError || !entry?.error)
   const data = (entry?.data ?? (prevOk ? shown.current.data : undefined)) as T | undefined
+  // Reports only: they are what a range or filter changes. A failed one has its own notice.
+  const old = enabled && (!!report || keepOnError) && !entry?.error && entry?.data === undefined && data !== undefined && shown.current.view !== view
+  useEffect(() => {
+    if (!old) return
+    const me = {}
+    const tell = () => outdatedListeners.forEach((f) => f())
+    outdated.add(me)
+    tell()
+    return () => {
+      outdated.delete(me)
+      tell()
+    }
+  }, [old])
   const at = entry?.data !== undefined ? entry.at : prevOk ? shown.current.at : null
   return {
     data,

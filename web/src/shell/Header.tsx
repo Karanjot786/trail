@@ -1,4 +1,5 @@
 // The header (plan F1-5): title, live pill, RangePicker, CompareMenu and Share; the filter bar is sticky with it.
+import { useLayoutEffect, useRef } from 'react'
 import { Link2, Menu as MenuIcon, PanelLeft } from 'lucide-react'
 import { SCREENS } from '../routes'
 import { useUrlState } from '../state/useUrlState'
@@ -29,9 +30,22 @@ export function Header() {
   const title = SCREENS.find((r) => r.id === s.screen)?.label ?? 'Overview'
   const showRange = s.screen !== 'settings' && s.screen !== 'live'
   const lc = stats.data?.online
+  const ref = useRef<HTMLElement>(null)
+  // The header covers the top of the page and its height changes with the filters: scroll what gets the focus clear of it.
+  useLayoutEffect(() => {
+    const el = ref.current
+    const root = document.documentElement
+    if (!el || typeof ResizeObserver !== 'function') return
+    const ro = new ResizeObserver(() => (root.style.scrollPaddingTop = `${el.offsetHeight + 8}px`))
+    ro.observe(el)
+    return () => {
+      ro.disconnect()
+      root.style.scrollPaddingTop = ''
+    }
+  }, [])
   const frozen = !online || (stats.error != null && stats.data != null)
   return (
-    <header className="top" id="top">
+    <header className="top" id="top" ref={ref}>
       <div className="top-in">
         <button
           type="button"

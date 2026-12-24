@@ -135,10 +135,11 @@ code.inl { font-family: var(--font-mono); font-size: 12px; padding: 1px 5px; bor
 
 @media (max-width: 900px) {
   .settings { grid-template-columns: 1fr; gap: 12px; }
-  .set-rail { position: static; flex-direction: row; overflow-x: auto; gap: 4px; scrollbar-width: none; border-bottom: 1px solid var(--border); padding-bottom: 8px; }
+  .set-rail { position: static; flex-direction: row; overflow-x: auto; gap: 4px; scrollbar-width: none; border-bottom: 1px solid var(--border); padding: 0 24px 8px 0;
+    mask-image: linear-gradient(90deg, black calc(100% - 24px), transparent); }
   .set-rail .nav-label { display: none; }
   .set-rail a { white-space: nowrap; }
-  .form-row { grid-template-columns: 1fr; gap: 8px; }
+  .form-row, .form-row.tight { grid-template-columns: 1fr; gap: 8px; }
   .scard-h, .srow { flex-wrap: wrap; }
   .kv { grid-template-columns: 110px minmax(0, 1fr); }
 }
@@ -147,5 +148,5 @@ code.inl { font-family: var(--font-mono); font-size: 12px; padding: 1px 5px; bor
  * light theme --success on the selected row's --hover is 4.56:1 (plan F5-1, proto R-17). */
 .srow .badge[data-tone="good"] { background: transparent; border-color: color-mix(in srgb, var(--success) 45%, transparent); }
 /* Long one-line snippets wrap inside the card, clear of the copy button. */
-.scard .codeblock .code { white-space: pre-wrap; overflow-wrap: anywhere; padding-right: 48px; }
+.scard .codeblock .code pre { white-space: pre-wrap; overflow-wrap: anywhere; }
 .set-field > label.set-check { font-weight: 400; margin: 0; }

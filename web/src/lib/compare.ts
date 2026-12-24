@@ -2,7 +2,7 @@
 // Frozen after P0. Port of the prototype's TE.compare, with rates as 0–1 fractions and money in hundredths.
 //   - fewer than MIN_BASE in the earlier period: counts show the plain difference, never "+700%"
 //   - rates, averages and money backed by fewer than MIN_BASE (`n`: sessions, visitors or purchases): "too little data"
-//   - money at 0 in this period: "no purchases", never a red "-100%"
+//   - money at 0 without purchases in this period (`curN`): "no purchases", never a red "-100%"
 //   - rates: the difference in percentage points ("pt", read out as "points")
 import type { Basis } from '../api/types'
 import { fmtInt } from './format'
@@ -22,11 +22,11 @@ export const MIN_BASE = 5
 
 const finite = (x: number | null): x is number => x != null && Number.isFinite(x)
 
-export function compare(cur: number | null, prev: number | null, kind: DeltaKind, goodWhen: 'up' | 'down' | 'flat', n?: number): Delta {
+export function compare(cur: number | null, prev: number | null, kind: DeltaKind, goodWhen: 'up' | 'down' | 'flat', n?: number, curN = 0): Delta {
   const quiet = (mode: Delta['mode'], text: string): Delta => ({ mode, text, sign: '', tone: 'flat', up: null, cur, prev })
   if (!finite(prev)) return quiet('none', 'no earlier data')
   if (!finite(cur)) return quiet('none', 'no data')
-  if (kind === 'money' && cur === 0) return quiet('none', 'no purchases')
+  if (kind === 'money' && cur === 0 && !curN) return quiet('none', 'no purchases')
   if ((kind === 'rate' || kind === 'duration' || kind === 'money') && n != null && n < MIN_BASE) return quiet('low', 'too little data')
   if (cur === 0 && prev === 0) return quiet('flat', 'no change')
 
@@ -64,14 +64,13 @@ export function compare(cur: number | null, prev: number | null, kind: DeltaKind
 export function deltaLabel(d: Delta, basis: Basis): { pill: string; sr: string; tip: string } {
   const vs = basis.none ? '' : basis.text
   const spoken = d.text.replace(/ pt$/, ' points')
+  if (d.text === 'new') return { pill: 'new', sr: 'new, nothing in the earlier period', tip: `${vs ? `${vs.charAt(0).toUpperCase()}${vs.slice(1)}. ` : ''}Nothing in the earlier period, so there is no percentage.` }
   const directed = d.up != null
   const pill = directed ? `${d.sign}${d.text}` : d.text
   const sr = directed ? `${d.up ? 'up' : 'down'} ${spoken}${vs ? ` ${vs}` : ''}` : `${spoken}${vs ? `, ${vs}` : ''}`
   const why =
     d.mode === 'abs'
-      ? d.text === 'new'
-        ? '. Nothing in the earlier period, so there is no percentage.'
-        : '. Too few to compare as a percentage, so this is the plain difference.'
+      ? '. Too few to compare as a percentage, so this is the plain difference.'
       : d.mode === 'low'
         ? '. Too little data in the earlier period for a fair change.'
         : ''

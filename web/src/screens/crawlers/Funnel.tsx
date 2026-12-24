@@ -13,9 +13,8 @@ import { InfoHint } from '../../ui/tooltip'
 import LazyTable from '../activity/LazyTable'
 import { BarCell, Lede, Method, maxOf, useReport } from '../conversions/kit'
 import { SetupStatus, UnlockCard } from './UnlockCard'
-import { ago, ignoredNote, monogram, perVisit } from './util'
+import { ago, ignoredNote, monogram, perVisit, widenedDay } from './util'
 
-const SINGLE_DAY = /^(today|yesterday|d:)/
 
 export const STEP_LABEL: Record<AIStepKey, string> = {
   crawled: 'Crawled',
@@ -56,7 +55,7 @@ export function FunnelTab({ domain, setup }: { domain: string; setup: AISetup | 
   const d = r.data
   const w = d.window
   const cmpOn = s.cmp !== 'none' && !w.basis.none
-  const widened = SINGLE_DAY.test(s.range)
+  const widened = widenedDay(s.range, w.key)
   const showCard = setup?.crawls.state === 'none'
 
   return (

@@ -11,7 +11,7 @@ import { EmptyState, ErrorState, Skeleton } from '../../ui/states'
 import LazyTable from '../activity/LazyTable'
 import { BarCell, Lede, Method, Stat, StatStrip, maxOf, useReport } from '../conversions/kit'
 import { UnlockCard } from './UnlockCard'
-import { ago, ignoredNote, monogram } from './util'
+import { ago, ignoredNote, monogram, widenedDay } from './util'
 
 export const CATS: { key: CrawlCategory; label: string; color: string; def: string }[] = [
   { key: 'fetch', label: 'AI fetches', color: 'var(--chart-1)', def: 'An assistant fetched a page live because a person asked it something.' },
@@ -20,7 +20,6 @@ export const CATS: { key: CrawlCategory; label: string; color: string; def: stri
   { key: 'general', label: 'General crawling', color: 'var(--chart-4)', def: 'Broad crawlers from large platforms whose purpose is not stated more precisely.' },
 ]
 const cat = (k: CrawlCategory) => CATS.find((c) => c.key === k) ?? CATS[3]
-const SINGLE_DAY = /^(today|yesterday|d:)/
 
 type PageRow = Crawlers['pages'][number]
 
@@ -44,7 +43,7 @@ export function CrawlersTab({ domain, setup }: { domain: string; setup: AISetup 
   const w = d.window
   const basis = w.basis
   const cmpOn = s.cmp !== 'none' && !basis.none && d.prevTotal != null
-  const widened = SINGLE_DAY.test(s.range)
+  const widened = widenedDay(s.range, w.key)
   const max = maxOf(d.pages, (p) => p.requests)
   const byCat = new Map(d.categories.map((c) => [c.key, c]))
   const pages = d.pagesTotal ?? d.pages.length

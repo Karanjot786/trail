@@ -69,8 +69,10 @@ export function Panel({ id, title, tabs, definition }: PanelProps) {
   const [exitSort, setExitSort] = useState<'exits' | 'rate'>('exits')
   const headingId = `panel-${id}-h`
 
-  const rowsQ = useQuery(`breakdown|${tab?.dim}|${qs}|${state.prefix}`, async (signal) => api.breakdown(q, tab.dim, { limit: 100 }, signal), { enabled: reportSite(state), report: true })
+  const rowsQ = useQuery(`breakdown|${tab?.dim}|${qs}|${state.prefix}`, async (signal) => ({ ...(await api.breakdown(q, tab.dim, { limit: 100 }, signal)), dim: tab.dim }), { enabled: reportSite(state), report: true })
   const statsQ = useStats()
+  // While a tab loads the hook still holds the last tab's rows; those are not shown under this tab's name.
+  const list = rowsQ.data?.dim === tab?.dim ? rowsQ.data : undefined
 
   const allCols = tab?.columns ?? []
   const visibleIds = allCols.map((c) => c.id).filter((c) => !(hidden[tab?.value] ?? []).includes(c))
@@ -79,10 +81,10 @@ export function Panel({ id, title, tabs, definition }: PanelProps) {
   const barCol = isExit && exitSort === 'rate' ? allCols.find((c) => c.id === 'exitRate') : cols[0]
 
   const rows = useMemo(() => {
-    const r = toRows(rowsQ.data?.rows ?? [], tab.dim, barCol, statsQ.data?.visitors ?? null)
+    const r = toRows(list?.rows ?? [], tab.dim, barCol, statsQ.data?.visitors ?? null)
     return isExit && exitSort === 'rate' ? losesMost(r) : r
-  }, [rowsQ.data, statsQ.data, tab?.dim, barCol, isExit, exitSort])
-  const total = rowsQ.data?.total ?? rows.length
+  }, [list, statsQ.data, tab?.dim, barCol, isExit, exitSort])
+  const total = list?.total ?? rows.length
   const shown = rows.slice(0, PANEL_ROWS)
   const overlap = cols.some((c) => c.id === 'share') ? overlapNoteFor(tab.dim, rows) : undefined
 
@@ -162,9 +164,9 @@ export function Panel({ id, title, tabs, definition }: PanelProps) {
         </div>
       )}
       <div className="panel-body" role={tabs.length > 1 ? 'tabpanel' : undefined} aria-labelledby={headingId}>
-        {rowsQ.error && !rowsQ.data ? (
+        {rowsQ.error && !list ? (
           <ErrorState onRetry={rowsQ.refetch} />
-        ) : rowsQ.loading && !rowsQ.data ? (
+        ) : !list ? (
           <>
             {Array.from({ length: 5 }, (_, i) => (
               <Skeleton key={i} height={32} />

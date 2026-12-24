@@ -15,7 +15,7 @@ import { StatStrip, Trail, useAq } from './shared'
 export default function Paths() {
   const { s, q, key, share } = useAq()
   const stats = useStats()
-  const goals = useQuery(`goals|${s.site}`, async (sig) => api.goals(s.site, sig), { enabled: !!s.site && s.site !== 'all', staleMs: 60_000 })
+  const goals = useQuery(`goals|${s.site}|${s.prefix}`, async (sig) => api.goals(s.site, sig), { enabled: !!s.site && s.site !== 'all', staleMs: 60_000 })
   const [picked, setPicked] = useState<number | null>(null)
   const list = goals.data ?? []
   const conv = stats.data?.conv?.goalId
@@ -58,12 +58,14 @@ export default function Paths() {
     <>
       <h2 className="sr-only">Paths to {goal.name}</h2>
       <div className="paths-top">
-        <Segmented
-          ariaLabel="Goal"
-          value={String(goal.id)}
-          onValueChange={(v) => setPicked(Number(v))}
-          items={list.map((g) => ({ value: String(g.id), label: g.name }))}
-        />
+        <div className="seg-scroll">
+          <Segmented
+            ariaLabel="Goal"
+            value={String(goal.id)}
+            onValueChange={(v) => setPicked(Number(v))}
+            items={list.map((g) => ({ value: String(g.id), label: g.name }))}
+          />
+        </div>
         <span className="muted" style={{ fontSize: 'var(--text-small)' }}>
           {converters == null ? '–' : fmtInt(converters)} {converters === 1 ? 'person' : 'people'} reached {goal.name} {w ? inWindow(w) : ''}.
         </span>

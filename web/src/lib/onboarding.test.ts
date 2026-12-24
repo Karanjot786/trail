@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it } from 'vitest'
 import type { Site } from '../api/types'
 import { allowedStep, checkDomain, checkId, idFor, isSkipped, onboardingRedirect, skip, unskip } from './onboarding'
+import { siteFromForm } from '../screens/settings/model'
 import { parseUrl, serializeUrl } from '../state/url'
 
 const site = (id: string, lastEventAt: number | null = 1): Site => ({
@@ -22,7 +23,12 @@ describe('checkDomain', () => {
     expect(checkDomain('*.example.com')).toEqual({ ok: true, domain: 'example.com', wildcard: true })
     expect(checkDomain('https://*.shop.example.com/')).toMatchObject({ ok: true, domain: 'shop.example.com' })
   })
-  it.each(['', '   ', 'localhost', 'example', 'exa mple.com', 'foo_bar.com', '-x.com', 'x-.com', '*.*.example.com', '10.0.0.1', 'https://'])(
+  // Settings and the server take these, and sites on an intranet need them.
+  it.each(['localhost', '192.168.1.5', 'http://127.0.0.1:3000/'])('accepts %j, as Settings does (#198)', (input) => {
+    expect(checkDomain(input).ok).toBe(true)
+    expect(siteFromForm('x', input).ok).toBe(true)
+  })
+  it.each(['', '   ', 'example', 'exa mple.com', 'foo_bar.com', '-x.com', 'x-.com', '*.*.example.com', 'https://'])(
     'refuses %j with a message',
     (input) => {
       const r = checkDomain(input)

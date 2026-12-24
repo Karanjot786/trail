@@ -34,7 +34,7 @@ export default function Data() {
           <span>With its range and filters</span>
         </div>
         <div className="v muted">
-          <Table size={14} aria-hidden="true" style={{ verticalAlign: -2, marginRight: 6 }} />
+          <Table size={14} aria-hidden="true" style={{ display: 'inline', verticalAlign: -2, marginRight: 6 }} />
           Every panel and table exports CSV and JSON from its menu, with every row, not only the ones shown.
         </div>
       </div>

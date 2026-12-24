@@ -1,6 +1,7 @@
 // Data access transports (plan §0.13). Frozen after P0.
 // `http` talks to the Go server; `fixtures` (F1, ./fixtures.ts) serves recorded JSON with no server.
 // VITE_DATA=fixtures (or the old VITE_MOCK=1) picks fixtures; anything else is http.
+import { noteServerDate } from '../lib/clock'
 
 export interface TransportResponse {
   status: number
@@ -34,6 +35,7 @@ async function toResponse(res: Response): Promise<TransportResponse> {
   res.headers.forEach((v, k) => {
     headers[k.toLowerCase()] = v
   })
+  noteServerDate(headers.date)
   const text = await res.text()
   let body: unknown = text
   if (text && (headers['content-type'] ?? '').includes('json')) {

@@ -72,3 +72,21 @@ chk(55, 'a share link opens on its saved range and filters, keeps them when edit
   expect(await page.evaluate(() => location.search)).not.toContain('env=all')
   await page.request.delete(`/api/shares/${s.id}`)
 })
+
+test('a link opens without an error on every screen that has a Share button (#171)', async ({ app }) => {
+  gate()
+  test.slow()
+  const { page, goto, api } = app
+  const s = await newShare(page)
+  const goal = (await api('goals'))[0].id
+  const funnel = (await api('funnels'))[0].id
+  const screens = ['', 'live', 'acquisition', 'acquisition/ai', 'acquisition/campaigns', 'activity/visitors', 'activity/sessions', 'activity/events', 'activity/paths',
+    'conversions/goals', `conversions/goals/${goal}`, `conversions/funnels/${funnel}`, 'revenue', 'ai/funnel', 'ai/crawlers', 'ai/agents']
+  for (const path of screens) {
+    await goto(s.path + path)
+    await expect(page.getByRole('main'), path).not.toContainText('Could not load this')
+    // A route that a link may not read answers 404, which the browser logs.
+    expect(app.errors, path).toEqual([])
+  }
+  await page.request.delete(`/api/shares/${s.id}`)
+})

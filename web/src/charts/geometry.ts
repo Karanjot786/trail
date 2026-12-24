@@ -2,18 +2,40 @@
 // Straight segments only: daily counts are discrete, a curve would invent values between buckets.
 // A null value (an hour or day that has not happened, a rate of nothing) breaks the line; it is never drawn as zero.
 
+import type { Point, Window } from '../api/types'
+import { fmtHour } from './labels'
+
 const STEPS = [1, 2, 5, 10]
 
-/** Axis ticks from 0 in steps of 1, 2 or 5 × 10^n, about five of them, the last at or above `max`. */
-export function niceTicks(max: number, opts: { integer?: boolean } = {}): number[] {
-  if (!(max > 0) || !Number.isFinite(max)) return [0, 1]
-  const raw = max / 5
+/** Axis ticks in steps of 1, 2 or 5 × 10^n, about five of them, the last at or above `max`. They start at 0, or
+ * at or below `min` when that is negative (a day with more refunds than sales). */
+export function niceTicks(max: number, opts: { integer?: boolean; min?: number; minStep?: number } = {}): number[] {
+  const min = Math.min(0, opts.min ?? 0)
+  if (!(max - min > 0) || !Number.isFinite(max - min)) return [0, 1]
+  const raw = (max - min) / 5
   const p = 10 ** Math.floor(Math.log10(raw))
   let step = STEPS.map((s) => s * p).find((s) => s >= raw - 1e-12) ?? 10 * p
-  if (opts.integer && step < 1) step = 1
-  const n = Math.max(1, Math.ceil(max / step - 1e-9))
+  step = Math.max(step, opts.minStep ?? (opts.integer ? 1 : 0))
+  const n0 = Math.floor(min / step + 1e-9)
+  const n1 = Math.max(n0 + 1, Math.ceil(max / step - 1e-9))
   const digits = Math.max(0, -Math.floor(Math.log10(step)))
-  return Array.from({ length: n + 1 }, (_, i) => Number((i * step).toFixed(digits)))
+  return Array.from({ length: n1 - n0 + 1 }, (_, i) => Number(((n0 + i) * step).toFixed(digits)) + 0)
+}
+
+/**
+ * The earlier period, one point per bucket of this one. Days match by position; hours match by the clock, because a
+ * day on which the clocks change has 23 or 25 of them. An hour that comes twice matches the first with the first
+ * and the second with the second. A bucket without a partner is null, and a partner without a bucket is left out.
+ */
+export function alignPrev(points: readonly { t: number }[], prev: readonly Point[], w: Pick<Window, 'bucket' | 'tz'>): (Point | null)[] {
+  if (!prev.length) return []
+  if (w.bucket !== 'hour') return points.map((_, i) => prev[i] ?? null)
+  const hours = new Map<string, Point[]>()
+  for (const p of prev) {
+    const h = fmtHour(p.t, w.tz)
+    hours.set(h, [...(hours.get(h) ?? []), p])
+  }
+  return points.map((p) => hours.get(fmtHour(p.t, w.tz))?.shift() ?? null)
 }
 
 /** x position of point `i` of `n` across a plot `w` wide; a lone point sits in the middle. */
@@ -90,12 +112,13 @@ export function laneMarks(lane: readonly { i: number; count: number }[], pxPerBu
   return { weekly, marks }
 }
 
-/** The bucket holding timestamp `ts` (points sorted by `t`), or -1 outside the series. */
-export function bucketIndex(points: readonly { t: number }[], ts: number): number {
+/** The bucket holding timestamp `ts` (points sorted by `t`), or -1 outside the series. `to` is the last instant of the
+ * series: without it the last bucket is taken to be as long as the first, but days can have 23 or 25 hours. */
+export function bucketIndex(points: readonly { t: number }[], ts: number, to = 0): number {
   if (!points.length || ts < points[0].t) return -1
   const step = points.length > 1 ? points[1].t - points[0].t : Infinity
   for (let i = points.length - 1; i >= 0; i--) {
-    if (ts >= points[i].t) return i === points.length - 1 && ts >= points[i].t + step ? -1 : i
+    if (ts >= points[i].t) return i === points.length - 1 && ts >= points[i].t + step && ts > to ? -1 : i
   }
   return -1
 }

@@ -389,11 +389,7 @@ FROM pp LEFT JOIN ft USING(person) GROUP BY 1`
 	idx := map[string]int{}
 	for i, r := range rows {
 		idx[r.Key] = i
-		zero, z := int64(0), 0.0
-		rows[i].RevenueMinor = &zero
-		if goal != nil {
-			rows[i].ConvRate = &z
-		}
+		rows[i].RevenueMinor = new(int64) // the rate stays nil until someone's first touch is this key
 	}
 	err = forRows(db, q, qargs, func(r *sql.Rows) error {
 		var key string

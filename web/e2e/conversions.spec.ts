@@ -160,3 +160,28 @@ test('a goal and a funnel can be edited, and the server keeps the change (#163)'
     await page.request.delete(`/api/funnels/${funnel.id}?site=demo`)
   }
 })
+
+test('a goal added in the dashboard shows in the panels of an Overview seen just before (#182)', async ({ app }) => {
+  gate()
+  const { page, goto, api } = app
+  const name = unique('Read the docs')
+  const nav = page.getByRole('navigation', { name: 'Main' })
+  const goals = page.getByRole('region', { name: 'Goals', exact: true })
+  await goto('/?site=demo')
+  await expect(goals).toBeVisible()
+  await expect(goals).not.toContainText(name)
+  await nav.getByRole('link', { name: 'Conversions' }).click()
+  try {
+    await page.getByRole('button', { name: /Add a goal/ }).click()
+    const dlg = page.getByRole('dialog')
+    await dlg.getByLabel('Name').fill(name)
+    await dlg.getByLabel('Path').fill('/docs*')
+    await dlg.getByRole('button', { name: 'Add goal' }).click()
+    await expect(dlg).toHaveCount(0)
+    await nav.getByRole('link', { name: 'Overview' }).click()
+    await expect(goals).toContainText(name)
+  } finally {
+    const g = (await api('goals')).find((x: any) => x.name === name)
+    if (g) await page.request.delete(`/api/goals/${g.id}?site=demo`)
+  }
+})

@@ -41,6 +41,22 @@ describe('JourneySheet', () => {
     expect(document.activeElement).toBe(within(dlg).getByRole('heading', { name: /^Visit 2/ }))
   })
 
+  it('describes the times and the reach as they are (#492, #493)', async () => {
+    visit('/activity/visitors?site=demo&v=p9')
+    render(<JourneySheet />)
+    await flush()
+    const note = document.querySelector('.jnote')!.textContent!
+    expect(note).toContain('how long the page was visible')
+    expect(note).toContain('from their first visit on')
+    cleanup()
+    invalidate()
+    state.journey = []
+    visit('/activity/visitors?site=demo&v=p9')
+    render(<JourneySheet />)
+    expect(await screen.findByText('No journey for this visitor')).toBeTruthy()
+    expect(document.body.textContent).not.toContain('180 days')
+  })
+
   it('`]` moves focus to the next visit, `[` back', async () => {
     visit('/activity/visitors?site=demo&v=p9')
     render(<JourneySheet />)

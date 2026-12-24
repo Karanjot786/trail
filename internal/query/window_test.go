@@ -223,6 +223,14 @@ func TestLabels(t *testing.T) {
 	if DayLabel(a) != "Sep 22" || RangeLabel(a, a.AddDate(0, 0, 29)) != "Sep 22 – Oct 21" || RangeLabel(a, a) != "Sep 22" {
 		t.Fatal(DayLabel(a), RangeLabel(a, a.AddDate(0, 0, 29)))
 	}
+	// Across years the days alone would read "Dec 24 – Dec 23", or even as one day.
+	if got := RangeLabel(a, a.AddDate(1, 0, 0)); got != "Sep 22, 2026 – Sep 22, 2027" {
+		t.Fatal(got)
+	}
+	w, err := ResolveWindow("12mo", "prev", winNow, ist, 0)
+	if err != nil || !strings.Contains(w.Basis.Text, ", 2025") || !strings.Contains(w.Basis.Text, ", 2024 – ") {
+		t.Fatalf("12mo basis = %q %v", w.Basis.Text, err)
+	}
 }
 
 func exactIST() (from, to int64) {

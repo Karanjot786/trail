@@ -17,6 +17,8 @@ export class Unauthorized extends Error {
     super('unauthorized')
   }
 }
+/** Somebody pressed Log out, as opposed to a session that ended. */
+export class SignedOut extends Unauthorized {}
 /** A non-2xx response; `message` is the server's own text when it sent one. */
 export class HttpError extends Error {
   constructor(
@@ -103,6 +105,14 @@ async function list<T>(path: string, p: URLSearchParams, signal?: AbortSignal): 
 async function send<T>(method: 'POST' | 'PATCH' | 'DELETE', path: string, body?: unknown): Promise<T> {
   return check(await getTransport().send(method, path, body), path).body as T
 }
+/** Deletes; something that another tab or person deleted first is gone, which is what was asked for. */
+async function remove(path: string): Promise<void> {
+  try {
+    await send<unknown>('DELETE', path)
+  } catch (e) {
+    if (!(e instanceof HttpError && e.status === 404)) throw e
+  }
+}
 
 export const api = {
   // Session
@@ -114,7 +124,7 @@ export const api = {
   sitesSummary: (q: URLSearchParams, signal?: AbortSignal) => get<SiteSummary[]>('/sites/summary', q, signal),
   createSite: (s: { id: string; domain: string; origins: string[] }) => send<Site>('POST', '/sites', s),
   updateSite: (id: string, patch: { domain?: string; origins?: string[] }) => send<Site>('PATCH', `/sites/${enc(id)}`, patch),
-  deleteSite: (id: string, purge: boolean) => send<unknown>('DELETE', `/sites/${enc(id)}?purge=${purge ? 1 : 0}`).then(() => undefined),
+  deleteSite: (id: string, purge: boolean) => remove(`/sites/${enc(id)}?purge=${purge ? 1 : 0}`),
   siteStatus: (id: string, signal?: AbortSignal) => get<SiteStatus>(`/sites/${enc(id)}/status`, new URLSearchParams(), signal),
   siteCheck: (id: string, signal?: AbortSignal) => get<InstallCheck>(`/sites/${enc(id)}/check`, new URLSearchParams(), signal),
   /** Full raw-event NDJSON.gz download (cookie auth only). */
@@ -132,7 +142,7 @@ export const api = {
   // Notes
   notes: (q: URLSearchParams, signal?: AbortSignal) => get<Note[]>('/notes', q, signal),
   createNote: (n: Omit<Note, 'id'>) => send<Note>('POST', '/notes', n),
-  deleteNote: (siteId: string, id: number) => send<unknown>('DELETE', `/notes/${id}?${site(siteId)}`).then(() => undefined),
+  deleteNote: (siteId: string, id: number) => remove(`/notes/${id}?${site(siteId)}`),
 
   // Activity
   visitors: (q: URLSearchParams, opts: ListOpts & { q?: string; search?: string } = {}, signal?: AbortSignal) =>
@@ -153,7 +163,7 @@ export const api = {
   goals: (siteId: string, signal?: AbortSignal) => list<Goal>('/goals', site(siteId), signal).then((l) => l.rows),
   createGoal: (siteId: string, g: Omit<Goal, 'id'>) => send<Goal>('POST', '/goals', { site: siteId, ...g }),
   updateGoal: (siteId: string, id: number, patch: Partial<Omit<Goal, 'id'>>) => send<Goal>('PATCH', `/goals/${id}`, { site: siteId, ...patch }),
-  deleteGoal: (siteId: string, id: number) => send<unknown>('DELETE', `/goals/${id}?${site(siteId)}`).then(() => undefined),
+  deleteGoal: (siteId: string, id: number) => remove(`/goals/${id}?${site(siteId)}`),
   goalsReport: (q: URLSearchParams, signal?: AbortSignal) => get<GoalRow[]>('/goals/report', q, signal),
   goalDetail: (q: URLSearchParams, id: number, signal?: AbortSignal) => get<GoalDetail>(`/goals/${id}/detail`, q, signal),
   paths: (q: URLSearchParams, goal: number, signal?: AbortSignal) => get<PathsReport>('/paths', withParams(q, { goal }), signal),
@@ -161,7 +171,7 @@ export const api = {
   createFunnel: (siteId: string, f: { name: string; windowMs: number; steps: FunnelStep[] }) => send<Funnel>('POST', '/funnels', { site: siteId, ...f }),
   updateFunnel: (siteId: string, id: number, patch: { name?: string; windowMs?: number; steps?: FunnelStep[] }) =>
     send<Funnel>('PATCH', `/funnels/${id}`, { site: siteId, ...patch }),
-  deleteFunnel: (siteId: string, id: number) => send<unknown>('DELETE', `/funnels/${id}?${site(siteId)}`).then(() => undefined),
+  deleteFunnel: (siteId: string, id: number) => remove(`/funnels/${id}?${site(siteId)}`),
   funnelReport: (q: URLSearchParams, id: number, signal?: AbortSignal) => get<FunnelReport>(`/funnels/${id}/report`, q, signal),
   funnelDropoff: (q: URLSearchParams, id: number, step: number, opts: ListOpts = {}, signal?: AbortSignal) =>
     list<DropoffPerson>(`/funnels/${id}/dropoff`, withParams(q, { step, ...listParams(opts) }), signal),
@@ -180,10 +190,10 @@ export const api = {
   // Saved views, shares, tokens
   views: (siteId?: string, signal?: AbortSignal) => list<SavedView>('/views', siteId ? site(siteId) : new URLSearchParams(), signal).then((l) => l.rows),
   createView: (v: { name: string; site: string | null; state: string }) => send<SavedView>('POST', '/views', v),
-  deleteView: (id: number) => send<unknown>('DELETE', `/views/${id}`).then(() => undefined),
+  deleteView: (id: number) => remove(`/views/${id}`),
   shares: (signal?: AbortSignal) => get<Share[]>('/shares', new URLSearchParams(), signal),
   createShare: (s: { site: string; label: string; state: string; hideRevenue: boolean; ttl: '24h' | '7d' | '30d' | 'never' }) => send<Share>('POST', '/shares', s),
-  deleteShare: (id: string) => send<unknown>('DELETE', `/shares/${enc(id)}`).then(() => undefined),
+  deleteShare: (id: string) => remove(`/shares/${enc(id)}`),
   shareMeta: async (signal?: AbortSignal) => {
     const m = await get<ShareMeta | null>('/meta', new URLSearchParams(), signal)
     if (!m?.site) throw new NotTrail('/meta') // the whole page is drawn from it
@@ -191,7 +201,7 @@ export const api = {
   },
   tokens: (signal?: AbortSignal) => get<ApiToken[]>('/tokens', new URLSearchParams(), signal),
   createToken: (t: { name: string; scope: TokenScope; site: string | null }) => send<NewToken>('POST', '/tokens', t),
-  deleteToken: (id: string) => send<unknown>('DELETE', `/tokens/${enc(id)}`).then(() => undefined),
+  deleteToken: (id: string) => remove(`/tokens/${enc(id)}`),
   whoami: (signal?: AbortSignal) => get<WhoAmI>('/v1/whoami', new URLSearchParams(), signal),
   config: (signal?: AbortSignal) => get<Config>('/config', new URLSearchParams(), signal),
 

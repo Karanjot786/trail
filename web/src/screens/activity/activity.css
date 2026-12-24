@@ -46,6 +46,9 @@
 .cellname { display: inline-flex; gap: 8px; align-items: center; min-width: 0; }
 .cellname b { font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 420px; }
 
+/* On phones one long name must not push the numbers of every row out of view. */
+@media (max-width: 640px) { .who .nm span, .cellname b { max-width: 40vw; } }
+
 /* paths to a goal */
 .paths-top { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; margin-bottom: 14px; }
 .paths-list { list-style: none; margin: 0; padding: 6px; }

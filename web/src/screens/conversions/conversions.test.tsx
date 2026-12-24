@@ -74,6 +74,7 @@ vi.mock('../../api/client', async (orig) => {
 
 import Conversions from './index'
 import { api, HttpError } from '../../api/client'
+import { httpTransport } from '../../api/transport'
 import { startRouter } from '../../shell/router'
 import { invalidate } from '../../api/useQuery'
 import { GOAL_MSG } from '../../lib/goals'
@@ -93,6 +94,80 @@ afterEach(() => {
   cleanup()
   delete detail.privateConverters
   delete report.privateStarted
+})
+
+describe('deleting and editing', () => {
+  const deleteGoal = async () => {
+    visit('/conversions/goals/1?site=demo')
+    render(<Conversions />)
+    fireEvent.click(await screen.findByRole('button', { name: 'Delete Signup' }))
+    fireEvent.click(await screen.findByRole('button', { name: 'Delete goal' }))
+  }
+  it('a goal that somebody else deleted first is gone: back to the list, no error (#200)', async () => {
+    const send = vi.spyOn(httpTransport, 'send').mockResolvedValue({ status: 404, body: 'goal not found', headers: {} })
+    await deleteGoal()
+    await flush()
+    expect(location.pathname).toBe('/conversions/goals')
+    expect(send).toHaveBeenCalledWith('DELETE', '/goals/1?site=demo', undefined)
+    // Any other failure is still one.
+    send.mockResolvedValue({ status: 500, body: 'internal error', headers: {} })
+    cleanup()
+    await deleteGoal()
+    await flush()
+    expect(location.pathname).toBe('/conversions/goals/1')
+    send.mockRestore()
+  })
+  it('two clicks on Delete send one request (#200)', async () => {
+    const send = vi.spyOn(httpTransport, 'send').mockReturnValue(new Promise(() => {}))
+    await deleteGoal()
+    fireEvent.click(screen.getByRole('button', { name: 'Delete goal' }))
+    expect(send).toHaveBeenCalledTimes(1)
+    send.mockRestore()
+  })
+  it('a funnel step that matches something else loses the old label; the others keep theirs (#173)', async () => {
+    const update = vi.spyOn(api, 'updateFunnel').mockResolvedValue(report.funnel)
+    visit('/conversions/funnels/7?site=demo')
+    render(<Conversions />)
+    fireEvent.click(await screen.findByRole('button', { name: 'Edit Docs to signup' }))
+    fireEvent.change(await screen.findByLabelText('Step 1 path'), { target: { value: '/changelog' } })
+    fireEvent.change(screen.getByLabelText('Step 2 path'), { target: { value: '/plans' } })
+    fireEvent.change(screen.getByLabelText('Step 2 path'), { target: { value: '/pricing' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Save funnel' }))
+    await flush()
+    expect(update.mock.calls[0][2].steps).toEqual([
+      { kind: 'page', match: '/changelog', label: '/changelog' },
+      { kind: 'page', match: '/pricing', label: '/pricing' },
+      { kind: 'event', match: 'Signup', label: 'Signup event' },
+    ])
+    update.mockRestore()
+  })
+})
+
+describe('new data for a goal or funnel that is being edited', () => {
+  // As the sign-in does after a session ended: everything is read again and comes back as new objects.
+  const readAgain = async () => {
+    vi.mocked(api.goalDetail).mockResolvedValueOnce(structuredClone(detail))
+    vi.mocked(api.funnels).mockResolvedValueOnce([structuredClone(report.funnel)])
+    act(() => invalidate())
+    await flush()
+  }
+  it('keeps what was typed (#193)', async () => {
+    visit('/conversions/goals/1?site=demo')
+    render(<Conversions />)
+    fireEvent.click(await screen.findByRole('button', { name: 'Edit Signup' }))
+    const goal = (await screen.findByLabelText('Name')) as HTMLInputElement
+    fireEvent.change(goal, { target: { value: 'Renamed goal' } })
+    await readAgain()
+    expect(goal.value).toBe('Renamed goal')
+    cleanup()
+    visit('/conversions/funnels/7?site=demo')
+    render(<Conversions />)
+    fireEvent.click(await screen.findByRole('button', { name: 'Edit Docs to signup' }))
+    const step = (await screen.findByLabelText('Step 1 path')) as HTMLInputElement
+    fireEvent.change(step, { target: { value: '/changed' } })
+    await readAgain()
+    expect(step.value).toBe('/changed')
+  })
 })
 
 describe('Goals', () => {

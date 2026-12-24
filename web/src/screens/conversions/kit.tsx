@@ -1,9 +1,9 @@
 // Shared pieces of the F4 screens (Acquisition, Conversions, Revenue, AI crawlers): the report query hook,
 // page tabs, the stat strip, the one-rule bar cell and the calm stale state. Look: proto-d `.stat-strip`,
 // `.page-tabs`, `.share-bar`, `.lede`, `.method`.
-import type { CSSProperties, ReactNode } from 'react'
+import { useEffect, useRef, type CSSProperties, type ReactNode } from 'react'
 import { ChevronLeft } from 'lucide-react'
-import { useQuery, type QueryResult } from '../../api/useQuery'
+import { invalidate, useQuery, type QueryResult } from '../../api/useQuery'
 import { bar } from '../../lib/bar'
 import { valueEm } from '../../lib/format'
 import { apiQuery, reportSite, type UrlState } from '../../state/url'
@@ -11,6 +11,30 @@ import { useUrlState, type Patch } from '../../state/useUrlState'
 import { RouteLink } from '../../shell/RouteLink'
 import { EmptyState } from '../../ui/states'
 import './kit.css'
+
+/** After a goal was added, changed or deleted. Nearly every report counts goals, so all are read again. The list of
+ *  sites stays in the cache: without it the page has nothing to stand on when the next read fails. */
+export function goalsChanged(): void {
+  invalidate('', (key) => key === 'sites')
+}
+
+/**
+ * Fills the form of a dialog when it opens, or is about another goal or funnel. New data for the same one (a refresh,
+ * a sign-in after the session ended) fills it again only while nobody has typed. Call the result on every edit.
+ */
+export function useFill(open: boolean, subject: { id: number } | null | undefined, fill: () => void): () => void {
+  const typed = useRef(false)
+  const filled = useRef<number | undefined>(undefined)
+  useEffect(() => {
+    if (open && typed.current && filled.current === subject?.id) return
+    typed.current = false
+    filled.current = subject?.id
+    if (open) fill()
+  }, [open, subject])
+  return () => {
+    typed.current = true
+  }
+}
 
 /** A report read keyed by the URL's API query (site, range, cmp, env, tz, filters) plus `name`. */
 export function useReport<T>(

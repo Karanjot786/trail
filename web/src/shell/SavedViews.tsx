@@ -7,8 +7,10 @@ import type { SavedView } from '../api/types'
 import { invalidate, useQuery } from '../api/useQuery'
 import { viewState } from '../state/url'
 import { go, linkTo, navigate, useUrlState } from '../state/useUrlState'
+import { current } from './router'
 import { Popover } from '../ui/menu'
 import { Button } from '../ui/button'
+import { Dialog } from '../ui/dialog'
 import { Kbd } from '../ui/small'
 import { toast } from '../ui/toast'
 import { DIM_LABEL, rangeLabel, valueLabel } from './labels'
@@ -24,9 +26,12 @@ export function openSaveView(hasSheet: boolean): void {
     window.setTimeout(() => setUi({ saveView: true }), 0)
   } else setUi({ saveView: true })
 }
-/** The href that applies a saved view on the current screen. */
+/** The href that applies a saved view on the current screen, or on the Overview from Settings, which has no range
+ *  or filters. An open goal or funnel stays only when the view is of its site. */
 export function viewHref(v: SavedView): string {
-  const path = linkTo({ sheet: null }).split('?')[0]
+  const site = new URLSearchParams(v.state).get('site')
+  const patch = { sheet: null, ...(site && { site }), ...(current().screen === 'settings' && { screen: 'overview' as const }) }
+  const path = linkTo(patch).split('?')[0]
   return v.state ? `${path}?${v.state}` : path
 }
 
@@ -43,14 +48,16 @@ export function SavedViews({ onNavigate }: { onNavigate?: () => void }) {
   const here = viewState(s)
   const plusRef = useRef<HTMLButtonElement>(null)
 
-  const remove = async (v: SavedView, i: number) => {
+  const [removing, setRemoving] = useState<SavedView | null>(null)
+  const next = useRef<HTMLElement | null>(null)
+
+  const remove = async (v: SavedView) => {
     try {
       await api.deleteView(v.id)
+      next.current = document.querySelectorAll<HTMLElement>('[data-view-link]')[list.indexOf(v) + 1] ?? plusRef.current
       invalidate('views|')
-      views.refetch()
       toast(`Removed “${v.name}”`, { tone: 'good' })
-      const next = document.querySelectorAll<HTMLElement>('[data-view-link]')[i + 1] ?? plusRef.current
-      next?.focus()
+      setRemoving(null)
     } catch (e) {
       writeFailed(e)
     }
@@ -65,6 +72,7 @@ export function SavedViews({ onNavigate }: { onNavigate?: () => void }) {
           onOpenChange={(o) => setUi({ saveView: o })}
           label="Save view"
           role="dialog"
+          sticky
           side={ui.collapsed ? 'right' : 'bottom'}
           align="start"
           trigger={
@@ -78,7 +86,7 @@ export function SavedViews({ onNavigate }: { onNavigate?: () => void }) {
       </div>
       {list.length ? (
         <ul className="nav" style={{ listStyle: 'none', margin: 0, padding: 0 }}>
-          {list.map((v, i) => {
+          {list.map((v) => {
             const href = viewHref(v)
             const cur = v.state === here && (v.site == null || v.site === s.site)
             return (
@@ -99,7 +107,7 @@ export function SavedViews({ onNavigate }: { onNavigate?: () => void }) {
                   <Bookmark size={16} aria-hidden="true" />
                   <span className="clabel">{v.name}</span>
                 </a>
-                <button type="button" className="icon-btn view-x" aria-label={`Remove the view ${v.name}`} onClick={() => void remove(v, i)}>
+                <button type="button" className="icon-btn view-x" aria-label={`Remove the view ${v.name}`} onClick={() => (next.current = null, setRemoving(v))}>
                   <X size={14} aria-hidden="true" />
                 </button>
               </li>
@@ -117,6 +125,17 @@ export function SavedViews({ onNavigate }: { onNavigate?: () => void }) {
           )}
         </p>
       )}
+      <Dialog open={!!removing} onOpenChange={(o) => !o && setRemoving(null)} title={removing ? `Remove “${removing.name}”?` : 'Remove view'} size="sm" returnTo={() => next.current}>
+        <p className="muted">It goes from the sidebar for everybody who signs in here. The numbers stay.</p>
+        <div className="set-acts end" style={{ marginTop: 16 }}>
+          <Button variant="ghost" onClick={() => setRemoving(null)}>
+            Cancel
+          </Button>
+          <Button variant="danger" onClick={() => removing && void remove(removing)}>
+            Remove view
+          </Button>
+        </div>
+      </Dialog>
     </section>
   )
 }

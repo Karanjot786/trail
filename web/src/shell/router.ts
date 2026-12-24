@@ -1,7 +1,9 @@
 // The History-API router (plan F1-2). The URL is the state: path + query parse into UrlState (state/url.ts),
 // navigate() pushes one history entry per change (replace on request), Back undoes, popstate re-reads.
 import type { RangeKey } from '../api/types'
+import { todayIso } from '../lib/format'
 import { parseUrl, serializeUrl, type UrlState } from '../state/url'
+import { reportTz } from '../lib/reportTz'
 
 export type Patch = Partial<UrlState>
 
@@ -69,13 +71,14 @@ function isoDay(s: string): number {
   return Date.UTC(y, m - 1, d)
 }
 
-/** The length of a range in days, by the local calendar. Used only to decide whether a custom cmp still fits. */
-export function rangeDays(r: RangeKey, now = new Date()): number {
+/** The length of a range in days, `today` being the server's. Used to decide whether a custom cmp still fits. */
+export function rangeDays(r: RangeKey, today = todayIso(reportTz())): number {
   if (r === 'today' || r === 'yesterday' || r.startsWith('d:')) return 1
   if (r.startsWith('c:')) {
     const [a, b] = r.slice(2).split('~')
     return Math.abs(Math.round((isoDay(b) - isoDay(a)) / DAY)) + 1
   }
+  const now = new Date(isoDay(today))
   switch (r) {
     case '7d':
       return 7
@@ -86,11 +89,11 @@ export function rangeDays(r: RangeKey, now = new Date()): number {
     case '12mo':
       return 365
     case 'wtd':
-      return ((now.getDay() + 6) % 7) + 1
+      return ((now.getUTCDay() + 6) % 7) + 1
     case 'mtd':
-      return now.getDate()
+      return now.getUTCDate()
     case 'lastmonth':
-      return new Date(now.getFullYear(), now.getMonth(), 0).getDate()
+      return new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), 0)).getUTCDate()
   }
   return 30
 }
@@ -103,6 +106,8 @@ export function applyPatch(cur: UrlState, patch: Patch): UrlState {
     if (!('id' in patch)) next.id = null
     if (!('sheet' in patch)) next.sheet = null
   }
+  // A goal or funnel id belongs to one site. (A link without a site gets the first one, and keeps its id.)
+  if (cur.site && next.site !== cur.site && !('id' in patch)) next.id = null
   // A change of range drops a custom comparison when the new range has a different length.
   if (patch.range && patch.range !== cur.range && !('cmp' in patch) && cur.cmp.startsWith('c:')) {
     if (rangeDays(patch.range) !== rangeDays(cur.range)) next.cmp = 'prev'

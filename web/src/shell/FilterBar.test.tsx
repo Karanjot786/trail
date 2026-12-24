@@ -83,6 +83,17 @@ describe('Count AI agents as visitors', () => {
   })
 })
 
+// A page filter applies to crawler requests and other filters do not (#272). The server says which it left out, and
+// each tab of AI visibility names them (crawlers/ai.test.tsx), so the bar must not say something else beside it.
+describe('filters on AI visibility (#194)', () => {
+  it.each(['/ai/funnel?site=demo&f=path:/docs', '/ai/crawlers?site=demo&f=country:IN', '/ai/agents?site=demo&f=country:IN'])('the bar leaves it to the tab to say what a filter does not change: %s', (url) => {
+    visit(url)
+    render(<FilterBar />)
+    expect(screen.getByRole('region', { name: 'Filters' })).toBeTruthy()
+    expect(screen.queryByText(/not (apply )?to (crawler requests|agent sessions)/)).toBeNull()
+  })
+})
+
 describe('a filter by a goal that is gone', () => {
   const goals = [{ id: 7, name: 'Signup2', kind: 'event', match: 'Signup' }]
   const open = async (url: string) => {

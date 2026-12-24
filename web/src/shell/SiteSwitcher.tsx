@@ -53,7 +53,7 @@ export function SiteSwitcher() {
   if (share) return button
   const pick = (id: string) => {
     if (id === s.site) return
-    navigate({ site: id, filters: [], sheet: null, ...(s.screen === 'conversions' ? { id: null } : {}) })
+    navigate({ site: id, filters: [], sheet: null })
     if (ui.drawer) setUi({ drawer: false })
   }
   const opts = [{ id: 'all', domain: 'All websites', sub: 'Compare every site at once' }, ...sites.map((x) => ({ id: x.id, domain: siteName(x.id, sites), sub: x.lastEventAt == null ? 'Waiting for first event' : x.id }))]

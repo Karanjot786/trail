@@ -16,9 +16,11 @@ export interface DialogProps {
   instant?: boolean
   /** Extra header content (actions next to the title). */
   actions?: ReactNode
+  /** Where the focus goes on close when the control that opened the dialog goes away with it. */
+  returnTo?: () => HTMLElement | null
 }
 
-export function Dialog({ open, onOpenChange, title, description, children, side, size, instant, actions }: DialogProps) {
+export function Dialog({ open, onOpenChange, title, description, children, side, size, instant, actions, returnTo }: DialogProps) {
   useLayer(open, () => onOpenChange(false))
   // Controlled dialogs have no Radix Trigger, so remember what had focus and give it back on close.
   const ret = useRef<HTMLElement | null>(null)
@@ -36,7 +38,7 @@ export function Dialog({ open, onOpenChange, title, description, children, side,
           data-size={size}
           data-instant={instant ? '' : undefined}
           onCloseAutoFocus={(e) => {
-            const el = ret.current
+            const el = returnTo?.() ?? ret.current
             if (el && el !== document.body && document.contains(el)) {
               e.preventDefault()
               el.focus()

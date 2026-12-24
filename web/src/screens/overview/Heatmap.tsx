@@ -1,4 +1,4 @@
-// The activity heatmap (Task F2-4): visitors by weekday and hour over the last 4 weeks. It ignores its own
+// The activity heatmap (Task F2-4): visitors by weekday and hour over the 28 days that end with the range. It ignores its own
 // weekday/hour filters (they would collapse it to one cell) and outlines the chosen cell instead. Enter or a
 // click adds both filters. Sparse data shows "Not enough data yet" with the count so far. A single hour is
 // named only when it clearly wins (`clear`); otherwise the busiest part of the week is named.
@@ -7,7 +7,7 @@ import { api } from '../../api/client'
 import type { Heatmap as HeatmapData } from '../../api/types'
 import { useQuery } from '../../api/useQuery'
 import { HeatmapGrid, HeatmapLegend, WEEKDAYS } from '../../charts/HeatmapGrid'
-import { fmtInt } from '../../lib/format'
+import { fmtInt, fmtRange } from '../../lib/format'
 import { tzCity } from '../../shell/labels'
 import { navigate, useUrlState } from '../../state/useUrlState'
 import { ErrorState, Skeleton } from '../../ui/states'
@@ -40,7 +40,8 @@ export function Heatmap() {
     <section className="panel heat-panel" aria-labelledby="heat-h">
       <div className="panel-h">
         <h2 id="heat-h">When people visit</h2>
-        <span className="muted heat-sub">Last 4 weeks · {tzCity(tz)} time</span>
+        <span className="muted heat-sub">{hm ? `${fmtRange(hm.from, hm.to, tz)} · ` : ''}
+          {tzCity(tz)} time</span>
       </div>
       <div className="heat">
         {r.error && !hm ? (

@@ -1,12 +1,12 @@
 // Boot (plan F1-7): the login gate, the share-link and demo modes, the first-site redirect, first-run onboarding
 // (no sites, or the Overview of a site that never received an event), then the shell.
 import { lazy, Suspense, useEffect, useState } from 'react'
-import { HttpError } from './api/client'
+import { HttpError, SignedOut } from './api/client'
 import { invalidate, onUnauthorized } from './api/useQuery'
 import { go, invalidRange, linkTo, navigate, useUrlState } from './state/useUrlState'
 import { shareView } from './state/url'
 import { Shell } from './shell/Shell'
-import { Login } from './shell/Login'
+import { Login, LoginAgain } from './shell/Login'
 import { useSitesQuery } from './shell/useSite'
 import { useGone } from './shell/Banners'
 import { useDataMode } from './shell/useDataMode'
@@ -34,11 +34,12 @@ function Notice({ title, body, retry }: { title: string; body: string; retry?: (
 
 export function App() {
   const s = useUrlState()
-  const [authed, setAuthed] = useState(true)
+  // 'ended': the session is over and the page is still there. 'out': somebody logged out, or there is no page yet.
+  const [session, setSession] = useState<'on' | 'ended' | 'out'>('on')
   const { mode } = useDataMode()
   const isShare = s.prefix.startsWith('/share/')
   const open = isShare || s.prefix === '/demo' || mode === 'fixtures'
-  useEffect(() => (open ? undefined : onUnauthorized(() => setAuthed(false))), [open])
+  useEffect(() => (open ? undefined : onUnauthorized((e) => setSession((was) => (was === 'out' || e instanceof SignedOut ? 'out' : 'ended')))), [open])
   const { sites, meta } = useSitesQuery()
   const gone = useGone()
 
@@ -70,15 +71,11 @@ export function App() {
     }
   }, [isShare, pinKey, firstSite, noSites, s.site, s.screen, open, welcome])
 
-  if (!authed)
-    return (
-      <Login
-        onDone={() => {
-          invalidate()
-          setAuthed(true)
-        }}
-      />
-    )
+  const signedIn = () => {
+    invalidate()
+    setSession('on')
+  }
+  if (session === 'out' || (session === 'ended' && !sites.data)) return <Login onDone={signedIn} />
   if (isShare) {
     if (meta.data || gone) return <Shell />
     if (!meta.error) return null
@@ -89,11 +86,17 @@ export function App() {
   if (sites.error && !sites.data)
     return <Notice title="Couldn’t reach the Trail server." body="Check that it is running. Trail tries again by itself." retry={sites.refetch} />
   if (!sites.data) return null
-  if (s.screen === 'welcome')
-    return open ? null : (
-      <Suspense fallback={null}>
-        <Onboarding />
-      </Suspense>
-    )
-  return <Shell />
+  if (s.screen === 'welcome' && open) return null
+  return (
+    <>
+      {s.screen === 'welcome' ? (
+        <Suspense fallback={null}>
+          <Onboarding />
+        </Suspense>
+      ) : (
+        <Shell />
+      )}
+      {session === 'ended' && <LoginAgain onDone={signedIn} />}
+    </>
+  )
 }

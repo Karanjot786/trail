@@ -39,6 +39,12 @@ describe('compare', () => {
     expect(compare(1900, 0, 'money', 'up')).toMatchObject({ mode: 'abs', text: 'new', sign: '+' })
   })
 
+  it('money that adds up to 0 is "no purchases" only without purchases (#481)', () => {
+    expect(compare(0, 12000, 'money', 'up', 6, 0)).toMatchObject({ mode: 'none', text: 'no purchases' })
+    expect(compare(0, 12000, 'money', 'up', 6, 3)).toMatchObject({ mode: 'pct', text: '100%', sign: '−', tone: 'bad' })
+    expect(compare(0, 0, 'money', 'up', 6, 3)).toMatchObject({ mode: 'flat', text: 'no change' })
+  })
+
   it('rounds the size of a change symmetrically, never "−0%"', () => {
     expect(compare(199, 200, 'count', 'up')).toMatchObject({ mode: 'pct', text: '1%', sign: '−' })
     expect(compare(201, 200, 'count', 'up')).toMatchObject({ mode: 'pct', text: '1%', sign: '+' })
@@ -59,6 +65,13 @@ describe('deltaLabel', () => {
   })
   it('reads points in full', () => {
     expect(deltaLabel(compare(0.458, 0.4, 'rate', 'down', 50), basis).sr).toBe('up 5.8 points vs Wed, Nov 11 (the day before)')
+  })
+  it('a change from nothing is new: no sign and nothing to be up from (#507)', () => {
+    expect(deltaLabel(compare(5000, 0, 'money', 'up'), basis)).toEqual({
+      pill: 'new',
+      sr: 'new, nothing in the earlier period',
+      tip: 'Vs Wed, Nov 11 (the day before). Nothing in the earlier period, so there is no percentage.',
+    })
   })
   it('explains a plain difference in the tip', () => {
     expect(deltaLabel(compare(7, 1, 'count', 'up'), basis).tip).toMatch(/^Vs Wed, Nov 11 \(the day before\)\. Too few/)

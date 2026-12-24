@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react'
 import type { AISetup, AIVisibility, Agents, Crawlers } from '../../api/types'
-import { site, stats } from '../../shell/testkit'
+import { site, stats, win } from '../../shell/testkit'
 import * as td from './testdata'
 
 const m = vi.hoisted(() => ({
@@ -41,7 +41,7 @@ import { current, startRouter } from '../../shell/router'
 import { invalidate } from '../../api/useQuery'
 import { AgentBadge } from './AgentBadge'
 import { listsLine } from './Agents'
-import { SETUP_POLL_MS } from './UnlockCard'
+import { SETUP_POLL_MS, tokenName } from './UnlockCard'
 
 function visit(url: string) {
   history.replaceState(null, '', url)
@@ -130,8 +130,20 @@ describe('Crawlers tab', () => {
     }
   })
 
-  it('a single day widens to the last 7 days, and says so', async () => {
-    visit('/ai/crawlers?site=demo&range=today')
+  it('the list of agent sessions says that it holds only the latest (#500)', async () => {
+    m.ag = { ...td.agents(), sessions: 131 }
+    visit('/ai/agents?site=demo')
+    render(<AIScreen />)
+    const n = td.agents().latest.length
+    expect((await screen.findAllByTestId('dt-count')).map((x) => x.textContent)).toContain(`Latest ${n} of 131 sessions`)
+  })
+
+  // The server names the window it used, so a day written as a custom range counts too (#499).
+  it.each([['crawlers', 'today'], ['crawlers', 'c:2026-12-10~2026-12-10'], ['funnel', 'c:2026-12-10~2026-12-10']])('%s: a single day (%s) widens to the last 7 days, and says so', async (tab, range) => {
+    const week = { ...win, key: '7d' as const, label: 'Last 7 days' }
+    m.cr = { ...td.crawlers(), window: week }
+    m.vis = { ...td.visibility(), window: week }
+    visit(`/ai/${tab}?site=demo&range=${range}`)
     render(<AIScreen />)
     expect(await screen.findByText(/Showing the last 7 days: crawler data is daily/)).toBeTruthy()
   })
@@ -273,11 +285,19 @@ describe('Unlock AI crawlers card', () => {
     await flush()
     expect(api.createToken).toHaveBeenCalledTimes(1)
     expect(vi.mocked(api.createToken).mock.calls[0][0]).toMatchObject({ scope: 'crawl', site: 'docs' })
-    expect(vi.mocked(api.createToken).mock.calls[0][0].name).toMatch(/^crawl docs\.trail\.dev \d{4}-\d\d-\d\d \d\d:\d\d$/)
+    expect(vi.mocked(api.createToken).mock.calls[0][0].name).toMatch(/^crawl docs\.trail\.dev \d{4}-\d\d-\d\d \d\d:\d\d:\d\d$/)
     const cmd = `npx trail-analytics@latest init --url ${location.origin} --site docs --token trl_abcdef123456`
     expect(card.querySelector('pre code')!.textContent).toBe(cmd)
     expect(write).toHaveBeenCalledWith(cmd)
     expect(within(card).getByText('The token is shown once. Revoke it in Settings → API tokens.')).toBeTruthy()
+  })
+
+  it('a token name fits the server’s 60 characters, however long the domain (#190)', () => {
+    const at = new Date(2026, 11, 23, 9, 5, 7)
+    expect(tokenName('docs.trail.dev', at)).toBe('crawl docs.trail.dev 2026-12-23 09:05:07')
+    const long = tokenName(`${'preview-of-a-branch.'.repeat(4)}example.com`, at)
+    expect(long).toMatch(/^crawl preview-of-a-branch\..*\.\.\. 2026-12-23 09:05:07$/)
+    expect(`${long} (2)`.length).toBeLessThanOrEqual(60)
   })
 
   it('a 409 retries once with a (2) suffix', async () => {
