@@ -91,6 +91,8 @@ Subscribe with the [RSS feed](/changelog.xml).
 - `trail crawlers import --url ...` works without `--since`, as the dashboard and the docs show it: `--since auto` now asks the remote Trail for its newest record. Both sides need this version; with an older remote, pass `--since`.
 - A remote log import tries again when Trail is down or busy, for up to 5 minutes, also when it has just started. If it still stops, run the same command again, with the `--since` that the error names: what was already stored is not counted twice, for 7 days, whether the log is a file or piped in. A local import tries again in the same way while another process keeps the database locked.
 - Log import leaves out images, scripts, styles, fonts and media, as the server hook always did, so they no longer fill **Requested pages**. Requests stored earlier stay.
+- Crawler reports that arrive while another program keeps the database locked are no longer lost: Trail answers `503` instead of `500`, and the hook and the log importer send them again. The same `503` tells anybody who saves a goal or a setting at that moment to try again.
+- `trail crawlers import` says so when it skips a whole log because nothing in it is newer than the newest stored request, as with an older, rotated log. It ended with "kept 0" and no reason.
 
 ### Dashboard
 

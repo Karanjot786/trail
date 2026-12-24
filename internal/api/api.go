@@ -22,6 +22,7 @@ import (
 	"trail/internal/meta"
 	"trail/internal/query"
 	"trail/internal/sites"
+	"trail/internal/store"
 )
 
 type server struct {
@@ -231,6 +232,12 @@ func (s *server) fail(w http.ResponseWriter, r *http.Request, err error) {
 		http.Error(w, s.slowMsg(), http.StatusServiceUnavailable)
 	case query.Stopped(err) && r.Context().Err() != nil:
 		http.Error(w, "the request was cancelled", http.StatusServiceUnavailable)
+	case store.IsBusy(err):
+		// Another write held the database for longer than the busy timeout. Nothing was stored, so a sender may
+		// try again: the crawler hook and the log importer do on a 503.
+		log.Printf("api %s: %v", r.URL.Path, err)
+		w.Header().Set("Retry-After", "2")
+		http.Error(w, "the database is busy, try again in a moment", http.StatusServiceUnavailable)
 	default:
 		log.Printf("api %s: %v", r.URL.Path, err)
 		http.Error(w, "internal error", http.StatusInternalServerError)

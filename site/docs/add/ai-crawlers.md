@@ -165,6 +165,8 @@ Then load the script first-party:
 <script defer src="/t/t.js" data-site="mysite" data-api="/t/e"></script>
 ```
 
+The hook never slows your site down, so its reports are best effort. It sends them again for about 20 seconds when Trail answers that it is busy (`429` or `503`). What it reports while Trail cannot be reached at all, for example during a restart, is not counted.
+
 Without a server hook, import an nginx, Apache or Caddy access log with the Trail binary:
 
 ```sh
@@ -172,7 +174,7 @@ trail crawlers import --site mysite --format combined access.log
 trail crawlers import --site mysite --format caddy --url https://trail.example.com --token <token> access.log
 ```
 
-The first form writes to `TRAIL_DB` on the Trail server. The second ships the crawler requests to a remote Trail over HTTPS (the token can also come from `TRAIL_TOKEN`). `--since auto` (the default) skips records up to the newest crawler request already stored for the site, in `TRAIL_DB` or on the remote Trail. To add an older log, name a start: `--since 2026-11-01T00:00:00Z`. Use `auto` for imports you repeat, for example from cron: with a fixed `--since`, lines can be counted again. A log has one time per second, so `auto` can miss requests from the same second as the newest stored one.
+The first form writes to `TRAIL_DB` on the Trail server. The second ships the crawler requests to a remote Trail over HTTPS (the token can also come from `TRAIL_TOKEN`). `--since auto` (the default) skips records up to the newest crawler request already stored for the site, in `TRAIL_DB` or on the remote Trail. To add an older log, such as a rotated one, name a start: `--since 2026-11-01T00:00:00Z`. With `auto` the command skips all of it and says so. Use `auto` for imports you repeat, for example from cron: with a fixed `--since`, lines can be counted again. A log has one time per second, so `auto` can miss requests from the same second as the newest stored one.
 
 If the remote Trail is down or busy, the importer tries again for up to 5 minutes. If it gives up, run the same command again, with the `--since` that the error names if you used `auto`. Trail remembers for 7 days how much of the log it has stored and does not count that twice. This also works for a log that you pipe in, and for one that has grown since. Trail knows a log by its first crawler request. If two servers follow logs of the same website that start with exactly the same request (same second, crawler, address, path and status), Trail can take requests of one for repeats of the other and leave them out. An import into the local database waits in the same way while another process keeps the database locked.
 

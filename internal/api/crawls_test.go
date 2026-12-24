@@ -264,3 +264,43 @@ func TestPostCrawlsCleansTheAddress(t *testing.T) {
 		t.Errorf("a listed GPTBot address with a port: verified %d %v", verified, err)
 	}
 }
+
+// While something else holds the write lock, a save cannot happen. The crawler hook sends its lines again after a
+// 503, but drops them after a 500.
+func TestBusyDatabaseIs503(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "a.db")
+	st, err := store.Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer st.Close()
+	db, err := sql.Open("sqlite", "file:"+path+"?_pragma=busy_timeout(50)")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	reg, err := sites.Open(db)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := reg.Add(sites.Site{ID: "s", Domain: "example.com"}); err != nil {
+		t.Fatal(err)
+	}
+	h := New(db, reg, time.UTC)
+	tx, err := st.DB().Begin()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = tx.Rollback() }()
+	if _, err := tx.Exec(`INSERT INTO settings(key, value) VALUES('x', '1')`); err != nil {
+		t.Fatal(err)
+	}
+	line := `{"ts":1795149300000,"ua":"GPTBot/1.2","path":"/a","status":200}`
+	w := postCrawl(h, auth.Token{ID: "t", Name: "edge", Scope: "crawl", Site: "s"}, "", line)
+	if w.Code != http.StatusServiceUnavailable || w.Header().Get("Retry-After") == "" {
+		t.Errorf("crawls: %d %s", w.Code, w.Body)
+	}
+	if w := send(h, http.MethodPost, "/api/goals", `{"site":"s","name":"g","kind":"page","match":"/"}`); w.Code != http.StatusServiceUnavailable {
+		t.Errorf("goal: %d %s", w.Code, w.Body)
+	}
+}
