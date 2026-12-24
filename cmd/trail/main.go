@@ -32,6 +32,7 @@ import (
 	"syscall"
 	"time"
 	_ "time/tzdata" // zone names work on hosts and images without a zoneinfo database
+	"unicode/utf8"
 
 	"trail/internal/agents"
 	"trail/internal/api"
@@ -558,6 +559,9 @@ func rewrite(from, to string, h http.Handler) http.Handler {
 	})
 }
 
+// minPassword is the length below which the log warns about TRAIL_PASSWORD.
+const minPassword = 12
+
 // serverAuth builds the dashboard guard. TRAIL_PASSWORD wins; without it the
 // password generated on first start is used, and printed that one time.
 // TRAIL_SECRET wins too; without it the secret stored in the database signs
@@ -574,6 +578,10 @@ func serverAuth(db *sql.DB, password, secretEnv string, logf func(string, ...any
 		return nil, err
 	}
 	if password != "" {
+		if n := utf8.RuneCountInString(password); n < minPassword {
+			// Not refused: that would stop a server that ran until now.
+			logf("auth: TRAIL_PASSWORD has only %d characters. It protects the data of every website here: use %d or more, or unset it and Trail makes one", n, minPassword)
+		}
 		return auth.New(password, secret), nil
 	}
 	hash, plain, err := meta.GeneratedPassword(db)

@@ -199,7 +199,7 @@ docker logs trail 2>&1 | grep 'Log in'   # generated password`,
     fly: `cp fly.toml.example fly.toml   # set app
 fly launch --no-deploy --copy-config
 fly volumes create trail_data --size 1
-fly secrets set TRAIL_PASSWORD=change-me \\
+fly secrets set TRAIL_PASSWORD=choose-a-long-one \\
   TRAIL_SITES=mysite=example.com
 fly deploy`,
     bin: `# checksum-verified binary + systemd service

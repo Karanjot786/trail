@@ -12,7 +12,7 @@ git clone https://github.com/karanjot786/trail && cd trail
 cp fly.toml.example fly.toml          # then set `app` to your app name
 fly launch --no-deploy --copy-config
 fly volumes create trail_data --size 1
-fly secrets set TRAIL_PASSWORD=change-me   # optional: without it, the first start logs a generated password
+fly secrets set TRAIL_PASSWORD=choose-a-long-one   # optional, 12 characters or more: without it, the first start logs a generated password
 fly deploy
 ```
 

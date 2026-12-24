@@ -22,6 +22,7 @@ Subscribe with the [RSS feed](/changelog.xml).
 - One visitor of the public demo (`TRAIL_DEMO=1`) can no longer keep it busy for everybody: each address gets 10 requests a second, with a burst of 100.
 - An API token for one site gets the same answer for every other site id, whether that site exists or not. (Whether an id is in use can still be seen from outside: a site's id is public in its pages, and the address that receives events answers differently for an unknown one.)
 - Each website can have 50 saved views, and there is room for 50 more that are for all websites. Before, 50 was the limit for all of them together, so a token for one site could use it up.
+- The log warns at every start when `TRAIL_PASSWORD` has fewer than 12 characters. A short one still works, so an upgrade locks nobody out.
 
 ### Privacy and share links
 

@@ -68,7 +68,7 @@ No password or secret to set up: the first start prints a generated dashboard pa
 
 | Variable | Default | Notes |
 |---|---|---|
-| `TRAIL_PASSWORD` | generated | Dashboard login password. Unset: generated on first start and printed once in the log; `trail reset-password` makes a new one |
+| `TRAIL_PASSWORD` | generated | Dashboard login password, 12 characters or more. Unset: generated on first start and printed once in the log; `trail reset-password` makes a new one |
 | `TRAIL_DB` | `trail.db` (`/data/trail.db` in Docker) | SQLite file path |
 | `TRAIL_ADDR` | `:8080` | Listen address |
 | `TRAIL_SITES` | empty | Optional `id=domain,id2=domain2`, added at startup if missing. Sites edited in the dashboard keep their edits. You can also add sites in **Settings** |

@@ -88,8 +88,13 @@ func TestServerAuthEnvWins(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if logs.Len() != 0 {
-		t.Fatalf("unexpected log: %s", logs.String())
+	// A short password works, or an upgrade would lock out who has one, but the log says so (#73).
+	if l := logs.String(); !strings.Contains(l, "TRAIL_PASSWORD has only 4 characters") || strings.Contains(l, "mine") {
+		t.Fatalf("log: %q", l)
+	}
+	logs.Reset()
+	if _, err := serverAuth(st.DB(), "twelve chars", strings.Repeat("s", 32), logf); err != nil || logs.Len() != 0 {
+		t.Fatalf("a long password: %v, log %q", err, logs.String())
 	}
 	_, c := loginCode(a, "mine")
 	// The env secret signs cookies, not the stored one.

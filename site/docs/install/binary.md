@@ -61,7 +61,7 @@ Put the settings in an environment file readable only by root. `TRAIL_PASSWORD` 
 
 ::: code-group
 ```ini [/etc/trail.env]
-TRAIL_PASSWORD=change-me
+TRAIL_PASSWORD=choose-a-long-one
 TRAIL_SITES=mysite=example.com
 TRAIL_DB=/var/lib/trail/trail.db
 TRAIL_ADDR=127.0.0.1:8080
