@@ -125,22 +125,24 @@ declare const MODE: string;
   // off: after consent(false) nothing goes out, not even a retry armed before it
   // gone: while the page is going away a batch leaves by sendBeacon. Otherwise by fetch, also
   // when the tab is only hidden: a 503 or 429 answer is then seen and the batch is sent again.
-  const post = (evs: any[], b = JSON.stringify(evs.map((v: any) => ({ ...v, k: v.k?.k, c: Date.now() - v.c })))) =>
+  // once: such a leave batch. Any other failure may have come after the server stored it, and a
+  // second copy would count a purchase twice, so it is dropped, as a beacon is.
+  const post = (evs: any[], once?: any, b = JSON.stringify(evs.map((v: any) => ({ ...v, k: v.k?.k, c: Date.now() - v.c })))) =>
     off() ||
     (gone
       ? n.sendBeacon(api, b) || fail(evs)
       : fetch(api, { method: 'POST', keepalive: true, body: b })
           .then((r) => {
-            if (/^5|408|429/.test(r.status as any)) throw 0;
+            if (/^5|408|429/.test(r.status as any)) throw r.status;
             T.k = r.headers.get('x-trail-k') || T.k;
             save(); // keeps _t_q in step with F (full mode)
           })
           // A failure landing after a denial is dropped. So is one landing after pagehide: it
           // comes from the unload itself, the keepalive request still arrives, and a resend
           // would count twice.
-          .catch(() => off() || gone || fail(evs)));
-  const flush = () => {
-    q[0] && post(q);
+          .catch((e) => off() || gone || (once && !/429|503/.test(e)) || fail(evs)));
+  const flush = (once?: any) => {
+    q[0] && post(q, once);
     q = [];
   };
   const send = (t: string, x?: any) => {
@@ -197,7 +199,7 @@ declare const MODE: string;
     acc = cur();
     t0 = 0;
     eng();
-    flush();
+    flush(1);
   };
   const hide = () => (d.visibilityState == 'visible' ? (t0 = Date.now()) : leave(gone));
 

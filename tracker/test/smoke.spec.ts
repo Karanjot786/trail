@@ -1271,6 +1271,48 @@ test.describe('a refused leave batch (#130)', () => {
       expect(again).toMatchObject({ t: 'event', rc: 1, d: { amount: 5 } });
       expect(c.of('event')).toHaveLength(2); // the refused one and the resend
     });
+
+  // The server may have stored a batch whose answer never comes, or comes as a proxy's 502.
+  // Events have no id, so a second copy would count a purchase twice.
+  for (const lost of ['connectionreset', 502] as const)
+    test(`a leave batch whose answer is lost (${lost}) is not sent again (#130)`, async ({ page }) => {
+      await page.clock.install();
+      const got: Ev[][] = [];
+      await page.route('**/_t/e', async (route) => {
+        got.push([].concat(JSON.parse(route.request().postData() ?? 'null')));
+        if (got.length !== 2) await route.fulfill({ status: 204 });
+        else if (lost === 502) await route.fulfill({ status: 502 });
+        else await route.abort(lost);
+      });
+      await page.goto('/full.html');
+      await expect.poll(() => got.length).toBe(1);
+      await trail(page, 'track', 'Purchase', { amount: 5 });
+      await cycle(page);
+      await expect.poll(() => got.length).toBe(2);
+      await page.waitForTimeout(100);
+      await page.clock.runFor(40000);
+      await page.waitForTimeout(200);
+      expect(got.flat().filter((e) => e.n === 'Purchase')).toHaveLength(1);
+      expect(await page.evaluate(() => localStorage.getItem('_t_q'))).toBeNull();
+    });
+
+  test('a full queue sent while the visitor is on the page is still sent again after a network error', async ({ page }) => {
+    await page.clock.install();
+    let n = 0;
+    const got: Ev[] = [];
+    await page.route('**/_t/e', async (route) => {
+      if (++n === 2) return route.abort('internetdisconnected');
+      got.push(...[].concat(JSON.parse(route.request().postData() ?? 'null')));
+      await route.fulfill({ status: 204 });
+    });
+    await page.goto('/full.html');
+    await expect.poll(() => n).toBe(1);
+    await page.evaluate(() => { for (let i = 0; i < 50; i++) (window as any).trail.track('e' + i); });
+    await expect.poll(() => n).toBe(2);
+    await page.waitForTimeout(100);
+    await page.clock.runFor(2500);
+    await expect.poll(() => got.filter((e) => e.t === 'event').length).toBe(50);
+  });
 });
 
 test.describe('back/forward cache (#124)', () => {
