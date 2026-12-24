@@ -36,6 +36,7 @@ Subscribe with the [RSS feed](/changelog.xml).
 - `init` leaves a `trail-analytics` dependency from a workspace, a file or a Git repository alone also when it names a version.
 - `init` reads a `package.json` that starts with a byte order mark, and says when the file is not valid JSON. Before, both read as "No Next.js or Astro project found".
 - `init` no longer calls an Astro site static when `output` is computed or comes from another file: it says that it could not read the value.
+- `init` leaves a comment behind your last import, such as `// eslint-disable-line`, on that import.
 - The first-party proxy answers `504` for the script after 5 seconds when Trail does not reply. Before, each request held a connection on your server for minutes.
 - The Express adapter answers beacons that a JSON body parser read first. When something else used up the body, it reports an error that names the cause. Before, such requests hung.
 - TypeScript finds the types of `trail-analytics/react`, `/next`, `/crawl` and the other subpaths with `moduleResolution: "node"` too, the default of `module: "commonjs"`.
@@ -44,7 +45,6 @@ Subscribe with the [RSS feed](/changelog.xml).
 - The install check says when a page is larger than the 512 KB it reads, so that a script further down is not reported as missing.
 - Routes are stored decoded, like paths: a Next.js page with a non-English name shows as `/café`, not `/caf%C3%A9`, in Routes. Rows from before the upgrade keep the old spelling.
 - A page goal or funnel step copied from the address bar, such as `/caf%C3%A9`, matches the page. Open and save an existing goal or funnel that shows 0 for this reason.
-- `init` leaves a comment behind your last import, such as `// eslint-disable-line`, on that import.
 - `withTrail(auth((req) => …))` and `withTrail(auth)` type-check with Auth.js v5, so a type error no longer stops the build in the file `init` edited.
 - The Next.js component no longer labels each Pages Router navigation with the route of the page being left. Pages are grouped by path there.
 - The install check recognises the Next.js component with its props in any order and with only `site` set, as the docs show it. It also reports a wrong site id in those forms.

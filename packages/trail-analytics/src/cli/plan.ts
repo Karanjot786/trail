@@ -98,6 +98,18 @@ function appWithTrail(fs: PlanFs, at: string, o: PlanOptions, tp: TagPaths): str
     .find((f) => f && loadsTrail(fs.read(f)!, f, o.site, serves(tp), f.includes('/_document.')));
 }
 
+/**
+ * The root layouts whose tag init sets. A component of the user's own that loads Trail (`other`) takes the place of a new
+ * tag: only the first tag on a page counts, so a second one would do nothing.
+ */
+function layoutTags(fs: PlanFs, at: string, files: string[], o: PlanOptions, tp: TagPaths): { other?: string; edit: string[] } {
+  const tagged = files.filter((f) => findTag(fs.read(f)!, f));
+  if (tagged.length === files.length) return { edit: files };
+  const others = trailFiles(fs, '', [...files, `${at}pages`]);
+  const other = others.find((f) => loadsTrail(fs.read(f)!, f, o.site, serves(tp))) ?? others[0];
+  return { other, edit: other ? tagged : files };
+}
+
 function planLayout(fs: PlanFs, p: Project, o: PlanOptions, out: Plan, tp: TagPaths) {
   const at = p.srcDir ? 'src/' : '';
   if (p.router !== 'app') {
@@ -111,14 +123,12 @@ function planLayout(fs: PlanFs, p: Project, o: PlanOptions, out: Plan, tp: TagPa
     out.manual.push(`No root layout (a layout with <html>) found in ${appDir}/layout.* or ${appDir}/[*]/layout.*.\n\n${T.layoutSnippet(o.site, `${appDir}/layout`, tp.src, tp.api)}`);
     return;
   }
-  const tagged = files.filter((f) => findTag(fs.read(f)!, f));
-  // A tag in a component of the user's own: only the first tag on a page counts, so a second one would do nothing.
-  const other = tagged.length < files.length ? trailFiles(fs, '', [...files, `${at}pages`])[0] : undefined;
+  const { other, edit } = layoutTags(fs, at, files, o, tp);
   if (other) {
     if (loadsTrail(fs.read(other)!, other, o.site, serves(tp))) out.warnings.push(`${other} already loads Trail, so init did not add a tag to the root layout. Check that every page renders it.`);
     else out.manual.push(T.otherTag(other, o.site, tp.src, tp.api));
   }
-  for (const file of other ? tagged : files) {
+  for (const file of edit) {
     const before = fs.read(file)!;
     const e = editLayout(before, file, { site: o.site, src: tp.src, api: tp.api }, tp.keep(findTag(before, file)?.src));
     if (e && 'manual' in e) out.manual.push(`${e.manual}\n\n${T.layoutSnippet(o.site, file, tp.src, tp.api)}`);
@@ -145,7 +155,7 @@ function planNext(fs: PlanFs, p: Project, o: PlanOptions, out: Plan) {
     const files = p.router === 'app' ? findRootLayouts(fs, `${at}app`) : [];
     const app = appWithTrail(fs, at, o, tp);
     const kept = [...files.filter((f) => tp.keep(findTag(fs.read(f)!, f)?.src)), ...(app ? [app] : [])];
-    const wrote = p.router === 'app' ? files.some((f) => !kept.includes(f)) || !files.length : !app;
+    const wrote = p.router === 'app' ? layoutTags(fs, at, files, o, tp).edit.some((f) => !kept.includes(f)) || !files.length : !app;
     out.warnings.push(T.unreadConfig(cfg.file!, unknown, wrote ? tp : undefined, `${o.url}/_t`, kept));
   }
   if (staticExport) {
