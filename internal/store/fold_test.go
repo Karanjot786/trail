@@ -272,6 +272,45 @@ func TestFoldUsesSessionIndex(t *testing.T) {
 	}
 }
 
+// Every pageview asks for the time on page that was stored before it. That question must not read the rows of the
+// visit: it did, and a visit of 10,000 pageviews took minutes to write. It reads events_engage_early, also when the
+// visit is long and the database knows its own statistics.
+func TestEarlyEngageLookupSkipsTheVisit(t *testing.T) {
+	s := openTest(t)
+	var evs []Event
+	for i := range 300 {
+		evs = append(evs, pv("/", int64(1000+i)), eng("/gone", int64(1000+i), 500, 5))
+	}
+	s.EnqueueBatch(evs)
+	if err := s.Flush(); err != nil {
+		t.Fatal(err)
+	}
+	for _, analyze := range []bool{false, true} {
+		if analyze {
+			if _, err := s.DB().Exec(`ANALYZE`); err != nil {
+				t.Fatal(err)
+			}
+		}
+		rows, err := s.DB().Query("EXPLAIN QUERY PLAN "+earlyEngageSQL, "s1", "x1", "/", int64(2000))
+		if err != nil {
+			t.Fatal(err)
+		}
+		var all string
+		for rows.Next() {
+			var a, b, c int
+			var d string
+			if err := rows.Scan(&a, &b, &c, &d); err != nil {
+				t.Fatal(err)
+			}
+			all += d + "\n"
+		}
+		_ = rows.Close()
+		if !strings.Contains(all, "events_engage_early (site_id=? AND session_id=? AND path=? AND ts>?") {
+			t.Errorf("analyzed %v: the plan reads more than the early engage rows of the page:\n%s", analyze, all)
+		}
+	}
+}
+
 // unfoldedDB writes n pageview+engage pairs (plus two orphans) as raw rows.
 func unfoldedDB(t *testing.T, n int) *Store {
 	t.Helper()

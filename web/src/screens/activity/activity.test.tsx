@@ -1,5 +1,5 @@
 import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react'
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 
 vi.mock('../../api/client', async (orig) => {
   const real = await orig<typeof import('../../api/client')>()
@@ -22,6 +22,11 @@ function visit(url: string) {
   startRouter()
 }
 const flush = () => act(() => new Promise((r) => setTimeout(r, 30)))
+
+// The table is a chunk of its own (LazyTable). The first test that waits for a table also waited for that module to
+// be read and compiled, inside its 2 s: on a machine busy with other suites that took longer, and "/people/visits
+// lands on Sessions" failed with the table still loading. Read it before the clock of any test runs.
+beforeAll(async () => void (await import('../../data/DataTable')))
 
 beforeEach(() => {
   invalidate()

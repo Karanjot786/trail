@@ -54,7 +54,7 @@ func TestResolveWindow(t *testing.T) {
 		{"90d", "prev", at(2026, 8, 23, 0, 0), nowMs, at(2026, 5, 25, 0, 0), at(2026, 8, 22, 10, 5), "day",
 			"vs May 25 – Aug 22 up to 10:05 (the previous 90 days)", true, false},
 		{"12mo", "prev", at(2025, 11, 21, 0, 0), nowMs, at(2024, 11, 21, 0, 0), at(2025, 11, 20, 10, 5), "day",
-			"vs Nov 21 – Nov 20 up to 10:05 (the previous 365 days)", true, false},
+			"vs Nov 21, 2024 – Nov 20, 2025 up to 10:05 (the previous 365 days)", true, false}, // a range over two years names them
 		{"c:2026-11-10~2026-11-20", "prev", at(2026, 11, 10, 0, 0), nowMs, at(2026, 10, 30, 0, 0), at(2026, 11, 9, 10, 5), "day",
 			"vs Oct 30 – Nov 9 up to 10:05 (the previous 11 days)", true, false},
 		{"today", "c:2026-11-12", at(2026, 11, 20, 0, 0), nowMs, at(2026, 11, 12, 0, 0), at(2026, 11, 12, 10, 5), "hour",

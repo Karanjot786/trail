@@ -192,12 +192,13 @@ func migrate(db *sql.DB) error {
 
 // Versioned migration steps: each step's number is the user_version it leaves behind.
 const (
-	verDwell   = 1 // events.dwell_ms
-	verIndexes = 2 // trimmed index set
-	verEndIdx  = 3 // events_site_end, for the live reports' fold lookback
-	verTypeIdx = 4 // events_site_type_ts, for the (site, type) scans the partial name index cannot serve
+	verDwell    = 1 // events.dwell_ms
+	verIndexes  = 2 // trimmed index set
+	verEndIdx   = 3 // events_site_end, for the live reports' fold lookback
+	verTypeIdx  = 4 // events_site_type_ts, for the (site, type) scans the partial name index cannot serve
+	verEarlyIdx = 5 // events_engage_early, for the time on page that was stored before its pageview
 	// schemaVersion is the PRAGMA user_version this binary migrates to: the newest step.
-	schemaVersion = verTypeIdx
+	schemaVersion = verEarlyIdx
 )
 
 // trimmedIndexes are the v1 index names the v2 step drops. A downgraded binary recreates them.
@@ -290,6 +291,20 @@ func migrateVersioned(db *sql.DB) error {
 			return fmt.Errorf("migrate to v4: %w", err)
 		}
 		if err := done(verTypeIdx); err != nil {
+			return err
+		}
+	}
+	if v < verEarlyIdx {
+		// The writer asks at every pageview for the time on page that was stored before it (earlyEngageSQL).
+		// Through events_site_session_ts that read every row of the visit, so a long visit cost more with each
+		// pageview. This index holds only the engage rows that are still rows (after the fold: those without
+		// a pageview), by visit and page, so the question costs the same however long the visit is. The WHERE
+		// must match earlyEngageSQL. It is additive, so a downgrade is unaffected.
+		if _, err := db.Exec(`CREATE INDEX IF NOT EXISTS events_engage_early ON events(site_id, session_id, path, ts)
+			WHERE type='engage' AND agent=''`); err != nil {
+			return fmt.Errorf("migrate to v5: %w", err)
+		}
+		if err := done(verEarlyIdx); err != nil {
 			return err
 		}
 	}
