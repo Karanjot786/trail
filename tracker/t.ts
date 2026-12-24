@@ -80,7 +80,8 @@ declare const MODE: string;
   // data-mode="private" (st false) stops this page only and touches no storage
   const deny = () => {
     stop = 1;
-    q = F = [];
+    q = [];
+    F = []; // two lists: as one, a delivered event made after a later yes would be saved as failed
     rtm = clearTimeout(rtm);
     if (MODE == 'full' && st) {
       full = 0;

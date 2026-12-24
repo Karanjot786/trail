@@ -682,6 +682,29 @@ test.describe('modes and consent', () => {
     expect(c.of('event')[0].m).toBe('f');
   });
 
+  // A denial empties the queue and the list of failed events. They must stay two lists: as one,
+  // every event made after a later yes is also "failed", is written to _t_q when its batch is
+  // answered, and is sent a second time by the next page.
+  for (const url of ['/default.html', '/full.html'])
+    for (const reload of [true, false])
+      test(`${url}: a no, ${reload ? 'a new load, ' : ''}a yes: an event that was delivered is not sent again`, async ({ page }) => {
+        const c = await capture(page);
+        await page.goto(url);
+        await trail(page, 'consent', false);
+        if (reload) await page.reload();
+        await trail(page, 'consent', true);
+        await trail(page, 'track', 'Purchase');
+        await cycle(page); // a tab switch: the batch goes out and is answered 204
+        await expect.poll(() => c.events.filter((e) => e.n === 'Purchase').length).toBe(1);
+        await page.waitForTimeout(200); // the answer lands
+        expect(await page.evaluate(() => localStorage.getItem('_t_q'))).toBeNull();
+        const n = c.of('pageview').length;
+        await page.reload();
+        await expect.poll(() => c.of('pageview').length).toBe(n + 1);
+        await page.waitForTimeout(300);
+        expect(c.events.filter((e) => e.n === 'Purchase')).toHaveLength(1);
+      });
+
   test('data-mode=full: storage from first pageview, m:"f"', async ({ page }) => {
     const c = await capture(page);
     await page.goto('/full.html');
