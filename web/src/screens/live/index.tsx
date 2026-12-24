@@ -130,7 +130,7 @@ export default function LiveScreen() {
           <div className="live-stats">
             <div>
               <span className="sk2">Events, last 5 min</span>
-              <span className="sv">{fmtInt(d.events5m)}</span>
+              <span className="sv">{fmtInt(d.streamTotal)}</span>
             </div>
             <div>
               <span className="sk2">Countries now</span>
@@ -168,9 +168,11 @@ export default function LiveScreen() {
 
       <div className="sec-h">
         <h2>Live events</h2>
-        <p data-testid="live-stream-copy">
-          {streamCopy(d.stream.length, d.streamTotal)} from the last 5 minutes, newest first. Select one to open the visitor’s journey.
-        </p>
+        {d.stream.length > 0 && (
+          <p data-testid="live-stream-copy">
+            {streamCopy(d.stream.length, d.streamTotal)} from the last 5 minutes, newest first. Select one to open the visitor’s journey.
+          </p>
+        )}
       </div>
       <section className="live-feed" aria-label="Live events">
         <div className="tool">

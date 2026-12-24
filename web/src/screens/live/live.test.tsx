@@ -111,6 +111,40 @@ describe('Live', () => {
     expect(screen.getByTestId('live-updated').textContent).not.toContain('updated just now')
   })
 
+  it('a refresh that never answers is not "updated just now" (#179)', async () => {
+    vi.useFakeTimers()
+    visit('/live?site=demo')
+    render(<LiveScreen />)
+    await act(async () => void (await vi.advanceTimersByTimeAsync(10)))
+    liveFn.mockImplementation(() => new Promise(() => {}))
+    await act(async () => void (await vi.advanceTimersByTimeAsync(POLL_MS)))
+    expect(screen.getByTestId('live-updated').textContent).toContain('updated just now')
+    await act(async () => void (await vi.advanceTimersByTimeAsync(POLL_MS * 4)))
+    expect(screen.getByTestId('live-updated').textContent).toMatch(/as of 10:05, not updating/)
+    expect(screen.getByText(/not updating, as of 10:05/)).toBeTruthy()
+    document.querySelectorAll('.sdot').forEach((d) => expect(d.getAttribute('data-tone')).toBe('off'))
+    // It comes back by itself, without a click or a reload.
+    liveFn.mockImplementation(async () => state.live)
+    await act(async () => void (await vi.advanceTimersByTimeAsync(60_000)))
+    expect(screen.getByTestId('live-updated').textContent).toContain('updated just now')
+  })
+
+  it('the tile and the list count the same events (#485)', async () => {
+    state.live = live({ events5m: 8, streamTotal: 4 })
+    visit('/live?site=demo')
+    render(<LiveScreen />)
+    await screen.findByTestId('live-active')
+    expect(screen.getByText('Events, last 5 min').parentElement!.textContent).toBe('Events, last 5 min4')
+  })
+
+  it('an empty list has nothing to select (#232)', async () => {
+    state.live = live({ stream: [], streamTotal: 0, events5m: 0 })
+    visit('/live?site=demo')
+    render(<LiveScreen />)
+    expect(await screen.findByText('Nothing in the last 5 minutes')).toBeTruthy()
+    expect(screen.queryByText(/Select one to open/)).toBeNull()
+  })
+
   it('offline: "as of", "paused while offline", Pause disabled, grey dots', async () => {
     visit('/live?site=demo')
     render(<LiveScreen />)

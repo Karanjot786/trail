@@ -76,6 +76,7 @@ Subscribe with the [RSS feed](/changelog.xml).
 - Revoking a share link asks first, as revoking a token does. The Share dialog says that a link can be passed on, and shows every choice on phones.
 - On share links the Events screen and the journeys know the goals of the site.
 - Single-key shortcuts can be turned off in Settings > Config and appearance, for people who dictate or press keys by accident. `⌘K` keeps working.
+- Live: the tile and the list count the same events, the globe no longer runs behind the caption, and an empty list does not ask you to select one.
 
 ## v0.2.0: bug-fix pass {#v0-2-0}
 
