@@ -187,8 +187,8 @@ func breakdown(db DB, p Params, dim, q string, conv map[string]int) ([]Row, int,
 	search := ""
 	var tail []any
 	if q != "" {
-		search = " AND instr(lower(k), lower(?))>0"
-		tail = append(tail, q)
+		search = " AND instr(trail_fold(k), ?)>0"
+		tail = append(tail, strings.ToLower(q))
 	}
 	tail = append(tail, clampLimit(p.Limit), offsetOf(p))
 	order := ` GROUP BY k ORDER BY 2 DESC, 3 DESC, 4 DESC, 1 LIMIT ? OFFSET ?`

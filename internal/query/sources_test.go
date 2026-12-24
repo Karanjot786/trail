@@ -520,3 +520,23 @@ func breakdownKeys(rows []Row, total int, err error) ([]string, int, error) {
 	}
 	return keys, total, err
 }
+
+// The q of a breakdown and of the visitors list ignores case for every letter, not only A to Z (#291).
+func TestSearchIgnoresCaseOfEveryLetter(t *testing.T) {
+	a, b := pv("Ärger@x.de", "s1", "/", t0), pv("B", "s2", "/", t0)
+	a.City, b.City = "São Paulo", "МОСКВА"
+	db := fixture(t, a, b)
+	for q, want := range map[string]string{"SÃO": "São Paulo", "são p": "São Paulo", "москва": "МОСКВА", "Paulo": "São Paulo"} {
+		if rows, err := Breakdown(db, around(), "city", q, 10); err != nil || len(rows) != 1 || rows[0].Key != want {
+			t.Errorf("city %q: %+v, %v; want %s", q, rows, err, want)
+		}
+	}
+	if rows, err := Breakdown(db, around(), "exit", "/", 10); err != nil || len(rows) != 1 {
+		t.Errorf("exit: %+v, %v", rows, err)
+	}
+	for _, q := range []string{"ÄRGER", "ärger", "ärGER@X"} {
+		if people, total, err := Visitors(db, around(), q); err != nil || total != 1 || len(people) != 1 || people[0].Person != "Ärger@x.de" {
+			t.Errorf("visitors %q: %+v of %d, %v", q, people, total, err)
+		}
+	}
+}

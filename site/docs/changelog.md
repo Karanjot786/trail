@@ -98,6 +98,7 @@ Subscribe with the [RSS feed](/changelog.xml).
 - `offset` pages through `GET /api/v1/breakdown` and `/api/v1/campaigns`, and both send the number of rows in `X-Total-Count`. It was ignored, so every page was the first one again. The lists that come whole (`events`, `ai-referrals`, `goals/report`, `revenue/breakdown`) refuse `offset`, and every list but `visitors` and `sessions` refuses `sort`, which did nothing.
 - A funnel with long steps in a script such as Japanese or Cyrillic can be saved. The body limit was 4 KB, less than such a funnel needs, and the answer was only "bad body". The limit is 32 KB, and a larger body gets `413`.
 - `GET /api/v1/sites/summary?site=all` works with a token for one site and lists that site. It answered `403`.
+- Searching with `q` ignores case in every script: `SÃO` finds São Paulo. It did so only for the letters A to Z.
 - A range with more than 1,000 chart notes shows the newest 1,000. It showed the oldest, so the latest deploys were missing from the charts and from `list_notes`. `GET /api/v1/notes` has the number of notes in the `X-Total-Count` header.
 
 ### Dashboard
