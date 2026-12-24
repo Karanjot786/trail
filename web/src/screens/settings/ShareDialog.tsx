@@ -118,6 +118,8 @@ export function ShareDialog({ open, onOpenChange }: { open: boolean; onOpenChang
         <dd>Shown as “Visitor K7QD”. No IDs, no names from identify()</dd>
         <dt>As recorded</dt>
         <dd>Page paths, event names and properties, error messages. If yours hold a name or an email address, the viewer sees it</dd>
+        <dt>First visit</dt>
+        <dd>Goals and revenue are credited to it, also when it was before the range: its source, campaign, country and device, not its page</dd>
         {hasRevenue && (
           <>
             <dt>Revenue</dt>

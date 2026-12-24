@@ -125,6 +125,9 @@ const regionNames = (() => {
   }
 })()
 
+/** outsideLink in internal/query/revenue.go: in a share link, the landing page of a first visit that the link does not show. */
+export const OUTSIDE_LINK = '(outside this link)'
+
 /** The visible label of a row key. */
 export function rowLabel(dim: Dim, key: string): string {
   if (!key) return dim === 'source' || dim === 'referrer' || dim === 'channel' ? 'Came directly' : '(none)'

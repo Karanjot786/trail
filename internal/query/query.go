@@ -130,6 +130,7 @@ type Params struct {
 	Sort          string
 	Search        string // Visitors and Sessions: keep rows whose shown text contains it
 	Actor         string // "" or "human": people only; "all": people and AI agents
+	Shared        bool   // asked through a share link: a visit outside its range and filters gives no page and no count (outsideLink)
 	lookback      int64  // ms: also read folded pageviews that started up to this long before From and are still in dwell at From
 }
 

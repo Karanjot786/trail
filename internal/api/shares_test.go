@@ -320,6 +320,30 @@ func TestShareJourneyKeepsToTheRange(t *testing.T) {
 	}
 }
 
+// Revenue and goals credit a buyer's first visit. When that was before the link's range, the link
+// says where the buyer came from, but not which page they opened or how often they came (#369).
+func TestShareCreditNamesNoPageFromOutsideTheRange(t *testing.T) {
+	old := time.Now().AddDate(0, 0, -20).UnixMilli()
+	f := newShareFixtureWith(t, // the buyer's first page is one that somebody else landed on in the range
+		store.Event{Type: "pageview", AnonID: "anonA", SessionID: "sa0", Path: "/pricing", UTMSource: "news", TS: old})
+	if _, err := f.db.Exec(`INSERT INTO goals (site_id, name, kind, match, created) VALUES ('s', 'Bought', 'event', 'Purchase', 0)`); err != nil {
+		t.Fatal(err)
+	}
+	_, tok := f.share(t, "range=7d", false, 0)
+	for _, c := range []struct{ route, want, not string }{
+		{"revenue", `"visitsBefore":0`, "/pricing"},
+		{"revenue/breakdown?dim=entry", `"key":"(outside this link)"`, "/pricing"},
+		{"revenue/breakdown?dim=source", `"key":"news"`, "/pricing"},
+		{"goals/1/detail", `"byVisit":{"first":1,`, "/pricing"},
+		{"breakdown?dim=entry", `"key":"/pricing"`, `"revenueMinor":4900`},
+	} {
+		w := f.get(tok, c.route)
+		if body := w.Body.String(); w.Code != 200 || !strings.Contains(body, c.want) || strings.Contains(body, c.not) {
+			t.Errorf("%s: %d, want %s and not %s: %s", c.route, w.Code, c.want, c.not, body)
+		}
+	}
+}
+
 func TestDashboardJourneyIgnoresFilters(t *testing.T) {
 	f := newShareFixtureWith(t, alice2())
 	reg, err := sites.Open(f.db)

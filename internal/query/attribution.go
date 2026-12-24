@@ -88,8 +88,12 @@ func withoutGoalFilter(p Params) (Params, bool) {
 // Only the persons in the subquery are scanned, through events_site_anon_ts.
 func FirstTouch(db DB, p Params, persons string, args []any) (cte string, outArgs []any) {
 	_ = db // the fragment is pure SQL; db is kept for the contract signature
+	entry := "f.path"
+	if p.Shared { // the rule of hideOutside
+		entry = fmt.Sprintf("CASE WHEN f.ts>=%d AND f.session_id IN (SELECT session_id FROM ev) THEN f.path ELSE '%s' END", p.From, outsideLink)
+	}
 	return firstTouchCTE(p, "ft", `source, channel, campaign, entry, country, device`,
-		sourceNameExpr+` AS source, `+channelExpr+` AS channel, f.utm_campaign AS campaign, f.path AS entry,
+		sourceNameExpr+` AS source, `+channelExpr+` AS channel, f.utm_campaign AS campaign, `+entry+` AS entry,
     f.country AS country, f.device AS device`, persons, args)
 }
 

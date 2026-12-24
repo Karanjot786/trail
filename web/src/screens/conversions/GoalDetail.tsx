@@ -7,7 +7,7 @@ import { api } from '../../api/client'
 import type { FirstTouchRow, Goal } from '../../api/types'
 import { invalidate } from '../../api/useQuery'
 import { LineChart } from '../../charts/LineChart'
-import { rowLabel } from '../../data/columns'
+import { OUTSIDE_LINK, rowLabel } from '../../data/columns'
 import type { TableColumn } from '../../data/DataTable'
 import { fmtInt, fmtMoney, fmtPct } from '../../lib/format'
 import { inWindow } from '../../lib/phrases'
@@ -83,7 +83,7 @@ function FirstTouchTable({ rows, dim, goal, revenue, currency, converters }: { r
         total={rows.length}
         initialSort={{ id: 'conv', desc: true }}
         getSearchText={(r) => rowLabel(dim, r.key)}
-        onRowOpen={(r) => navigate({ sheet: { kind: 'row', dim, key: r.key } })}
+        onRowOpen={(r) => r.key !== OUTSIDE_LINK && navigate({ sheet: { kind: 'row', dim, key: r.key } })}
         emptyState={<EmptyState title={`Nobody reached ${goal.name} in this range`} body="Converters show up here by where they first came from." />}
         columns={cols}
       />
@@ -286,6 +286,7 @@ export function GoalDetail({ id, share }: { id: number; share: boolean }) {
               {goalFiltered && ' The goal filter is ignored here so rates stay meaningful.'}
               {(d.data.privateConverters ?? 0) > 0 &&
                 ` ${fmtInt(d.data.privateConverters ?? 0)} of the ${fmtInt(d.data.cur.visitors)} were counted without a cookie: Trail knows them for one day, so for them it is the first visit of that day.`}
+              {tab === 'pages' && d.data.landings.some((r) => r.key === OUTSIDE_LINK) && ` ${OUTSIDE_LINK}: a first visit that is not part of this link, so its page is not shown.`}
             </Lede>
             <FirstTouchTable
               key={tab}

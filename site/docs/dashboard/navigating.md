@@ -52,7 +52,7 @@ Open **Share a read-only link…** from `⌘K`. Anyone with the link can open th
 - **Expires after**: 1 day, 7 days, 30 days or never.
 - **Hide revenue**: removes Revenue everywhere in the shared view.
 
-Visitors are shown as "Visitor K7QD": no visitor or session IDs, no names from `identify`. Page paths, event names, event properties and error messages are shown as your site sent them, so do not share a site that puts names or email addresses there. Settings, such as a site's allowed origins, are left out. **Live** always shows the last five minutes.
+Visitors are shown as "Visitor K7QD": no visitor or session IDs, no names from `identify`. Page paths, event names, event properties and error messages are shown as your site sent them, so do not share a site that puts names or email addresses there. Settings, such as a site's allowed origins, are left out. Goals and revenue are [credited to a visitor's first visit](/dashboard/revenue), also when it was before the range: the link shows its source, campaign, country and device, but lists its landing page as "(outside this link)". **Live** always shows the last five minutes.
 
 Every active link is listed in [Settings → Sharing](/dashboard/settings#sharing), where you can revoke it. A revoked link stops working at once.
 

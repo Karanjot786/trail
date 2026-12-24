@@ -441,7 +441,7 @@ var sortRe = regexp.MustCompile(`^-?[a-zA-Z_]{1,32}$`)
 // paramsFor parses the report parameters. mode says who may send site=all.
 func (s *server) paramsFor(r *http.Request, mode allMode) (query.Params, error) {
 	q := r.URL.Query()
-	p := query.Params{Site: q.Get("site"), Env: q.Get("env"), TZ: s.tz, Filters: map[string]string{}, Now: s.now()}
+	p := query.Params{Site: q.Get("site"), Env: q.Get("env"), TZ: s.tz, Filters: map[string]string{}, Now: s.now(), Shared: inShare(r.Context())}
 	switch {
 	case p.Site == "all":
 		if mode == allNever {

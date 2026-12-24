@@ -5,7 +5,7 @@ import { api } from '../../api/client'
 import type { Purchase, RevenueRow } from '../../api/types'
 import { BarsChart } from '../../charts/BarsChart'
 import { bucketLabel } from '../../charts/labels'
-import { rowLabel } from '../../data/columns'
+import { OUTSIDE_LINK, rowLabel } from '../../data/columns'
 import { bar } from '../../lib/bar'
 import { fmtInt, fmtMoney } from '../../lib/format'
 import { inWindow } from '../../lib/phrases'
@@ -108,6 +108,7 @@ function Breakdown({ currency, net }: { currency: string; net: number }) {
           </li>
         </ul>
       )}
+      {rows.some((x) => x.key === OUTSIDE_LINK) && <p className="panel-def">{OUTSIDE_LINK}: the buyer’s first visit is not part of this link, so its page is not shown.</p>}
       {r.data && rows.length > 0 && sum !== net && (
         <p className="panel-def">Rows add up to {fmtMoney(sum, currency)}; the rest has no recorded first touch.</p>
       )}
