@@ -558,7 +558,7 @@ func (h *handler) event(r *http.Request, p *payload, domain, props string, res e
 		// Private and consent-denied visitors: country only.
 		region, city = "", ""
 	}
-	route := p.RT
+	route := enrich.DecodePath(p.RT) // the router's, encoded as in the address bar
 	if route == "" && path != "" {
 		route = enrich.DeriveRoute(path)
 	}
