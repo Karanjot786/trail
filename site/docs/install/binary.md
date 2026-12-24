@@ -20,7 +20,7 @@ The script:
 3. installs `/usr/local/bin/trail`;
 4. on Linux with systemd: creates a `trail` system user, `/var/lib/trail`, `/etc/trail.env` (mode 600, listening on `127.0.0.1:8080`) and the hardened `trail.service` shown [below](#systemd), starts it, waits until it answers and prints the generated dashboard password. If the service does not stay up, the script shows its log and ends with an error.
 
-Running it again updates the binary that `trail.service` runs, wherever it is, and restarts the service. It never touches an existing `/etc/trail.env` or the database. To fix a wrong setting, edit `/etc/trail.env` and run `sudo systemctl restart trail`.
+Running it again updates the binary that `trail.service` runs, wherever it is, and restarts the service. It never touches an existing `/etc/trail.env` or the database. To fix a wrong setting, edit `/etc/trail.env` and run `sudo systemctl reset-failed trail; sudo systemctl restart trail`. Without the first command, systemd can refuse a restart just after a failed start: "Start request repeated too quickly".
 
 | Variable | Effect |
 |---|---|

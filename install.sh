@@ -325,7 +325,7 @@ start_service() {
 		[ $up -eq 0 ] || die "$why trail.service has its old command back, but does not run with it either. See: journalctl -u trail"
 		die "$why trail.service runs $old again. Choose another directory with TRAIL_INSTALL_DIR"
 	fi
-	die "trail.service does not stay up; its log above says why. The settings are in /etc/trail.env, and running this script again does not change them. Edit that file, then: systemctl restart trail"
+	die "trail.service does not stay up; its log above says why. The settings are in /etc/trail.env, and running this script again does not change them. Edit that file, then: systemctl reset-failed trail; systemctl restart trail"
 }
 
 setup_service() {
