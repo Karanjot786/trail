@@ -226,6 +226,24 @@ describe('Shell', () => {
     expect((screen.getByLabelText('Domain') as HTMLInputElement).value).toBe('half-typed.com')
   })
 
+  it('keeps the name of a view that was being saved when the session ended (#193)', async () => {
+    visit('/?site=demo')
+    render(<App />)
+    await flush()
+    act(() => setUi({ saveView: true }))
+    fireEvent.change(await screen.findByLabelText('View name'), { target: { value: 'My view' } })
+    act(() => reportError(new Unauthorized()))
+    const login = await screen.findByRole('dialog', { name: 'Your session has ended' })
+    act(() => within(login).getByLabelText('Password').focus())
+    await flush()
+    fireEvent.change(within(login).getByLabelText('Password'), { target: { value: 'pw' } })
+    fireEvent.submit(login.querySelector('form')!)
+    await flush()
+    await flush()
+    expect((screen.getByLabelText('View name') as HTMLInputElement).value).toBe('My view')
+    act(() => setUi({ saveView: false }))
+  })
+
   it('a session that ended before anything was loaded shows only the sign-in', async () => {
     vi.mocked(api.sites).mockRejectedValueOnce(new Unauthorized())
     visit('/?site=demo')

@@ -139,6 +139,33 @@ describe('deleting and editing', () => {
   })
 })
 
+describe('new data for a goal or funnel that is being edited', () => {
+  // As the sign-in does after a session ended: everything is read again and comes back as new objects.
+  const readAgain = async () => {
+    vi.mocked(api.goalDetail).mockResolvedValueOnce(structuredClone(detail))
+    vi.mocked(api.funnels).mockResolvedValueOnce([structuredClone(report.funnel)])
+    act(() => invalidate())
+    await flush()
+  }
+  it('keeps what was typed (#193)', async () => {
+    visit('/conversions/goals/1?site=demo')
+    render(<Conversions />)
+    fireEvent.click(await screen.findByRole('button', { name: 'Edit Signup' }))
+    const goal = (await screen.findByLabelText('Name')) as HTMLInputElement
+    fireEvent.change(goal, { target: { value: 'Renamed goal' } })
+    await readAgain()
+    expect(goal.value).toBe('Renamed goal')
+    cleanup()
+    visit('/conversions/funnels/7?site=demo')
+    render(<Conversions />)
+    fireEvent.click(await screen.findByRole('button', { name: 'Edit Docs to signup' }))
+    const step = (await screen.findByLabelText('Step 1 path')) as HTMLInputElement
+    fireEvent.change(step, { target: { value: '/changed' } })
+    await readAgain()
+    expect(step.value).toBe('/changed')
+  })
+})
+
 describe('Goals', () => {
   it('a goal filter is dropped from goal reports, so the rate is never 100% of converters', async () => {
     visit('/conversions/goals?site=demo&f=goal:Signup&f=country:IN')

@@ -1,7 +1,7 @@
 // Shared pieces of the F4 screens (Acquisition, Conversions, Revenue, AI crawlers): the report query hook,
 // page tabs, the stat strip, the one-rule bar cell and the calm stale state. Look: proto-d `.stat-strip`,
 // `.page-tabs`, `.share-bar`, `.lede`, `.method`.
-import type { CSSProperties, ReactNode } from 'react'
+import { useEffect, useRef, type CSSProperties, type ReactNode } from 'react'
 import { ChevronLeft } from 'lucide-react'
 import { invalidate, useQuery, type QueryResult } from '../../api/useQuery'
 import { bar } from '../../lib/bar'
@@ -15,6 +15,24 @@ import './kit.css'
 /** After a goal was added, changed or deleted: everything that lists goals or counts one is read again. */
 export function goalsChanged(): void {
   for (const k of ['f4|', 'goals|', 'stats|', 'paths|', 'goal-detail|']) invalidate(k)
+}
+
+/**
+ * Fills the form of a dialog when it opens, or is about another goal or funnel. New data for the same one (a refresh,
+ * a sign-in after the session ended) fills it again only while nobody has typed. Call the result on every edit.
+ */
+export function useFill(open: boolean, subject: { id: number } | null | undefined, fill: () => void): () => void {
+  const typed = useRef(false)
+  const filled = useRef<number | undefined>(undefined)
+  useEffect(() => {
+    if (open && typed.current && filled.current === subject?.id) return
+    typed.current = false
+    filled.current = subject?.id
+    if (open) fill()
+  }, [open, subject])
+  return () => {
+    typed.current = true
+  }
 }
 
 /** A report read keyed by the URL's API query (site, range, cmp, env, tz, filters) plus `name`. */

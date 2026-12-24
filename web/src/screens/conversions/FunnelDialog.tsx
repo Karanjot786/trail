@@ -1,6 +1,6 @@
 // Create or edit a funnel (Task F4-3): 2–8 ordered steps (a page, with * for a prefix, or an event) and a
 // window of 1 hour, 1 day, 7 days or 30 days.
-import { useEffect, useId, useState, type FormEvent } from 'react'
+import { useId, useState, type FormEvent } from 'react'
 import { Plus, X } from 'lucide-react'
 import { api, HttpError } from '../../api/client'
 import type { Funnel, FunnelStep } from '../../api/types'
@@ -8,6 +8,7 @@ import { invalidate } from '../../api/useQuery'
 import { writeFailed } from '../../shell/writes'
 import { Button, IconButton } from '../../ui/button'
 import { Dialog } from '../../ui/dialog'
+import { useFill } from './kit'
 
 const H = 3_600_000
 export const WINDOWS = [
@@ -55,18 +56,20 @@ export function FunnelDialog({ open, onOpenChange, site, funnel, onSaved }: { op
   const [busy, setBusy] = useState(false)
   const id = useId()
 
-  useEffect(() => {
-    if (open) {
-      setDraft(funnel ? { name: funnel.name, windowMs: funnel.windowMs, steps: funnel.steps.map((s) => ({ ...s })) } : { ...EMPTY, steps: [blank(), blank()] })
-      setTouched(false)
-      setServer('')
-    }
-  }, [open, funnel])
+  const typed = useFill(open, funnel, () => {
+    setDraft(funnel ? { name: funnel.name, windowMs: funnel.windowMs, steps: funnel.steps.map((s) => ({ ...s })) } : { ...EMPTY, steps: [blank(), blank()] })
+    setTouched(false)
+    setServer('')
+  })
+  const edit = (f: (d: FunnelDraft) => FunnelDraft) => {
+    typed()
+    setDraft(f)
+  }
 
   const local = validateFunnel(draft)
   const errors: FunnelErrors = touched ? local : {}
   const setStep = (i: number, patch: Partial<FunnelStep>) => {
-    setDraft((d) => ({ ...d, steps: d.steps.map((s, k) => (k === i ? { ...s, ...patch } : s)) }))
+    edit((d) => ({ ...d, steps: d.steps.map((s, k) => (k === i ? { ...s, ...patch } : s)) }))
     setServer('')
   }
 
@@ -109,7 +112,7 @@ export function FunnelDialog({ open, onOpenChange, site, funnel, onSaved }: { op
             placeholder="Docs to signup"
             aria-invalid={!!errors.name}
             aria-describedby={errors.name ? `${id}-name` : undefined}
-            onChange={(e) => setDraft((d) => ({ ...d, name: e.target.value }))}
+            onChange={(e) => edit((d) => ({ ...d, name: e.target.value }))}
           />
           {errors.name && (
             <span className="err" id={`${id}-name`} role="alert">
@@ -119,7 +122,7 @@ export function FunnelDialog({ open, onOpenChange, site, funnel, onSaved }: { op
         </div>
         <label className="f4-field">
           <span>Window</span>
-          <select value={draft.windowMs} onChange={(e) => setDraft((d) => ({ ...d, windowMs: Number(e.target.value) }))}>
+          <select value={draft.windowMs} onChange={(e) => edit((d) => ({ ...d, windowMs: Number(e.target.value) }))}>
             {WINDOWS.map((w) => (
               <option key={w.ms} value={w.ms}>
                 within {w.label}
@@ -155,14 +158,14 @@ export function FunnelDialog({ open, onOpenChange, site, funnel, onSaved }: { op
                   />
                   {errors.step?.[i] && <span className="err">{errors.step[i]}</span>}
                 </span>
-                <IconButton aria-label={`Remove step ${i + 1}`} disabled={draft.steps.length <= 1} onClick={() => setDraft((d) => ({ ...d, steps: d.steps.filter((_, k) => k !== i) }))}>
+                <IconButton aria-label={`Remove step ${i + 1}`} disabled={draft.steps.length <= 1} onClick={() => edit((d) => ({ ...d, steps: d.steps.filter((_, k) => k !== i) }))}>
                   <X size={14} aria-hidden="true" />
                 </IconButton>
               </li>
             ))}
           </ol>
           {draft.steps.length < MAX_STEPS && (
-            <Button size="sm" className="self-start" onClick={() => setDraft((d) => ({ ...d, steps: [...d.steps, blank()] }))}>
+            <Button size="sm" className="self-start" onClick={() => edit((d) => ({ ...d, steps: [...d.steps, blank()] }))}>
               <Plus size={14} aria-hidden="true" />
               Add a step
             </Button>

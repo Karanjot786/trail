@@ -122,7 +122,20 @@ export function Popover({ trigger, label, children, align = 'start', side = 'bot
     <PP.Root open={o} onOpenChange={setO}>
       <PP.Trigger asChild>{trigger}</PP.Trigger>
       <PP.Portal>
-        <PP.Content className="pop" role={role} aria-label={label} align={align} side={side} sideOffset={6} collisionPadding={8} sticky={sticky ? 'always' : undefined}>
+        <PP.Content
+          className="pop"
+          role={role}
+          aria-label={label}
+          align={align}
+          side={side}
+          sideOffset={6}
+          collisionPadding={8}
+          sticky={sticky ? 'always' : undefined}
+          onInteractOutside={(e) => {
+            // The sign-in that covers the page when the session ends (shell/Login) takes the focus; a form in here stays.
+            if (e.target instanceof Element && e.target.closest('.login-over')) e.preventDefault()
+          }}
+        >
           {children}
         </PP.Content>
       </PP.Portal>

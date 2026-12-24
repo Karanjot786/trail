@@ -1,6 +1,6 @@
 // Add or edit a goal (Task F4-2): a page (with * at the end for a prefix) or a custom event, with event-name
 // suggestions from the event catalogue. Checks and server errors use the same words (lib/goals.ts).
-import { useEffect, useId, useState, type FormEvent } from 'react'
+import { useId, useState, type FormEvent } from 'react'
 import { api } from '../../api/client'
 import type { Goal } from '../../api/types'
 import { goalServerError, validateGoal, type GoalDraft, type GoalErrors } from '../../lib/goals'
@@ -9,7 +9,7 @@ import { writeFailed } from '../../shell/writes'
 import { Button } from '../../ui/button'
 import { Dialog } from '../../ui/dialog'
 import { Segmented } from '../../ui/tabs'
-import { goalsChanged, useReport } from './kit'
+import { goalsChanged, useFill, useReport } from './kit'
 
 export interface GoalDialogProps {
   open: boolean
@@ -29,17 +29,16 @@ export function GoalDialog({ open, onOpenChange, site, goal, onSaved }: GoalDial
   const id = useId()
   const events = useReport('events', (q, sig) => api.events(q, { limit: 200 }, sig), { enabled: open && draft.kind === 'event' })
 
-  useEffect(() => {
-    if (open) {
-      setDraft(goal ? { name: goal.name, kind: goal.kind, match: goal.match } : EMPTY)
-      setTouched(false)
-      setServer({})
-    }
-  }, [open, goal])
+  const typed = useFill(open, goal, () => {
+    setDraft(goal ? { name: goal.name, kind: goal.kind, match: goal.match } : EMPTY)
+    setTouched(false)
+    setServer({})
+  })
 
   const local = validateGoal(draft)
   const errors: GoalErrors = { name: server.name ?? (touched ? local.name : undefined), match: server.match ?? (touched ? local.match : undefined) }
   const edit = (patch: Partial<GoalDraft>) => {
+    typed()
     setDraft((d) => ({ ...d, ...patch }))
     setServer({})
   }
