@@ -539,6 +539,20 @@ describe('init', () => {
     for (const f of ['--url', '--site', '--token', '--yes', '--dry-run', '--cwd', '--no-install']) expect(h.text()).toContain(f);
   });
 
+  it('refuses an option as the value of another one, and a value for a switch', async () => {
+    const d = fixture('next16-app');
+    for (const [args, message] of [
+      [['--yes', '--token', '--dry-run'], '--token needs a value'],
+      [['--yes', '--site', '-y'], '--site needs a value'],
+      [['--yes=false'], '--yes takes no value'],
+    ] as const) {
+      const o = io();
+      expect(await main([...URL_FLAGS, '--cwd', d, '--offline', '--no-install', '--token', TOKEN, ...args], o.io)).toBe(1);
+      expect(o.text()).toContain(message);
+      expect(existsSync(join(d, 'proxy.ts'))).toBe(false);
+    }
+  });
+
   it('detect reads the Next major from node_modules first', () => {
     const d = fixture('next16-app');
     cpSync(join(d, 'package.json'), join(d, 'node_modules/next/package.json'));

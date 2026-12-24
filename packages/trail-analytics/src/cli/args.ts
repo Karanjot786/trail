@@ -47,16 +47,19 @@ Exit codes: 0 applied or nothing to do, 1 error, 2 unsupported framework or manu
 /** Parses `init` flags. Throws an Error with a user-facing message on a bad flag. */
 export function parseArgs(argv: string[]): Args {
   const a: Args = { cmd: '', yes: false, dryRun: false, install: true, offline: false, json: false, help: false };
-  const val = (i: number, f: string) => {
-    const v = argv[i + 1];
-    if (v === undefined || v.startsWith('--')) throw new Error(`${f} needs a value`);
-    return v;
-  };
   for (let i = 0; i < argv.length; i++) {
     const t = argv[i];
     const eq = t.indexOf('=');
     const [flag, inline] = t.startsWith('--') && eq > 0 ? [t.slice(0, eq), t.slice(eq + 1)] : [t, undefined];
-    const take = () => (inline !== undefined ? inline : argv[++i] !== undefined ? argv[i] : val(i - 1, flag));
+    const take = () => {
+      if (inline !== undefined) return inline;
+      const v = argv[++i];
+      // Another option is not a value: `--token $EMPTY --dry-run` must not write files. A lone - is stdin.
+      if (v === undefined || /^-./.test(v)) throw new Error(`${flag} needs a value`);
+      return v;
+    };
+    // `--yes=false` must not apply.
+    if (inline !== undefined && ['--yes', '--dry-run', '--no-install', '--json', '--offline', '--help'].includes(flag)) throw new Error(`${flag} takes no value`);
     switch (flag) {
       case '--url': a.url = take(); break;
       case '--site': a.site = take(); break;
