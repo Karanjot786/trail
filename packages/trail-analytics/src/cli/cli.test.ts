@@ -242,7 +242,16 @@ describe('init', () => {
     expect((await run(d, ['--dry-run'])).text()).toContain('origin check would reject');
     const s = fixture('astro-static');
     writeFileSync(join(s, 'astro.config.mjs'), "import base from './base.mjs';\n// output: 'server',\nexport default { ...base };\n");
-    expect((await run(s, ['--dry-run'])).text()).toContain('Static Astro sites never run middleware');
+    expect((await run(s, ['--dry-run'])).text()).toContain('Astro (unknown output)');
+  });
+
+  it('does not call an Astro site static when it cannot read the output', async () => {
+    const d = fixture('astro-ssr');
+    writeFileSync(join(d, 'astro.config.mjs'), read(d, 'astro.config.mjs').replace("'server'", "process.env.OUT || 'server'"));
+    const text = (await run(d, ['--dry-run'])).text();
+    expect(text).toContain('Astro (unknown output)');
+    expect(text).toContain('Init could not read `output` in astro.config');
+    expect(text).not.toContain('Static Astro sites never');
   });
 
   describe('astro.config shapes', () => {

@@ -69,6 +69,9 @@ export const ORIGIN_WARNING =
 export const STATIC_WARNING =
   "Static Astro sites never run middleware at request time: AI crawlers are not captured. Use server output or Trail's log import.";
 
+export const UNKNOWN_OUTPUT_WARNING =
+  "Init could not read `output` in astro.config (a computed, spread or imported value). With static output, AI crawlers are captured only on pages that an adapter renders on request, and the script loads straight from your Trail server.";
+
 export const MIXED_WARNING =
   "Static output with an adapter: AI crawlers are captured only on pages with `prerender = false`, and the script loads straight from your Trail server. For the first-party /t/* path, set output: 'server' and `prerender = true` on the pages you build ahead of time.";
 

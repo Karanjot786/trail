@@ -11,6 +11,7 @@ export interface Project {
   router?: 'app' | 'pages';
   srcDir: boolean;
   ext: 'ts' | 'js';
+  /** undefined: astro.config computes it. */
   astroOutput?: 'static' | 'server';
   /** astro.config names an adapter: pages with `prerender = false` run on request even with static output. */
   astroAdapter?: boolean;
@@ -90,10 +91,10 @@ export function detect(cwd: string): Project {
     const obj = read?.obj;
     const output = configProp(obj, 'output');
     const literal = stringValue(unwrapTs(output?.value));
-    const known = literal !== undefined || (obj && !output && !hasSpread(obj));
+    const known = !cfg || literal !== undefined || (obj && !output && !hasSpread(obj));
     // hybrid (Astro 4) runs middleware for on-demand routes. An output init cannot read keeps the plain text match.
     const server = known ? literal === 'server' || literal === 'hybrid' : /output\s*:\s*['"`](?:server|hybrid)['"`]/.test(read ? withoutComments(text, read.ast) : text);
-    return { ...base, framework: 'astro', srcDir: true, astroOutput: server ? 'server' : 'static', astroAdapter: Boolean(configProp(obj, 'adapter')) };
+    return { ...base, framework: 'astro', srcDir: true, astroOutput: server ? 'server' : known ? 'static' : undefined, astroAdapter: Boolean(configProp(obj, 'adapter')) };
   }
   return { ...base, framework: 'unknown', srcDir: false };
 }

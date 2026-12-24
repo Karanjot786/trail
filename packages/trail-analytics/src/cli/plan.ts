@@ -172,6 +172,7 @@ function planNext(fs: PlanFs, p: Project, o: PlanOptions, out: Plan) {
 
 function planAstro(fs: PlanFs, p: Project, o: PlanOptions, out: Plan) {
   if (p.astroOutput === 'static') out.warnings.push(p.astroAdapter ? T.MIXED_WARNING : T.STATIC_WARNING);
+  else if (!p.astroOutput) out.warnings.push(T.UNKNOWN_OUTPUT_WARNING);
   for (const d of ['src/pages/t']) if (fs.isDir(d)) out.warnings.push(`${d} exists: requests to /t/t.js and /t/e are served by Trail; other /t/... paths still reach your pages.`);
   const file = firstExisting(fs, ['astro.config.mjs', 'astro.config.ts', 'astro.config.js', 'astro.config.mts']);
   const before = file ? fs.read(file)! : null;
@@ -181,7 +182,7 @@ function planAstro(fs: PlanFs, p: Project, o: PlanOptions, out: Plan) {
   }
   const cfg = readAstroConfig(before, file);
   const text = cfg ? withoutComments(before, cfg.ast) : before;
-  if (p.astroOutput === 'server' && /@astrojs\/node/.test(text) && !/\bsite\s*:/.test(text) && !/allowedDomains/.test(text)) out.warnings.push(T.ORIGIN_WARNING);
+  if (p.astroOutput !== 'static' && /@astrojs\/node/.test(text) && !/\bsite\s*:/.test(text) && !/allowedDomains/.test(text)) out.warnings.push(T.ORIGIN_WARNING);
   const after = cfg ? editAstroConfig(before, cfg, o.site) : 'manual';
   if (after === 'manual') out.manual.push(`Init could not edit ${file} safely, so it left the file alone. ${T.astroSnippet(o.site)}`);
   else if (after !== null) out.changes.push({ path: file, before, after });

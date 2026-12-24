@@ -134,7 +134,7 @@ export async function main(argv: string[], io: Io): Promise<number> {
   }
   const dry = a.dryRun || (!a.yes && !io.isTTY);
   say(dry ? `${DRY_BANNER}\n\n` : 'trail-analytics init\n\n');
-  const kind = project.framework === 'next' ? `Next.js ${project.nextMajor ?? '?'} (${project.router ?? 'no'} router, ${project.ext})` : `Astro (${project.astroOutput} output)`;
+  const kind = project.framework === 'next' ? `Next.js ${project.nextMajor ?? '?'} (${project.router ?? 'no'} router, ${project.ext})` : `Astro (${project.astroOutput ?? 'unknown'} output)`;
   say(`Detected: ${kind}\n\n`);
   if (!a.offline) {
     const c = await checkTrail(url.origin + url.pathname.replace(/\/+$/, ''), a.site!, token!, io.fetch ?? globalThis.fetch);
