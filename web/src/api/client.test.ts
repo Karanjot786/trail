@@ -37,6 +37,10 @@ describe('client', () => {
     await expect(api.funnels('all')).rejects.toMatchObject({ status: 400, message: 'pick a site' })
     await expect(api.funnels('all')).rejects.toBeInstanceOf(HttpError)
   })
+  it('keeps Retry-After, which tells a conflict that ends by itself from a taken id', async () => {
+    respond(409, 'still being removed', { 'Retry-After': '60' })
+    await expect(api.createSite({ id: 'a', domain: 'a.com', origins: [] })).rejects.toMatchObject({ status: 409, retryAfter: '60' })
+  })
   it('reads X-Total-Count for lists', async () => {
     respond(200, [{ person: 'a' }], { 'X-Total-Count': '42' })
     expect(await api.visitors(q, { limit: 1 })).toEqual({ rows: [{ person: 'a' }], total: 42 })

@@ -62,8 +62,9 @@ export function AddSiteDialog({ open, onOpenChange, onAdded }: AddSiteDialogProp
       onAdded(site)
       sitesQ.refetch()
     } catch (e) {
-      if (e instanceof HttpError && e.status === 409) fail('id', `That id is taken. Choose another, like ${f.site.id}-2.`)
-      else if (e instanceof HttpError && e.status === 400) fail('form', e.message)
+      // A 409 with Retry-After: the data of a deleted website with this id is still being removed. The id is free again soon.
+      if (e instanceof HttpError && e.status === 409 && !e.retryAfter) fail('id', `That id is taken. Choose another, like ${f.site.id}-2.`)
+      else if (e instanceof HttpError && (e.status === 400 || e.status === 409)) fail('form', e.message)
       else writeFailed(e)
     } finally {
       setBusy(false)

@@ -139,6 +139,17 @@ describe('AddSiteDialog', () => {
     expect(screen.getByText(/That id is taken/)).toBeTruthy()
     expect(screen.getByLabelText(/^site id/i).getAttribute('aria-invalid')).toBe('true')
   })
+
+  // The website is gone, but its data is still being deleted: the id is free again soon.
+  it('a 409 that ends by itself shows the reason and no other id', async () => {
+    mocked(api.createSite).mockRejectedValue(new HttpError(409, 'the data is still being removed', '60'))
+    render(<AddSiteDialog open onOpenChange={() => {}} onAdded={() => {}} />)
+    fireEvent.change(screen.getByLabelText(/^domain/i), { target: { value: 'demo.dev' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Add and install' }))
+    await flush()
+    expect(screen.getByRole('alert').textContent).toBe('the data is still being removed')
+    expect(screen.queryByText(/That id is taken/)).toBeNull()
+  })
 })
 
 describe('AddSiteDialog fields', () => {

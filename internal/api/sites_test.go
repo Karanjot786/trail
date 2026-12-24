@@ -3,11 +3,16 @@ package api
 import (
 	"encoding/json"
 	"net/http"
+	"net/http/httptest"
+	"path/filepath"
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"trail/internal/query"
+	"trail/internal/sites"
+	"trail/internal/store"
 )
 
 type siteRow struct {
@@ -106,6 +111,34 @@ func TestAPISitePatch(t *testing.T) {
 	req := send(h, http.MethodPatch, "/api/sites/s", "")
 	if req.Code != http.StatusUnsupportedMediaType {
 		t.Errorf("patch without JSON type: %d", req.Code)
+	}
+}
+
+// The id of a website whose data is still being deleted is free again soon. A taken one never is, so a client must be able
+// to tell the two apart.
+func TestAPISiteAddDuringPurge(t *testing.T) {
+	st, err := store.Open(filepath.Join(t.TempDir(), "a.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer st.Close()
+	if _, err := st.DB().Exec(`INSERT INTO settings(key, value) VALUES('purge:gone', '1')`); err != nil {
+		t.Fatal(err)
+	}
+	reg, err := sites.Open(st.DB())
+	if err != nil {
+		t.Fatal(err)
+	}
+	h := New(st.DB(), reg, time.UTC)
+	add := func(id string) *httptest.ResponseRecorder {
+		return send(h, http.MethodPost, "/api/sites", `{"id":"`+id+`","domain":"example.com"}`)
+	}
+	if w := add("gone"); w.Code != http.StatusConflict || w.Header().Get("Retry-After") == "" {
+		t.Errorf("during the purge: %d, Retry-After %q", w.Code, w.Header().Get("Retry-After"))
+	}
+	add("s")
+	if w := add("s"); w.Code != http.StatusConflict || w.Header().Get("Retry-After") != "" {
+		t.Errorf("a taken id: %d, Retry-After %q", w.Code, w.Header().Get("Retry-After"))
 	}
 }
 
