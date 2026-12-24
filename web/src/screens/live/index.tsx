@@ -84,7 +84,10 @@ export default function LiveScreen() {
     )
   }
 
-  const list = side === 'country' ? d.countries : side === 'source' ? d.sources : d.pages
+  const known = side === 'country' ? d.countries : side === 'source' ? d.sources : d.pages
+  // Without a location for an address (a private one, or a proxy that hides it) somebody is active, but in no country.
+  const unknown = side === 'country' || !known.length ? d.active - known.reduce((n, x) => n + x.count, 0) : 0
+  const list = unknown > 0 ? [...known, { key: '', count: unknown }] : known
   const max = list.reduce((m, x) => Math.max(m, x.count), 0)
   const asOf = hm(d.asOf, tz)
   // The first stream of a newly switched site has nothing to compare with, so nothing is new.

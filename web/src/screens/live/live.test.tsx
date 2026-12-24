@@ -50,6 +50,14 @@ describe('Live', () => {
     expect(liveFn).not.toHaveBeenCalled()
   })
 
+  it('lists people without a known country, and does not say that nobody is there', async () => {
+    state.live = { ...live(), active: 3, countries: [] }
+    visit('/live?site=demo')
+    render(<LiveScreen />)
+    expect(await screen.findByText('Unknown')).toBeTruthy()
+    expect(screen.queryByText('No one on the site right now')).toBeNull()
+  })
+
   it('polls every 5 s and stops while the tab is hidden', async () => {
     vi.useFakeTimers()
     visit('/live?site=demo')
