@@ -193,7 +193,7 @@ func money(list []sale, currency string) (m Money, other int) {
 	}
 	m.Buyers = len(buyers)
 	if m.Purchases > 0 {
-		m.AovMinor = gross / int64(m.Purchases)
+		m.AovMinor = (gross + int64(m.Purchases)/2) / int64(m.Purchases) // rounded; gross is never negative
 	}
 	return m, other
 }
