@@ -154,7 +154,7 @@ Subscribe with the [RSS feed](/changelog.xml).
 - The visitor and session lists and the journey name the country ("United States") where no city is known. They showed its code twice ("US US"). The search box finds the name too.
 - A share of a little is "<1%", not "0%".
 - Copy buttons work on plain HTTP, and say "Copied" only when the text was copied. On such an address an API token, a share link or a prompt was reported as copied when nothing was.
-- The Overview tiles never cut off digits. A long amount such as $123,568.50 lost its last ones at laptop widths; the numbers in the strip now shrink together to fit, and so do the tiles of Revenue on phones.
+- The Overview tiles never cut off digits. A long amount such as $123,568.50 lost its last ones at laptop widths; the numbers in the strip now shrink together to fit, and so do the tiles of Revenue on phones. The Revenue list by source, channel and the rest shows whole amounts on phones too.
 - The header fits between 641 and 1,010 px: **Share link** was cut off, and could not be scrolled to. It turns into its icon first, then the comparison label shortens.
 - The Overview no longer scrolls sideways between 641 and 1,100 px: **What changed** made the page wider than the window.
 - On phones and tablets the open menu fits the screen. It was taller, so **Settings**, **Log out** and the theme switch were below its visible part.
