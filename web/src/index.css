@@ -317,6 +317,7 @@ b, strong { font-weight: 600; }
 .fpill button:focus-visible { outline-offset: -2px; }
 @media (hover: hover) and (pointer: fine) { .fpill button:hover { color: var(--fg); background: var(--accent-soft); } }
 @media (pointer: coarse) { .fpill button { width: 44px; } }
+.fbar .note { color: var(--muted); font-size: 12px; }
 .fbar .clear { color: var(--muted); font-size: 12px; display: inline-flex; gap: 6px; align-items: center; padding: 0 6px; height: 30px; border-radius: var(--radius-control); }
 @media (hover: hover) and (pointer: fine) { .fbar .clear:hover { color: var(--fg); background: var(--hover); } }
 

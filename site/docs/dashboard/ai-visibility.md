@@ -36,6 +36,7 @@ Notes on the steps:
 - **Crawled** and **Fetched for an answer** show **Not set up** until crawler requests reach Trail. The **Unlock AI crawlers** card above the funnel sets that up in one command. Once requests arrive, a status line replaces the card.
 - **Converted** shows **Set up a goal** when the site has no goal. See [Goals](/dashboard/conversions).
 - **Visited** counts the same sessions as the AI referrals report. **Converted** also counts people whose visit from the assistant was before the range, so it can be higher than in that report, which lists only the assistants with a visit in the range. Their provider and landing page are in the tables here, with 0 visits.
+- Filters apply to **Visited** and **Converted** only. Crawler requests, and the sessions on the Agents tab, have no visitor behind them to filter by, so they are always counted whole; a line beside the filters says so.
 - Crawler data is daily, so a single-day range (today, yesterday or one date) is widened to the last 7 days for every step.
 
 Below the funnel, a providers table lists crawled, fetched, visits, converted and fetches per visit for each AI provider, and **Pages AI systems requested** lists pages by path. The **Method** note at the bottom repeats the definitions. When some crawlers publish their IP addresses, it also says what share of their requests came from those listed addresses.

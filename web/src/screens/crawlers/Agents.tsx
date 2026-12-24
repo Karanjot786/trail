@@ -156,6 +156,7 @@ export function AgentsTab({ domain, setup }: { domain: string; setup: AISetup | 
         noun="sessions"
         nounOne="session"
         caption="Latest agent sessions"
+        countText={d.latest.length < d.sessions ? `Latest ${fmtInt(d.latest.length)} of ${fmtInt(d.sessions)} sessions` : undefined}
         data={d.latest}
         initialSort={{ id: 'start', desc: true }}
         getSearchText={(x) => `${x.name} ${x.provider} ${x.entry}`}

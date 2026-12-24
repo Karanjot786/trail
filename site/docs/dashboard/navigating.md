@@ -17,7 +17,7 @@ One day is always compared with the day before. Today is compared with the same 
 
 ## Filter
 
-Click a row in any panel or table to filter every screen by it. Filters show as chips under the header; remove a chip to widen the view, or **Clear all**. You can filter by page, source, country, device, event and campaign.
+Click a row in any panel or table to filter every screen by it. (On [AI visibility](/dashboard/ai-visibility), crawler requests and agent sessions are not filtered.) Filters show as chips under the header; remove a chip to widen the view, or **Clear all**. You can filter by page, source, country, device, event and campaign.
 
 Press `F` to add a filter from the keyboard, and `Shift X` to clear them all. Browser Back undoes the last filter.
 

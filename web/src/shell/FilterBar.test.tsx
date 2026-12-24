@@ -82,6 +82,23 @@ describe('Count AI agents as visitors', () => {
   })
 })
 
+describe('filters on AI visibility (#194)', () => {
+  it.each([
+    ['/ai/funnel', 'Filters apply to Visited and Converted, not to crawler requests.'],
+    ['/ai/crawlers', 'Filters do not apply to crawler requests.'],
+    ['/ai/agents', 'Filters do not apply to agent sessions.'],
+  ])('%s says what they do not change', (path, text) => {
+    visit(`${path}?site=demo&f=country:IN`)
+    render(<FilterBar />)
+    expect(screen.getByText(text)).toBeTruthy()
+  })
+  it.each(['/ai/crawlers?site=demo', '/live?site=demo&f=country:IN', '/?site=demo&f=country:IN'])('nothing on %s', (url) => {
+    visit(url)
+    render(<FilterBar />)
+    expect(screen.queryByText(/^Filters/)).toBeNull()
+  })
+})
+
 describe('a filter by a goal that is gone', () => {
   const goals = [{ id: 7, name: 'Signup2', kind: 'event', match: 'Signup' }]
   const open = async (url: string) => {

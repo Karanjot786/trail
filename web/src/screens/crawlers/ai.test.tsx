@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react'
 import type { AISetup, AIVisibility, Agents, Crawlers } from '../../api/types'
-import { site, stats } from '../../shell/testkit'
+import { site, stats, win } from '../../shell/testkit'
 import * as td from './testdata'
 
 const m = vi.hoisted(() => ({
@@ -126,8 +126,20 @@ describe('Crawlers tab', () => {
     expect(screen.getByText(/82% of requests among crawlers that publish IPs/)).toBeTruthy()
   })
 
-  it('a single day widens to the last 7 days, and says so', async () => {
-    visit('/ai/crawlers?site=demo&range=today')
+  it('the list of agent sessions says that it holds only the latest (#500)', async () => {
+    m.ag = { ...td.agents(), sessions: 131 }
+    visit('/ai/agents?site=demo')
+    render(<AIScreen />)
+    const n = td.agents().latest.length
+    expect((await screen.findAllByTestId('dt-count')).map((x) => x.textContent)).toContain(`Latest ${n} of 131 sessions`)
+  })
+
+  // The server names the window it used, so a day written as a custom range counts too (#499).
+  it.each([['crawlers', 'today'], ['crawlers', 'c:2026-12-10~2026-12-10'], ['funnel', 'c:2026-12-10~2026-12-10']])('%s: a single day (%s) widens to the last 7 days, and says so', async (tab, range) => {
+    const week = { ...win, key: '7d' as const, label: 'Last 7 days' }
+    m.cr = { ...td.crawlers(), window: week }
+    m.vis = { ...td.visibility(), window: week }
+    visit(`/ai/${tab}?site=demo&range=${range}`)
     render(<AIScreen />)
     expect(await screen.findByText(/Showing the last 7 days: crawler data is daily/)).toBeTruthy()
   })

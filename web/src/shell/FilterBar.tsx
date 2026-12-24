@@ -38,6 +38,13 @@ export function FilterBar() {
   const stats = useStats(scoped)
   const actorOn = s.actor === 'all'
   const showActor = scoped && !share && (actorOn || (stats.data?.agentSessions ?? 0) > 0)
+  // Requests of crawlers and sessions of agents have no visitor behind them, so the server counts them all.
+  const ignored =
+    s.screen !== 'crawlers' || !s.filters.length
+      ? ''
+      : s.tab === 'funnel'
+        ? 'Filters apply to Visited and Converted, not to crawler requests.'
+        : `Filters do not apply to ${s.tab === 'agents' ? 'agent sessions' : 'crawler requests'}.`
   const ref = useRef<HTMLDivElement>(null)
   const focusAfter = useRef<number | null>(null)
 
@@ -94,6 +101,7 @@ export function FilterBar() {
           </button>
         </>
       )}
+      {ignored && <span className="note">{ignored}</span>}
       {showActor && <ActorToggle on={actorOn} />}
     </div>
   )
