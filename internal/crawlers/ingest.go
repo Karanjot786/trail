@@ -11,6 +11,8 @@ import (
 	"sync"
 	"time"
 	"unicode/utf8"
+
+	"trail/internal/enrich"
 )
 
 // maxPath caps a stored path (bytes, cut on a rune boundary).
@@ -185,6 +187,7 @@ func cleanPath(p string) string {
 			p = "/"
 		}
 	}
+	p = enrich.DecodePath(p) // crawlers differ in what they encode
 	if len(p) > maxPath {
 		p = p[:maxPath]
 		for !utf8.ValidString(p) {

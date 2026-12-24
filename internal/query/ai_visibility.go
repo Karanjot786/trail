@@ -5,6 +5,8 @@ import (
 	"fmt"
 	"sort"
 	"strings"
+
+	"trail/internal/enrich"
 )
 
 const maxAIPages = 50 // pages in the AI visibility report
@@ -25,10 +27,11 @@ type crawlAgg struct {
 	pages                    map[string]*AIPageRow
 }
 
+// crawlSteps adds up the rows here and not by GROUP BY, for the reasons in crawlPages.
 func crawlSteps(db DB, p Params) (crawlAgg, error) {
 	a := crawlAgg{provCrawled: map[string]int{}, provFetched: map[string]int{}, pages: map[string]*AIPageRow{}}
-	err := forRows(db, `SELECT bot, path, verified, sum(n), sum(checked), max(last_ts) FROM crawl_hits
-WHERE site_id=? AND hour BETWEEN ? AND ? GROUP BY bot, path, verified`, []any{p.Site, p.From, p.To}, func(r *sql.Rows) error {
+	err := forRows(db, `SELECT bot, path, verified, n, checked, last_ts FROM crawl_hits
+WHERE site_id=? AND hour BETWEEN ? AND ?`, []any{p.Site, p.From, p.To}, func(r *sql.Rows) error {
 		var bot, path string
 		var verified bool
 		var n, checked int
@@ -36,6 +39,7 @@ WHERE site_id=? AND hour BETWEEN ? AND ? GROUP BY bot, path, verified`, []any{p.
 		if err := r.Scan(&bot, &path, &verified, &n, &checked, &last); err != nil {
 			return err
 		}
+		path = enrich.DecodePath(path)
 		prov, cat := crawlerInfo(bot)
 		pg := a.pages[path]
 		if pg == nil {
@@ -60,6 +64,28 @@ WHERE site_id=? AND hour BETWEEN ? AND ? GROUP BY bot, path, verified`, []any{p.
 		}
 		return nil
 	})
+	if err != nil {
+		return a, fmt.Errorf("ai visibility crawls: %w", err)
+	}
+	return a, nil
+}
+
+// crawlStepTotals is crawlSteps for the comparison, which shows only the two totals.
+func crawlStepTotals(db DB, p Params) (a crawlAgg, err error) {
+	err = forRows(db, `SELECT bot, sum(n) FROM crawl_hits WHERE site_id=? AND hour BETWEEN ? AND ? GROUP BY bot`,
+		[]any{p.Site, p.From, p.To}, func(r *sql.Rows) error {
+			var bot string
+			var n int
+			if err := r.Scan(&bot, &n); err != nil {
+				return err
+			}
+			if _, cat := crawlerInfo(bot); cat == "fetch" {
+				a.fetched += n
+			} else {
+				a.crawled += n
+			}
+			return nil
+		})
 	if err != nil {
 		return a, fmt.Errorf("ai visibility crawls: %w", err)
 	}
@@ -154,7 +180,7 @@ func AIVisibility(db DB, p Params) (AIVisibilityResult, error) {
 	if pp, ok := p.Prev(); ok {
 		prevCrawls, prevVisits = &crawlAgg{}, &aiVisits{}
 		jobs = append(jobs,
-			func() (err error) { *prevCrawls, err = crawlSteps(db, pp); return err },
+			func() (err error) { *prevCrawls, err = crawlStepTotals(db, pp); return err },
 			func() (err error) { *prevVisits, err = aiVisitSteps(db, pp, goal != nil); return err })
 	}
 	if err := parallel(jobs...); err != nil {
@@ -244,16 +270,7 @@ func aiPages(c crawlAgg, v aiVisits, hasGoal bool) []AIPageRow {
 			page(path)
 		}
 	}
-	out := make([]AIPageRow, 0, len(pages))
-	for _, pg := range pages {
-		if hasGoal {
-			n := v.pageConversions[pg.Path]
-			pg.Conversions = &n
-		}
-		out = append(out, *pg)
-	}
-	sort.Slice(out, func(i, j int) bool {
-		a, b := out[i], out[j]
+	before := func(a, b AIPageRow) bool {
 		if a.Fetched != b.Fetched {
 			return a.Fetched > b.Fetched
 		}
@@ -267,9 +284,16 @@ func aiPages(c crawlAgg, v aiVisits, hasGoal bool) []AIPageRow {
 			return x > y
 		}
 		return a.Path < b.Path
-	})
-	if len(out) > maxAIPages {
-		out = out[:maxAIPages]
+	}
+	out := []AIPageRow{}
+	for _, pg := range pages {
+		out = keepTop(out, maxAIPages, *pg, before)
+	}
+	for i := range out {
+		if hasGoal {
+			n := v.pageConversions[out[i].Path]
+			out[i].Conversions = &n
+		}
 	}
 	return out
 }

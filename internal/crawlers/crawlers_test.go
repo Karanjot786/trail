@@ -149,6 +149,25 @@ func TestIngestAggregatesPerHour(t *testing.T) {
 }
 
 // scan runs Scan over a whole log.
+// One page has one path, that of its page views, however the crawler wrote the address.
+func TestIngestPaths(t *testing.T) {
+	db := openDB(t)
+	recs := []Record{}
+	for _, p := range []string{"/%40ann/a%20b", "/@ann/a b", "/100%"} {
+		recs = append(recs, Record{TS: 1795633200000, UA: "GPTBot/1.2", Path: p, Status: 200})
+	}
+	if _, err := Ingest(db, "s", recs, nil); err != nil {
+		t.Fatal(err)
+	}
+	var got string
+	if err := db.QueryRow(`SELECT group_concat(path || ' x' || n, ', ') FROM (SELECT path, n FROM crawl_hits ORDER BY path)`).Scan(&got); err != nil {
+		t.Fatal(err)
+	}
+	if want := "/100% x1, /@ann/a b x2"; got != want {
+		t.Errorf("stored %s, want %s", got, want)
+	}
+}
+
 func scan(log, format string, since int64, batch int, emit func([]Record) error) (ScanStats, error) {
 	return Scan(context.Background(), strings.NewReader(log), ScanOptions{Format: format, Since: since, Batch: batch}, emit)
 }
