@@ -11,6 +11,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strings"
+	"syscall"
 	"testing"
 	"time"
 )
@@ -138,7 +139,12 @@ func newInstallHost(t *testing.T) *installHost {
 
 func (h *installHost) write(name, body string, mode os.FileMode) {
 	h.t.Helper()
-	if err := os.WriteFile(filepath.Join(h.root, name), []byte(body), mode); err != nil {
+	// No other parallel test may fork while the file is open for writing: its child would keep the file open for a
+	// moment, and running the script would fail with "text file busy".
+	syscall.ForkLock.RLock()
+	err := os.WriteFile(filepath.Join(h.root, name), []byte(body), mode)
+	syscall.ForkLock.RUnlock()
+	if err != nil {
 		h.t.Fatal(err)
 	}
 }
