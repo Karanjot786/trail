@@ -33,7 +33,7 @@ Every upgrade restarts the server, and a restart gives all private visitors (tho
 - **The backup is the one you make in step 1.** `<db>.pre-fold` is no backup of this upgrade: it holds your data from before the history was folded, on the first start of v0.2.0.
 - **The first start builds one small index** and sets the version of the database to 5. This took a tenth of a second on 200 MB.
 - **Compose: Caddy restarts once** when you download the new [`compose.yaml`](/install/docker#compose). For about 7 seconds connections are refused, instead of about half a second as in other updates. A page that is still open sends its events again; what a visitor's last page could not send can be lost.
-- **To go back to v0.2.0, start the old version on the same database.** It opens the new version of the file. Do not run `trail unfold` for this: it is only for versions older than v0.2.0, takes a while, makes the file much larger, and the next upgrade has to fold everything again.
+- **To go back to v0.2.0, start the old version on the same database.** It opens the new version of the file. Do not run `trail unfold` for this: it is only for versions older than v0.2.0, takes a while, makes the file much larger, and the next upgrade has to fold everything again. Browsers keep the newer `t.js` for up to an hour. Until then, in full mode, v0.2.0 can count a purchase or another event twice, because it does not know the ids that tell a copy from a second event.
 
 ## From v0.1 to v0.2.0 or later
 
