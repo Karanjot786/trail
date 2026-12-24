@@ -330,6 +330,7 @@ These are in `trail-analytics` 0.3.1.
 
 **Proxy and components**
 
+- **Next.js 16 apps with `cacheComponents`, which `create-next-app` turns on, build with the tag.** With a dynamic route such as `/blog/[slug]`, `next build` stopped at `usePathname()`. No layout has to change, and a `<Suspense>` that you put around `<Analytics />` can go.
 - Visits from cities with accented or non-Latin names, such as São Paulo, Łódź or 東京, keep their IP and location through the first-party proxy. With 0.3.0 on Vercel or behind Cloudflare they lost their location, and some were lost altogether. The new server also reads what older packages send.
 - The proxy finds the visitor's IP in more setups: `x-forwarded-for` entries with a port, `unknown` entries, and servers with no reverse proxy in front.
 - The Express adapter obeys `ipHeader` and `TRAIL_IP_HEADER`, and reads `x-forwarded-for` from a private proxy. Before, every visitor got the load balancer's address. Crawler reports follow the same rules.
