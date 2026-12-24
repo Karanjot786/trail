@@ -26,7 +26,8 @@ If you cannot add a rewrite, point both URLs at the Trail host instead. Ad block
 <button data-trail="Signup">Sign up</button>
 <script>
   // or from code, once the tracker has loaded
-  document.querySelector('#newsletter').addEventListener('submit', () => trail.track('Newsletter'));
+  // ?. keeps the handler working when a content blocker has stopped the tracker
+  document.querySelector('#newsletter').addEventListener('submit', () => window.trail?.track('Newsletter'));
 </script>
 ```
 

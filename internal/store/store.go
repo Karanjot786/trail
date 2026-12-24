@@ -40,6 +40,19 @@ type Event struct {
 	Agent                                                      string // AI agent id ("" = not an agent); IsBot is set too
 	AgentVia                                                   string // how the agent was recognised: "" | ua | ip | relay | sig
 	GeoSrc                                                     string // which source answered geo: "" (database) | vercel | cloudflare | netlify
+	// LinkAnon and LinkSession name a private visit (its server-side ids) that this event's
+	// visitor has just upgraded from, by consent or identify. Not stored: the writer moves that
+	// visit's rows to this event's AnonID and SessionID first, so one person stays one visitor.
+	LinkAnon, LinkSession string
+	// LinkBefore names earlier sessions of that visit, which a new landing source ended (a
+	// return from a login provider or a hosted checkout). Not stored: their rows move to this
+	// event's AnonID too and keep their session id, as the sessions of a full-mode visitor do.
+	LinkBefore []string
+	// FoldSession is where the pageviews of this engage's private visit went when the visit
+	// was joined. Not stored: an engage with no pageview to fold into in its own session
+	// tries that one, so the time on a page that was open during the join follows the page.
+	// The engage's own session can be empty: then only FoldSession is tried.
+	FoldSession string
 }
 
 // Store owns the database and the in-memory write queue.
@@ -473,6 +486,11 @@ func (s *Store) salvage() error {
 	return keepErr
 }
 
+// linkVisitSQL moves the rows of one private visit to the ids its visitor now sends. It runs
+// through events_site_session_ts; a visit is one session, so it touches a handful of rows, and
+// none when the visit was moved before.
+const linkVisitSQL = `UPDATE events SET anon_id=?, session_id=? WHERE site_id=? AND session_id=? AND anon_id=?`
+
 func (s *Store) write(batch []Event) error {
 	tx, err := s.db.Begin()
 	if err != nil {
@@ -509,11 +527,30 @@ func (s *Store) write(batch []Event) error {
 	}
 	marks := agentMarks{}
 	for _, e := range batch {
+		if e.LinkSession != "" && e.SessionID != "" && e.AnonID != "" {
+			if _, err := tx.Exec(linkVisitSQL, e.AnonID, e.SessionID, e.SiteID, e.LinkSession, e.LinkAnon); err != nil {
+				return fmt.Errorf("link visit: %w", err)
+			}
+			for _, id := range e.LinkBefore {
+				if _, err := tx.Exec(linkVisitSQL, e.AnonID, id, e.SiteID, id, e.LinkAnon); err != nil {
+					return fmt.Errorf("link visit: %w", err)
+				}
+			}
+			if err := marks.joined(tx, &e); err != nil {
+				return fmt.Errorf("agent session: %w", err)
+			}
+		}
 		if err := marks.apply(tx, &e); err != nil {
 			return fmt.Errorf("agent session: %w", err)
 		}
 		if fold != nil && e.Type == "engage" {
-			if ok, err := foldEngage(fold, e); err != nil {
+			ok, err := foldEngage(fold, e)
+			if err == nil && !ok && e.FoldSession != "" {
+				moved := e
+				moved.SessionID = e.FoldSession
+				ok, err = foldEngage(fold, moved)
+			}
+			if err != nil {
 				return fmt.Errorf("fold engage: %w", err)
 			} else if ok {
 				continue

@@ -127,7 +127,7 @@ With the lists off, agents are still recognised, but by user agent only, and the
 
 ## Rate limit
 
-`/_t/e` is open to the internet, so Trail limits each client IP to `TRAIL_INGEST_RPS` requests per second (default 50), with a burst of twice that. A request over the limit gets `429` with `Retry-After: 1`, and the tracker retries it with backoff. Set `0` to turn the limit off.
+`/_t/e` is open to the internet, so Trail limits each client IP to `TRAIL_INGEST_RPS` requests per second (default 50), with a burst of twice that. A request over the limit gets `429` with `Retry-After: 1`. The tracker sends a refused pageview again with backoff (after 1, 2, 4, 8 and 16 seconds), and a refused batch of other events too when it was sent because the tab was hidden. A batch sent while the visitor leaves the page goes out with `sendBeacon`, whose answer the page cannot read, so that one is not sent again. Set `0` to turn the limit off.
 
 - The client IP comes from [Client IP and proxies](#client-ip): forwarding headers count only from a trusted proxy, so a client cannot dodge its bucket by sending a new `X-Forwarded-For` each time. Behind a proxy, make sure it forwards the visitor's address and is trusted. If not, every visitor looks like one IP and shares one bucket.
 - Trail keeps one bucket per IP, keyed by a hash under a random per-process key, so it never holds a raw IP. An IPv6 visitor is keyed by its /64 network, because one device can use any address in it; all of a household's addresses share one bucket. It tracks up to 100,000 IPs at once and forgets buckets that have refilled.

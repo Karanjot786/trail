@@ -112,6 +112,8 @@ var (
 	// Anon ids are stored and shown in reports, so keep them to a plain charset.
 	reToken = regexp.MustCompile(`^[A-Za-z0-9_-]+$`)
 	reID    = regexp.MustCompile(`^[A-Za-z0-9_-]{1,64}$`)
+	// An escape, or a % that starts none.
+	rePercent = regexp.MustCompile(`%([0-9A-Fa-f]{2})?`)
 )
 
 // payload is the wire format sent by the tracker.
@@ -334,6 +336,12 @@ func (h *handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		msg := validate(p, true)
 		var props string
 		if msg == "" {
+			if !realUID(p.UID) {
+				p.UID = "" // an old tracker after identify(undefined): keep the event, drop the name
+			}
+			if p.T == "outbound" {
+				trimOutbound(p.D)
+			}
 			var err error
 			if props, err = flatProps(p.D); err != nil {
 				msg = err.Error()
@@ -358,18 +366,109 @@ func (h *handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	// Private events get a server-side identity. One request has one IP and
 	// UA, so Identify runs once; the IP is used only for this hash.
 	var tok string
+	join := -1 // the event that joins a private visit to its ids, if any
+	// One request comes from one page. A full-mode event in it says that this page's visitor
+	// has said yes, or was identified, by now: private events beside it are the same person's.
+	full, fullVisit := -1, visit{}
+	var joined visit // the visit that join joins
 	for i := range evs {
+		if ps[i].M != "p" && evs[i].SessionID != "" {
+			full = i
+			fullVisit, _ = h.visit(site.ID, ps[i].K)
+			break
+		}
+	}
+	for i := range evs {
+		v, hasVisit := h.visit(site.ID, ps[i].K)
+		made := time.UnixMilli(evs[i].TS)
 		if ps[i].M != "p" {
+			// A full-mode event that still carries a visit token comes from a page that began
+			// in private mode: the visitor has just said yes, or was identified. Join that
+			// visit to the new ids, or the same person is two visitors and the second has no
+			// landing page and no source. A visit is joined once (see Private.Link).
+			if hasVisit && join < 0 && evs[i].SessionID != "" && h.priv.Joinable(site.ID, v) {
+				join, joined = i, v
+				evs[i].LinkAnon, evs[i].LinkSession = v.Anon, v.Session
+				// With the sessions of the same visit that a new source ended before this one:
+				// the landing page of a visitor who signed in at an outside provider is there.
+				evs[i].LinkBefore = h.priv.Before(site.ID, v)
+			} else if hasVisit && ps[i].T == "engage" {
+				// Time on a page whose pageview was private: the pageview is where this visitor's
+				// join took the visit, and the engage can name another session. The tracker
+				// begins one at the yes and sends nothing then, so after a long read the next
+				// event begins, and joins to, a later one; a tab that follows a yes given in
+				// another tab can have a session of its own, or none. The writer tries the
+				// joined session when the engage's own holds no pageview for it. Only for the
+				// visitor who was joined: someone else behind the address has no page there.
+				if l, ok := h.priv.Linked(site.ID, v); ok && l.anon == evs[i].AnonID {
+					evs[i].FoldSession = l.session
+				} else if join >= 0 && v.Session == joined.Session && evs[i].AnonID == evs[join].AnonID {
+					evs[i].FoldSession = evs[join].SessionID // joined by this batch: Link runs once it is stored
+				}
+			}
 			continue
 		}
-		var a, ss string
-		if v, ok := h.visit(site.ID, ps[i].K); ok {
-			a, ss = h.priv.Resume(v)
-		} else {
-			a, ss = h.priv.Identify(ps[i].S, res.IP, r.UserAgent())
+		timed := hasVisit && ps[i].T == "engage" // belongs to the pageview of its token, below
+		if full >= 0 && !timed && (!hasVisit || v.Session == fullVisit.Session) {
+			// A track() call from just before the yes, or from before the first pageview.
+			evs[i].AnonID, evs[i].SessionID, evs[i].UserID = evs[full].AnonID, evs[full].SessionID, ""
+			continue
 		}
-		if tok == "" {
+		if hasVisit {
+			// Made before the visit was joined, sent after: it goes where the visit went. The
+			// same page proves it (full); without that the times decide. Both are arrival minus
+			// age, so a request slower than the joining one dates its events too late. No
+			// allowance for a pageview: that can be somebody else behind the same address.
+			if l, ok := h.priv.Linked(site.ID, v); ok {
+				before := !made.After(l.at)
+				if full >= 0 {
+					before = before || evs[full].AnonID == l.anon
+				} else if ps[i].T != "pageview" {
+					before = !made.After(l.at.Add(joinSlack))
+				}
+				if before {
+					evs[i].AnonID, evs[i].SessionID, evs[i].UserID = l.anon, l.session, ""
+					continue
+				}
+				if timed && !v.Issued.After(l.at) {
+					// Time on a page that was open during the join, perhaps somebody else's
+					// behind the same address: its pageview has moved. The writer folds the
+					// time into it there when the visit itself no longer holds the pageview.
+					// Not for a page opened after the join: nothing of it is the joiner's.
+					evs[i].FoldSession = l.session
+				}
+			}
+		}
+		// The landing source of a pageview: utm_source, else an outside referrer. Hosts the
+		// site itself may send from (its domain, subdomains, extra origins) are not outside.
+		// RefHost has lost its "www.", and the site may be registered with it.
+		var src string
+		if ps[i].T == "pageview" {
+			ref := evs[i].RefHost
+			if src = evs[i].UTMSource; src == "" && !h.sites.Allowed(site.ID, ref) && !h.sites.Allowed(site.ID, "www."+ref) {
+				src = ref
+			}
+		}
+		var a, ss string
+		// A token from before today's salt belongs to yesterday's rotation: resuming it would
+		// keep one private id across the boundary for a tab that stays open. Identify issues
+		// today's id instead (and keeps a still-live yesterday visit by its own rule).
+		if hasVisit && !v.Issued.Before(startOfDay(h.priv.now().In(h.priv.tz))) {
+			a, ss = h.priv.ResumeFrom(v, src, made)
+		} else {
+			a, ss = h.priv.IdentifyFrom(ps[i].S, res.IP, r.UserAgent(), src, made)
+		}
+		if ps[i].T == "pageview" {
+			// Only a pageview hands out a token (the last one of a batch: the page the browser is
+			// on). The answer to anything else would name the session that is live now, which after
+			// a long read or with two tabs open is not the one this page belongs to.
 			tok, _ = sealVisit(h.key, site.ID, visit{Anon: a, Session: ss, Issued: h.priv.now()})
+		} else if hasVisit && (ps[i].T == "engage" || made.Sub(v.Issued) <= sessIdle) {
+			// Time on page belongs to the pageview that handed out this token, however late
+			// it arrives: after 30 idle minutes, or after midnight. Stored anywhere else it
+			// cannot fold into that pageview and shows up as a visit of its own. Other events
+			// wait for the leave batch too: one made within the session's 30 minutes stays in it.
+			a, ss = v.Anon, v.Session
 		}
 		evs[i].AnonID, evs[i].SessionID, evs[i].UserID = a, ss, ""
 	}
@@ -387,6 +486,14 @@ func (h *handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		h.refuse(w, http.StatusServiceUnavailable, "busy", "")
 		return
 	}
+	if join >= 0 {
+		// Only now: a refused batch comes again, and must still join the visit then.
+		e := evs[join]
+		h.priv.Link(site.ID, visit{Session: e.LinkSession}, e.AnonID, e.SessionID, time.UnixMilli(e.TS))
+		for _, id := range e.LinkBefore {
+			h.priv.Link(site.ID, visit{Session: id}, e.AnonID, id, time.UnixMilli(e.TS)) // it keeps its session id
+		}
+	}
 	w.Header().Set("X-Trail-Accepted", strconv.Itoa(len(evs)))
 	w.Header().Set("X-Trail-Rejected", strconv.Itoa(rejected))
 	w.WriteHeader(http.StatusNoContent)
@@ -397,15 +504,7 @@ func (h *handler) visit(site, k string) (visit, bool) {
 	if k == "" || len(k) > maxTokenLen || !reToken.MatchString(k) {
 		return visit{}, false
 	}
-	now := h.priv.now()
-	v, ok := openVisit(h.key, site, k, now)
-	// A token from before today's salt belongs to yesterday's rotation: resuming it would
-	// keep one private id across the boundary for a tab that stays open. Identify issues
-	// today's id instead (and keeps a still-live yesterday visit by its own rule).
-	if ok && v.Issued.Before(startOfDay(now.In(h.priv.tz))) {
-		return visit{}, false
-	}
-	return v, ok
+	return openVisit(h.key, site, k, h.priv.now())
 }
 
 func startOfDay(t time.Time) time.Time {
@@ -484,12 +583,57 @@ func validate(p *payload, knownSite bool) string {
 		return "bad anon id"
 	case p.SS != "" && !reID.MatchString(p.SS):
 		return "bad session id"
-	case p.T == "identify" && p.UID == "":
+	case p.T == "identify" && !realUID(p.UID):
 		return "identify needs uid"
 	case p.T == "identify" && len(p.UID) > maxUID:
 		return "uid too long"
 	}
 	return ""
+}
+
+// realUID is false for a blank user id and for the text JavaScript makes of a missing one:
+// identify(user?.id) before the user has loaded sends "undefined", identify(loggedIn && user.id)
+// for a signed-out visitor sends "false", and every such visitor would become one person of
+// that name.
+func realUID(uid string) bool {
+	switch strings.TrimSpace(uid) {
+	case "", "undefined", "null", "NaN", "[object Object]", "false", "true":
+		return false
+	}
+	return true
+}
+
+// cleanURL keeps scheme, host and path of an absolute URL and drops the rest: a query string
+// or a fragment can hold a reset token, an OAuth code or an email address, and no report
+// reads them. A % that starts no escape is written as %25: browsers leave it as it is in the
+// addresses they send, and url.Parse refuses it. Anything that still does not parse as such a URL
+// is not stored at all.
+func cleanURL(raw string) string {
+	if i := strings.IndexAny(raw, "?#"); i >= 0 {
+		raw = raw[:i]
+	}
+	u, err := url.Parse(rePercent.ReplaceAllStringFunc(raw, func(m string) string {
+		if len(m) == 3 {
+			return m
+		}
+		return "%25"
+	}))
+	if err != nil || u.Host == "" {
+		return ""
+	}
+	return (&url.URL{Scheme: u.Scheme, Host: u.Host, Path: u.Path, RawPath: u.RawPath}).String()
+}
+
+// trimOutbound reduces the url prop of an outbound click to cleanURL. The tracker sends the
+// link's whole href; payment, booking and unsubscribe links carry tokens there.
+func trimOutbound(d map[string]json.RawMessage) {
+	var href string
+	if json.Unmarshal(d["url"], &href) != nil {
+		return // not a string: flatProps judges it
+	}
+	if b, err := json.Marshal(cleanURL(href)); err == nil {
+		d["url"] = b
+	}
 }
 
 // flatProps re-encodes d with long strings shortened. It rejects more than 20
@@ -649,7 +793,8 @@ func (h *handler) event(r *http.Request, p *payload, domain, props string, res e
 	// Campaign tags and the referrer's host are read from the whole URLs;
 	// only what is stored is cut.
 	host, path, utm := enrich.ParseURL(p.U)
-	refHost := enrich.RefHost(p.R, host)
+	ref := cleanURL(p.R)
+	refHost := enrich.RefHost(ref, host)
 	path = clip(path, maxURL)
 	uid := p.UID
 	if len(uid) > maxUID {
@@ -670,7 +815,7 @@ func (h *handler) event(r *http.Request, p *payload, domain, props string, res e
 		Host: clip(host, maxHost), Path: path, Route: clip(route, maxURL),
 		UTMSource: clip(utm[0], maxUTM), UTMMedium: clip(utm[1], maxUTM), UTMCampaign: clip(utm[2], maxUTM),
 		UTMTerm: clip(utm[3], maxUTM), UTMContent: clip(utm[4], maxUTM),
-		RefHost: clip(refHost, maxHost), RefURL: clip(p.R, maxURL),
+		RefHost: clip(refHost, maxHost), RefURL: clip(ref, maxURL),
 		Name: clip(p.N, maxName), Props: props,
 		Country: country, Region: region, City: city, GeoSrc: geoSrc,
 		Device: device, Browser: clip(browser, maxLabel), OS: clip(os, maxLabel),

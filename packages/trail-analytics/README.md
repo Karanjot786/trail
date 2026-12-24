@@ -1,6 +1,6 @@
 # trail-analytics
 
-Client SDK for [Trail](https://github.com/Karanjot786/trail), self-hosted web analytics. It adds the tracker script, queues calls made before it loads, and gives you typed `track`, `identify`, `reset` and `pageview`. About 0.9 kB gzipped, no runtime dependencies.
+Client SDK for [Trail](https://github.com/Karanjot786/trail), self-hosted web analytics. It adds the tracker script, queues calls made before it loads, and gives you typed `track`, `identify`, `reset` and `pageview`. About 1.3 kB gzipped, no runtime dependencies.
 
 ```sh
 npm i trail-analytics
@@ -57,7 +57,7 @@ inject({ site: 'mysite' }); // idempotent, no-op on the server
 track('signup_clicked', { plan: 'pro' });
 ```
 
-`inject` options: `site` (required), `src` (default `/_t/t.js`), `api`, `env`, `dev`, `route`, `vitals`, `rage`, `forms`, `errors`, `hash`, `mode` (`'full' | 'private'`), `dnt`. They map to the tracker's `data-*` attributes.
+`inject` options: `site` (required), `src` (default `/_t/t.js`), `api`, `env`, `dev`, `route`, `vitals`, `rage`, `forms`, `errors`, `hash`, `query`, `mode` (`'full' | 'private'`), `dnt`. They map to the tracker's `data-*` attributes.
 
 If your app uses a hash router (`#/page`), pass `hash`, or only the first view is counted: `<Analytics site="mysite" hash />`, `inject({ site: 'mysite', hash: true })` or, in Astro, `trail({ site: 'mysite', hash: true })`.
 
@@ -77,7 +77,7 @@ If your app uses a hash router (`#/page`), pass `hash`, or only the first view i
 
 ## Extras
 
-`vitals` (Core Web Vitals), `rage` (rage clicks), `forms` (form submits, records the form id or name, never field values) and `errors` (JS errors, at most 5 per page) are opt-in. `t.x.js` loads only when `data-vitals`, `data-rage`, `data-forms`, `data-errors` or `data-hash` is set.
+`vitals` (Core Web Vitals), `rage` (rage clicks), `forms` (form submits, records the form id or name, never field values), `errors` (JS errors, at most 5 per page), `hash` (count hash-router navigation, `#/x`, as pageviews) and `query` (count a `history.replaceState` that changes only the query string as a pageview) are opt-in. `t.x.js` loads only when one of them is set.
 
 ```tsx
 <Analytics site="mysite" vitals forms errors />
@@ -98,7 +98,7 @@ function Banner() {
 }
 ```
 
-`consent()` is queued until the tracker loads and replayed in order, like `track`.
+Calls made before the tracker loads are kept and made in order, like `track`. `consent(false)` is applied before anything is sent. In the default mode, the `consent(true)` or `identify()` that first upgrades a visitor is made once the tracker has loaded and sent the page's pageview, with the calls that follow it: the server needs that pageview to join the pages the visitor saw before, so a visitor who signs in and is identified when the app starts stays one visitor and keeps their campaign.
 
 ## Do Not Track and Global Privacy Control
 
