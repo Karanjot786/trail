@@ -121,14 +121,34 @@ test('funnel names are whole on a phone; the switcher scrolls (#208)', async ({ 
   }
 })
 
-test('phone: the open drawer fits the screen, so its last row can be tapped (#64) @phone', async ({ app }) => {
-  await app.goto('/?site=demo')
-  await app.page.locator('#menu-btn').click()
-  const side = app.page.locator('#side')
-  await expect.poll(async () => (await side.boundingBox())!.x).toBe(0)
-  expect(await app.page.evaluate(() => [innerWidth, innerHeight])).toEqual([390, 844])
-  const out = (await side.getByRole('button', { name: 'Log out' }).boundingBox())!
-  expect(out.y + out.height).toBeLessThanOrEqual(844)
-  // A tap that lands: it reaches the button at its place on the screen. (Logging out would end the session of the other tests.)
-  expect(await app.page.evaluate(([x, y]) => document.elementFromPoint(x, y)?.closest('button')?.getAttribute('aria-label'), [out.x + out.width / 2, out.y + out.height / 2])).toBe('Log out')
+// On a phone or tablet a page wider than the window makes the browser lay out everything at that width.
+test('no screen is wider than the window (#205)', async ({ app }) => {
+  test.slow()
+  const wide: string[] = []
+  for (const path of ['/', '/live', '/acquisition', '/acquisition/campaigns', '/activity/visitors', '/activity/sessions', '/activity/events', '/activity/paths', '/conversions/goals', '/conversions/goals/1', '/conversions/funnels', '/revenue', '/ai', '/settings/sites']) {
+    await app.goto(`${path}?site=demo`)
+    await app.page.waitForLoadState('networkidle')
+    for (const width of [390, 768, 1024, 1440]) {
+      await app.page.setViewportSize({ width, height: 900 })
+      const over = await app.page.evaluate(() => document.documentElement.scrollWidth - innerWidth)
+      if (over > 0) wide.push(`${path} at ${width}px: ${over}px`)
+    }
+  }
+  expect(wide).toEqual([])
+})
+
+test('phone and tablet: the open drawer fits the screen, so its last row can be tapped (#64) @phone', async ({ app }) => {
+  for (const [width, height] of [[390, 844], [768, 1024]]) {
+    await app.page.setViewportSize({ width, height })
+    await app.goto('/?site=demo')
+    await expect(app.page.locator('.wc-list li')).not.toHaveCount(0)
+    await app.page.locator('#menu-btn').click()
+    const side = app.page.locator('#side')
+    await expect.poll(async () => (await side.boundingBox())!.x).toBe(0)
+    expect(await app.page.evaluate(() => [innerWidth, innerHeight])).toEqual([width, height])
+    const out = (await side.getByRole('button', { name: 'Log out' }).boundingBox())!
+    expect(out.y + out.height).toBeLessThanOrEqual(height)
+    // A tap that lands: it reaches the button at its place on the screen. (Logging out would end the session of the other tests.)
+    expect(await app.page.evaluate(([x, y]) => document.elementFromPoint(x, y)?.closest('button')?.getAttribute('aria-label'), [out.x + out.width / 2, out.y + out.height / 2])).toBe('Log out')
+  }
 })

@@ -34,7 +34,8 @@ Subscribe with the [RSS feed](/changelog.xml).
 - Copy buttons work on plain HTTP, and say "Copied" only when the text was copied. On such an address an API token, a share link or a prompt was reported as copied when nothing was.
 - The Overview tiles never cut off digits. A long amount such as $123,568.50 lost its last ones at laptop widths; the numbers in the strip now shrink together to fit, and so do the tiles of Revenue on phones.
 - The header fits between 641 and 1,010 px: **Share link** was cut off, and could not be scrolled to. It turns into its icon first, then the comparison label shortens.
-- On phones the open menu fits the screen. It was taller, so **Settings**, **Log out** and the theme switch were below its visible part.
+- The Overview no longer scrolls sideways between 641 and 1,100 px: **What changed** made the page wider than the window.
+- On phones and tablets the open menu fits the screen. It was taller, so **Settings**, **Log out** and the theme switch were below its visible part.
 - Live on a phone shows who and when on one line and what they did below; the columns had fallen apart and long paths covered names.
 - In an event's sheet a long property value no longer pushes out the visitor's name and the time.
 - Funnel names in the switcher are whole on phones; the row scrolls.
