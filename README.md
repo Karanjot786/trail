@@ -192,7 +192,7 @@ Any element with `data-trail="Name"` records a named click event (full mode). `/
 
 Definitions:
 
-- **Session**: ends after 30 minutes of inactivity, 24-hour hard cap. A new external referrer or new UTM starts a new session. Sessions do not split at midnight.
+- **Session**: ends after 30 minutes of inactivity, 24-hour hard cap. A new external referrer or new UTM starts a new session. Sessions do not split at midnight. A report counts the part of a session that is in its range, so one that runs past midnight is in the report of both days, each with its own pages.
 - **Visitors**: distinct people with at least one non-bot pageview in the range. Someone whose only activity in the range is an event, for example from a tab opened before it began, is not a visitor of that range. A person is the user id from `identify` if there is one, otherwise the anonymous id. In full mode, after consent and after `identify` a person is counted once however many days they come. A private visitor (no cookie: private mode, and the default mode before consent) is a new visitor each day, so over a range of several days that part of Visitors adds up the daily visitors. The Overview says how many of the visitors that is. See [what private counting cannot do](https://trail.karanjot.co.in/docs/tracking/privacy/#limits).
 - **Engaged session**: 10 s or more of visible time, or 2+ pageviews, or any custom event or identify.
 - **Bounce rate**: `1 - engaged sessions / sessions`.

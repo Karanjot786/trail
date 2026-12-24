@@ -46,7 +46,7 @@ Each shows the change against the comparison period. Click one to chart it.
 
 When a range of more than one day holds visitors counted without a cookie, a line above the numbers says how many: "900 of 1,200 visitors were counted without a cookie. Each is one person on one day, so someone who came on three days counts three times." On the default mode this is everyone who has not accepted your consent banner. Rates that divide by visitors, such as the goal rate and a source's conversion rate, are lower by the same factor. [What private counting cannot do](/tracking/privacy#limits) has the whole list.
 
-A **session** ends after 30 minutes without activity, and lasts at most 24 hours. A new outside referrer or new UTM tags start a new session. Sessions do not split at midnight.
+A **session** ends after 30 minutes without activity, and lasts at most 24 hours. A new outside referrer or new UTM tags start a new session. Sessions do not split at midnight. A report counts the part of a session that is in its range, so a session that runs past midnight is in the reports of both days, each with the pages and the time of that day, and the sessions of single days can add up to more than those of the week.
 
 The tracker sends nothing while someone fills in a form, so a page can stay open for longer than 30 minutes before an event is sent from it, for example a signup after a long application. That event counts for the visit of its page: the path to a goal shows the pages and the source of that visit, the conversion is counted on that visit and not on a new one, and a purchase does not count the visit as an earlier one. For a private visitor this holds within one day; see [what private counting cannot do](/tracking/privacy#limits).
 
